@@ -6,10 +6,30 @@ Can [Rune](https://github.com/anomalyco/rune) carry Cloudglide's UI on KDE Plasm
 
 Checked against Rune `dev` at `414027f14cf719a1e639b9fee3ba08f2a3d594f3` (2026-12-22), by reading its source, examples, changelog, and open and closed issues.
 
+## Proven on Plasma by Ripple
+
+[Ripple](https://github.com/theoneand33/Ripple) is built on Rune and ships its Island as a layer-shell overlay on KDE Plasma Wayland. It pins Rune at `56ea30042d14bbae74c1b26ec46d9841d2e0e045` (2026-12-13). References below are to Ripple's source and history.
+
+| Proven | Where |
+|---|---|
+| A layer-shell overlay above other windows, over Plasma's panels when asked | `src/main.rs`, `overlay_island`; commit `a8e228b7` |
+| Transparent drawing, where an XWayland window showed a black box on NVIDIA | commit `a8e228b7` |
+| Only chosen parts of the overlay take the pointer (`OverlayInput::Regions`) | `src/main.rs`, `overlay_island` |
+| Keyboard focus on demand, given back to the previous window through a KWin script | `src/platform.rs`, "KWin script follows focus" |
+| Tray icon beside a windowless overlay app | `src/main.rs`, `start_tray` |
+
+Plasma behaviour Cloudglide has to handle the same way:
+
+- **Lost surfaces.** KWin drops the layer surface when its monitor goes away, and Rune drops it when its GPU surface fails. Show it again on `on_availability(Unavailable)` and on display changes. A returning monitor gets a new id (`b8d0f52e`).
+- **Menus.** An open Rune menu is modal, so the overlay takes input only over the menu and KWin reports the pointer as gone. Hover alone must not close the bar while a menu is open, or just after it closes (`2e1a7142`, `fa4fa479`).
+- **No layer-shell (GNOME).** Rune's XWayland fallback refuses overlays that take keys. Cloudglide targets Plasma only, so it should say so at startup instead of falling back.
+
+Use Ripple's pin for `cg-ui`, since that revision is the one known to work on Plasma. It has every overlay call named below.
+
 ## Not proven here
 
-- **Nothing was run on KWin.** This machine has no `kwin_wayland`. KWin implements the same `zwlr_layer_shell_v1` protocol Rune uses, but no Rune document or CI job shows a KWin run.
-- **The live probe has not run yet.** A test program (draggable bar, click-through overlay, tokio updates) type-checks against Rune up to one fixed typo. Its final build is waiting for free memory on this shared machine. The answers below come from source and issues.
+- **Nothing was run on KWin for Cloudglide.** This machine has no `kwin_wayland`. Ripple does not cover a full-screen overlay with an empty input region, dragging a bar with `set_placement`, or `KeyPolicy::Exclusive`; it uses `OnDemand`.
+- **The live probe is pending.** A test program (draggable bar, click-through overlay, tokio updates) type-checks against Rune up to one fixed typo. Its final build is waiting for free memory on this shared machine. Answers that Ripple does not cover come from source and issues.
 
 ## The six needs
 
@@ -41,7 +61,7 @@ Overlays do not follow monitors that are plugged in later. The app has to add an
 
 ## Risks
 
-- Rune is pre-release and its API changes. Pin it by commit.
+- Rune is pre-release and its API changes: `dev` is 3,179 commits past Ripple's pin of nine days earlier. Pin it by commit.
 - It does not take outside pull requests, so a KWin bug would need a workaround here or a fork.
 
 ## To check on a real Plasma session
