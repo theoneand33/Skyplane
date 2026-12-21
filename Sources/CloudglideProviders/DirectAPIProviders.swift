@@ -27,13 +27,13 @@ public enum DirectAPI: String, CaseIterable, Sendable {
                 "google/gemini-4-neon",
                 "openai/gpt-6.3-astra",
                 "google/gemini-3.5-flash",
-                "anthropic/claude-opus-5.5"
+                "anthropic/claude-opus-5.6"
             ]
         case .anthropic:
             return [
                 "claude-sonnet-5-5",
                 "claude-haiku-5-5",
-                "claude-opus-5-5",
+                "claude-opus-5-6",
                 "claude-sonnet-4-6"
             ]
         case .gemini:
