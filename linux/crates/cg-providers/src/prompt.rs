@@ -1,0 +1,78 @@
+//! What the model is told: standing instructions, and one message per step.
+
+use cg_core::models::{ActionOutcome, TurnContext};
+use std::fmt::Write;
+
+/// The answer format and the rules for using the desktop.
+pub const INSTRUCTIONS: &str = include_str!("prompt/instructions.md");
+
+const MAX_HISTORY: usize = 4;
+const MAX_OUTCOMES: usize = 8;
+const MAX_SUMMARY_CHARS: usize = 1600;
+
+/// The message for one step of a turn.
+pub fn for_step(context: &TurnContext) -> String {
+    let frame = &context.frame;
+    let mut text = format!("User instruction: {}\n", context.user_instruction);
+    let mut line = |args: std::fmt::Arguments| {
+        // Writing to a string cannot fail.
+        let _ = writeln!(text, "{args}");
+    };
+    if frame.jpeg.is_empty() {
+        line(format_args!("No screenshot is attached. Answer from the instruction alone."));
+    } else {
+        line(format_args!(
+            "Screen image size: {}x{} px (display {}, scale {}x, frame #{})",
+            frame.image_width, frame.image_height, frame.display.id, frame.display.scale_factor, frame.sequence
+        ));
+        line(format_args!(
+            "Frontmost app: {} ({}) | Window: {}",
+            frame.frontmost_app, frame.frontmost_app_id, frame.window_title
+        ));
+    }
+    line(format_args!("Step {} of {}. Active task: {}", context.step_index + 1, context.max_steps, context.task_title));
+    if context.display_changed_since_last_step {
+        line(format_args!(
+            "NOTICE: The display changed since the previous step. Verify effects before repeating actions and use only current coordinates."
+        ));
+    }
+    if !context.memory_context.is_empty() {
+        line(format_args!("\nMemory & Continuity:\n{}", context.memory_context));
+    }
+    if !context.recent_history.is_empty() {
+        line(format_args!("\nRecent conversation:"));
+        for message in last(&context.recent_history, MAX_HISTORY) {
+            line(format_args!("[{}] {}", message.role, message.text));
+        }
+    }
+    if !context.previous_outcomes.is_empty() {
+        line(format_args!(
+            "\nPrevious action outcomes in this turn (do not repeat actions marked ok, except wait while an operation is still in progress; replan any deferred action from the current screen):"
+        ));
+        for outcome in last(&context.previous_outcomes, MAX_OUTCOMES) {
+            line(format_args!("- {}: {} ({})", outcome.kind.as_str(), status(outcome), outcome.detail));
+        }
+    }
+    if !frame.ax_summary.is_empty() {
+        let summary: String = frame.ax_summary.chars().take(MAX_SUMMARY_CHARS).collect();
+        line(format_args!("\nVisible UI elements (Accessibility summary):\n{summary}"));
+    }
+    text.push_str("\nReturn ONLY the JSON object.");
+    text
+}
+
+fn last<T>(items: &[T], count: usize) -> &[T] {
+    &items[items.len().saturating_sub(count)..]
+}
+
+fn status(outcome: &ActionOutcome) -> &'static str {
+    if outcome.succeeded {
+        "ok"
+    } else if outcome.cancelled {
+        "cancelled"
+    } else if outcome.skipped_due_to_stale_frame {
+        "deferred"
+    } else {
+        "failed"
+    }
+}

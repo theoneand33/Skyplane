@@ -1,0 +1,144 @@
+//! Finds the finished parts of an answer that is still being written.
+
+use super::{Fields, action, annotation};
+use cg_core::ports::DecisionChunk;
+use serde::de::DeserializeOwned;
+
+/// Collects an answer as it streams in. The pointer can start to move as soon as the first action
+/// is complete, well before the model has finished its reply.
+#[derive(Debug)]
+pub struct DecisionStream {
+    text: String,
+    actions: List,
+    annotations: List,
+    status_label: Option<Key>,
+}
+
+impl Default for DecisionStream {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            actions: List::named("actions"),
+            annotations: List::named("annotations"),
+            status_label: Some(Key::named("statusLabel")),
+        }
+    }
+}
+
+impl DecisionStream {
+    /// Adds the next piece of the answer and returns the parts that it completes.
+    pub fn feed(&mut self, delta: &str) -> Vec<DecisionChunk> {
+        self.text.push_str(delta);
+        let mut chunks = Vec::new();
+        while let Some(item) = self.actions.next(&self.text) {
+            if let Some(action) = action(&item) {
+                chunks.push(DecisionChunk::Action { action, index: self.actions.used });
+                self.actions.used += 1;
+            }
+        }
+        while let Some(item) = self.annotations.next(&self.text) {
+            chunks.extend(annotation(&item).map(DecisionChunk::Annotation));
+        }
+        if let Some(at) = self.status_label.as_mut().and_then(|key| key.value_start(&self.text))
+            && let Read::Complete(label, _) = read::<String>(&self.text[at..])
+        {
+            self.status_label = None;
+            let label = label.trim();
+            if !label.is_empty() {
+                chunks.push(DecisionChunk::StatusLabel(label.to_owned()));
+            }
+        }
+        chunks
+    }
+}
+
+/// A key of the answer's outermost object.
+#[derive(Debug)]
+struct Key {
+    quoted: String,
+    /// How much of the text was searched for it.
+    searched: usize,
+}
+
+impl Key {
+    fn named(name: &str) -> Self {
+        Self { quoted: format!("\"{name}\""), searched: 0 }
+    }
+
+    /// Where the key's value begins, once that has arrived.
+    fn value_start(&mut self, text: &str) -> Option<usize> {
+        let Some(found) = text[self.searched..].find(&self.quoted) else {
+            // The key may have arrived in part.
+            self.searched = text.floor_char_boundary(text.len().saturating_sub(self.quoted.len()));
+            return None;
+        };
+        self.searched += found;
+        let after_key = text[self.searched + self.quoted.len()..].trim_start();
+        let value = after_key.strip_prefix(':')?.trim_start();
+        (!value.is_empty()).then(|| text.len() - value.len())
+    }
+}
+
+/// A list of objects that is read one by one.
+#[derive(Debug)]
+struct List {
+    key: Key,
+    /// Where the next item begins; `None` before the list was found.
+    at: Option<usize>,
+    ended: bool,
+    /// How many items were understood. The finished decision counts the same way.
+    used: usize,
+}
+
+impl List {
+    fn named(name: &str) -> Self {
+        Self { key: Key::named(name), at: None, ended: false, used: 0 }
+    }
+
+    fn next(&mut self, text: &str) -> Option<Fields> {
+        if self.ended {
+            return None;
+        }
+        let at = match self.at {
+            Some(at) => at,
+            None => {
+                let start = self.key.value_start(text)?;
+                self.ended = !text[start..].starts_with('[');
+                start + 1
+            }
+        };
+        if self.ended {
+            return None;
+        }
+        self.at = Some(at);
+        let item = text[at..].trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+        match read(item) {
+            Read::Complete(fields, length) => {
+                self.at = Some(text.len() - item.len() + length);
+                Some(fields)
+            }
+            Read::Incomplete => None,
+            Read::Other => {
+                self.ended = true;
+                None
+            }
+        }
+    }
+}
+
+enum Read<T> {
+    /// A value, and how many bytes it took.
+    Complete(T, usize),
+    Incomplete,
+    /// Something else, such as the end of the list.
+    Other,
+}
+
+fn read<T: DeserializeOwned>(text: &str) -> Read<T> {
+    let mut values = serde_json::Deserializer::from_str(text).into_iter::<T>();
+    match values.next() {
+        Some(Ok(value)) => Read::Complete(value, values.byte_offset()),
+        Some(Err(error)) if !error.is_eof() => Read::Other,
+        _ => Read::Incomplete,
+    }
+}

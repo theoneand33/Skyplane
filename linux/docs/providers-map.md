@@ -1,0 +1,27 @@
+# Swift providers to Rust modules
+
+`Sources/CloudglideProviders` is ported by `crates/cg-providers`. The `cloudglide` command in `crates/cg-app` asks one question, lists the providers and stores keys.
+
+| Swift | Rust module | Notes |
+|---|---|---|
+| `DecisionPrompt`: the prompt | `prompt`, `prompt/instructions.md` | The instructions name KDE Plasma, Wayland and Ctrl instead of macOS and Cmd |
+| `DecisionPrompt`: decisions, `StreamingDecisionParser` | `decision`, `decision/stream` | |
+| `DecisionPrompt`: `CancellableProcess` | `cli/process` | |
+| `ClaudeSubscriptionProvider` | `cli`, `cli/claude`, `cli/json_lines` | |
+| `CodexAppServerProvider`, `CodexSubscriptionProvider` | `cli`, `cli/codex`, `cli/rpc` | |
+| `ACPProvider` | `cli`, `cli/acp`, `cli/rpc` | |
+| `DirectAPIProviders`, `OpenAICompatibleProvider`, `OpenCodeGoProvider` | `api`, `api/service`, `api/transport` | One provider with a `Service` for each company |
+| `APIKeyKeychainStore` | `keys` | Secret Service (KWallet) instead of the Keychain |
+| Choosing a provider, in `AppViewModel` | `registry` | |
+| `STTProviders`, `VoiceModelDownloader` | `cg-speech` | |
+
+## Differences from Swift
+
+- Codex runs only as `codex app-server`. The `codex exec` fallback is dropped.
+- Codex gets its settings with each thread instead of on the command line. A flag its version does not know makes it quit, and `mcp_servers={}` leaves the user's own servers running. Each server is now switched off by name. Codex still adds the user's global `AGENTS.md`; it has no setting against that.
+- A Codex notice with `willRetry` does not end the turn, and a turn with the status `failed` is an error.
+- Instead of Claude's one-shot fallback, a question is asked once more in a new process. This happens only if the old process was warm and had not answered anything yet.
+- Every agent works in its own empty private folder. A request it makes that Cloudglide does not know is refused.
+- A key chord with an unknown modifier rejects the action.
+- The API services share one set of error messages. An error never contains the text of an answer.
+- A paid API service is never chosen by itself. Without a subscription the user must pick one.

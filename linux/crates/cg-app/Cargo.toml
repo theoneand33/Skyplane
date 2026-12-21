@@ -1,0 +1,21 @@
+[package]
+name = "cg-app"
+description = "Cloudglide, a desktop assistant for KDE Plasma"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "cloudglide"
+path = "src/main.rs"
+
+[dependencies]
+cg-core.workspace = true
+cg-providers.workspace = true
+clap = { version = "4", features = ["derive"] }
+tokio = { workspace = true, features = ["signal"] }
+tokio-util.workspace = true

@@ -23,4 +23,4 @@ unicode-normalization = "0.1"
 uuid.workspace = true
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
