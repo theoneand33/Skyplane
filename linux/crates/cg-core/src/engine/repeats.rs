@@ -1,0 +1,170 @@
+//! Notices when the model asks again for something this turn already did, so that no form is
+//! submitted twice and a stuck model does not scroll forever.
+
+use super::fence::is_unchanged;
+use crate::file_drop;
+use crate::models::{DesktopAction, DesktopActionKind as Kind, ScreenFrame};
+use std::collections::HashSet;
+use std::path::Path;
+
+/// How often the same harmless action may run in a row while the screen keeps changing.
+const MAX_IN_A_ROW: usize = 3;
+
+/// What makes two actions the same: where they act and what they do, not how they are explained.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct Fingerprint {
+    kind: Kind,
+    app: String,
+    detail: String,
+}
+
+impl Fingerprint {
+    pub(super) fn new(action: &DesktopAction, frame: &ScreenFrame, home: &Path) -> Self {
+        let app = app_key(frame);
+        // Rounded to whole pixels; precision also applies to the numbers inside points and lists.
+        let (kind, app, detail) = match action.kind {
+            Kind::OpenApp | Kind::FocusApp => (Kind::OpenApp, String::new(), app_name(action)),
+            Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Move => {
+                (action.kind, app, format!("{:.0?}", action.start()))
+            }
+            Kind::Drag | Kind::DrawPath => {
+                let files = file_drop::canonical_paths(&action.file_paths, home);
+                (action.kind, app, format!("{:.0?} {:.0?} {files:?}", action.end(), action.resolved_strokes()))
+            }
+            Kind::Scroll => (action.kind, app, format!("{:.0?} {:.0?} {:.0?}", action.start(), action.delta_x, action.delta_y)),
+            Kind::TypeText => (action.kind, app, action.text.clone().unwrap_or_default()),
+            Kind::PressKey => {
+                let mut modifiers: Vec<_> = action.modifiers.iter().map(|m| normal(m)).filter(|m| !m.is_empty()).collect();
+                modifiers.sort();
+                (action.kind, app, format!("{modifiers:?} {}", normal(action.key.as_deref().unwrap_or_default())))
+            }
+            Kind::Wait => (action.kind, app, format!("{:?}", action.duration_ms)),
+            Kind::Annotate => {
+                let drawing = action
+                    .annotation
+                    .as_ref()
+                    .map(|a| format!("{:?} {:?} {:.0?}", a.kind, a.label, (a.rect, a.point, a.to_point, &a.points, &a.strokes)));
+                (action.kind, app, drawing.unwrap_or_default())
+            }
+            Kind::SystemNotify => {
+                let text = action.text.as_ref().unwrap_or(&action.reason);
+                (action.kind, String::new(), format!("{:?} {text}", action.app_name))
+            }
+            Kind::ClearAnnotations | Kind::Finish => (action.kind, String::new(), String::new()),
+        };
+        Self { kind, app, detail }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Repeats {
+    /// Actions that change something; each runs once per turn.
+    done: HashSet<Fingerprint>,
+    opened_apps: HashSet<String>,
+    /// The application opened last, and the one in front before that.
+    last_opened: Option<(String, String)>,
+    /// The last action that may be repeated, the screen it ran on, and how often it ran in a row.
+    last_repeatable: Option<(Fingerprint, ScreenFrame, usize)>,
+}
+
+impl Repeats {
+    /// Why `action` must not run again, if it must not.
+    pub(super) fn objection(
+        &self,
+        action: &DesktopAction,
+        seen: &Fingerprint,
+        frame: &ScreenFrame,
+        max_hash_delta: u32,
+    ) -> Option<String> {
+        match action.kind {
+            Kind::Wait => None,
+            Kind::OpenApp | Kind::FocusApp => {
+                let name = &seen.detail;
+                let in_front = is_in_front(frame, name);
+                let again = (self.opened_apps.contains(name) && in_front)
+                    || self
+                        .last_opened
+                        .as_ref()
+                        .is_some_and(|(last, before)| last == name && (in_front || *before == app_key(frame)));
+                (again && !name.is_empty())
+                    .then(|| format!("Skipped already-completed app switch: {}", action.app_name.as_deref().unwrap_or_default()))
+            }
+            kind if is_repeatable(action) => {
+                let (_, screen, count) = self.last_repeatable.as_ref().filter(|(last, ..)| last == seen)?;
+                if is_unchanged(frame, screen, max_hash_delta) {
+                    Some(format!("Skipped repeated {} on unchanged screen", kind.as_str()))
+                } else {
+                    (*count >= MAX_IN_A_ROW).then(|| format!("Skipped repeated {} after reaching repeat bound", kind.as_str()))
+                }
+            }
+            kind => self.done.contains(seen).then(|| format!("Skipped already-completed action: {}", kind.as_str())),
+        }
+    }
+
+    pub(super) fn record(&mut self, action: &DesktopAction, seen: Fingerprint, frame: &ScreenFrame) {
+        match action.kind {
+            // Waiting between two scrolls does not make the second one new.
+            Kind::Wait => {}
+            Kind::OpenApp | Kind::FocusApp => {
+                self.last_repeatable = None;
+                if !seen.detail.is_empty() {
+                    self.opened_apps.insert(seen.detail.clone());
+                    self.last_opened = Some((seen.detail, app_key(frame)));
+                }
+            }
+            _ if is_repeatable(action) => {
+                let before = self.last_repeatable.take().filter(|(last, ..)| *last == seen).map_or(0, |(.., count)| count);
+                self.last_repeatable = Some((seen, frame.clone(), before + 1));
+            }
+            _ => {
+                self.last_repeatable = None;
+                self.done.insert(seen);
+            }
+        }
+    }
+}
+
+/// Actions that make sense several times in a row, such as scrolling down a long page.
+fn is_repeatable(action: &DesktopAction) -> bool {
+    const NAVIGATION_KEYS: &[&str] = &[
+        "up",
+        "down",
+        "left",
+        "right",
+        "uparrow",
+        "downarrow",
+        "leftarrow",
+        "rightarrow",
+        "tab",
+        "pageup",
+        "pagedown",
+        "home",
+        "end",
+    ];
+    match action.kind {
+        Kind::Scroll | Kind::Move | Kind::Annotate | Kind::ClearAnnotations | Kind::SystemNotify => true,
+        Kind::PressKey => {
+            action.modifiers.iter().all(|m| m.trim().is_empty())
+                && NAVIGATION_KEYS.contains(&normal(action.key.as_deref().unwrap_or_default()).as_str())
+        }
+        _ => false,
+    }
+}
+
+fn normal(text: &str) -> String {
+    text.trim().to_lowercase()
+}
+
+fn app_name(action: &DesktopAction) -> String {
+    normal(action.app_name.as_deref().unwrap_or_default())
+}
+
+fn app_key(frame: &ScreenFrame) -> String {
+    let id = normal(&frame.frontmost_app_id);
+    if id.is_empty() { normal(&frame.frontmost_app) } else { id }
+}
+
+fn is_in_front(frame: &ScreenFrame, name: &str) -> bool {
+    let (front, id) = (normal(&frame.frontmost_app), normal(&frame.frontmost_app_id));
+    (!front.is_empty() && (front.contains(name) || name.contains(&front))) || id.rsplit('.').next() == Some(name)
+}

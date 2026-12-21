@@ -1,0 +1,72 @@
+use cg_core::memory::{MemoryError, MemoryScope, MemoryStore, TaskState};
+use std::os::unix::fs::PermissionsExt;
+
+#[test]
+fn everything_survives_a_restart() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("cloudglide/memory.sqlite3");
+    let task = {
+        let store = MemoryStore::open(&path).unwrap();
+        let task = store.create_task("Organize invoices", TaskState::Interrupted, "Paused before step 3").unwrap();
+        store.upsert_note(MemoryScope::Preference, "language", "Prefer concise English replies").unwrap();
+        store.upsert_note(MemoryScope::Global, "workspace", "Default editor is Kate").unwrap();
+        store.upsert_note(MemoryScope::Task(task.id), "progress", "April done, May pending").unwrap();
+        store.append_history(task.id, "user", "Organize my April and May invoices").unwrap();
+        task
+    };
+    let mode = |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode(&path), mode(path.parent().unwrap())), (0o600, 0o700));
+
+    let store = MemoryStore::open(&path).unwrap();
+    assert_eq!(store.latest_resumable_task().unwrap(), Some(task.clone()));
+    assert_eq!(store.recent_history(task.id, 5).unwrap()[0].text, "Organize my April and May invoices");
+    let context = store.render_context(task.id, "invoices").unwrap();
+    for part in ["[User Preferences]", "concise English", "Kate", "April done, May pending"] {
+        assert!(context.contains(part), "{part} is missing from:\n{context}");
+    }
+}
+
+#[test]
+fn notes_are_replaced_found_and_forgotten() {
+    let store = MemoryStore::in_memory().unwrap();
+    store.upsert_note(MemoryScope::Preference, "theme", "light").unwrap();
+    store.upsert_note(MemoryScope::Preference, "theme", "dark").unwrap();
+    store.upsert_note(MemoryScope::Task(7), "theme", "blue slides").unwrap();
+    let notes = store.notes(Some(MemoryScope::Preference)).unwrap();
+    assert!(matches!(notes.as_slice(), [note] if note.content == "dark"));
+    assert!(store.search_notes("light", 5).unwrap().is_empty(), "the search index follows a change");
+    assert_eq!(store.search_notes("dar", 5).unwrap(), notes);
+    // Text from the user is never query syntax.
+    assert_eq!(store.search_notes("\"dark\" AND ( NEAR *", 5).unwrap(), notes);
+    assert!(store.search_notes("?!", 5).unwrap().is_empty());
+
+    let related = store.render_context(1, "blue").unwrap();
+    assert!(related.contains("[Related Prior Notes]\n- (task) theme: blue slides"), "{related}");
+
+    store.forget_note(&notes[0].id).unwrap();
+    assert!(store.search_notes("dark", 5).unwrap().is_empty());
+    store.clear_scope(MemoryScope::Task(7)).unwrap();
+    assert!(store.notes(None).unwrap().is_empty());
+}
+
+#[test]
+fn secrets_are_never_stored() {
+    let store = MemoryStore::in_memory().unwrap();
+    let key = "sk-1234567890abcdefghijklmnop";
+    assert!(matches!(store.upsert_note(MemoryScope::Global, "leak", key), Err(MemoryError::SecretRejected(_))));
+    assert!(matches!(store.upsert_note(MemoryScope::Global, key, "leak"), Err(MemoryError::SecretRejected(_))));
+    store.append_history(1, "user", &format!("my key is {key}")).unwrap();
+    assert_eq!(store.recent_history(1, 5).unwrap()[0].text, "[redacted sensitive content]");
+}
+
+#[test]
+fn tasks_change_only_in_the_given_fields() {
+    let store = MemoryStore::in_memory().unwrap();
+    let task = store.create_task("Report", TaskState::Active, "").unwrap();
+    store.update_task(task.id, None, None, Some("Half done")).unwrap();
+    store.update_task(task.id, None, Some(TaskState::Completed), None).unwrap();
+    let task = store.task(task.id).unwrap().unwrap();
+    assert_eq!((task.title.as_str(), task.state, task.summary.as_str()), ("Report", TaskState::Completed, "Half done"));
+    assert_eq!(store.latest_resumable_task().unwrap(), None);
+    assert_eq!(store.recent_tasks(5).unwrap(), [task]);
+}

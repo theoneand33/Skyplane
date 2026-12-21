@@ -1,0 +1,109 @@
+//! Which applications automation must stay out of, and which ones send things to other people.
+
+use crate::text::{contains_term, fold_words};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppClass {
+    /// Holds secrets or asks for a password or a permission: nothing may act on it.
+    Credentials,
+    /// Runs commands: it may be opened and read, but gets no input.
+    Terminal,
+    /// Changes the system: it may be opened and read, but gets no input.
+    SystemSettings,
+    Mail,
+    Chat,
+    /// Shows files, so Delete means the selected file and not a character.
+    Files,
+    Ordinary,
+}
+
+/// Classifies an application by desktop file id or window class, and by its display name.
+pub fn classify(app_id: &str, app_name: &str) -> AppClass {
+    let words = fold_words(&format!("{app_id} {app_name}"));
+    // Ids join words differently ("org.kde.kwalletd6", "KWalletManager"), so names long enough to
+    // be unmistakable match anywhere and short ones only as a whole word.
+    let is = |parts: &[&str], whole: &[&str]| parts.iter().any(|p| words.contains(p)) || contains_term(&words, whole);
+    if is(CREDENTIAL_PARTS, &[]) {
+        AppClass::Credentials
+    } else if is(TERMINAL_PARTS, TERMINAL_WORDS) {
+        AppClass::Terminal
+    } else if is(SETTINGS_PARTS, &[]) {
+        AppClass::SystemSettings
+    } else if is(MAIL_PARTS, MAIL_WORDS) {
+        AppClass::Mail
+    } else if is(CHAT_PARTS, CHAT_WORDS) {
+        AppClass::Chat
+    } else if is(FILE_PARTS, FILE_WORDS) {
+        AppClass::Files
+    } else {
+        AppClass::Ordinary
+    }
+}
+
+const CREDENTIAL_PARTS: &[&str] = &[
+    // KDE Wallet and the Secret Service prompts
+    "kwallet",
+    "ksecretd",
+    "secretprompter",
+    "gnome keyring",
+    "seahorse",
+    "gcr prompter",
+    // Authentication and permission prompts, and the lock screen
+    "polkit",
+    "policykit",
+    "pinentry",
+    "askpass",
+    "kscreenlocker",
+    "xdg desktop portal",
+    "impl portal desktop",
+    // Password managers
+    "keepass",
+    "1password",
+    "onepassword",
+    "bitwarden",
+    "lastpass",
+    "dashlane",
+    "enpass",
+    "nordpass",
+    "protonpass",
+    "proton pass",
+    "password",
+    "contrasena",
+    "keychain",
+    "authenticator",
+];
+const TERMINAL_PARTS: &[&str] = &[
+    "konsole",
+    "yakuake",
+    "terminal",
+    "terminator",
+    "alacritty",
+    "wezterm",
+    "ghostty",
+    "tilix",
+    "ptyxis",
+    "waveterm",
+    "termius",
+    "xterm",
+    "urxvt",
+    "rxvt",
+    "gnome console",
+];
+const TERMINAL_WORDS: &[&str] = &["foot", "footclient", "kitty", "kgx", "warp", "hyper", "tabby", "rio", "st 256color", "guake"];
+const SETTINGS_PARTS: &[&str] = &[
+    "systemsettings",
+    "system settings",
+    "kcmshell",
+    "gnome control center",
+    "org gnome settings",
+    "ajustes del sistema",
+    "preferencias del sistema",
+];
+const MAIL_PARTS: &[&str] =
+    &["thunderbird", "betterbird", "kmail", "mailspring", "claws mail", "protonmail", "proton mail", "tutanota"];
+const MAIL_WORDS: &[&str] = &["mail", "email", "evolution", "geary", "correo", "tuta"];
+const CHAT_PARTS: &[&str] =
+    &["slack", "discord", "vesktop", "telegram", "whatsapp", "zapzap", "neochat", "konversation", "mattermost", "signal desktop"];
+const CHAT_WORDS: &[&str] = &["signal", "element", "teams", "messages"];
+const FILE_PARTS: &[&str] = &["dolphin", "nautilus", "org gnome files", "thunar", "pcmanfm", "krusader", "plasmashell"];
+const FILE_WORDS: &[&str] = &["nemo", "caja", "files"];

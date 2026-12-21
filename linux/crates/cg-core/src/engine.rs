@@ -1,0 +1,413 @@
+//! Runs one instruction at a time: look at the screen, let the model decide, act, look again.
+//!
+//! What it guarantees:
+//! - One turn at a time. A new instruction or an interruption cancels the running turn at once, and
+//!   nothing a cancelled turn still does reaches a listener or the store.
+//! - No pointer or keyboard input for a screen that has changed since the model saw it.
+//! - Held keys and buttons are released whenever a turn is interrupted or fails.
+//! - Risky actions wait for the user's answer, and forbidden ones never run.
+
+mod fence;
+mod observer;
+mod perform;
+mod repeats;
+mod turn;
+
+use crate::capabilities::ProviderCapabilities;
+use crate::clock::monotonic_ms;
+use crate::memory::{MemoryError, MemoryScope, MemoryStore, TaskRecord, TaskState};
+use crate::models::{
+    ActionOutcome, AssistantState, LatencySummary, PendingConfirmation, SessionMetrics, TokenUsage, TurnEvent, new_id,
+};
+use crate::ports::{DesktopExecutor, ModelProvider, ScreenCapture};
+use crate::safety::SafetyPolicy;
+use observer::Observer;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
+
+/// The model needs more actions than one turn allows; "continue" goes on with the same task.
+pub const STEP_LIMIT_REPLY: &str = "Reached the step limit before finishing. Say \"continue\" to keep going.";
+/// An export, download or the like outlasts the turn; "continue" goes on watching it.
+pub const STILL_WAITING_REPLY: &str = "Still waiting for the task to finish. Say \"continue\" to keep checking.";
+
+#[derive(Debug, Clone)]
+pub struct EngineConfig {
+    /// Up to this age a decision's frame only has to look roughly the same before input is sent.
+    pub max_frame_age: Duration,
+    /// Up to this age it may still be used, if the screen is exactly the same. Older is refused.
+    pub max_revalidated_frame_age: Duration,
+    /// Hash bits that may differ between two frames that count as the same screen.
+    pub max_hash_delta: u32,
+    /// Look, decide and act rounds in one turn.
+    pub max_steps: usize,
+    /// Pause after input before the result is looked at.
+    pub settle: Duration,
+    /// How long the user must leave mouse and keyboard alone before Cloudglide uses them.
+    pub user_quiet: Duration,
+    /// A streamed frame younger than this starts a turn without a new capture.
+    pub max_first_frame_age: Duration,
+    /// Time one turn may spend only waiting for something on screen. Such rounds are not steps.
+    pub max_wait: Duration,
+    /// Pause between looks at something that is still in progress.
+    pub progress_poll: Duration,
+    pub observation: ObservationConfig,
+}
+
+/// Background looks at the screen, which give the next turn a head start.
+#[derive(Debug, Clone)]
+pub struct ObservationConfig {
+    pub poll: Duration,
+    pub min_interval: Duration,
+    /// An older observation is not given to a turn.
+    pub max_age: Duration,
+    /// How long looks stop after the user starts to speak.
+    pub speech_pause: Duration,
+    pub min_hash_delta: u32,
+    /// Pause after a failed look; it doubles with each further failure.
+    pub base_backoff: Duration,
+    pub max_backoff: Duration,
+}
+
+impl Default for EngineConfig {
+    fn default() -> Self {
+        Self {
+            max_frame_age: Duration::from_secs(8),
+            max_revalidated_frame_age: Duration::from_secs(25),
+            max_hash_delta: 10,
+            max_steps: 14,
+            settle: Duration::from_millis(220),
+            user_quiet: Duration::from_millis(1_200),
+            max_first_frame_age: Duration::from_millis(250),
+            max_wait: Duration::from_secs(300),
+            progress_poll: Duration::from_secs(1),
+            observation: ObservationConfig::default(),
+        }
+    }
+}
+
+impl Default for ObservationConfig {
+    fn default() -> Self {
+        Self {
+            poll: Duration::from_secs(1),
+            min_interval: Duration::from_secs(6),
+            max_age: Duration::from_secs(30),
+            speech_pause: Duration::from_secs(4),
+            min_hash_delta: 6,
+            base_backoff: Duration::from_secs(12),
+            max_backoff: Duration::from_secs(60),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnEnd {
+    Succeeded,
+    /// Ended with the instruction not done, or not known to be done.
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone)]
+pub struct TurnResult {
+    pub turn_id: String,
+    pub task_id: i64,
+    pub end: TurnEnd,
+    pub reply: String,
+    pub outcomes: Vec<ActionOutcome>,
+    /// Decisions the model made.
+    pub steps: usize,
+}
+
+/// The assistant. Dropping it cancels whatever it is doing.
+pub struct TurnEngine(Arc<Shared>);
+
+struct Shared {
+    screen: Arc<dyn ScreenCapture>,
+    desktop: Arc<dyn DesktopExecutor>,
+    memory: Arc<MemoryStore>,
+    safety: SafetyPolicy,
+    config: EngineConfig,
+    /// Held while an action runs. A cancelled turn may still be letting go of the pointer when the
+    /// next one starts, and the two must not mix their input.
+    desktop_in_use: tokio::sync::Mutex<()>,
+    state: Mutex<State>,
+}
+
+struct State {
+    provider: Arc<dyn ModelProvider>,
+    listeners: Vec<mpsc::UnboundedSender<TurnEvent>>,
+    assistant: AssistantState,
+    task: Option<TaskRecord>,
+    /// Cancels the running turn.
+    turn: Option<CancellationToken>,
+    paused: bool,
+    last_user_input_ms: Option<f64>,
+    confirmation: Option<(PendingConfirmation, oneshot::Sender<bool>)>,
+    observer: Observer,
+    samples: Samples,
+}
+
+#[derive(Default)]
+struct Samples {
+    voice_to_intent: Vec<f64>,
+    intent_to_first_action: Vec<f64>,
+    action_to_verification: Vec<f64>,
+    cancellation: Vec<f64>,
+    turns: usize,
+    succeeded: usize,
+    cancelled: usize,
+    stale_frames: usize,
+    input_tokens: u64,
+    output_tokens: u64,
+}
+
+impl State {
+    fn emit(&mut self, event: TurnEvent) {
+        self.listeners.retain(|listener| listener.send(event.clone()).is_ok());
+    }
+
+    fn set_assistant(&mut self, state: AssistantState) {
+        self.assistant = state.clone();
+        self.emit(TurnEvent::StateChanged(state));
+    }
+
+    fn count_usage(&mut self, usage: Option<TokenUsage>) {
+        let usage = usage.unwrap_or_default();
+        self.samples.input_tokens += usage.input_tokens;
+        self.samples.output_tokens += usage.output_tokens;
+    }
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        // Every change leaves the state valid, so a panic elsewhere does not spoil it.
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The assistant also works without its memory, for example on a full disk, so a failed write
+    /// does not stop a turn.
+    fn remember<T>(&self, result: Result<T, MemoryError>) -> Option<T> {
+        result.ok()
+    }
+
+    fn update_task(&self, id: i64, state: TaskState, summary: Option<&str>) {
+        self.remember(self.memory.update_task(id, None, Some(state), summary));
+    }
+}
+
+impl TurnEngine {
+    pub fn new(
+        provider: Arc<dyn ModelProvider>,
+        screen: Arc<dyn ScreenCapture>,
+        desktop: Arc<dyn DesktopExecutor>,
+        memory: Arc<MemoryStore>,
+        safety: SafetyPolicy,
+        config: EngineConfig,
+    ) -> Self {
+        let state = State {
+            provider,
+            listeners: Vec::new(),
+            assistant: AssistantState::Idle,
+            task: None,
+            turn: None,
+            paused: false,
+            last_user_input_ms: None,
+            confirmation: None,
+            observer: Observer::default(),
+            samples: Samples::default(),
+        };
+        Self(Arc::new(Shared {
+            screen,
+            desktop,
+            memory,
+            safety,
+            config,
+            desktop_in_use: tokio::sync::Mutex::new(()),
+            state: Mutex::new(state),
+        }))
+    }
+
+    /// Everything that happens from now on, in order.
+    pub fn subscribe(&self) -> mpsc::UnboundedReceiver<TurnEvent> {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        self.0.state().listeners.push(sender);
+        receiver
+    }
+
+    pub fn state(&self) -> AssistantState {
+        self.0.state().assistant.clone()
+    }
+
+    pub fn provider_capabilities(&self) -> ProviderCapabilities {
+        self.0.state().provider.capabilities()
+    }
+
+    /// Uses another model from the next decision on. Background looks stop.
+    pub fn set_provider(&self, provider: Arc<dyn ModelProvider>) {
+        let mut state = self.0.state();
+        state.provider = provider;
+        state.observer.stop();
+    }
+
+    // Tasks
+
+    pub fn current_task(&self) -> Option<TaskRecord> {
+        self.0.state().task.clone()
+    }
+
+    /// Goes back to the last unfinished task, unless there is a current one.
+    pub fn resume_last_task(&self) -> Option<TaskRecord> {
+        let mut state = self.0.state();
+        if state.task.is_none() {
+            state.task = self.0.remember(self.0.memory.latest_resumable_task()).flatten();
+        }
+        state.task.clone()
+    }
+
+    pub fn start_new_task(&self, title: &str) -> Result<TaskRecord, MemoryError> {
+        let mut state = self.0.state();
+        if let Some(previous) = &state.task {
+            self.0.update_task(previous.id, TaskState::Paused, None);
+        }
+        let task = self.0.memory.create_task(title, TaskState::Active, "")?;
+        state.task = Some(task.clone());
+        Ok(task)
+    }
+
+    // Turns
+
+    /// Carries out an instruction and returns when it is done, has failed or was interrupted.
+    /// A running turn is cancelled first.
+    pub async fn submit(&self, instruction: &str, voice_to_intent_ms: Option<f64>) -> TurnResult {
+        let shared = &self.0;
+        let cancel = CancellationToken::new();
+        loop {
+            {
+                let mut state = shared.state();
+                if state.turn.is_none() {
+                    state.turn = Some(cancel.clone());
+                    state.paused = false;
+                    state.observer.cancel_request();
+                    state.samples.turns += 1;
+                    if let Some(ms) = voice_to_intent_ms {
+                        state.samples.voice_to_intent.push(ms);
+                        state.emit(TurnEvent::FinalTranscript { text: instruction.to_owned(), voice_to_intent_ms: ms });
+                    }
+                    break;
+                }
+            }
+            self.interrupt("Preempted by new user instruction").await;
+        }
+        // On its own task, so a caller that stops waiting does not cut an action in half.
+        let turn = tokio::spawn(turn::Turn::new(shared.clone(), cancel, instruction).run());
+        turn.await.unwrap_or_else(|failure| match failure.try_into_panic() {
+            Ok(panic) => std::panic::resume_unwind(panic),
+            // The runtime is shutting down.
+            Err(_) => TurnResult {
+                turn_id: new_id(),
+                task_id: 0,
+                end: TurnEnd::Cancelled,
+                reply: "Cancelled".into(),
+                outcomes: Vec::new(),
+                steps: 0,
+            },
+        })
+    }
+
+    /// Cancels the running turn, releases every held key and button, and returns how long that took
+    /// in milliseconds. The task stays resumable.
+    pub async fn interrupt(&self, reason: &str) -> f64 {
+        let shared = &self.0;
+        let started = monotonic_ms();
+        let turn = {
+            let mut state = shared.state();
+            state.observer.cancel_request();
+            state.confirmation = None;
+            let turn = state.turn.take();
+            if let Some(turn) = &turn {
+                turn.cancel();
+            }
+            turn
+        };
+        shared.desktop.release_all_held_inputs().await;
+
+        let mut state = shared.state();
+        if let (Some(_), Some(task)) = (&turn, &state.task) {
+            shared.update_task(task.id, TaskState::Interrupted, Some(&format!("Interrupted: {reason}")));
+            let note = format!("Interrupted ({reason})");
+            shared.remember(shared.memory.upsert_note(MemoryScope::Task(task.id), "last_interruption", &note));
+        }
+        let cancel_latency_ms = monotonic_ms() - started;
+        state.samples.cancellation.push(cancel_latency_ms);
+        state.emit(TurnEvent::Interrupted { reason: reason.to_owned(), cancel_latency_ms });
+        // Another turn may have started while the inputs were released.
+        if state.turn.is_none() {
+            let next = if state.paused { AssistantState::Paused } else { AssistantState::Idle };
+            state.set_assistant(next);
+        }
+        cancel_latency_ms
+    }
+
+    /// Tells the engine that the user touched the mouse or keyboard. A running turn gives way.
+    pub async fn notify_user_input(&self, is_escape: bool) {
+        let running = {
+            let mut state = self.0.state();
+            state.last_user_input_ms = Some(monotonic_ms());
+            state.turn.is_some()
+        };
+        if running {
+            self.interrupt(if is_escape { "Escape" } else { "Manual control" }).await;
+        }
+    }
+
+    pub async fn pause(&self) {
+        self.0.state().paused = true;
+        self.interrupt("Paused by user").await;
+    }
+
+    pub fn resume(&self) {
+        let mut state = self.0.state();
+        state.paused = false;
+        if state.turn.is_none() {
+            state.set_assistant(AssistantState::Idle);
+        }
+    }
+
+    /// Answers the confirmation with this id. An answer to one that is gone is ignored.
+    pub fn respond_to_confirmation(&self, id: &str, approved: bool) {
+        let answered = self.0.state().confirmation.take_if(|(pending, _)| pending.id == id);
+        if let Some((_, answer)) = answered {
+            // The turn may have been cancelled in the meantime and no longer listen.
+            let _ = answer.send(approved);
+        }
+    }
+
+    pub fn metrics(&self) -> SessionMetrics {
+        let state = self.0.state();
+        let samples = &state.samples;
+        SessionMetrics {
+            voice_to_intent: LatencySummary::compute(&samples.voice_to_intent),
+            intent_to_first_action: LatencySummary::compute(&samples.intent_to_first_action),
+            action_to_verification: LatencySummary::compute(&samples.action_to_verification),
+            cancellation: LatencySummary::compute(&samples.cancellation),
+            total_turns: samples.turns,
+            succeeded_turns: samples.succeeded,
+            cancelled_turns: samples.cancelled,
+            stale_frame_rejections: samples.stale_frames,
+            total_input_tokens: samples.input_tokens,
+            total_output_tokens: samples.output_tokens,
+        }
+    }
+}
+
+impl Drop for TurnEngine {
+    fn drop(&mut self) {
+        let mut state = self.0.state();
+        state.observer.stop();
+        if let Some(turn) = state.turn.take() {
+            turn.cancel();
+        }
+    }
+}

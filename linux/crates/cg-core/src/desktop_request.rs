@@ -1,0 +1,387 @@
+//! Recognises instructions that are one keyboard shortcut or a search on the page, in English and
+//! Spanish, so they run at once and without a model. Anything compound, negated or unclear gives
+//! `None` and goes to the model.
+
+use crate::text::{collapse_spaces, fold_words, pattern, patterns};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shortcut {
+    Copy,
+    SelectAll,
+    NextTab,
+    PreviousTab,
+    NewTab,
+    CloseTab,
+    Reload,
+    AddressBar,
+    GoBack,
+    GoForward,
+    Save,
+    ZoomIn,
+    ZoomOut,
+    Tab,
+    ShiftTab,
+    Escape,
+    Undo,
+    Redo,
+    Find,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DesktopRequest {
+    Shortcut(Shortcut),
+    FindInPage { query: String },
+}
+
+const MAX_LENGTH: usize = 260;
+const MAX_QUERY_LENGTH: usize = 120;
+
+pub fn parse(input: &str) -> Option<DesktopRequest> {
+    if input.contains(char::is_control) {
+        return None;
+    }
+    let text = without_politeness(input);
+    if text.is_empty() || text.chars().count() > MAX_LENGTH {
+        return None;
+    }
+    let negated_or_deferred = pattern!(
+        r#"(?i)^(?:no|don'?t|do\s+not|never|nunca|jam[aá]s|if|when|later|after|before|si|cuando|luego|despu[eé]s|m[aá]s\s+tarde|antes)\s+"#
+    );
+    let compound = pattern!(
+        r#"(?i)(?:(?:\s+y\s+|,\s*)(?:luego|despu[eé]s|despues|entonces|ahora)\b|(?:\s+and\s+|,\s*)(?:then|after|afterwards)\b|(?:\s+y\s+|,\s*)(?:haz\s+clic|haz\s+click|hacer\s+clic|clica|clickea|clic|click|pulsa|pulsar|presiona|presionar|toca|escribe|escribir|dicta|teclea|se[ñn]ala|apunta|sube|baja|despl[aá]zate|desplazate|haz\s+scroll|copia|copiar|pega|pegar|corta|selecciona|seleccionar|abre|abrir|cierra|cerrar|env[ií]a|envia|enviar|manda|mandar|borra|borrar|elimina|eliminar|confirma|confirmar|paga|pagar|compra|comprar|busca|buscar|guarda|guardar|dale|cambia|pasa|ve\s+a|deshaz|rehaz)\b|(?:\s+and\s+|,\s*)(?:click|press|tap|hit|type|write|dictate|point|hover|scroll|copy|paste|cut|select|open|close|send|submit|delete|remove|erase|confirm|pay|buy|search|find|save|switch|go\s+to|undo|redo)\b|\b(?:antes\s+de|despu[eé]s\s+de|despues\s+de|para\s+luego)\s+|\b(?:before|after)\s+(?:clicking|pressing|typing|sending|deleting|opening|closing|scrolling|that)\b)"#
+    );
+    if negated_or_deferred.is_match(&text) || compound.is_match(&text) || [";", "&&", "||"].iter().any(|s| text.contains(s)) {
+        return None;
+    }
+    let request = pattern!(
+        r#"(?i)^(?:(?:me\s+)?(?:puedes|podr[ií]as|pod[eé]s)\s+|(?:quiero|quisiera|necesito|me\s+gustar[ií]a)\s+(?:que\s+(?:me\s+)?)?|(?:hazme\s+el\s+favor\s+de|te\s+importa)\s+|(?:can|could|would)\s+you\s+(?:please\s+)?|i\s+(?:want|would\s+like|need)\s+(?:you\s+)?to\s+)"#
+    )
+    .strip(&text);
+    let request = request.trim();
+    find_query(request)
+        .map(|query| DesktopRequest::FindInPage { query })
+        .or_else(|| shortcut(&fold_words(request)).map(DesktopRequest::Shortcut))
+}
+
+fn without_politeness(input: &str) -> String {
+    let text = collapse_spaces(trim_outer(input));
+    let text = pattern!(
+        r#"(?i)^(?:(?:hey|ey|oye|eh|mira|hola|buenas|hi|hello|cloudglide|please|por\s+favor|porfa|disculpa|perdona|excuse\s+me|sorry|a\s+ver|bueno|vale|ok|okay|alright)[,¿¡!?\s]+)+"#
+    )
+    .strip(&text);
+    let text = pattern!(r#"(?i)[,\s]+(?:por\s+favor|porfa|please)$"#).strip(&text);
+    trim_outer(&text).to_owned()
+}
+
+fn trim_outer(text: &str) -> &str {
+    text.trim_matches(|c: char| c.is_whitespace() || ".!?¿¡,".contains(c))
+}
+
+/// The text to look for, exactly as the user wrote it.
+fn find_query(text: &str) -> Option<String> {
+    let forms = patterns![
+        r#"(?i)^(?:busca|buscar|encuentra|encontrar|localiza|localizar)\s+(?:(?:la\s+palabra|el\s+texto|la\s+frase|el\s+t[eé]rmino)\s+)?(.+?)\s+(?:en\s+(?:esta\s+p[aá]gina|la\s+p[aá]gina|este\s+documento|el\s+documento|este\s+archivo|el\s+archivo|esta\s+pantalla|la\s+pantalla)|aqu[ií])$"#,
+        r#"(?i)^(?:busca|buscar|encuentra|encontrar)\s+en\s+(?:esta\s+p[aá]gina|la\s+p[aá]gina|este\s+documento|el\s+documento)\s+(?:(?:la\s+palabra|el\s+texto|la\s+frase|el\s+t[eé]rmino)\s+)?(.+)$"#,
+        r#"(?i)^(?:find|search(?:\s+for)?|look\s+for)\s+(?:(?:the\s+word|the\s+text|the\s+phrase|the\s+term)\s+)?(.+?)\s+(?:on|in)\s+(?:this\s+page|the\s+page|this\s+document|the\s+document|this\s+file|the\s+file|page)$"#,
+        r#"(?i)^(?:find|search)\s+(?:(?:on|in)\s+)?(?:this\s+page|the\s+page)\s+(?:for\s+)?(?:(?:the\s+word|the\s+text|the\s+phrase)\s+)?(.+)$"#
+    ];
+    let query = forms
+        .iter()
+        .filter_map(|form| form.capture(text))
+        .map(|query| without_quotes(trim_outer(query)).trim())
+        .find(|query| !query.is_empty() && query.chars().count() <= MAX_QUERY_LENGTH)?;
+    const PRONOUNS: &[&str] = &["eso", "esto", "algo", "that", "this", "it", "something"];
+    (!PRONOUNS.contains(&fold_words(query).as_str())).then(|| query.to_owned())
+}
+
+fn without_quotes(text: &str) -> &str {
+    [('"', '"'), ('\'', '\''), ('«', '»'), ('“', '”')]
+        .iter()
+        .find_map(|(open, close)| text.strip_prefix(*open)?.strip_suffix(*close))
+        .unwrap_or(text)
+}
+
+fn shortcut(folded: &str) -> Option<Shortcut> {
+    PHRASES.iter().find(|(_, phrases)| phrases.contains(&folded)).map(|(shortcut, _)| *shortcut)
+}
+
+const PHRASES: &[(Shortcut, &[&str])] = &[
+    (
+        Shortcut::Copy,
+        &[
+            "copia",
+            "copiar",
+            "copialo",
+            "copiala",
+            "copia eso",
+            "copia esto",
+            "copia la seleccion",
+            "copia el texto",
+            "copiar seleccion",
+            "copiar texto",
+            "copy",
+            "copy it",
+            "copy that",
+            "copy this",
+            "copy selection",
+            "copy the selection",
+            "copy text",
+            "copy the text",
+        ],
+    ),
+    (
+        Shortcut::SelectAll,
+        &["selecciona todo", "seleccionar todo", "marca todo", "marcar todo", "elige todo", "select all", "select everything"],
+    ),
+    (
+        Shortcut::NextTab,
+        &[
+            "pestana siguiente",
+            "siguiente pestana",
+            "pasa a la siguiente pestana",
+            "pasa a la pestana siguiente",
+            "ve a la siguiente pestana",
+            "ve a la pestana siguiente",
+            "cambia a la siguiente pestana",
+            "cambia a la pestana siguiente",
+            "ir a la siguiente pestana",
+            "next tab",
+            "switch to next tab",
+            "switch to the next tab",
+            "go to next tab",
+            "go to the next tab",
+        ],
+    ),
+    (
+        Shortcut::PreviousTab,
+        &[
+            "pestana anterior",
+            "anterior pestana",
+            "pasa a la pestana anterior",
+            "ve a la pestana anterior",
+            "vuelve a la pestana anterior",
+            "cambia a la pestana anterior",
+            "ir a la pestana anterior",
+            "previous tab",
+            "prev tab",
+            "switch to previous tab",
+            "switch to the previous tab",
+            "go to previous tab",
+            "go to the previous tab",
+            "back to previous tab",
+        ],
+    ),
+    (
+        Shortcut::Tab,
+        &[
+            "pulsa tabulador",
+            "pulsa el tabulador",
+            "presiona tabulador",
+            "presiona el tabulador",
+            "pulsa tab",
+            "presiona tab",
+            "tabulador",
+            "siguiente campo",
+            "press tab",
+            "hit tab",
+            "tab",
+            "tab key",
+            "next field",
+        ],
+    ),
+    (
+        Shortcut::ShiftTab,
+        &[
+            "pulsa shift tab",
+            "presiona shift tab",
+            "pulsa mayusculas tabulador",
+            "tabulador atras",
+            "campo anterior",
+            "press shift tab",
+            "hit shift tab",
+            "shift tab",
+            "previous field",
+        ],
+    ),
+    (
+        Shortcut::Escape,
+        &[
+            "pulsa escape",
+            "presiona escape",
+            "pulsa esc",
+            "presiona esc",
+            "tecla escape",
+            "press escape",
+            "hit escape",
+            "press esc",
+            "hit esc",
+            "escape",
+            "escape key",
+        ],
+    ),
+    (
+        Shortcut::Undo,
+        &[
+            "deshaz",
+            "deshacer",
+            "deshaz eso",
+            "deshaz el ultimo cambio",
+            "deshacer el ultimo cambio",
+            "undo",
+            "undo that",
+            "undo last change",
+            "undo the last change",
+        ],
+    ),
+    (Shortcut::Redo, &["rehaz", "rehacer", "rehaz eso", "redo", "redo that", "redo last change"]),
+    (
+        Shortcut::Find,
+        &[
+            "abre buscar",
+            "buscar en la pagina",
+            "busca en la pagina",
+            "buscar en esta pagina",
+            "busca en esta pagina",
+            "abre el buscador",
+            "open find",
+            "find in page",
+            "find on page",
+            "find on this page",
+            "search in page",
+            "search on page",
+            "search this page",
+        ],
+    ),
+    (
+        Shortcut::NewTab,
+        &[
+            "nueva pestana",
+            "abre una nueva pestana",
+            "abre nueva pestana",
+            "abrir nueva pestana",
+            "abrir una nueva pestana",
+            "crea una nueva pestana",
+            "new tab",
+            "open a new tab",
+            "open new tab",
+        ],
+    ),
+    (
+        Shortcut::CloseTab,
+        &[
+            "cierra esta pestana",
+            "cierra la pestana",
+            "cerrar esta pestana",
+            "cerrar la pestana",
+            "cierra pestana",
+            "cerrar pestana",
+            "close tab",
+            "close this tab",
+            "close the tab",
+        ],
+    ),
+    (
+        Shortcut::Reload,
+        &[
+            "recarga",
+            "recargar",
+            "recarga la pagina",
+            "recargar la pagina",
+            "recarga esta pagina",
+            "actualiza la pagina",
+            "actualizar la pagina",
+            "refresca la pagina",
+            "refrescar la pagina",
+            "reload",
+            "reload page",
+            "reload this page",
+            "reload the page",
+            "refresh",
+            "refresh page",
+            "refresh this page",
+            "refresh the page",
+        ],
+    ),
+    (
+        Shortcut::AddressBar,
+        &[
+            "barra de direcciones",
+            "enfoca la barra de direcciones",
+            "ve a la barra de direcciones",
+            "selecciona la url",
+            "selecciona la direccion",
+            "address bar",
+            "focus address bar",
+            "focus the address bar",
+            "select address bar",
+            "select url",
+        ],
+    ),
+    (
+        Shortcut::GoBack,
+        &[
+            "pagina anterior",
+            "ve atras",
+            "ir atras",
+            "vuelve atras",
+            "volver atras",
+            "retrocede",
+            "go back",
+            "previous page",
+            "navigate back",
+        ],
+    ),
+    (
+        Shortcut::GoForward,
+        &["pagina siguiente", "ve adelante", "ir adelante", "avanza", "go forward", "next page", "navigate forward"],
+    ),
+    (
+        Shortcut::Save,
+        &[
+            "guarda",
+            "guardar",
+            "guarda esto",
+            "guarda el archivo",
+            "guardar archivo",
+            "guarda los cambios",
+            "save",
+            "save file",
+            "save this",
+            "save changes",
+            "save document",
+        ],
+    ),
+    (
+        Shortcut::ZoomIn,
+        &[
+            "acerca",
+            "acerca un poco",
+            "acercar",
+            "haz zoom",
+            "hacer zoom",
+            "aumenta el zoom",
+            "sube el zoom",
+            "zoom in",
+            "zoom in a bit",
+            "zoom in a little",
+            "zoom in more",
+            "increase zoom",
+        ],
+    ),
+    (
+        Shortcut::ZoomOut,
+        &[
+            "aleja",
+            "aleja un poco",
+            "alejar",
+            "quita zoom",
+            "baja el zoom",
+            "reduce el zoom",
+            "zoom out",
+            "zoom out a bit",
+            "zoom out a little",
+            "zoom out more",
+            "decrease zoom",
+        ],
+    ),
+];

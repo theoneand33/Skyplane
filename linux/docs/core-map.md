@@ -1,0 +1,37 @@
+# Where each Swift Core file went
+
+The Swift files in `Sources/CloudglideCore` are the spec. Modules below are in `linux/crates/cg-core/src`.
+
+| Swift file | Rust | Notes |
+|---|---|---|
+| `Capabilities` | `capabilities` | |
+| `CoordinateMapper` | `coordinates`, `held_input` | Also holds the frame hash. Latency summary: `models` |
+| `DesktopRequest` | `desktop_request` | Only single shortcuts and find-in-page. The click and type commands are part of the unused local path below |
+| `DragGesture` | `drag_gesture` | |
+| `FileDrop` | `file_drop` | Sensitive paths are the Linux ones |
+| `LiveObservation` | `live_observation` | |
+| `MemoryStore` | `memory` | SQLite with FTS5 is compiled in. File mode 0600 in a 0700 folder |
+| `Models` | `models` | |
+| `OnboardingState` | `onboarding` | |
+| `PointerGlide` | `pointer_glide` | |
+| `PointerTrajectory` | `pointer_trajectory`, `pointer_trajectory/geometry`, `pointer_trajectory/route` | |
+| `SafetyPolicy` | `safety`, `safety/apps`, `safety/fields`, `confirmation`, `voice_sleep` | App lists are the Linux ones: KWallet, polkit, Konsole, System Settings, password managers |
+| `SpeechVAD` | `vad` | |
+| `StrokeTrajectory` | `stroke`, `key_chord` | |
+| `TurnEngine` | `engine` and `engine/{turn,perform,fence,repeats,observer}`, `ports`, `clock` | |
+
+## Dropped
+
+| Swift file | Why |
+|---|---|
+| `DirectedDesktopRequest`, `LocalIntent`, `MusicRequest`, `WindowRequest` | The older local-command path. The shipped Mac app sends these requests to the model instead |
+| `SpeculativeIntent` | Prepares likely apps while the user still speaks. A speed-up for Mac app launches, skipped by the port plan |
+| `ReleaseUpdate`, `SemanticVersion` | The self-updater. On Linux the package manager updates the app |
+
+## Differences from Swift
+
+- Each turn has a cancellation token instead of an epoch number. Nothing from a cancelled turn reaches the UI.
+- `cmd` in a model's key chord means Ctrl.
+- There is no speech output interface. Replies are events, as the Mac app also only shows them as text.
+- An expired frame ends the turn for a streamed action too.
+- Interrupting while nothing runs leaves the task as it is.

@@ -122,6 +122,10 @@ CLI commands that send screen context (`run`, `demo`, `benchmark`) require `--sh
 - [Changelog](CHANGELOG.md) lists published changes and work queued for the next release.
 - [Release policy](docs/RELEASING.md) explains when to ship and how to [check a candidate](.github/ISSUE_TEMPLATE/release.md).
 
+## Linux port
+
+This fork is building a Linux version for KDE Plasma 6 on Wayland in Rust, in [`linux/`](linux/). Cloudglide itself is by [zqkra](https://github.com/zqkra/cloudglide), and the port follows the behaviour of the original Swift app.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

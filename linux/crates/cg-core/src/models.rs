@@ -1,0 +1,518 @@
+//! Data shared by the engine, the model providers and the desktop layer.
+//!
+//! Global screen points have their origin at the top left of the desktop and Y grows downward, in
+//! logical (scaled) units. Image pixels have their origin at the top left of the captured frame.
+
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Point2D {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Point2D {
+    pub const fn new(x: f64, y: f64) -> Self {
+        Self { x, y }
+    }
+
+    pub fn distance(self, other: Self) -> f64 {
+        (other.x - self.x).hypot(other.y - self.y)
+    }
+
+    pub fn is_finite(self) -> bool {
+        self.x.is_finite() && self.y.is_finite()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Rect2D {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Rect2D {
+    pub const fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
+        Self { x, y, width, height }
+    }
+    pub fn min_x(&self) -> f64 {
+        self.x
+    }
+    pub fn min_y(&self) -> f64 {
+        self.y
+    }
+    pub fn max_x(&self) -> f64 {
+        self.x + self.width
+    }
+    pub fn max_y(&self) -> f64 {
+        self.y + self.height
+    }
+    pub fn contains(&self, p: Point2D) -> bool {
+        p.x >= self.min_x() && p.x <= self.max_x() && p.y >= self.min_y() && p.y <= self.max_y()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DisplayDescriptor {
+    pub id: u32,
+    /// Position and size on the desktop, in global screen points.
+    pub bounds: Rect2D,
+    /// Pixels per point; fractional values are normal on Wayland.
+    pub scale_factor: f64,
+    pub is_primary: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScreenFrame {
+    pub sequence: u64,
+    /// Capture time on [`crate::clock::monotonic_ms`].
+    pub monotonic_ms: f64,
+    pub display: DisplayDescriptor,
+    pub image_width: u32,
+    pub image_height: u32,
+    pub jpeg: Arc<[u8]>,
+    pub perceptual_hash: u64,
+    pub frontmost_app: String,
+    /// Desktop file id of the front window's application, for example `org.kde.dolphin`.
+    pub frontmost_app_id: String,
+    pub window_title: String,
+    pub ax_summary: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AnnotationKind {
+    HighlightBox,
+    TargetRing,
+    Arrow,
+    Callout,
+    Underline,
+    Freehand,
+}
+
+impl AnnotationKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::HighlightBox => "highlightBox",
+            Self::TargetRing => "targetRing",
+            Self::Arrow => "arrow",
+            Self::Callout => "callout",
+            Self::Underline => "underline",
+            Self::Freehand => "freehand",
+        }
+    }
+}
+
+pub fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// A drawing over the screen. All coordinates are image pixels of the captured frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScreenAnnotation {
+    pub id: String,
+    pub kind: AnnotationKind,
+    pub rect: Option<Rect2D>,
+    pub point: Option<Point2D>,
+    pub to_point: Option<Point2D>,
+    /// One freehand stroke.
+    pub points: Option<Vec<Point2D>>,
+    /// Several freehand strokes in one annotation.
+    pub strokes: Option<Vec<Vec<Point2D>>>,
+    pub label: Option<String>,
+    pub color_hex: String,
+    pub ttl_seconds: f64,
+}
+
+impl ScreenAnnotation {
+    pub fn new(kind: AnnotationKind) -> Self {
+        Self {
+            id: new_id(),
+            kind,
+            rect: None,
+            point: None,
+            to_point: None,
+            points: None,
+            strokes: None,
+            label: None,
+            color_hex: "#F7D96E".into(),
+            ttl_seconds: 6.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DesktopActionKind {
+    Click,
+    DoubleClick,
+    RightClick,
+    Move,
+    Drag,
+    DrawPath,
+    Scroll,
+    TypeText,
+    PressKey,
+    OpenApp,
+    FocusApp,
+    Wait,
+    Annotate,
+    ClearAnnotations,
+    SystemNotify,
+    Finish,
+}
+
+impl DesktopActionKind {
+    pub const ALL: [Self; 16] = [
+        Self::Click,
+        Self::DoubleClick,
+        Self::RightClick,
+        Self::Move,
+        Self::Drag,
+        Self::DrawPath,
+        Self::Scroll,
+        Self::TypeText,
+        Self::PressKey,
+        Self::OpenApp,
+        Self::FocusApp,
+        Self::Wait,
+        Self::Annotate,
+        Self::ClearAnnotations,
+        Self::SystemNotify,
+        Self::Finish,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Click => "click",
+            Self::DoubleClick => "doubleClick",
+            Self::RightClick => "rightClick",
+            Self::Move => "move",
+            Self::Drag => "drag",
+            Self::DrawPath => "drawPath",
+            Self::Scroll => "scroll",
+            Self::TypeText => "typeText",
+            Self::PressKey => "pressKey",
+            Self::OpenApp => "openApp",
+            Self::FocusApp => "focusApp",
+            Self::Wait => "wait",
+            Self::Annotate => "annotate",
+            Self::ClearAnnotations => "clearAnnotations",
+            Self::SystemNotify => "systemNotify",
+            Self::Finish => "finish",
+        }
+    }
+
+    /// Actions aimed at a point on the captured frame.
+    pub fn uses_coordinates(self) -> bool {
+        matches!(
+            self,
+            Self::Click | Self::DoubleClick | Self::RightClick | Self::Drag | Self::DrawPath | Self::Move | Self::Scroll
+        )
+    }
+}
+
+/// One desktop step proposed by the model. Coordinates are image pixels of the captured frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesktopAction {
+    pub id: String,
+    pub kind: DesktopActionKind,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub to_x: Option<f64>,
+    pub to_y: Option<f64>,
+    /// Waypoints of one freehand stroke or curved drag.
+    pub points: Option<Vec<Point2D>>,
+    /// Several strokes drawn one after another by a single `drawPath`.
+    pub strokes: Option<Vec<Vec<Point2D>>>,
+    pub delta_x: Option<f64>,
+    pub delta_y: Option<f64>,
+    pub text: Option<String>,
+    pub key: Option<String>,
+    pub modifiers: Vec<String>,
+    pub app_name: Option<String>,
+    pub duration_ms: Option<i64>,
+    pub annotation: Option<ScreenAnnotation>,
+    /// Absolute or `~/` paths to drop on `to_x`/`to_y`. When set, Cloudglide itself is the drag
+    /// source instead of pressing on an icon on screen.
+    pub file_paths: Vec<String>,
+    pub reason: String,
+}
+
+impl DesktopAction {
+    pub fn new(kind: DesktopActionKind) -> Self {
+        Self {
+            id: new_id(),
+            kind,
+            x: None,
+            y: None,
+            to_x: None,
+            to_y: None,
+            points: None,
+            strokes: None,
+            delta_x: None,
+            delta_y: None,
+            text: None,
+            key: None,
+            modifiers: Vec::new(),
+            app_name: None,
+            duration_ms: None,
+            annotation: None,
+            file_paths: Vec::new(),
+            reason: String::new(),
+        }
+    }
+
+    pub fn is_file_drop(&self) -> bool {
+        self.kind == DesktopActionKind::Drag && !self.file_paths.is_empty()
+    }
+
+    /// Every stroke this action draws, from `strokes`, `points` or the start and end points.
+    pub fn resolved_strokes(&self) -> Vec<Vec<Point2D>> {
+        if let Some(strokes) = &self.strokes {
+            let drawn: Vec<_> = strokes.iter().filter(|s| !s.is_empty()).cloned().collect();
+            if !drawn.is_empty() {
+                return drawn;
+            }
+        }
+        if let Some(points) = self.points.as_ref().filter(|p| !p.is_empty()) {
+            return vec![points.clone()];
+        }
+        match (self.start(), self.end()) {
+            (Some(from), Some(to)) => vec![vec![from, to]],
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn start(&self) -> Option<Point2D> {
+        Some(Point2D::new(self.x?, self.y?))
+    }
+
+    pub fn end(&self) -> Option<Point2D> {
+        Some(Point2D::new(self.to_x?, self.to_y?))
+    }
+
+    /// Where the action begins on the frame: its start, its first stroke vertex or its end.
+    pub fn primary_point(&self) -> Option<Point2D> {
+        self.start().or_else(|| self.resolved_strokes().first().and_then(|s| s.first().copied())).or_else(|| self.end())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryUpdate {
+    /// "preference", "global" or "task".
+    pub scope: String,
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TokenUsage {
+    pub input_tokens: u64,
+    pub cached_input_tokens: u64,
+    pub output_tokens: u64,
+    pub estimated_cost_usd: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelDecision {
+    pub task_title: Option<String>,
+    pub spoken_reply: String,
+    pub status_label: String,
+    pub actions: Vec<DesktopAction>,
+    pub annotations: Vec<ScreenAnnotation>,
+    pub memory_updates: Vec<MemoryUpdate>,
+    pub needs_verification: bool,
+    pub done: bool,
+    pub usage: Option<TokenUsage>,
+}
+
+impl Default for ModelDecision {
+    fn default() -> Self {
+        Self {
+            task_title: None,
+            spoken_reply: String::new(),
+            status_label: "Working".into(),
+            actions: Vec::new(),
+            annotations: Vec::new(),
+            memory_updates: Vec::new(),
+            needs_verification: false,
+            done: false,
+            usage: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActionOutcome {
+    pub action_id: String,
+    pub kind: DesktopActionKind,
+    pub succeeded: bool,
+    pub detail: String,
+    pub duration_ms: f64,
+    pub skipped_due_to_stale_frame: bool,
+    pub cancelled: bool,
+    /// Set on a failure the executor knows left the desktop unchanged, so the model may observe and
+    /// replan instead of the turn stopping.
+    pub safe_to_replan: bool,
+}
+
+impl ActionOutcome {
+    fn new(action: &DesktopAction, succeeded: bool, detail: impl Into<String>) -> Self {
+        Self {
+            action_id: action.id.clone(),
+            kind: action.kind,
+            succeeded,
+            detail: detail.into(),
+            duration_ms: 0.0,
+            skipped_due_to_stale_frame: false,
+            cancelled: false,
+            safe_to_replan: false,
+        }
+    }
+
+    pub fn success(action: &DesktopAction, detail: impl Into<String>) -> Self {
+        Self::new(action, true, detail)
+    }
+
+    pub fn failure(action: &DesktopAction, detail: impl Into<String>) -> Self {
+        Self::new(action, false, detail)
+    }
+
+    pub fn stale(action: &DesktopAction, detail: impl Into<String>) -> Self {
+        Self { skipped_due_to_stale_frame: true, ..Self::failure(action, detail) }
+    }
+
+    pub fn cancelled(action: &DesktopAction) -> Self {
+        Self { cancelled: true, ..Self::failure(action, "Cancelled") }
+    }
+
+    pub fn took(self, duration_ms: f64) -> Self {
+        Self { duration_ms, ..self }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingConfirmation {
+    pub id: String,
+    pub action: DesktopAction,
+    pub risk_reason: String,
+    pub target_app: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AssistantState {
+    Idle,
+    Listening { partial_transcript: String },
+    Thinking { label: String },
+    Acting { label: String },
+    Verifying,
+    AwaitingConfirmation(PendingConfirmation),
+    Paused,
+    Error(String),
+}
+
+impl AssistantState {
+    pub fn label(&self) -> String {
+        let or = |text: &str, fallback: &str| if text.is_empty() { fallback.to_owned() } else { text.to_owned() };
+        match self {
+            Self::Idle => "Cloudglide".into(),
+            Self::Listening { partial_transcript } => or(partial_transcript, "Listening..."),
+            Self::Thinking { label } => or(label, "Thinking..."),
+            Self::Acting { label } => or(label, "Acting..."),
+            Self::Verifying => "Verifying...".into(),
+            Self::AwaitingConfirmation(c) => format!("Confirm: {}", c.action.kind.as_str()),
+            Self::Paused => "Paused".into(),
+            Self::Error(message) => format!("Error: {message}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConversationMessage {
+    /// "user", "assistant" or "system".
+    pub role: String,
+    pub text: String,
+    /// Seconds since the Unix epoch.
+    pub timestamp: f64,
+}
+
+/// Everything a model provider needs to decide the next step.
+#[derive(Debug, Clone)]
+pub struct TurnContext {
+    pub turn_id: String,
+    pub task_id: i64,
+    pub task_title: String,
+    pub user_instruction: String,
+    pub frame: ScreenFrame,
+    pub recent_history: Vec<ConversationMessage>,
+    pub memory_context: String,
+    pub previous_outcomes: Vec<ActionOutcome>,
+    pub step_index: usize,
+    pub max_steps: usize,
+    pub display_changed_since_last_step: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum TurnEvent {
+    StateChanged(AssistantState),
+    FinalTranscript { text: String, voice_to_intent_ms: f64 },
+    ModelDecision { decision: ModelDecision, latency_ms: f64 },
+    ActionStarted { action: DesktopAction, screen_point: Option<Point2D> },
+    ActionCompleted(ActionOutcome),
+    AnnotationsUpdated { annotations: Vec<ScreenAnnotation>, display: DisplayDescriptor, image_size: (u32, u32) },
+    StaleFrameDetected { expected_seq: u64, actual_seq: u64, reason: String },
+    SpokenOutput(String),
+    Interrupted { reason: String, cancel_latency_ms: f64 },
+    ConfirmationRequired(PendingConfirmation),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct LatencySummary {
+    pub count: usize,
+    pub min_ms: f64,
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+    pub max_ms: f64,
+    pub mean_ms: f64,
+}
+
+impl LatencySummary {
+    pub fn compute(samples: &[f64]) -> Self {
+        if samples.is_empty() {
+            return Self::default();
+        }
+        let mut sorted = samples.to_vec();
+        sorted.sort_by(f64::total_cmp);
+        let count = sorted.len();
+        let percentile = |p: f64| {
+            let rank = (p * count as f64).ceil() as usize;
+            sorted[rank.saturating_sub(1).min(count - 1)]
+        };
+        Self {
+            count,
+            min_ms: sorted[0],
+            p50_ms: percentile(0.50),
+            p95_ms: percentile(0.95),
+            max_ms: sorted[count - 1],
+            mean_ms: sorted.iter().sum::<f64>() / count as f64,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SessionMetrics {
+    pub voice_to_intent: LatencySummary,
+    pub intent_to_first_action: LatencySummary,
+    pub action_to_verification: LatencySummary,
+    pub cancellation: LatencySummary,
+    pub total_turns: usize,
+    pub succeeded_turns: usize,
+    pub cancelled_turns: usize,
+    pub stale_frame_rejections: usize,
+    pub total_input_tokens: u64,
+    pub total_output_tokens: u64,
+}

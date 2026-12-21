@@ -1,0 +1,28 @@
+//! Cloudglide's assistant logic, ported from the Swift `CloudglideCore` module.
+//!
+//! Nothing here touches a desktop, a network or a microphone. The turn engine reaches those through
+//! the traits in [`ports`], so this crate builds and tests on a machine without a display.
+//! `linux/docs/core-map.md` lists which module holds each Swift file.
+
+pub mod capabilities;
+pub mod clock;
+pub mod confirmation;
+pub mod coordinates;
+pub mod desktop_request;
+pub mod drag_gesture;
+pub mod engine;
+pub mod file_drop;
+pub mod held_input;
+pub mod key_chord;
+mod live_observation;
+pub mod memory;
+pub mod models;
+pub mod onboarding;
+pub mod pointer_glide;
+pub mod pointer_trajectory;
+pub mod ports;
+pub mod safety;
+pub mod stroke;
+pub mod text;
+pub mod vad;
+pub mod voice_sleep;
