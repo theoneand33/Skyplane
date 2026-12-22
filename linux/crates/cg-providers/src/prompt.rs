@@ -21,6 +21,8 @@ pub static INSTRUCTIONS: LazyLock<String> = LazyLock::new(|| {
 
 const MAX_HISTORY: usize = 4;
 const MAX_OUTCOMES: usize = 8;
+/// Until then an application may not have shown what an action did.
+const EFFECT_MS: f64 = 2_000.0;
 const MAX_SUMMARY_CHARS: usize = 1600;
 
 /// The message for one step of a turn.
@@ -43,6 +45,10 @@ pub fn for_step(context: &TurnContext) -> String {
             frame.frontmost_app, frame.frontmost_app_id, frame.window_title
         ));
     }
+    if let Some(ms) = context.ms_since_last_action.filter(|_| !frame.jpeg.is_empty()) {
+        let early = if ms < EFFECT_MS { ". If its effect does not show yet, wait 1000 ms and do not repeat it" } else { "" };
+        line(format_args!("Taken {:.1} s after your last action{early}.", ms / 1_000.0));
+    }
     line(format_args!("Step {} of {}. Active task: {}", context.step_index + 1, context.max_steps, context.task_title));
     if context.display_changed_since_last_step {
         line(format_args!(
@@ -63,7 +69,8 @@ pub fn for_step(context: &TurnContext) -> String {
             "\nPrevious action outcomes in this turn (do not repeat actions marked ok, except wait while an operation is still in progress; replan any deferred action from the current screen):"
         ));
         for outcome in last(&context.previous_outcomes, MAX_OUTCOMES) {
-            line(format_args!("- {}: {} ({})", outcome.kind.as_str(), status(outcome), outcome.detail));
+            let reason = if outcome.reason.is_empty() { String::new() } else { format!("{}: ", outcome.reason) };
+            line(format_args!("- {}: {} ({reason}{})", outcome.kind.as_str(), status(outcome), outcome.detail));
         }
     }
     if !frame.ax_summary.is_empty() {

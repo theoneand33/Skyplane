@@ -2,6 +2,7 @@
 
 use crate::scene::{Scene, Want};
 use serde_json::{Value, json};
+use std::time::Duration;
 
 /// Answered at once, to use up a conversation.
 pub const WARM: &str = "warm";
@@ -12,6 +13,7 @@ pub const SEARCH: &str = "search for quarterly report, then switch on Bold";
 pub const FORM: &str = "enter the author Ada Lovelace and the city London";
 pub const LONG_TEXT: &str = "write the paragraph about the garden";
 pub const SLOW: &str = "import a file, browse for it";
+pub const VERY_SLOW: &str = "import a file, browse for it, slowly";
 
 /// 120 words.
 pub const PARAGRAPH: &str = "The garden behind the old house had not been touched for years, and it was full of life. \
@@ -62,7 +64,7 @@ fn plan(instruction: &str) -> Vec<Step> {
             joined(Text("City", "London")),
         ],
         LONG_TEXT => vec![step(Text("Document", PARAGRAPH))],
-        SLOW => vec![step(Click("Import")), Step { needs: Some("Browse files"), ..step(Click("Browse files")) }],
+        SLOW | VERY_SLOW => vec![step(Click("Import")), Step { needs: Some("Browse files"), ..step(Click("Browse files")) }],
         _ => Vec::new(),
     }
 }
@@ -77,6 +79,7 @@ pub fn scene(instruction: &str) -> Scene {
     match instruction {
         SEARCH | FORM | LONG_TEXT => Scene::fields(),
         SLOW => Scene::slow(),
+        VERY_SLOW => Scene { reaction: Duration::from_secs(4), ..Scene::slow() },
         _ => Scene::editor(),
     }
 }

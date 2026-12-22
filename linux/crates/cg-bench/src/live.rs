@@ -116,5 +116,6 @@ fn context(picture: &Picture, jpeg: Vec<u8>) -> TurnContext {
         step_index: 0,
         max_steps: 14,
         display_changed_since_last_step: false,
+        ms_since_last_action: None,
     }
 }

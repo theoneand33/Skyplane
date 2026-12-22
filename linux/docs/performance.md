@@ -308,6 +308,7 @@ against 28 of 32 before.
 | | one-screen, until the last input | 7632 | 4687 | | |
 | | form, whole request | 9394 | 5239 | | |
 | | form, until the last input | 7474 | 3451 | | |
+| The model hears how old the picture is, and what its earlier clicks were for | slow-app, whole request | 7302 | 7428, no change | 6 of 6 with a slow application, before 0 of 6 | **built**, for what it gets right |
 
 **Several actions in one answer.** Allowed are a click on a text field and then text, Ctrl+A (Cmd+A on
 macOS) between the two, text and then Enter or Tab, and text and then a click on another control that the
@@ -317,6 +318,13 @@ click, the same control is still in its place. All of that comes from AT-SPI or 
 macOS. If it is not certain, the rest of the answer waits for a new look, as before. Checked with real
 GTK 3 and GTK 4 windows under Xvfb: the field with the keyboard was named each time, and nothing was named
 for a password field and for a button.
+
+**The age of the picture.** The message says "Taken 0.3 s after your last action", and that a missing effect
+may still come. That alone was right in 2 of 4 live cases. What helped was to name the purpose of the
+earlier actions as well ("Click Export: Clicked (847, 82)"): then the model waited in 6 of 6. It is not
+faster when the window opens after 1 s, because refusing the second click took just as long. It counts
+when the window needs longer than two answers of the model, see very-slow-app below. A wait for an effect
+starts with the picture, not with the end of the answer: otherwise slow-app took 8546 ms.
 
 ## To confirm on a Plasma laptop
 

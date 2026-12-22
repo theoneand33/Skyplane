@@ -3,7 +3,7 @@
 use crate::delays::{self, MODEL_START};
 use crate::desk::Desk;
 use crate::scene::progress;
-use crate::script::{self, FORM, LONG_TEXT, ONE_CLICK, SCROLL, SEARCH, SLOW, TWO_CLICKS, WARM};
+use crate::script::{self, FORM, LONG_TEXT, ONE_CLICK, SCROLL, SEARCH, SLOW, TWO_CLICKS, VERY_SLOW, WARM};
 use crate::voice::{Recorded, recognizer};
 use cg_core::assistant::{Assistant, Order, Setup, SharingState};
 use cg_core::engine::{EngineConfig, TurnEngine};
@@ -54,7 +54,7 @@ enum Before {
     LongTalk,
 }
 
-pub const SCENARIOS: [Scenario; 11] = [
+pub const SCENARIOS: [Scenario; 12] = [
     Scenario {
         name: "typed",
         about: "typed, two clicks in two steps",
@@ -122,6 +122,13 @@ pub const SCENARIOS: [Scenario; 11] = [
         name: "slow-app",
         about: "typed: two clicks, and the window answers the first after 1 s",
         instruction: SLOW,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "very-slow-app",
+        about: "typed: two clicks, and the window answers the first after 4 s",
+        instruction: VERY_SLOW,
         input: Input::Typed,
         before: Before::Nothing,
     },
@@ -266,5 +273,6 @@ fn question(text: &str) -> TurnContext {
         step_index: 0,
         max_steps: 1,
         display_changed_since_last_step: false,
+        ms_since_last_action: None,
     }
 }

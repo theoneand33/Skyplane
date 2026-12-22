@@ -386,6 +386,8 @@ impl Default for ModelDecision {
 pub struct ActionOutcome {
     pub action_id: String,
     pub kind: DesktopActionKind,
+    /// What the model wanted with it, in its own words.
+    pub reason: String,
     pub succeeded: bool,
     pub detail: String,
     pub duration_ms: f64,
@@ -401,6 +403,7 @@ impl ActionOutcome {
         Self {
             action_id: action.id.clone(),
             kind: action.kind,
+            reason: action.reason.clone(),
             succeeded,
             detail: detail.into(),
             duration_ms: 0.0,
@@ -490,6 +493,8 @@ pub struct TurnContext {
     pub step_index: usize,
     pub max_steps: usize,
     pub display_changed_since_last_step: bool,
+    /// How long after the turn's last action the frame was captured. `None` before the first one.
+    pub ms_since_last_action: Option<f64>,
 }
 
 #[derive(Debug, Clone)]

@@ -33,6 +33,8 @@ const HISTORY_IN_CONTEXT: usize = 10;
 const MIN_WAIT_MS: i64 = 10;
 const MAX_WAIT_MS: i64 = 5_000;
 const DEFAULT_WAIT_MS: i64 = 250;
+/// A picture this soon after an action may not show yet what the action did.
+const EFFECT_MS: f64 = 2_000.0;
 
 pub(super) struct Turn {
     shared: Arc<Shared>,
@@ -50,6 +52,8 @@ pub(super) struct Turn {
     decisions: usize,
     first_action_seen: bool,
     display_bounds: Option<Rect2D>,
+    /// When the last action ended. Waiting is none.
+    last_action_ms: Option<f64>,
     /// The screen after the last action, which the next round starts from.
     result: Option<ScreenFrame>,
     /// The control this round's click was matched to by its label, without the model.
@@ -116,6 +120,7 @@ impl Turn {
             decisions: 0,
             first_action_seen: false,
             display_bounds: None,
+            last_action_ms: None,
             result: None,
             target: None,
             repeats: Repeats::default(),
@@ -279,6 +284,7 @@ impl Turn {
             previous_outcomes: self.outcomes.clone(),
             step_index: self.rounds,
             max_steps: shared.config.max_steps + (self.rounds - self.steps),
+            ms_since_last_action: self.last_action_ms.map(|last| (frame.monotonic_ms - last).max(0.0)),
             display_changed_since_last_step: previous_bounds.is_some_and(|bounds| bounds != frame.display.bounds),
         }
     }
@@ -424,6 +430,17 @@ impl Turn {
             }
             let mut action = action.clone();
             if let (Kind::Wait, Some(since)) = (action.kind, waiting_since) {
+                if self.awaits_effect(seen) {
+                    // The application went on while the model was thinking about the picture.
+                    let passed_ms = (monotonic_ms() - seen.monotonic_ms) as i64;
+                    let left_ms = action.duration_ms.unwrap_or(DEFAULT_WAIT_MS).clamp(MIN_WAIT_MS, MAX_WAIT_MS) - passed_ms;
+                    if left_ms <= 0 {
+                        self.outcomes.push(ActionOutcome::success(&action, "Waited while you were thinking"));
+                        acted.did_something = true;
+                        continue;
+                    }
+                    action.duration_ms = Some(left_ms);
+                }
                 let left_ms = self.wait_left_ms(since);
                 if self.wait_spent || left_ms < MIN_WAIT_MS as f64 {
                     self.wait_spent = true;
@@ -465,6 +482,9 @@ impl Turn {
             self.shared.state().observer.screen_changed();
             acted.did_something = true;
             acted.used_desktop = true;
+            if action.kind != Kind::Wait {
+                self.last_action_ms = Some(monotonic_ms());
+            }
             last_kind = Some(action.kind);
             let rest = &decision.actions[index + 1..];
             if rest.first().is_some_and(|next| join::can_follow(&action, next)) {
@@ -706,6 +726,11 @@ impl Turn {
     fn user_quiet_left(&self) -> Duration {
         let Some(last) = self.shared.state().last_user_input_ms else { return Duration::ZERO };
         from_millis(millis(self.shared.config.user_quiet) - (monotonic_ms() - last))
+    }
+
+    /// Whether this picture was taken so soon after the last action that its effect may be missing.
+    fn awaits_effect(&self, seen: &ScreenFrame) -> bool {
+        self.last_action_ms.is_some_and(|last| seen.monotonic_ms - last < EFFECT_MS)
     }
 
     /// What is left of the time for waiting, in a round that began at `started_ms`.
