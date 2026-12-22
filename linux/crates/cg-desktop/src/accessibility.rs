@@ -81,24 +81,27 @@ impl AtSpi {
         Some(elements)
     }
 
-    /// The accessible object of `window`: the active one of the process that owns it.
+    /// The accessible object of `window`. Nothing connects the two for certain, so it is the one
+    /// with the same process, title and focus, in this order. In a sandbox the process on this bus is
+    /// a proxy, so a window of another process counts too if it is the active one.
     async fn frame(&self, window: &Window) -> Option<ObjectRefOwned> {
         let bus = self.connection.connection();
         let processes = DBusProxy::new(bus).await.ok()?;
         let root = self.connection.root_accessible_on_registry().await.ok()?;
-        let frames = join_all(root.get_children().await.ok()?.into_iter().map(async |app| {
+        let apps = join_all(root.get_children().await.ok()?.into_iter().map(async |app| {
             let name: BusName = app.name()?.clone().into();
             let owns = processes.get_connection_unix_process_id(name).await.is_ok_and(|pid| pid == window.pid);
             let frames = app.as_accessible_proxy(bus).await.ok()?.get_children().await.ok()?;
             let frames = join_all(frames.into_iter().map(async |frame| {
-                let states = frame.as_accessible_proxy(bus).await.ok()?.get_state().await.ok()?;
-                states.contains(State::Active).then_some(frame)
+                let proxy = frame.as_accessible_proxy(bus).await.ok()?;
+                let (title, states) = tokio::try_join!(proxy.name(), proxy.get_state()).ok()?;
+                let is_active = states.contains(State::Active);
+                (owns || is_active).then_some(((owns, title == window.title, is_active), frame))
             }));
-            Some((owns, frames.await.into_iter().flatten().next()?))
+            Some(frames.await.into_iter().flatten().collect::<Vec<_>>())
         }));
-        let frames: Vec<_> = frames.await.into_iter().flatten().collect();
-        // In a sandbox the process on this bus is a proxy, so there the active window has to do.
-        frames.iter().find(|(owns, _)| *owns).or(frames.first()).map(|(_, frame)| frame.clone())
+        let frames = apps.await.into_iter().flatten().flatten();
+        frames.max_by_key(|(likeness, _)| *likeness).map(|(_, frame)| frame)
     }
 
     async fn element(&self, object: &ObjectRefOwned, window: &Window) -> Option<(Element, Vec<ObjectRefOwned>)> {

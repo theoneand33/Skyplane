@@ -97,6 +97,10 @@ impl Shared {
                     if let Some(keymap) = added.device.keymap().and_then(read_keymap) {
                         self.state().keymap = keymap;
                     }
+                    // From version 3 of the protocol a device starts only after this answer.
+                    if added.device.device().version() >= 3 {
+                        added.device.device().ready();
+                    }
                 }
                 EiEvent::DeviceResumed(resumed) => {
                     let mut state = self.state();

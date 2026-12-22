@@ -50,8 +50,8 @@ impl Reports {
 }
 
 impl KWin {
-    pub async fn connect() -> zbus::Result<Self> {
-        let bus = Connection::session().await?;
+    /// `bus` is the session bus.
+    pub async fn connect(bus: Connection) -> zbus::Result<Self> {
         let kwin = zbus::fdo::DBusProxy::new(&bus).await?.get_name_owner(SERVICE.try_into()?).await?;
         let (desktop_sender, desktop) = watch::channel(Desktop::default());
         let (pointer_sender, pointer) = watch::channel(None);
