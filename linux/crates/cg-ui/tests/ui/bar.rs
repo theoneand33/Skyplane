@@ -604,7 +604,7 @@ fn a_long_confirmation_can_be_read_to_its_end() {
             (screen.place()[3], shown.rect[3], whole, shown.focusable)
         };
         let (short, ..) = height(fixtures::long(2));
-        let (long, shown, whole, _) = height(fixtures::long(40));
+        let (long, shown, whole, _) = height(fixtures::long(60));
         assert!(long > short && shown >= whole - 1.0, "{page:?}: {shown} of {whole}");
         let (_, shown, whole, is_reachable) = height(fixtures::long(400));
         assert!(shown < whole && is_reachable, "the keyboard can scroll it");

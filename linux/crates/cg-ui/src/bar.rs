@@ -615,6 +615,8 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     // A text size alone would break lines and rows that are made for each other.
     let zoom = cx.system_text_scale().clamp(1.0, MOST_ZOOM);
     cx.zoom(zoom);
+    // As everywhere on Linux. Otherwise only the space bar presses a button.
+    cx.press_on_return();
     let area = cx.window_size();
     let is_still = cx.is_reduced_motion();
     let place = bar.frame(area);
