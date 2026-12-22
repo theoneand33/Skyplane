@@ -44,7 +44,7 @@ fn single_shortcuts_run_without_a_model() {
 fn a_click_keeps_the_name_as_it_was_said() {
     for (said, label) in [
         ("click Save", "Save"),
-        ("Click on the \"Export as PDF\" button.", "\"Export as PDF\" button"),
+        ("Click on the \"Export as PDF\" button.", "the \"Export as PDF\" button"),
         ("could you please tap Next?", "Next"),
         ("haz clic en Guardar", "Guardar"),
         ("Oye, haz click en el botón Añadir", "el botón Añadir"),
