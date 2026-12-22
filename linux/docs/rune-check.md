@@ -29,7 +29,7 @@ Use Ripple's pin for `cg-ui`, since that revision is the one known to work on Pl
 ## Not proven here
 
 - **Nothing was run on KWin for Cloudglide.** This machine has no `kwin_wayland`. Ripple does not cover a full-screen overlay with an empty input region, dragging a bar with `set_placement`, or `KeyPolicy::Exclusive`; it uses `OnDemand`.
-- **The live probe is pending.** A test program (draggable bar, click-through overlay, tokio updates) type-checks against Rune up to one fixed typo. Its final build is waiting for free memory on this shared machine. Answers that Ripple does not cover come from source and issues.
+- **Tried live in headless `sway` only.** The finished bar and the drawings run there as layer-shell surfaces: the bar can be dragged, clicks outside it reach what is below, updates arrive from tokio, and the program ends cleanly. `sway` has no tray host and no GlobalShortcuts portal, and gives a surface the keys only after a click into it.
 
 ## The six needs
 

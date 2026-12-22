@@ -103,6 +103,7 @@ fn access(bar: &Bar, menus: &mut Vec<El>) -> El {
     let switch = Switch::new(remembers)
         .label("Live screen context")
         .hide_label()
+        .flat()
         .on_toggle(move |bar: &mut Bar| bar.order(Order::RememberSharing(!remembers)))
         .build(&kit());
     let detail = "Keep the screen ready during voice sessions so requests respond immediately.";

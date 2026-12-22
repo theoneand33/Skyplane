@@ -21,7 +21,10 @@ pub fn white(alpha: f32) -> Color {
 }
 
 pub fn kit() -> Kit {
-    Kit::from_palette(PaletteSeed { bg: PANEL, fg: Color::WHITE, accent: Color::WHITE })
+    let mut kit = Kit::from_palette(PaletteSeed { bg: PANEL, fg: Color::WHITE, accent: Color::WHITE });
+    // The kit's own white would not show on the white accent.
+    kit.c.knob_on = PANEL;
+    kit
 }
 
 pub fn style(size: f32, weight: f32) -> TextStyle {
