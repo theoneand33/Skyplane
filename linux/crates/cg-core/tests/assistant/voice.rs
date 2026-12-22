@@ -66,6 +66,18 @@ async fn text_made_early_is_used_when_nothing_more_was_said() {
 }
 
 #[tokio::test]
+async fn a_preview_does_not_hold_up_the_end_of_the_speech() {
+    let user = user(world(Model::script(vec![done(vec![])])));
+    user.starts_listening().await;
+    user.voice.starts_speaking();
+    user.voice.hold();
+    user.voice.send(VoiceEvent::Speech(VadEvent::Preview(user.voice.sound("Open the"))));
+    until(|| user.voice.transcriptions() == 1).await;
+    user.voice.send(VoiceEvent::Speech(VadEvent::EndpointCandidate(user.voice.sound("Open the door"))));
+    until(|| user.voice.cancelled() == 1).await;
+}
+
+#[tokio::test]
 async fn a_cough_is_no_instruction() {
     let user = user(world(Model::script(vec![done(vec![])])));
     user.starts_listening().await;

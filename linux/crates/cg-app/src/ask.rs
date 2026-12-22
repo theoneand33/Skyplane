@@ -67,5 +67,6 @@ fn no_screen() -> ScreenFrame {
         frontmost_app_id: String::new(),
         window_title: String::new(),
         ax_summary: String::new(),
+        controls: None,
     }
 }

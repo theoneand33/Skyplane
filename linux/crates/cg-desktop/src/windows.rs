@@ -43,6 +43,12 @@ impl Desktop {
         self.windows.iter().find(|window| window.id == front)
     }
 
+    /// Whether another window lies over a part of the front one.
+    pub fn front_is_covered(&self) -> bool {
+        let above = self.windows.iter().rev().take_while(|window| Some(&window.id) != self.front.as_ref());
+        self.front().is_some_and(|front| above.into_iter().any(|window| window.content.overlaps(front.content)))
+    }
+
     pub fn displays(&self) -> Vec<DisplayDescriptor> {
         let display = |(id, screen): (u32, &Screen)| DisplayDescriptor {
             id,

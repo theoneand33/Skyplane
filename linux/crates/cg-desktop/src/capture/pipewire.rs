@@ -38,6 +38,9 @@ pub struct PipeWire {
 
 type Sender = watch::Sender<Option<Arc<Picture>>>;
 
+/// The most pictures a second that are asked for. A still screen sends none.
+pub const PICTURES_PER_SECOND: u32 = 30;
+
 impl PipeWire {
     /// `remote` is the connection the ScreenCast portal gives, which reaches only the shared screens.
     pub fn open(remote: OwnedFd, shared: &[SharedScreen]) -> std::io::Result<Self> {
@@ -154,7 +157,7 @@ fn follow<'a>(
     Ok((listener, stream))
 }
 
-/// Four bytes per pixel in shared memory, at most ten pictures a second. Naming no modifier rules out
+/// Four bytes per pixel in shared memory, at most [`PICTURES_PER_SECOND`]. Naming no modifier rules out
 /// GPU buffers, which would need a graphics context to read.
 fn wanted_format() -> Vec<u8> {
     let format = object!(
@@ -189,9 +192,9 @@ fn wanted_format() -> Vec<u8> {
             Choice,
             Range,
             Fraction,
-            Fraction { num: 10, denom: 1 },
+            Fraction { num: PICTURES_PER_SECOND, denom: 1 },
             Fraction { num: 1, denom: 1 },
-            Fraction { num: 10, denom: 1 }
+            Fraction { num: PICTURES_PER_SECOND, denom: 1 }
         ),
     );
     let written = PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &Value::Object(format));

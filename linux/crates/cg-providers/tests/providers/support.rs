@@ -27,6 +27,7 @@ pub fn context() -> TurnContext {
             frontmost_app_id: "org.kde.kate".into(),
             window_title: "notes.txt".into(),
             ax_summary: "[0] Button \"Save\"".into(),
+            controls: None,
         },
         recent_history: Vec::new(),
         memory_context: String::new(),

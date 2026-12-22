@@ -24,7 +24,7 @@
 - The user takes over by moving the mouse. Wayland does not let Cloudglide see the user's keys, so typing is not noticed. The Stop shortcut always works.
 - Dropping files is not possible yet: on Wayland a drag starts only from a press on the application's own window. The model is told to use the file picker.
 - No picture is taken while a password field has the keyboard, or while a password manager or a system prompt is in front. After one closes, Cloudglide waits for a new picture.
-- Pictures use shared memory and come at most ten times a second. A still screen sends none, so then the last one counts as current.
+- Pictures use shared memory and come at most 30 times a second. A still screen sends none, so then the last one counts as current.
 - `WindowControl`, `SpotifyController`, `SpeculativePrewarmer` and the menu help of `AccessibilityService` are not ported.
 
 ## Tested

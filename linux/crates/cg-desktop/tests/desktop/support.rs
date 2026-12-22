@@ -88,6 +88,7 @@ pub fn frame() -> ScreenFrame {
         frontmost_app_id: "org.kde.kate".into(),
         window_title: String::new(),
         ax_summary: String::new(),
+        controls: None,
     }
 }
 

@@ -89,7 +89,7 @@ async fn a_frame_past_the_limit_ends_the_turn() {
 
 #[tokio::test]
 async fn only_the_first_look_may_use_a_streamed_frame_and_only_a_recent_one() {
-    for (age, seen_first, captures) in [(80.0, 5, 3), (300.0, 6, 4)] {
+    for (age, seen_first, captures) in [(80.0, 5, 2), (300.0, 6, 3)] {
         let model = Model::script(vec![check(vec![type_text("hi")]), done(vec![])]);
         let world = world(model).start();
         world.screen.latest.lock().unwrap().push_back(Ok(aged(age, frame(5))));
@@ -99,7 +99,7 @@ async fn only_the_first_look_may_use_a_streamed_frame_and_only_a_recent_one() {
         let result = world.engine.submit("Type hi", None).await;
         assert_eq!(result.end, TurnEnd::Succeeded);
         assert_eq!(world.model.contexts.lock().unwrap()[0].frame.sequence, seen_first);
-        assert_eq!(*world.screen.fresh_calls.lock().unwrap(), captures, "before input, after input and for the next look");
+        assert_eq!(*world.screen.fresh_calls.lock().unwrap(), captures, "before input, and after it for the next look");
     }
 }
 

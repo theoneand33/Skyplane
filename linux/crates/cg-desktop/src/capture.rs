@@ -4,15 +4,18 @@ mod picture;
 mod pipewire;
 
 pub use picture::{Picture, PixelOrder, RawPicture};
-pub use pipewire::{PipeWire, SharedScreen};
+pub use pipewire::{PICTURES_PER_SECOND, PipeWire, SharedScreen};
 
 use crate::apps::Programs;
 use crate::windows::{Desktop, Window, Windows};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
+use cg_core::controls::Controls;
+use cg_core::coordinates::ImageMapping;
 use cg_core::models::{DisplayDescriptor, Point2D, Rect2D, ScreenFrame};
 use cg_core::ports::{CaptureError, ScreenCapture};
 use cg_core::safety::apps::{AppClass, classify};
+use cg_core::trace::{self, Stage};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -20,9 +23,9 @@ use tokio::task::JoinHandle;
 
 /// A frame younger than this is served again if nothing has changed.
 const REUSE_MS: f64 = 250.0;
-/// Pictures come only when something on the screen changes, at most every 100 ms. When none comes in
-/// this time, the last one still shows the screen.
-const NEXT_PICTURE: Duration = Duration::from_millis(120);
+/// Pictures come only when something on the screen changes. When none comes in the time between two of
+/// them, and a little for its way here, the last one still shows the screen.
+const NEXT_PICTURE: Duration = Duration::from_millis(1_000 / PICTURES_PER_SECOND as u64 + 17);
 /// How long to wait for a picture without the secrets that were on the screen.
 const CLEAN_PICTURE: Duration = Duration::from_secs(1);
 const FIRST_PICTURE: Duration = Duration::from_secs(3);
@@ -43,8 +46,17 @@ pub trait Screen: Send + Sync {
 pub trait Inspector: Send + Sync {
     /// Whether the user's keys go into a password field now.
     async fn password_has_focus(&self) -> bool;
-    /// The controls in `window`, one per line, with their place in global screen points.
-    async fn outline(&self, window: &Window) -> String;
+    /// `picture` is what the model gets to see with it.
+    async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline;
+}
+
+/// What a window consists of.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Outline {
+    /// The controls, one per line, with their place in the picture.
+    pub text: String,
+    /// `None` if some may be missing.
+    pub controls: Option<Controls>,
 }
 
 pub struct Capture {
@@ -102,20 +114,29 @@ impl Capture {
             let closed =
                 || CaptureError("This screen is not shared with Cloudglide. Share it in the screen sharing request.".into());
             let mut pictures = self.screen.pictures(display.bounds).ok_or_else(closed)?;
+            let asked_at = monotonic_ms();
             let picture = self.current_picture(&mut pictures, fresh).await?;
+            trace::mark_since(Stage::ScreenCaptured, asked_at);
             if !fresh && let Some(frame) = self.reusable(&picture, &desktop, &display) {
                 return Ok(frame);
             }
             let taken_at = monotonic_ms();
             let encoding = tokio::task::spawn_blocking({
                 let picture = picture.clone();
-                move || (picture.jpeg(), picture.hash())
-            });
-            let summary = async {
-                match desktop.front() {
-                    Some(window) => self.inspector.outline(window).await,
-                    None => String::new(),
+                move || {
+                    let encoded = (picture.jpeg(), picture.hash());
+                    trace::mark_since(Stage::PictureEncoded, taken_at);
+                    encoded
                 }
+            });
+            let mapping = ImageMapping { image_width: picture.width, image_height: picture.height, display: &display };
+            let summary = async {
+                let outline = match desktop.front() {
+                    Some(window) => self.inspector.outline(window, mapping).await,
+                    None => Outline::default(),
+                };
+                trace::mark_since(Stage::AccessibilityRead, taken_at);
+                outline
             };
             let (encoded, summary, names) = tokio::join!(encoding, summary, self.open_apps(&desktop));
             let (jpeg, hash) = encoded.map_err(|_| CaptureError("The picture could not be encoded.".into()))?;
@@ -142,7 +163,9 @@ impl Capture {
                 frontmost_app,
                 frontmost_app_id: app_id,
                 window_title: title,
-                ax_summary: [names, summary].iter().filter(|part| !part.is_empty()).cloned().collect::<Vec<_>>().join("\n"),
+                // A window on top could get the click that is meant for one of them.
+                controls: summary.controls.filter(|_| !after.front_is_covered()).map(Arc::new),
+                ax_summary: [names, summary.text].iter().filter(|part| !part.is_empty()).cloned().collect::<Vec<_>>().join("\n"),
             };
             last.frame = Some((frame.clone(), picture, window));
             return Ok(frame);

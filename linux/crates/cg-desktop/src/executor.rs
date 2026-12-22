@@ -16,9 +16,11 @@ use cg_core::coordinates::ImageMapping;
 use cg_core::held_input::{HeldInput, HeldInputs};
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Point2D, ScreenFrame};
 use cg_core::ports::{DesktopError, DesktopExecutor};
+use cg_core::trace::{self, Stage};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::watch;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 /// How long a new program may take to show its window.
@@ -34,7 +36,7 @@ pub struct Executor {
     programs: Arc<dyn Programs>,
     held: HeldInputs,
     /// Where `prepare_pointer` left the pointer, and for which action.
-    prepared: Mutex<Option<(String, Point2D)>>,
+    prepared: Mutex<Option<(String, Point2D, Instant)>>,
     /// Where the pointer rests after Cloudglide moved it. `None` while it moves.
     resting: watch::Sender<Option<Point2D>>,
 }
@@ -86,6 +88,7 @@ impl Executor {
             }
             Kind::OpenApp => {
                 let name = named(action)?;
+                trace::mark(Stage::InputDispatched);
                 if name.starts_with("https://") || name.starts_with("http://") {
                     self.programs.open_url(name).await.map_err(|error| DesktopError::Failed(error.0))?;
                     pause(350.0, cancel).await?;
@@ -96,6 +99,7 @@ impl Executor {
             }
             Kind::FocusApp => {
                 let name = named(action)?;
+                trace::mark(Stage::InputDispatched);
                 self.open(name, cancel).await?;
                 done(format!("Focused {name}"))
             }
@@ -140,7 +144,7 @@ impl Executor {
             }
             Kind::Scroll => {
                 if action.start().is_some() {
-                    self.glide(place(action.start())?, cancel).await?;
+                    self.bring_pointer(place(action.start())?, &action.id, cancel).await?;
                 }
                 // The model's positive numbers mean up and left, as a wheel turns.
                 let (x, y) = (-action.delta_x.unwrap_or(0.0), -action.delta_y.unwrap_or(-360.0));
@@ -226,6 +230,7 @@ impl Executor {
     }
 
     fn send(&self, input: HeldInput, pressed: bool) -> Result<(), DesktopError> {
+        trace::mark(Stage::InputDispatched);
         match input {
             HeldInput::Key(key) => self.input.key(key, pressed),
             HeldInput::Button(button) => self.input.button(button, pressed),
@@ -273,7 +278,7 @@ impl DesktopExecutor for Executor {
         *self.prepared() = None;
         use DesktopActionKind as Kind;
         let target = match action.kind {
-            Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Move => action.primary_point(),
+            Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Move | Kind::Scroll => action.primary_point(),
             // Curved drags and file drops place the pointer themselves.
             Kind::Drag if !action.is_file_drop() && action.strokes.is_none() && action.points.is_none() => action.start(),
             _ => None,
@@ -281,13 +286,13 @@ impl DesktopExecutor for Executor {
         let Some(target) = target else { return Ok(false) };
         let target = place(Some(target), frame)?;
         self.glide(target, cancel).await?;
-        *self.prepared() = Some((action.id.clone(), target));
+        *self.prepared() = Some((action.id.clone(), target, Instant::now()));
         Ok(true)
     }
 }
 
 impl Executor {
-    fn prepared(&self) -> std::sync::MutexGuard<'_, Option<(String, Point2D)>> {
+    fn prepared(&self) -> std::sync::MutexGuard<'_, Option<(String, Point2D, Instant)>> {
         self.prepared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

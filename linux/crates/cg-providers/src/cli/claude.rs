@@ -8,8 +8,9 @@ use crate::prompt;
 use async_trait::async_trait;
 use base64::prelude::{BASE64_STANDARD, Engine};
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
-use cg_core::models::TokenUsage;
+use cg_core::models::{TokenUsage, new_id};
 use cg_core::ports::ProviderError;
+use cg_core::trace::{self, Stage};
 use serde_json::{Value, json};
 
 pub const ID: &str = "claude-subscription";
@@ -106,6 +107,7 @@ impl Agent for Claude {
             content.push(json!({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}}));
         }
         session.0.send(&json!({"type": "user", "message": {"role": "user", "content": content}})).await?;
+        trace::mark(Stage::RequestSent);
         loop {
             let message = session.0.receive().await?;
             if message["type"] == "stream_event" {
@@ -119,9 +121,23 @@ impl Agent for Claude {
         }
     }
 
-    /// The command has no way to take back a question, so its process has to go.
-    async fn interrupt(&self, _session: &mut Session) -> bool {
-        false
+    /// The process stays, since a new one takes seconds to give its first answer.
+    async fn interrupt(&self, session: &mut Session) -> bool {
+        if !session.0.is_usable() {
+            return false;
+        }
+        let stop = json!({"type": "control_request", "request_id": new_id(), "request": {"subtype": "interrupt"}});
+        if session.0.send(&stop).await.is_err() {
+            return false;
+        }
+        // The stopped question still gets a result, which must not be taken for the next one's.
+        loop {
+            match session.0.receive().await {
+                Ok(message) if message["type"] == "result" => return true,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
     }
 }
 

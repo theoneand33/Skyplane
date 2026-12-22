@@ -10,6 +10,7 @@ use base64::prelude::{BASE64_STANDARD, Engine};
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::models::TokenUsage;
 use cg_core::ports::ProviderError;
+use cg_core::trace::{self, Stage};
 use serde_json::{Value, json};
 
 /// The model name that leaves the choice to the agent.
@@ -263,6 +264,7 @@ impl Agent for Acp {
                 on_text(piece);
             }
         };
+        trace::mark(Stage::RequestSent);
         let reply = session.rpc.call("session/prompt", json!({"sessionId": session.id, "prompt": content}), &mut listen).await?;
         session.instructed = true;
         Ok(Answer { text, usage: usage(&reply["usage"]) })

@@ -2,9 +2,9 @@
 
 mod outline;
 
-pub use outline::{Element, outline};
+pub use outline::{Element, named, outline};
 
-use crate::capture::Inspector;
+use crate::capture::{Inspector, Outline};
 use crate::windows::Window;
 use async_trait::async_trait;
 use atspi::connection::set_session_accessibility;
@@ -14,6 +14,8 @@ use atspi::proxy::accessible::{AccessibleProxy, ObjectRefExt};
 use atspi::proxy::component::ComponentProxy;
 use atspi::proxy::text::TextProxy;
 use atspi::{AccessibilityConnection, AtspiError, CoordType, Event, ObjectEvents, Role, State, StateSet};
+use cg_core::controls::Controls;
+use cg_core::coordinates::ImageMapping;
 use cg_core::models::Rect2D;
 use futures_util::StreamExt;
 use futures_util::future::join_all;
@@ -51,17 +53,26 @@ impl AtSpi {
         Ok(Self { connection, password, follower })
     }
 
-    /// Reads the window and all its visible controls, level by level.
-    async fn read(&self, window: &Window) -> Option<Vec<Element>> {
-        let frame = self.frame(window).await?;
+    /// Reads the window and all its visible controls, level by level. Also returns whether that is
+    /// really all of them.
+    async fn read(&self, window: &Window) -> Option<(Vec<Element>, bool)> {
+        let (frame, mut is_all) = self.frame(window).await?;
         let mut elements: Vec<Element> = Vec::new();
         let mut level = vec![(None, frame)];
         for _ in 0..MAX_DEPTH {
+            is_all &= level.len() <= MAX_ELEMENTS - elements.len();
             level.truncate(MAX_ELEMENTS - elements.len());
             let read = join_all(level.iter().map(|(_, object)| self.element(object, window))).await;
             let mut next = Vec::new();
             for ((parent, object), read) in level.iter().zip(read) {
-                let Some((element, children)) = read else { continue };
+                let (element, children, is_complete) = match read {
+                    Ok(Some(read)) => read,
+                    Ok(None) => continue,
+                    Err(_) => {
+                        is_all = false;
+                        continue;
+                    }
+                };
                 if element.has_password_focus {
                     *self.password.lock().unwrap_or_else(PoisonError::into_inner) = Some(object.clone());
                 }
@@ -71,20 +82,22 @@ impl AtSpi {
                     let parent: &mut Element = &mut elements[*parent];
                     parent.children.push(index);
                 }
+                is_all &= is_complete && children.len() <= MAX_CHILDREN;
                 next.extend(children.into_iter().take(MAX_CHILDREN).map(|child| (Some(index), child)));
             }
-            if next.is_empty() || elements.len() >= MAX_ELEMENTS {
+            level = next;
+            if level.is_empty() || elements.len() >= MAX_ELEMENTS {
                 break;
             }
-            level = next;
         }
-        Some(elements)
+        Some((elements, is_all && level.is_empty()))
     }
 
     /// The accessible object of `window`. Nothing connects the two for certain, so it is the one
     /// with the same process, title and focus, in this order. In a sandbox the process on this bus is
-    /// a proxy, so a window of another process counts too if it is the active one.
-    async fn frame(&self, window: &Window) -> Option<ObjectRefOwned> {
+    /// a proxy, so a window of another process counts too if it is the active one. Also returns
+    /// whether the title and one of the others agree. If not, it can be another window.
+    async fn frame(&self, window: &Window) -> Option<(ObjectRefOwned, bool)> {
         let bus = self.connection.connection();
         let processes = DBusProxy::new(bus).await.ok()?;
         let root = self.connection.root_accessible_on_registry().await.ok()?;
@@ -101,19 +114,27 @@ impl AtSpi {
             Some(frames.await.into_iter().flatten().collect::<Vec<_>>())
         }));
         let frames = apps.await.into_iter().flatten().flatten();
-        frames.max_by_key(|(likeness, _)| *likeness).map(|(_, frame)| frame)
+        let ((owns, has_title, is_active), frame) = frames.max_by_key(|(likeness, _)| *likeness)?;
+        Some((frame, has_title && (owns || is_active) && !window.title.is_empty()))
     }
 
-    async fn element(&self, object: &ObjectRefOwned, window: &Window) -> Option<(Element, Vec<ObjectRefOwned>)> {
+    /// One object, its children, and whether all of that could be read. `None` if it is not on the
+    /// screen.
+    async fn element(
+        &self,
+        object: &ObjectRefOwned,
+        window: &Window,
+    ) -> Result<Option<(Element, Vec<ObjectRefOwned>, bool)>, AtspiError> {
         let bus = self.connection.connection();
-        let proxy = object.as_accessible_proxy(bus).await.ok()?;
-        let (role, states) = tokio::try_join!(proxy.get_role(), proxy.get_state()).ok()?;
+        let proxy = object.as_accessible_proxy(bus).await?;
+        let (role, states) = tokio::try_join!(proxy.get_role(), proxy.get_state())?;
         if !states.contains(State::Showing) {
-            return None;
+            return Ok(None);
         }
         if role == Role::PasswordText {
             let has_password_focus = states.contains(State::Focused);
-            return Some((Element { role: role.name().into(), has_password_focus, ..Element::default() }, Vec::new()));
+            let element = Element { role: role.name().into(), has_password_focus, ..Element::default() };
+            return Ok(Some((element, Vec::new(), true)));
         }
         let (name, description, children, place, value) = tokio::join!(
             proxy.name(),
@@ -122,9 +143,12 @@ impl AtSpi {
             self.place(object, window),
             self.value(object, role, states)
         );
+        let is_complete = name.is_ok() && children.is_ok();
         let label = [name, description].into_iter().flatten().find(|text| !text.trim().is_empty()).unwrap_or_default();
-        let element = Element { role: role.name().into(), label, value, place, ..Element::default() };
-        Some((element, children.unwrap_or_default()))
+        // Toolkits set one or both of them.
+        let is_disabled = !states.contains(State::Enabled) && !states.contains(State::Sensitive);
+        let element = Element { role: role.name().into(), label, value, place, is_disabled, ..Element::default() };
+        Ok(Some((element, children.unwrap_or_default(), is_complete)))
     }
 
     async fn place(&self, object: &ObjectRefOwned, window: &Window) -> Option<Rect2D> {
@@ -169,9 +193,13 @@ impl Inspector for AtSpi {
         }
     }
 
-    async fn outline(&self, window: &Window) -> String {
+    async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline {
         // A part would look like a change of the window at the next frame, so it is all or nothing.
-        timeout(OUTLINE_LIMIT, self.read(window)).await.ok().flatten().map(|elements| outline(&elements)).unwrap_or_default()
+        let Some((elements, is_all)) = timeout(OUTLINE_LIMIT, self.read(window)).await.ok().flatten() else {
+            return Outline::default();
+        };
+        let controls = is_all.then(|| Controls { window: window.content, named: named(&elements) });
+        Outline { text: outline(&elements, picture), controls }
     }
 }
 

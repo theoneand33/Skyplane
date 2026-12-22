@@ -4,6 +4,7 @@ use super::spoken::{self, Command};
 use super::{Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
 use crate::confirmation::{ConfirmationReply, classify};
 use crate::ports::{Voice, VoiceError, VoiceEvent};
+use crate::trace::{self, Stage};
 use crate::vad::VadEvent;
 use crate::voice_sleep::should_stop_voice;
 use std::sync::Arc;
@@ -29,7 +30,7 @@ struct Speech {
     id: u64,
     cancel: CancellationToken,
     _work: DropGuard,
-    previewing: bool,
+    preview: Option<DropGuard>,
     /// The text of what may turn out to be the whole of it.
     candidate: Option<Candidate>,
 }
@@ -68,7 +69,7 @@ impl Hearing {
 impl Speech {
     fn new(id: u64) -> Self {
         let cancel = CancellationToken::new();
-        Self { id, _work: cancel.clone().drop_guard(), cancel, previewing: false, candidate: None }
+        Self { id, _work: cancel.clone().drop_guard(), cancel, preview: None, candidate: None }
     }
 }
 
@@ -176,6 +177,8 @@ impl Actor {
             VoiceEvent::Speech(VadEvent::Preview(samples)) => self.preview(samples.into()),
             VoiceEvent::Speech(VadEvent::EndpointCandidate(samples)) => {
                 if let Some(speech) = &mut self.hearing.speech {
+                    // One text is made at a time, and this one is waited for.
+                    speech.preview = None;
                     speech.candidate = Some(Candidate::new(self.voice.clone(), samples.into(), &speech.cancel));
                 }
             }
@@ -185,6 +188,7 @@ impl Actor {
                 }
             }
             VoiceEvent::Speech(VadEvent::UtteranceCompleted { samples, voice_end_ms }) => {
+                trace::mark_at(Stage::SpeechEnded, voice_end_ms);
                 self.transcribe(samples.into(), voice_end_ms);
             }
         }
@@ -205,19 +209,22 @@ impl Actor {
 
     /// Shows what was said so far. One at a time: the next one covers more anyway.
     fn preview(&mut self, samples: Arc<[f32]>) {
-        let Some(speech) = self.hearing.speech.as_mut().filter(|speech| !speech.previewing) else { return };
-        speech.previewing = true;
-        let (id, cancel) = (speech.id, speech.cancel.clone());
+        let Some(speech) = self.hearing.speech.as_mut().filter(|speech| speech.preview.is_none()) else { return };
+        let (id, cancel) = (speech.id, speech.cancel.child_token());
+        speech.preview = Some(cancel.clone().drop_guard());
         let (voice, messages) = (self.voice.clone(), self.messages.clone());
         tokio::spawn(async move {
             let text = voice.transcribe(samples, &cancel).await.unwrap_or_default();
-            messages.send(Message::Previewed(id, text))
+            // A cancelled one has nothing to say, and another may have taken its place.
+            if !cancel.is_cancelled() {
+                let _ = messages.send(Message::Previewed(id, text));
+            }
         });
     }
 
     pub(super) fn previewed(&mut self, id: u64, text: String) {
         let Some(speech) = self.hearing.current(id) else { return };
-        speech.previewing = false;
+        speech.preview = None;
         // In any other state the whole of it is already being worked on.
         if !text.is_empty()
             && let AssistantState::Listening { partial_transcript } = &mut self.view.state
@@ -231,6 +238,7 @@ impl Actor {
         let question = self.view.confirmation.as_ref().map(|confirmation| confirmation.request.id.clone());
         let asked = question.is_some();
         let id = speech.id;
+        speech.preview = None;
         let early = speech.candidate.take().filter(|candidate| candidate.samples == samples);
         let (cancel, voice, messages) = (speech.cancel.clone(), self.voice.clone(), self.messages.clone());
         tokio::spawn(async move {
@@ -253,6 +261,7 @@ impl Actor {
         if self.hearing.current(id).is_none() {
             return;
         }
+        trace::mark(Stage::TranscriptReady);
         self.hearing.forget_speech();
         let asked = self.view.confirmation.is_some();
         let text = match heard.text {

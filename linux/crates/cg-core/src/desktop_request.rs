@@ -1,5 +1,5 @@
-//! Recognises instructions that are one keyboard shortcut or a search on the page, in English and
-//! Spanish, so they run at once and without a model. Anything compound, negated or unclear gives
+//! Recognises instructions that are one keyboard shortcut, a search on the page, one scroll or one
+//! click on something named, in English and Spanish, so they run at once and without a model. Anything compound, negated or unclear gives
 //! `None` and goes to the model.
 
 use crate::text::{collapse_spaces, fold_words, pattern, patterns};
@@ -27,10 +27,20 @@ pub enum Shortcut {
     Find,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum DesktopRequest {
     Shortcut(Shortcut),
-    FindInPage { query: String },
+    FindInPage {
+        query: String,
+    },
+    /// In the units of [`crate::models::DesktopAction::delta_y`]: negative goes down.
+    Scroll {
+        delta_y: f64,
+    },
+    /// What the user called the thing to click, as they wrote it.
+    Click {
+        label: String,
+    },
 }
 
 const MAX_LENGTH: usize = 260;
@@ -61,6 +71,8 @@ pub fn parse(input: &str) -> Option<DesktopRequest> {
     find_query(request)
         .map(|query| DesktopRequest::FindInPage { query })
         .or_else(|| shortcut(&fold_words(request)).map(DesktopRequest::Shortcut))
+        .or_else(|| scroll(&fold_words(request)).map(|delta_y| DesktopRequest::Scroll { delta_y }))
+        .or_else(|| click_label(request).map(|label| DesktopRequest::Click { label }))
 }
 
 fn without_politeness(input: &str) -> String {
@@ -93,6 +105,58 @@ fn find_query(text: &str) -> Option<String> {
     const PRONOUNS: &[&str] = &["eso", "esto", "algo", "that", "this", "it", "something"];
     (!PRONOUNS.contains(&fold_words(query).as_str())).then(|| query.to_owned())
 }
+
+/// The name in "click Save" or "haz clic en el botón Guardar".
+fn click_label(text: &str) -> Option<String> {
+    let forms = patterns![
+        r#"(?i)^(?:click|tap)\s+(?:on\s+)?(.+)$"#,
+        r#"(?i)^(?:(?:haz|hacer|da|dar)\s+cli[ck]k?|clica|clicar|clickea|cliquea)\s+(?:en|sobre|a)\s+(.+)$"#
+    ];
+    let label = without_quotes(trim_outer(forms.iter().find_map(|form| form.capture(text))?)).trim();
+    // Words that point at something instead of naming it.
+    const POINTING: &[&str] = &["it", "that", "this", "here", "there", "eso", "esto", "ese", "este", "aqui", "ahi", "alli"];
+    let folded = fold_words(label);
+    let names_it = !folded.is_empty() && !POINTING.contains(&folded.as_str()) && label.chars().count() <= MAX_QUERY_LENGTH;
+    names_it.then(|| label.to_owned())
+}
+
+fn scroll(folded: &str) -> Option<f64> {
+    SCROLLS.iter().find(|(_, phrases)| phrases.contains(&folded)).map(|(delta_y, _)| *delta_y)
+}
+
+/// The distances the model is told to use as well.
+const SCROLLS: &[(f64, &[&str])] = &[
+    (
+        -420.0,
+        &[
+            "scroll down",
+            "scroll down a bit",
+            "scroll down a little",
+            "scroll abajo",
+            "scroll hacia abajo",
+            "haz scroll abajo",
+            "haz scroll hacia abajo",
+            "desplazate abajo",
+            "desplazate hacia abajo",
+        ],
+    ),
+    (
+        420.0,
+        &[
+            "scroll up",
+            "scroll up a bit",
+            "scroll up a little",
+            "scroll arriba",
+            "scroll hacia arriba",
+            "haz scroll arriba",
+            "haz scroll hacia arriba",
+            "desplazate arriba",
+            "desplazate hacia arriba",
+        ],
+    ),
+    (-900.0, &["scroll down a page", "scroll down one page", "scroll a page down", "baja una pagina"]),
+    (900.0, &["scroll up a page", "scroll up one page", "scroll a page up", "sube una pagina"]),
+];
 
 fn without_quotes(text: &str) -> &str {
     [('"', '"'), ('\'', '\''), ('«', '»'), ('“', '”')]

@@ -2,6 +2,7 @@
 
 use super::{EngineConfig, Shared};
 use crate::clock::monotonic_ms;
+use crate::controls::Control;
 use crate::coordinates::hash_distance;
 use crate::models::{ScreenFrame, TurnEvent};
 
@@ -15,8 +16,9 @@ pub(super) enum Stale {
 }
 
 impl Shared {
-    /// Compares the decision's frame with a new capture.
-    pub(super) async fn check_frame(&self, decided_on: &ScreenFrame) -> Result<(), Stale> {
+    /// Compares the decision's frame with a new capture. `target` is the control that was chosen by
+    /// its label: no picture is precise enough to show that it is still there.
+    pub(super) async fn check_frame(&self, decided_on: &ScreenFrame, target: Option<&Control>) -> Result<(), Stale> {
         let age_ms = monotonic_ms() - decided_on.monotonic_ms;
         let limit_ms = millis(self.config.max_frame_age.max(self.config.max_revalidated_frame_age));
         let (seen, stale) = if age_ms > limit_ms {
@@ -25,7 +27,7 @@ impl Shared {
         } else {
             match self.screen.fresh_frame().await {
                 Err(_) => (decided_on.sequence, Stale::Changed("No recent screen capture available".into())),
-                Ok(now) => match difference(decided_on, &now, age_ms, &self.config) {
+                Ok(now) => match difference(decided_on, &now, age_ms, &self.config).or_else(|| moved(target?, &now)) {
                     None => return Ok(()),
                     Some(reason) => (now.sequence, Stale::Changed(reason)),
                 },
@@ -72,6 +74,12 @@ fn difference(then: &ScreenFrame, now: &ScreenFrame, age_ms: f64, config: &Engin
         ));
     }
     (old && then.ax_summary != now.ax_summary).then(|| format!("Accessibility summary changed since frame #{}", then.sequence))
+}
+
+/// Whether `target` is no longer the only control of its name, in the same place.
+fn moved(target: &Control, now: &ScreenFrame) -> Option<String> {
+    let found = now.controls.as_ref().and_then(|controls| controls.only(&target.label));
+    (found != Some(target)).then(|| format!("“{}” is no longer where it was", target.label))
 }
 
 fn same_window(a: &ScreenFrame, b: &ScreenFrame) -> bool {

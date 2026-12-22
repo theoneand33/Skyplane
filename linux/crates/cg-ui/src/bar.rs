@@ -13,6 +13,7 @@ use crate::placement::{self, Position, RESTING, Rect};
 use crate::setup::{NoteKind, SetupOrder, SetupView};
 use cg_core::assistant::{ActivityKind, Microphone, Order, Page, SharingState, View};
 use cg_core::models::AssistantState;
+use cg_core::trace::{self, Stage};
 use rune::{Cx, Drag, El, Key, KeyEvent, Phase, TextEdit, Tx, canvas, el};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -395,6 +396,7 @@ fn grip(element: El, area: (f32, f32), click: fn(&mut Bar)) -> El {
 }
 
 pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
+    trace::mark(Stage::BarRepainted);
     let area = cx.window_size();
     let place = bar.frame(area);
     let mut menus = Vec::new();

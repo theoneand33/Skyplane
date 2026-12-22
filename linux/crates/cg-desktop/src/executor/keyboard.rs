@@ -2,6 +2,7 @@ use super::{Executor, failed, pause};
 use cg_core::held_input::HeldInput;
 use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::ports::DesktopError;
+use cg_core::trace::{self, Stage};
 use tokio_util::sync::CancellationToken;
 
 impl Executor {
@@ -51,7 +52,10 @@ impl Executor {
             }
             match stroke {
                 Stroke::Keys(keys) => self.press_keys(&keys, 4.0, cancel).await?,
-                Stroke::Text(text) => self.input.text(&text).map_err(failed)?,
+                Stroke::Text(text) => {
+                    trace::mark(Stage::InputDispatched);
+                    self.input.text(&text).map_err(failed)?;
+                }
             }
             pause(6.0, cancel).await?;
         }

@@ -3,6 +3,7 @@
 //! Global screen points have their origin at the top left of the desktop and Y grows downward, in
 //! logical (scaled) units. Image pixels have their origin at the top left of the captured frame.
 
+use crate::controls::Controls;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -50,6 +51,12 @@ impl Rect2D {
     pub fn max_y(&self) -> f64 {
         self.y + self.height
     }
+    pub fn center(&self) -> Point2D {
+        Point2D::new(self.x + self.width / 2.0, self.y + self.height / 2.0)
+    }
+    pub fn overlaps(&self, other: Self) -> bool {
+        self.x < other.max_x() && other.x < self.max_x() && self.y < other.max_y() && other.y < self.max_y()
+    }
     pub fn contains(&self, p: Point2D) -> bool {
         p.x >= self.min_x() && p.x <= self.max_x() && p.y >= self.min_y() && p.y <= self.max_y()
     }
@@ -80,6 +87,8 @@ pub struct ScreenFrame {
     pub frontmost_app_id: String,
     pub window_title: String,
     pub ax_summary: String,
+    /// What the front window consists of, if all of it could be read. It never leaves the machine.
+    pub controls: Option<Arc<Controls>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -3,6 +3,7 @@
 use super::Shared;
 use super::fence::Stale;
 use crate::clock::monotonic_ms;
+use crate::controls::Control;
 use crate::coordinates::ImageMapping;
 use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Point2D, ScreenFrame};
 use crate::ports::DesktopError;
@@ -37,12 +38,14 @@ impl Performed {
 }
 
 /// What has to happen between the announcement of an action and its input.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct Lead {
     /// Bring the pointer to the target first.
     pub approach: bool,
     /// Check that the screen is still the same.
     pub check_frame: bool,
+    /// Check that this control is still there as well.
+    pub target: Option<Control>,
 }
 
 impl Shared {
@@ -73,7 +76,7 @@ impl Shared {
         }
         if lead.check_frame
             && !cancel.is_cancelled()
-            && let Err(stale) = self.check_frame(frame).await
+            && let Err(stale) = self.check_frame(frame, lead.target.as_ref()).await
         {
             return Performed::stale(action, stale);
         }

@@ -818,6 +818,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "cg-bench"
+version = "0.7.0"
+dependencies = [
+ "async-trait",
+ "cg-core",
+ "cg-desktop",
+ "cg-providers",
+ "cg-speech",
+ "cg-ui",
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "cg-core"
 version = "0.7.0"
 dependencies = [

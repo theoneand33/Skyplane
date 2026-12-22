@@ -6,7 +6,7 @@ The Swift files in `Sources/CloudglideCore` are the spec. Modules below are in `
 |---|---|---|
 | `Capabilities` | `capabilities` | |
 | `CoordinateMapper` | `coordinates`, `held_input` | Also holds the frame hash. Latency summary: `models` |
-| `DesktopRequest` | `desktop_request` | Only single shortcuts and find-in-page. The click and type commands are part of the unused local path below |
+| `DesktopRequest` | `desktop_request` | Single shortcuts, find-in-page, one scroll, and one click on a label. A label counts only if exactly one control has it (`controls`). The other click and type commands are part of the unused local path below |
 | `DragGesture` | `drag_gesture` | |
 | `FileDrop` | `file_drop` | Sensitive paths are the Linux ones |
 | `LiveObservation` | `live_observation` | |
@@ -18,7 +18,7 @@ The Swift files in `Sources/CloudglideCore` are the spec. Modules below are in `
 | `SafetyPolicy` | `safety`, `safety/apps`, `safety/fields`, `confirmation`, `voice_sleep` | App lists are the Linux ones: KWallet, polkit, Konsole, System Settings, password managers |
 | `SpeechVAD` | `vad` | |
 | `StrokeTrajectory` | `stroke`, `key_chord` | |
-| `TurnEngine` | `engine` and `engine/{turn,direct,perform,fence,repeats,observer}`, `ports`, `clock` | `direct` does a single shortcut or find-in-page without the model |
+| `TurnEngine` | `engine` and `engine/{turn,direct,perform,fence,repeats,observer}`, `ports`, `clock` | `direct` carries out a `desktop_request` without the model |
 | `AppViewModel` in `CloudglideUI`: listening, sharing, consent, turns | `assistant`, `assistant/{hearing,sharing,spoken,turns}` | One task owns the state. The interface sends orders and reads a view. What it shows in the settings is in `cg-app`, `setup` |
 
 ## Dropped

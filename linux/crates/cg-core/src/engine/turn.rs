@@ -5,6 +5,7 @@ use super::perform::{Lead, Performed, needs_same_screen, preview_point};
 use super::repeats::{Fingerprint, Repeats};
 use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, State, TurnEnd, TurnResult};
 use crate::clock::{monotonic_ms, unix_seconds};
+use crate::controls::Control;
 use crate::memory::{MemoryScope, TaskRecord, TaskState};
 use crate::models::{
     ActionOutcome, AssistantState, DesktopAction, DesktopActionKind as Kind, ModelDecision, PendingConfirmation, Rect2D,
@@ -12,6 +13,7 @@ use crate::models::{
 };
 use crate::ports::{DecisionChunk, ProviderError};
 use crate::safety::{RiskTier, Target};
+use crate::trace::{self, Stage};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -46,6 +48,10 @@ pub(super) struct Turn {
     decisions: usize,
     first_action_seen: bool,
     display_bounds: Option<Rect2D>,
+    /// The screen after the last action, which the next round starts from.
+    result: Option<ScreenFrame>,
+    /// The control this round's click was matched to by its label, without the model.
+    target: Option<Control>,
     repeats: Repeats,
     duplicate_steps: usize,
     empty_steps: usize,
@@ -97,6 +103,8 @@ impl Turn {
             decisions: 0,
             first_action_seen: false,
             display_bounds: None,
+            result: None,
+            target: None,
             repeats: Repeats::default(),
             duplicate_steps: 0,
             empty_steps: 0,
@@ -107,7 +115,9 @@ impl Turn {
     }
 
     pub(super) async fn run(mut self) -> TurnResult {
+        trace::mark(Stage::TurnStarted);
         let end = self.rounds().await;
+        trace::mark(Stage::TurnEnded);
         if end.is_err() && !self.cancel.is_cancelled() {
             // After an interruption this is up to `interrupt`: another turn may hold keys by now.
             self.shared.desktop.release_all_held_inputs().await;
@@ -195,6 +205,9 @@ impl Turn {
     // Looking and deciding
 
     async fn observe(&mut self) -> Step<ScreenFrame> {
+        if let Some(result) = self.result.take() {
+            return Ok(result);
+        }
         let shared = &self.shared;
         let mut recent = None;
         if self.rounds == 0 {
@@ -214,8 +227,10 @@ impl Turn {
     }
 
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early) -> Step<(ModelDecision, f64)> {
-        if let Some(decision) = super::direct::decide(&self.instruction, self.rounds) {
-            return Ok((decision, 0.0));
+        let direct = super::direct::decide(&self.instruction, self.rounds, frame);
+        self.target = direct.as_ref().and_then(|direct| direct.target.clone());
+        if let Some(direct) = direct {
+            return Ok((direct.decision, 0.0));
         }
         let context = self.context(frame);
         let provider = self.shared.state().provider.clone();
@@ -294,6 +309,7 @@ impl Turn {
         let lead = Lead {
             approach: action.kind.uses_coordinates() && action.primary_point().is_some(),
             check_frame: needs_same_screen(action.kind),
+            target: None,
         };
         Some(tokio::spawn(async move { shared.perform(&action, &frame, lead, &cancel).await }))
     }
@@ -329,6 +345,7 @@ impl Turn {
         if !decision.spoken_reply.is_empty() {
             self.reply.clone_from(&decision.spoken_reply);
             self.shared.remember(memory.append_history(self.task.id, "assistant", &self.reply));
+            trace::mark(Stage::ReplyShown);
             self.emit(TurnEvent::SpokenOutput(self.reply.clone()))?;
         }
         Ok(())
@@ -469,6 +486,7 @@ impl Turn {
         if action.kind != Kind::Wait {
             self.sleep(self.user_quiet_left()).await?;
         }
+        let age_ms = monotonic_ms() - frame.monotonic_ms;
         if continues_drawing {
             // The strokes before this one changed the picture, so only the window is compared.
             if let Ok(now) = self.shared.screen.latest_frame().await {
@@ -479,7 +497,10 @@ impl Turn {
                 }
             }
         } else if needs_same_screen(action.kind)
-            && let Err(stale) = self.shared.check_frame(frame).await
+            // A frame this young was taken for this very action, and there is another check after the
+            // pointer's way.
+            && !(action.kind.uses_coordinates() && age_ms < millis(self.shared.config.max_first_frame_age))
+            && let Err(stale) = self.shared.check_frame(frame, self.target.as_ref()).await
         {
             return Ok(Performed::stale(action, stale));
         }
@@ -501,7 +522,8 @@ impl Turn {
         self.first_action_seen = true;
         let aims = action.kind.uses_coordinates() && !continues_drawing;
         // The pointer's way there and the user's answer take time, so the screen is checked again.
-        let lead = Lead { approach: aims && action.primary_point().is_some(), check_frame: aims || risky };
+        let approach = aims && action.primary_point().is_some();
+        let lead = Lead { approach, check_frame: aims || risky, target: self.target.clone() };
         Ok(self.shared.perform(action, frame, lead, &self.cancel).await)
     }
 
@@ -559,16 +581,16 @@ impl Turn {
     }
 
     /// Captures the result, so that a turn cannot succeed when nobody can see what happened.
-    async fn verify(&self, waiting_since: Option<f64>) -> Step<()> {
+    async fn verify(&mut self, waiting_since: Option<f64>) -> Step<()> {
         self.show(AssistantState::Verifying)?;
         let started = monotonic_ms();
         let settle = self.shared.config.settle;
         self.sleep(waiting_since.map_or(settle, |since| settle.min(self.wait_left(since)))).await?;
         let seen = self.shared.screen.fresh_frame().await;
         self.live()?;
-        if seen.is_err() {
-            return failed("Could not verify the result.");
-        }
+        let Ok(seen) = seen else { return failed("Could not verify the result.") };
+        self.result = Some(seen);
+        trace::mark_since(Stage::ScreenSettled, started);
         self.shared.state().samples.action_to_verification.push(monotonic_ms() - started);
         Ok(())
     }
@@ -622,7 +644,10 @@ impl Turn {
     fn assess(&self, action: &DesktopAction, frame: &ScreenFrame) -> crate::safety::SafetyAssessment {
         let target =
             Target { app_name: &frame.frontmost_app, app_id: &frame.frontmost_app_id, window_title: &frame.window_title };
-        self.shared.safety.assess(action, target, &self.instruction)
+        let started = monotonic_ms();
+        let assessment = self.shared.safety.assess(action, target, &self.instruction);
+        trace::mark_since(Stage::SafetyChecked, started);
+        assessment
     }
 
     fn user_quiet_left(&self) -> Duration {

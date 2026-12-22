@@ -75,7 +75,15 @@ impl Mock {
         }
     }
 
-    fn claude(&mut self, _message: &Value) {
+    fn claude(&mut self, message: &Value) {
+        if message["type"] == "control_request" {
+            if !self.has("ignores_interrupts") {
+                let response = json!({"subtype": "success", "request_id": message["request_id"]});
+                send(&json!({"type": "control_response", "response": response}));
+                send(&json!({"type": "result", "is_error": true, "subtype": "error_during_execution", "result": "stale"}));
+            }
+            return;
+        }
         if matches!(self.begin_turn(), Next::Hang) {
             return;
         }

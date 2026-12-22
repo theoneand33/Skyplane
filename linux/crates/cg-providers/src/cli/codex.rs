@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::models::{ModelDecision, TokenUsage, TurnContext};
 use cg_core::ports::ProviderError;
+use cg_core::trace::{self, Stage};
 use serde_json::{Value, json};
 use std::io::Write;
 
@@ -150,6 +151,7 @@ impl Agent for Codex {
         let params = json!({"threadId": session.thread, "effort": EFFORT, "serviceTier": self.tier(), "input": input});
         let mut progress = Progress { ignored: session.interrupted.take(), ..Progress::default() };
         session.turn = None;
+        trace::mark(Stage::RequestSent);
         let started =
             session.rpc.call("turn/start", params, &mut |method, params| progress.follow(method, params, on_text)).await?;
         let turn = started["turn"]["id"].as_str().map(str::to_owned);

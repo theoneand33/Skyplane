@@ -10,6 +10,7 @@ A native port of Cloudglide to KDE Plasma 6 on Wayland, in Rust. The original ma
 | `cg-desktop` | Screen, input, windows and applications on Plasma. [Map](docs/desktop-map.md) |
 | `cg-ui` | The bar, its settings and the drawings on the screen, in [Rune](https://github.com/anomalyco/rune). [Map](docs/ui-map.md) |
 | `cg-app` | The `cloudglide` command: it puts the parts together, and keeps the settings |
+| `cg-bench` | How long each part of a request takes. [Results](docs/performance.md) |
 
 ## Install
 
@@ -63,6 +64,8 @@ cloudglide voice download <model>
 cloudglide voice transcribe speech.wav
 cloudglide voice listen
 ```
+
+`CLOUDGLIDE_TRACE=1 cloudglide` prints how long each stage of your requests took: names and times, nothing of what was said or shown.
 
 ## Test
 
