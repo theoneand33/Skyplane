@@ -5,14 +5,28 @@ use std::path::PathBuf;
 
 /// The voice models: `CLOUDGLIDE_MODELS_DIR`, or a folder in the user's data.
 pub fn models() -> PathBuf {
-    from_environment("CLOUDGLIDE_MODELS_DIR").unwrap_or_else(|| data().join("models"))
+    from_environment("CLOUDGLIDE_MODELS_DIR").unwrap_or_else(|| data().join("cloudglide/models"))
 }
 
-fn data() -> PathBuf {
-    from_environment("XDG_DATA_HOME")
-        .or_else(|| from_environment("HOME").map(|home| home.join(".local/share")))
-        .unwrap_or_default()
-        .join("cloudglide")
+pub fn memory() -> PathBuf {
+    data().join("cloudglide/memory.sqlite3")
+}
+
+pub fn settings() -> PathBuf {
+    user_folder("XDG_CONFIG_HOME", ".config").join("cloudglide/settings.json")
+}
+
+pub fn home() -> PathBuf {
+    from_environment("HOME").unwrap_or_default()
+}
+
+/// The user's data of all applications.
+pub fn data() -> PathBuf {
+    user_folder("XDG_DATA_HOME", ".local/share")
+}
+
+fn user_folder(variable: &str, in_home: &str) -> PathBuf {
+    from_environment(variable).unwrap_or_else(|| home().join(in_home))
 }
 
 /// Relative paths do not count, as the XDG specification asks.

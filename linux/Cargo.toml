@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 async-trait = "0.1"
 cg-core = { path = "crates/cg-core" }
+cg-desktop = { path = "crates/cg-desktop" }
 cg-providers = { path = "crates/cg-providers" }
 cg-speech = { path = "crates/cg-speech" }
 cg-ui = { path = "crates/cg-ui" }

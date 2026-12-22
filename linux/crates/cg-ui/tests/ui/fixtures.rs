@@ -52,6 +52,7 @@ pub fn setup() -> SetupView {
             note("1", MemoryScope::Preference, "Browser", "Use Firefox for links."),
             note("2", MemoryScope::Global, "Invoices", "They are in the folder Documents/Invoices, one per month."),
         ],
+        note_problem: None,
         shortcuts: vec![
             Shortcut { name: "Voice", keys: "Ctrl+Space".into() },
             Shortcut { name: "Type", keys: "Ctrl+Shift+J".into() },

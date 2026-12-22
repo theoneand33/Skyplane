@@ -1,0 +1,128 @@
+//! What the user has chosen, in a file that only they can read.
+
+use cg_ui::placement::Position;
+use serde::{Deserialize, Serialize};
+use std::fs::{DirBuilder, read};
+use std::io::{ErrorKind, Write};
+use std::os::unix::fs::DirBuilderExt;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub agent: Option<Agent>,
+    /// The command line of an agent the user added.
+    pub custom_agent: Option<String>,
+    pub voice: Option<String>,
+    pub position: Position,
+    /// Whether to share the screen without asking inside Cloudglide.
+    pub remembers_sharing: bool,
+    /// Lets the desktop share the screen again without asking.
+    pub restore_token: Option<String>,
+    /// Whether the user has been through the first-run setup.
+    pub is_set_up: bool,
+}
+
+/// The provider in use and its model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Agent {
+    pub id: String,
+    pub model: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            agent: None,
+            custom_agent: None,
+            voice: None,
+            position: Position::default(),
+            // The desktop itself still asks the first time.
+            remembers_sharing: true,
+            restore_token: None,
+            is_set_up: false,
+        }
+    }
+}
+
+pub struct SettingsFile {
+    path: PathBuf,
+    settings: Mutex<Settings>,
+}
+
+impl SettingsFile {
+    /// Starts with the defaults if there is no file, or none that can be read.
+    pub fn open(path: PathBuf) -> Self {
+        let settings = match read(&path) {
+            Ok(text) => serde_json::from_slice(&text).map_err(|error| error.to_string()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Settings::default()),
+            Err(error) => Err(error.to_string()),
+        };
+        let settings = settings.unwrap_or_else(|error| {
+            eprintln!("The settings in {} cannot be read: {error}", path.display());
+            Settings::default()
+        });
+        Self { path, settings: Mutex::new(settings) }
+    }
+
+    pub fn get(&self) -> Settings {
+        self.lock().clone()
+    }
+
+    pub fn change(&self, change: impl FnOnce(&mut Settings)) {
+        let mut settings = self.lock();
+        change(&mut settings);
+        // They still count until the program ends.
+        if let Err(error) = self.save(&settings) {
+            eprintln!("The settings cannot be saved in {}: {error}", self.path.display());
+        }
+    }
+
+    /// Replaces the file as a whole, so that it is never half written.
+    fn save(&self, settings: &Settings) -> std::io::Result<()> {
+        let folder = self.path.parent().ok_or(ErrorKind::InvalidInput)?;
+        DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
+        // Temporary files are readable by their owner only.
+        let mut file = tempfile::NamedTempFile::new_in(folder)?;
+        file.write_all(&serde_json::to_vec_pretty(settings)?)?;
+        file.as_file().sync_all()?;
+        file.persist(&self.path)?;
+        Ok(())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Settings> {
+        self.settings.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn changes_outlast_the_program_and_are_private() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("cloudglide/settings.json");
+        let file = SettingsFile::open(path.clone());
+        assert!(file.get().agent.is_none() && file.get().remembers_sharing);
+        let agent = Agent { id: "claude-subscription".into(), model: "sonnet".into() };
+        file.change(|settings| settings.agent = Some(agent.clone()));
+        file.change(|settings| settings.position = Position::Custom { x: 0.25, y: 1.0 });
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        let settings = SettingsFile::open(path).get();
+        assert_eq!((settings.agent, settings.position), (Some(agent), Position::Custom { x: 0.25, y: 1.0 }));
+    }
+
+    #[test]
+    fn missing_entries_and_broken_files_give_the_defaults() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        std::fs::write(&path, r#"{"voice": "small", "from_a_later_version": 1}"#).unwrap();
+        let settings = SettingsFile::open(path.clone()).get();
+        assert_eq!((settings.voice.as_deref(), settings.remembers_sharing), (Some("small"), true));
+        std::fs::write(&path, "{").unwrap();
+        assert!(SettingsFile::open(path).get().voice.is_none());
+    }
+}

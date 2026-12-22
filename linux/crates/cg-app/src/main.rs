@@ -1,25 +1,35 @@
 //! The `cloudglide` command.
 
 mod ask;
+mod desktop;
 mod folders;
 mod key;
 mod providers;
+mod settings;
+mod setup;
 mod voice;
 
 use cg_providers::api::Http;
 use cg_providers::keys::Keyring;
 use cg_providers::registry::Registry;
 use clap::{Parser, Subcommand};
+use settings::{Settings, SettingsFile};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::runtime::Runtime;
 
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Parser)]
-#[command(version, about = "Desktop assistant for KDE Plasma")]
+#[command(
+    version,
+    about = "Desktop assistant for KDE Plasma",
+    long_about = "Desktop assistant for KDE Plasma. Without a command it shows its bar."
+)]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -36,9 +46,21 @@ enum Command {
     Voice(voice::Command),
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    match run(Cli::parse().command).await {
+/// What still runs then is of no use to anyone.
+const EXIT_LIMIT: Duration = Duration::from_secs(1);
+
+fn main() -> ExitCode {
+    let command = Cli::parse().command;
+    let ended = Runtime::new().map_err(Failure::from).and_then(|runtime| {
+        let ended = match command {
+            // The interface needs the main thread.
+            None => desktop::run(&runtime),
+            Some(command) => runtime.block_on(run(command)),
+        };
+        runtime.shutdown_timeout(EXIT_LIMIT);
+        ended
+    });
+    match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
@@ -48,20 +70,23 @@ async fn main() -> ExitCode {
 }
 
 async fn run(command: Command) -> Result<(), Failure> {
-    let registry = Registry {
-        keys: Arc::new(Keyring),
-        transport: Arc::new(Http::new()?),
-        environment: Box::new(|name| std::env::var(name).ok()),
-        custom_agent: std::sync::Mutex::new(
-            std::env::var("CLOUDGLIDE_ACP_COMMAND")
-                .ok()
-                .map(|command| (std::env::var("CLOUDGLIDE_ACP_NAME").unwrap_or_default(), command)),
-        ),
-    };
+    let registry = registry(&SettingsFile::open(folders::settings()).get())?;
     match command {
         Command::Ask(args) => ask::run(&registry, args).await,
         Command::Providers => providers::run(&registry).await,
         Command::Key(command) => key::run(&registry, command).await,
         Command::Voice(command) => voice::run(command).await,
     }
+}
+
+fn registry(settings: &Settings) -> Result<Registry, Failure> {
+    let from_environment = std::env::var("CLOUDGLIDE_ACP_COMMAND").ok();
+    let name = std::env::var("CLOUDGLIDE_ACP_NAME").unwrap_or_default();
+    let custom_agent = from_environment.or_else(|| settings.custom_agent.clone()).map(|command| (name, command));
+    Ok(Registry {
+        keys: Arc::new(Keyring),
+        transport: Arc::new(Http::new()?),
+        environment: Box::new(|name| std::env::var(name).ok()),
+        custom_agent: Mutex::new(custom_agent),
+    })
 }

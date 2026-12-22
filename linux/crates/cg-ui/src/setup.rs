@@ -17,6 +17,8 @@ pub struct SetupView {
     pub voices: Vec<VoiceChoice>,
     pub download: Download,
     pub notes: Vec<Note>,
+    /// Why the last note was not saved.
+    pub note_problem: Option<String>,
     /// Global shortcuts, as the desktop shows them. Empty if it granted none.
     pub shortcuts: Vec<Shortcut>,
     pub position: Position,

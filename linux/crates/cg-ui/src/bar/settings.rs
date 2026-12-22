@@ -184,6 +184,8 @@ fn memory(bar: &Bar, menus: &mut Vec<El>) -> El {
         .child(el().grow(1.0).min_w(0.0).child(content))
         .child(enabled(primary("add-note", "Add"), is_complete).on_press(remember));
     let groups = KINDS.map(|(kind, _, title)| notes(bar, kind, title));
+    let problem = bar.setup.note_problem.as_deref().map(voice::problem);
+    let form = col().w_full().gap(4.0).child(form).children(problem);
     col().w_full().grow(1.0).min_h(0.0).gap(10.0).child(form).child(scroll("notes", col().w_full().gap(10.0).children(groups)))
 }
 

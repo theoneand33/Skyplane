@@ -32,9 +32,9 @@ impl Plasma {
     }
 
     /// For taking the script out of KWin when the program ends.
-    pub fn closer(&self) -> impl AsyncFnOnce() + use<> {
+    pub fn closer(&self) -> impl Future<Output = ()> + Send + use<> {
         let windows = self.windows.clone();
-        async move || {
+        async move {
             if let Some(windows) = windows.get() {
                 windows.disconnect().await;
             }
