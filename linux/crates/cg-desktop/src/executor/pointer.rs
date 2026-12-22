@@ -23,8 +23,10 @@ impl Executor {
         cancel: &CancellationToken,
     ) -> Result<(), DesktopError> {
         let button = HeldInput::Button(if kind == DesktopActionKind::RightClick { RIGHT_BUTTON } else { LEFT_BUTTON });
-        self.bring_pointer(at, action, cancel).await?;
-        pause(22.0, cancel).await?;
+        let arrived = self.bring_pointer(at, action, cancel).await?;
+        // The application has to notice the pointer first. The engine's look at the screen is part
+        // of that time.
+        pause(22.0 - arrived.elapsed().as_secs_f64() * 1_000.0, cancel).await?;
         self.confirm_pointer(at, cancel).await?;
         self.press(button)?;
         pause(34.0, cancel).await?;
@@ -42,13 +44,24 @@ impl Executor {
         Ok(())
     }
 
-    /// Gets the pointer onto `to` before input is sent. If `prepare_pointer` already brought it there
+    /// Gets the pointer onto `to` before input is sent, and returns when it got there. If `prepare_pointer` already brought it there
     /// for this action, the engine has checked the screen since, and moving it again would undo that.
-    pub(super) async fn bring_pointer(&self, to: Point2D, action: &str, cancel: &CancellationToken) -> Result<(), DesktopError> {
+    pub(super) async fn bring_pointer(
+        &self,
+        to: Point2D,
+        action: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Instant, DesktopError> {
         let prepared = self.prepared().take();
         match prepared {
-            Some((id, place)) if id == action && PointerGlide::has_arrived(place, to) => self.confirm_pointer(to, cancel).await,
-            _ => self.glide(to, cancel).await,
+            Some((id, place, arrived)) if id == action && PointerGlide::has_arrived(place, to) => {
+                self.confirm_pointer(to, cancel).await?;
+                Ok(arrived)
+            }
+            _ => {
+                self.glide(to, cancel).await?;
+                Ok(Instant::now())
+            }
         }
     }
 

@@ -148,6 +148,9 @@ The before and after tables are measured one run at a time.
 | | live Claude Code, length of an answer with one click | 102 tokens | 64 tokens |
 | | typed, whole request | 6083 | 5957 |
 | The next step starts from the picture that was taken to look at the result, and a picture younger than 300 ms is checked once before a click, not twice | typed, action to next action | 2145 | 2018 |
+| The pointer gets ready for a scroll as for a click, and the 22 ms pause before a press counts from the pointer's arrival | scroll, request to first action (both changes) | 786 | 448 |
+| | typed, action to next action | 2018 | 1993 |
+| | label, request to first action (both changes) | 597 | 444 |
 
 ## Ideas
 

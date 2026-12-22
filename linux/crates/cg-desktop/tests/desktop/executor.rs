@@ -65,6 +65,33 @@ async fn a_prepared_pointer_is_not_moved_again() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_prepared_scroll_does_not_move_the_pointer_again() {
+    let (desk, executor) = on(Desk::new());
+    let scroll = DesktopAction { delta_y: Some(-300.0), ..at(Kind::Scroll, 200.0, 100.0) };
+    assert!(executor.prepare_pointer(&scroll, &frame(), &CancellationToken::new()).await.unwrap());
+    let moves = desk.moves.lock().unwrap().len();
+    assert!(moves > 0);
+    run(&executor, &scroll).await.unwrap();
+    assert_eq!(desk.moves.lock().unwrap().len(), moves);
+    assert_eq!(desk.sent().len(), 5);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_application_gets_time_to_notice_the_pointer_before_a_press() {
+    // The time since the pointer arrived counts, whoever spent it.
+    for (looked_for, at_least) in [(0, 22), (10, 12), (50, 0)] {
+        let (_, executor) = on(Desk::new());
+        let click = at(Kind::Click, 200.0, 100.0);
+        executor.prepare_pointer(&click, &frame(), &CancellationToken::new()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(looked_for)).await;
+        let start = tokio::time::Instant::now();
+        run(&executor, &click).await.unwrap();
+        let until_the_press = start.elapsed() - Duration::from_millis(34);
+        assert_eq!(until_the_press.as_millis(), at_least, "after {looked_for} ms");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_prepared_click_is_refused_once_the_user_moved_the_pointer() {
     let (desk, executor) = on(Desk::new());
     let click = at(Kind::Click, 200.0, 100.0);
