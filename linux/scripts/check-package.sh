@@ -7,10 +7,10 @@ package=$(realpath "$1")
 # What the .tar.gz and the .AppImage expect of every Plasma desktop. The other two ask for it themselves.
 libraries() {
 	if command -v dnf >/dev/null; then
-		dnf install -y -q --setopt=install_weak_deps=False pipewire-libs libxkbcommon libstdc++
+		dnf install -y -q --setopt=install_weak_deps=False pipewire-libs libxkbcommon libstdc++ ca-certificates
 	else
 		apt-get update -qq
-		apt-get install -y -qq --no-install-recommends libpipewire-0.3-0t64 libxkbcommon0 libstdc++6
+		apt-get install -y -qq --no-install-recommends libpipewire-0.3-0t64 libxkbcommon0 libstdc++6 ca-certificates
 	fi
 }
 
