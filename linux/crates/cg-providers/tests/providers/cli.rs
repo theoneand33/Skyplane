@@ -1,4 +1,5 @@
 use crate::support::{Chunks, PICTURE_BASE64, context, shown, texts};
+use cg_core::capabilities::Readiness;
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, TurnContext};
 use cg_core::ports::{ModelProvider, ProviderError};
 use cg_providers::cli::acp::{Acp, Profile};
@@ -312,16 +313,34 @@ async fn health_says_what_to_do() {
 
     let mock = Mock::new(json!({"prints": "{\"loggedIn\": true, \"subscriptionType\": \"max\"}"}));
     let health = mock.claude().health_check().await;
-    assert_eq!((health.available, health.reason.as_str()), (true, "Signed in (max)"));
+    assert_eq!((health.is_ready(), health.reason.as_str()), (true, "Signed in (max)"));
 
     for (prints, exits, signed_in) in [("Logged in using ChatGPT", 0, true), ("Not logged in", 0, false), ("Logged in", 1, false)]
     {
         mock.change(json!({"prints": prints, "exits": exits}));
-        assert_eq!(mock.codex().health_check().await.available, signed_in, "{prints}, {exits}");
+        assert_eq!(mock.codex().health_check().await.is_ready(), signed_in, "{prints}, {exits}");
     }
     mock.change(json!({"prints": "Error: unable to fetch user details"}));
     let health = mock.acp(Profile::cursor()).health_check().await;
-    assert_eq!((health.available, health.reason.as_str()), (false, "Cursor needs sign-in. Run cursor-agent login."));
+    assert_eq!((health.is_ready(), health.reason.as_str()), (false, "Cursor needs sign-in. Run cursor-agent login."));
+}
+
+#[tokio::test]
+async fn a_check_that_fails_does_not_mean_signed_out() {
+    let mock = Mock::new(json!({"prints": "Error: the port is in use", "exits": 1}));
+    for health in [
+        mock.claude().health_check().await,
+        mock.codex().health_check().await,
+        mock.acp(Profile::open_code()).health_check().await,
+    ] {
+        assert_eq!((health.readiness, health.reason.as_str()), (Readiness::Unclear, "Error: the port is in use"));
+    }
+    mock.change(json!({"prints": "{\"loggedIn\": false}", "exits": 1}));
+    assert_eq!(mock.claude().health_check().await.readiness, Readiness::NeedsUser);
+    mock.change(json!({"prints": "Not logged in", "exits": 1}));
+    assert_eq!(mock.codex().health_check().await.readiness, Readiness::NeedsUser);
+    mock.change(json!({}));
+    assert_eq!(mock.acp(Profile::open_code()).health_check().await.readiness, Readiness::NeedsUser);
 }
 
 #[tokio::test]
@@ -333,7 +352,7 @@ async fn opencode_offers_the_models_the_user_has() {
     assert_eq!(health.capabilities.available_models, ["anthropic/claude-x", "zen/text", "opencode/free-vl", "opencode/free"]);
     assert_eq!(health.capabilities.default_model, "anthropic/claude-x", "the usual default is not among them");
     mock.change(json!({}));
-    assert!(!mock.acp(Profile::open_code()).health_check().await.available);
+    assert!(!mock.acp(Profile::open_code()).health_check().await.is_ready());
 }
 
 #[tokio::test]

@@ -136,8 +136,8 @@ pub async fn choose(preferred: Option<&str>, providers: Vec<Arc<dyn ModelProvide
     let healths = join_all(providers.iter().map(|provider| provider.health_check())).await;
     let is_free = |health: &ProviderHealth| health.capabilities.auth_mode != AuthMode::ApiKey;
     let position = |wanted: &dyn Fn(&ProviderHealth) -> bool| healths.iter().position(wanted);
-    let chosen = position(&|health| health.available && Some(health.provider_id.as_str()) == preferred)
-        .or_else(|| position(&|health| health.available && is_free(health)))
+    let chosen = position(&|health| health.is_ready() && Some(health.provider_id.as_str()) == preferred)
+        .or_else(|| position(&|health| health.is_ready() && is_free(health)))
         .or_else(|| position(&is_free));
     Choice { provider: chosen.map(|at| providers[at].clone()), healths }
 }

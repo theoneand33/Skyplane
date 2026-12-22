@@ -6,7 +6,7 @@ mod fixtures;
 
 use cg_core::assistant::{Page, View};
 use cg_ui::bar::{self, Bar};
-use cg_ui::setup::SetupView;
+use cg_ui::setup::{AgentStatus, SetupView};
 use rune::{AppSpec, Color, Cx, El, col, el};
 use tokio::sync::mpsc;
 
@@ -43,6 +43,16 @@ fn main() {
             }),
             ("agent", |bar| *bar = scene(fixtures::on(Page::Agent), fixtures::setup())),
             ("general", |bar| *bar = scene(fixtures::on(Page::General), fixtures::setup())),
+            ("screens", |bar| {
+                *bar = scene(fixtures::on(Page::General), fixtures::setup());
+                bar.show_screens(vec!["eDP-1".into(), "DP-2".into()]);
+            }),
+            ("unclear", |bar| {
+                let mut setup = fixtures::setup();
+                setup.agents[2].status = AgentStatus::Unclear;
+                setup.message = Some("OpenCode could not be checked: The command took too long".into());
+                *bar = scene(fixtures::on(Page::Agent), setup);
+            }),
             ("access", |bar| *bar = scene(fixtures::on(Page::Access), fixtures::setup())),
             ("memory", |bar| *bar = scene(fixtures::on(Page::Memory), fixtures::setup())),
             ("welcome", |bar| *bar = scene(fixtures::on(Page::Welcome), fixtures::fresh())),

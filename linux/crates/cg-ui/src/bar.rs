@@ -33,6 +33,8 @@ pub trait Window: Send {
 pub struct Bar {
     assistant: View,
     setup: SetupView,
+    /// The names of the connected screens.
+    screens: Vec<String>,
     orders: UnboundedSender<Order>,
     setup_orders: UnboundedSender<SetupOrder>,
     window: Option<Box<dyn Window>>,
@@ -98,6 +100,7 @@ impl Bar {
         Self {
             assistant,
             setup,
+            screens: Vec::new(),
             orders,
             setup_orders,
             window: None,
@@ -171,6 +174,10 @@ impl Bar {
         tx.animated();
     }
 
+    pub fn show_screens(&mut self, screens: Vec<String>) {
+        self.screens = screens;
+    }
+
     /// Puts an instruction back into the text field, unless the user has started another.
     pub fn draft(&mut self, text: String) {
         if self.fields.draft.text.trim().is_empty() {
@@ -202,7 +209,14 @@ impl Bar {
     }
 
     pub fn key(&mut self, event: &KeyEvent, _: &mut Tx) -> bool {
-        let closes = event.key == Key::Escape && self.assistant.page.is_some();
+        if event.key != Key::Escape {
+            return false;
+        }
+        if self.menu {
+            self.close_menu();
+            return true;
+        }
+        let closes = self.assistant.page.is_some();
         if closes {
             self.order(Order::Close);
         }
@@ -228,8 +242,26 @@ impl Bar {
         }
     }
 
-    fn hide(&mut self) {
+    fn toggle_menu(&mut self) {
+        if self.menu {
+            return self.close_menu();
+        }
+        self.menu = true;
+        // For Escape.
+        if let Some(window) = &self.window {
+            window.take_keys(true);
+        }
+    }
+
+    fn close_menu(&mut self) {
         self.menu = false;
+        if let Some(window) = &self.window {
+            window.take_keys(false);
+        }
+        self.set_up(SetupOrder::ReturnFocus);
+    }
+
+    fn hide(&mut self) {
         self.is_hidden = true;
         if !matches!(self.face(), Face::Launcher) {
             self.order(Order::Stop);
@@ -399,7 +431,7 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
         root = root.child(compact::hide_button(place));
     }
     if bar.menu {
-        root = root.hit().on_press(|bar: &mut Bar| bar.menu = false).child(compact::menu(bar, place, area));
+        root = root.hit().on_press(Bar::close_menu).child(compact::menu(bar, place, area));
     }
     // An open menu takes clicks everywhere: one beside it closes it.
     if bar.fields.open_select.is_some() {

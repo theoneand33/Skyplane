@@ -1,5 +1,5 @@
 use cg_core::models::{Point2D, Rect2D};
-use cg_ui::placement::{Position, RESTING, drag, frame, nearest_screen, opens_down};
+use cg_ui::placement::{Position, RESTING, bar_screen, drag, frame, nearest_screen, opens_down};
 
 const AREA: (f32, f32) = (1280.0, 676.0);
 
@@ -52,6 +52,14 @@ fn the_active_bar_stays_centred_on_the_resting_one() {
     let corner = Position::BottomCenter.corner(AREA);
     let active = frame(corner, (146.0, 44.0), AREA);
     assert_eq!(active.middle(), [corner[0] + RESTING.0 / 2.0, corner[1] + RESTING.1 / 2.0]);
+}
+
+#[test]
+fn the_bar_is_on_the_wanted_screen_while_it_is_there() {
+    let screens = [(Some("eDP-1"), false), (Some("DP-2"), true), (Some("HDMI-A-1"), false)];
+    assert_eq!(bar_screen(&screens, Some("HDMI-A-1")), 2);
+    assert_eq!((bar_screen(&screens, None), bar_screen(&screens, Some("DP-9"))), (1, 1));
+    assert_eq!((bar_screen(&[(None, false)], None), bar_screen(&[], Some("DP-2"))), (0, 0));
 }
 
 #[test]

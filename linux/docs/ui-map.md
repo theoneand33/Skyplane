@@ -12,6 +12,7 @@ Status: **done, not yet tried on Plasma.** `cloudglide` runs in a headless `sway
 | `ListeningForm`, `GlideMark` | `src/mark.rs` | Tested through the bar |
 | `AppViewModel` (what the settings show and order) | `src/setup.rs`, and `cg-app`: `setup`, `settings` | Tested with fake providers and downloads |
 | Panels, menu bar item | `src/shell.rs` | Run in `sway` |
+| `SoundFeedback` | `cg-desktop`: `src/sounds.rs` | Tested with a private PipeWire |
 | `SpatialInk`, `AnnotationOverlayController` | `src/ink.rs`, `src/ink/{pen,place}.rs` | Tested |
 
 ## Seams
@@ -34,9 +35,10 @@ cargo run -p cg-ui --example scenes -- --scene composer --snap composer.png --sc
 ## Decisions for the windows
 
 - **Bar window:** `OverlayPlacement::FullScreen` with `ExclusiveZone::None`, so the window is the area that Plasma's panels leave free, and `OverlayInput::Regions`, so clicks beside the bar go through. The bar moves inside the window. Dragging never moves or resizes the surface, which avoids the `set_placement` workaround in [rune-check.md](rune-check.md).
-- **Keys:** `KeyPolicy::OnDemand`, requested when a page opens and released when it closes. `Exclusive` would keep the user from typing in the browser while they sign in to an agent. KWin gives the keys to a surface that starts to ask for them; `sway` waits for a click. `SetupOrder::ReturnFocus` then activates the topmost normal window that is not ours, unless the user has already gone to another one.
+- **Keys:** `KeyPolicy::OnDemand`, requested when a page or the bar's menu opens and released when it closes. `Exclusive` would keep the user from typing in the browser while they sign in to an agent. KWin gives the keys to a surface that starts to ask for them; `sway` waits for a click. `SetupOrder::ReturnFocus` then activates the topmost normal window that is not ours, unless the user has already gone to another one.
 - **Ink windows:** one per display, `FullScreen`, `OverlayInput::None`, hidden while `Ink::is_empty()`. Cards avoid the bar: pass the size of the bar's window and `Bar::frame` to `Ink::keep_clear`. This takes panels to be at the bottom or right.
 - **Pointer:** Wayland does not let us hide or replace the system pointer. It moves itself through libei, so the overlay only adds a ring, a click ripple and a label.
+- **Screen of the bar:** the user's choice by the name of its connector, such as `DP-2`, while that screen is connected. Otherwise the primary one, or the first if the desktop names none.
 - Show the bar again on `on_availability(Unavailable)`, and place it again when the displays change. Without layer-shell, say so at the start.
 - **Quit** from the tray, and SIGTERM: `Assistant::close()`, the provider's process, `Plasma::closer()`, then the windows. After five seconds it ends anyway.
 - A problem shows in the bar as a notice, and on an open page in the page.
@@ -45,12 +47,10 @@ cargo run -p cg-ui --example scenes -- --scene composer --snap composer.png --sc
 
 Dock icon, updates, "Open folder" for voice models, and permission buttons: Plasma asks by itself. The pearl gradient and the shimmer are flat white, as the project allows no coloured gradients.
 
-The sounds of `SoundFeedback`: `Signal::Cue` arrives in `shell` and nothing plays it.
-
 ## Only on a real Plasma session
 
 1. The text field has the keyboard as soon as it opens, and the user's window has it again afterwards.
-2. The bar stays clear of the panels, on the primary screen, also after a monitor is plugged in or out.
+2. The bar stays clear of the panels, on the chosen screen, also after a monitor is plugged in or out.
 3. The drawings cover the whole screen at 125% and 150%, and clicks go through them.
-4. The tray icon and its menu.
+4. The tray icon and its menu, and Cloudglide's icon in the application menu.
 5. A sign-in in the browser and, for OpenCode, in Konsole.

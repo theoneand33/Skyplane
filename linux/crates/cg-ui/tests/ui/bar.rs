@@ -159,9 +159,59 @@ fn the_other_button_opens_a_menu() {
     screen.runtime.secondary_up(x, y);
     screen.settle();
     screen.click("menu-hide");
-    assert_eq!(*screen.window.lock().unwrap(), ["hide"]);
+    assert_eq!(*screen.window.lock().unwrap(), ["take keys", "give keys back", "hide"]);
     assert!(!screen.has("menu"));
     assert_eq!(screen.runtime.state.place(), (AREA, None));
+}
+
+#[test]
+fn escape_closes_the_menu_and_gives_the_keys_back() {
+    let mut screen = resting();
+    let (x, y) = screen.runtime.find("write").unwrap();
+    screen.runtime.secondary_down(x, y);
+    screen.runtime.secondary_up(x, y);
+    screen.settle();
+    let handled = Arc::new(Mutex::new(Vec::new()));
+    for _ in 0..2 {
+        let seen = Arc::clone(&handled);
+        let event = KeyEvent { key: Key::Escape, mods: Default::default() };
+        screen.runtime.update(move |bar, tx| seen.lock().unwrap().push(bar.key(&event, tx)));
+        screen.settle();
+        assert!(!screen.has("menu"));
+    }
+    assert_eq!(*handled.lock().unwrap(), [true, false], "without a menu the key is not the bar's");
+    assert_eq!(*screen.window.lock().unwrap(), ["take keys", "give keys back"]);
+    assert!(matches!(screen.setup_order(), SetupOrder::ReturnFocus));
+    assert!(screen.orders.try_recv().is_err());
+}
+
+#[test]
+fn a_page_opened_from_the_menu_keeps_the_keys() {
+    let mut screen = resting();
+    let (x, y) = screen.runtime.find("write").unwrap();
+    screen.runtime.secondary_down(x, y);
+    screen.runtime.secondary_up(x, y);
+    screen.settle();
+    screen.click("menu-type");
+    assert!(matches!(screen.order(), Order::Open(Page::Composer)));
+    assert_eq!(*screen.window.lock().unwrap(), ["take keys"]);
+    assert!(screen.setup_orders.try_recv().is_err(), "the focus stays");
+}
+
+#[test]
+fn the_screen_can_be_chosen_when_there_are_several() {
+    let mut screen = Screen::new(fixtures::on(Page::General), fixtures::setup());
+    screen.runtime.update(|bar, _| bar.show_screens(vec!["eDP-1".into()]));
+    screen.settle();
+    assert!(!screen.has("screen-menu"));
+    screen.runtime.update(|bar, _| bar.show_screens(vec!["eDP-1".into(), "DP-2".into()]));
+    screen.settle();
+    screen.click("screen-menu");
+    for key in [Key::Down, Key::Down, Key::Down, Key::Enter] {
+        screen.press(key);
+    }
+    let SetupOrder::UseScreen(Some(name)) = screen.setup_order() else { panic!("a screen") };
+    assert_eq!(name, "DP-2");
 }
 
 #[test]
@@ -190,9 +240,9 @@ fn a_hidden_bar_comes_back_when_there_is_something_to_show() {
     screen.show(fixtures::listening());
     screen.runtime.state.restore();
     screen.show(View::default());
-    assert_eq!(*screen.window.lock().unwrap(), ["hide"]);
+    assert_eq!(*screen.window.lock().unwrap(), ["take keys", "give keys back", "hide"]);
     screen.show(fixtures::replying());
-    assert_eq!(*screen.window.lock().unwrap(), ["hide", "show"]);
+    assert_eq!(*screen.window.lock().unwrap(), ["take keys", "give keys back", "hide", "show"]);
     assert!(screen.runtime.state.place().1.is_some());
 }
 

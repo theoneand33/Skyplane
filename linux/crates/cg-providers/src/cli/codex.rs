@@ -2,7 +2,7 @@
 
 use super::process::run;
 use super::rpc::Rpc;
-use super::{Agent, HEALTH_LIMIT, Program, Question, TextHandler, health, tidy};
+use super::{Agent, HEALTH_LIMIT, Program, Question, TextHandler, failed, tidy};
 use crate::decision::{Answer, invalid, says_done};
 use crate::{VERSION, prompt};
 use async_trait::async_trait;
@@ -87,10 +87,12 @@ impl Codex {
     async fn sign_in(&self) -> Result<String, ProviderError> {
         let status = run(&self.program.find()?, &["login", "status"].map(str::to_owned), HEALTH_LIMIT).await?;
         let text = format!("{} {}", status.stdout, status.stderr).to_lowercase();
-        if status.ok && text.contains("logged in") && !text.contains("not logged in") {
+        if text.contains("not logged in") {
+            Err(ProviderError::UserFacing("Codex needs sign-in. Run codex login.".into()))
+        } else if status.ok && text.contains("logged in") {
             Ok("Signed in".into())
         } else {
-            Err(ProviderError::UserFacing("Codex needs sign-in. Run codex login.".into()))
+            Err(failed(&status))
         }
     }
 }
@@ -113,7 +115,7 @@ impl Agent for Codex {
     }
 
     async fn health(&self) -> ProviderHealth {
-        health(self.capabilities(), self.sign_in().await)
+        ProviderHealth::new(self.capabilities(), self.sign_in().await)
     }
 
     async fn start(&self) -> Result<Session, ProviderError> {

@@ -1,6 +1,7 @@
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::desktop_request::{DesktopRequest, Shortcut, parse};
 use cg_core::onboarding::{AgentStep, CatalogEntry, agent_step};
+use cg_core::ports::ProviderError;
 
 #[test]
 fn searches_on_the_page_keep_the_query_as_it_was_said() {
@@ -57,21 +58,18 @@ fn anything_unclear_goes_to_the_model() {
 }
 
 fn health(id: &str, available: bool, models: &[&str]) -> ProviderHealth {
-    ProviderHealth {
+    let capabilities = ProviderCapabilities {
         provider_id: id.into(),
-        available,
-        reason: "Signed in as user@example.com".into(),
-        capabilities: ProviderCapabilities {
-            provider_id: id.into(),
-            display_name: id.into(),
-            auth_mode: AuthMode::SubscriptionCli,
-            supports_images: true,
-            supports_cancellation: true,
-            default_model: models.first().copied().unwrap_or_default().into(),
-            available_models: models.iter().map(|m| (*m).into()).collect(),
-            notes: String::new(),
-        },
-    }
+        display_name: id.into(),
+        auth_mode: AuthMode::SubscriptionCli,
+        supports_images: true,
+        supports_cancellation: true,
+        default_model: models.first().copied().unwrap_or_default().into(),
+        available_models: models.iter().map(|m| (*m).into()).collect(),
+        notes: String::new(),
+    };
+    let state = if available { Ok("Signed in".into()) } else { Err(ProviderError::UserFacing("Sign in first".into())) };
+    ProviderHealth::new(capabilities, state)
 }
 
 #[test]

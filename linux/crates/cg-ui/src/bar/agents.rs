@@ -114,6 +114,7 @@ fn subscription(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
         AgentStatus::Ready | AgentStatus::FromEnvironment => "Ready",
         AgentStatus::SignedOut => "Signed out",
         AgentStatus::NotInstalled => "Not installed",
+        AgentStatus::Unclear => "Check failed",
     };
     let id = agent.id.clone();
     let connect = if bar.setup.connecting.as_ref() == Some(&agent.id) {
@@ -138,7 +139,7 @@ fn key(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
         AgentStatus::Ready => "In the keyring",
         AgentStatus::FromEnvironment => "Environment",
         AgentStatus::Checking => "Checking",
-        AgentStatus::SignedOut | AgentStatus::NotInstalled => "API key",
+        AgentStatus::SignedOut | AgentStatus::NotInstalled | AgentStatus::Unclear => "API key",
     };
     let entry = entry(agent, status);
     let id = agent.id.clone();

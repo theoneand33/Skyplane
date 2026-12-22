@@ -186,12 +186,10 @@ impl<A: Agent> ModelProvider for CliProvider<A> {
     }
 }
 
-fn health(capabilities: ProviderCapabilities, state: Result<String, ProviderError>) -> ProviderHealth {
-    let (available, reason) = match state {
-        Ok(reason) => (true, reason),
-        Err(error) => (false, error.to_string()),
-    };
-    ProviderHealth { provider_id: capabilities.provider_id.clone(), available, reason, capabilities }
+/// A status command that did not say whether the user is signed in.
+fn failed(output: &process::Output) -> ProviderError {
+    let said = if output.stderr.trim().is_empty() { &output.stdout } else { &output.stderr };
+    ProviderError::Other(if said.trim().is_empty() { "The command gave no answer".into() } else { tidy(said) })
 }
 
 /// One line of a tool's error text, without credentials or the user's home folder.

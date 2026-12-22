@@ -2,7 +2,7 @@
 
 use super::process::{Output, run};
 use super::rpc::Rpc;
-use super::{Agent, HEALTH_LIMIT, Program, Question, TextHandler, health};
+use super::{Agent, HEALTH_LIMIT, Program, Question, TextHandler, failed};
 use crate::decision::{Answer, invalid};
 use crate::{VERSION, prompt};
 use async_trait::async_trait;
@@ -165,7 +165,11 @@ impl Acp {
         match self.profile.check {
             Check::Installed => Ok(("Installed".into(), None)),
             Check::Models => {
-                let models = listed_models(&ask(&["models"]).await?);
+                let output = ask(&["models"]).await?;
+                let models = listed_models(&output);
+                if models.is_empty() && !output.ok {
+                    return Err(failed(&output));
+                }
                 if models.is_empty() {
                     return Err(ProviderError::UserFacing(format!("{name} offers no models. Run opencode auth login.")));
                 }
@@ -212,7 +216,7 @@ impl Agent for Acp {
             }
             reason
         });
-        health(capabilities, state)
+        ProviderHealth::new(capabilities, state)
     }
 
     async fn start(&self) -> Result<Session, ProviderError> {

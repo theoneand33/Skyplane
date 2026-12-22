@@ -2,7 +2,7 @@
 
 use super::json_lines::JsonLines;
 use super::process::run;
-use super::{Agent, HEALTH_LIMIT, Program, Question, TextHandler, health, tidy};
+use super::{Agent, HEALTH_LIMIT, Program, Question, TextHandler, failed, tidy};
 use crate::decision::{Answer, invalid};
 use crate::prompt;
 use async_trait::async_trait;
@@ -54,10 +54,12 @@ impl Claude {
     }
 
     async fn sign_in(&self) -> Result<String, ProviderError> {
-        let status = run(&self.program.find()?, &["auth", "status"].map(str::to_owned), HEALTH_LIMIT).await?;
-        let status: Value = serde_json::from_str(&status.stdout).unwrap_or_default();
-        if status["loggedIn"] != true {
-            return Err(ProviderError::UserFacing("Claude Code needs sign-in. Run claude auth login.".into()));
+        let output = run(&self.program.find()?, &["auth", "status"].map(str::to_owned), HEALTH_LIMIT).await?;
+        let status: Value = serde_json::from_str(&output.stdout).unwrap_or_default();
+        match status["loggedIn"].as_bool() {
+            Some(true) => {}
+            Some(false) => return Err(ProviderError::UserFacing("Claude Code needs sign-in. Run claude auth login.".into())),
+            None => return Err(failed(&output)),
         }
         let plan = status["planTier"].as_str().or(status["subscriptionType"].as_str());
         Ok(plan.map_or_else(|| "Signed in".into(), |plan| format!("Signed in ({plan})")))
@@ -82,7 +84,7 @@ impl Agent for Claude {
     }
 
     async fn health(&self) -> ProviderHealth {
-        health(self.capabilities(), self.sign_in().await)
+        ProviderHealth::new(self.capabilities(), self.sign_in().await)
     }
 
     async fn start(&self) -> Result<Session, ProviderError> {

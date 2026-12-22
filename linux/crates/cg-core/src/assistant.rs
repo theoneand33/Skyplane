@@ -165,6 +165,8 @@ pub enum Signal {
 pub enum Cue {
     ListeningStarted,
     ListeningStopped,
+    /// The user has stopped a turn.
+    Cancelled,
     Clicked,
     Drawing,
     Done,
@@ -437,6 +439,9 @@ impl Actor {
     }
 
     fn stop(&mut self) {
+        if self.turn.is_some() {
+            self.signal(Signal::Cue(Cue::Cancelled));
+        }
         self.unshare("Stopped");
         self.stop_turn("Stopped");
         self.stop_listening();

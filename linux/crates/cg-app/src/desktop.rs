@@ -13,6 +13,7 @@ use cg_desktop::hotkeys::{Hotkey, Hotkeys};
 use cg_desktop::plasma::{Plasma, return_focus};
 use cg_desktop::portal::{self, APP_ID};
 use cg_desktop::session::SharedDesktop;
+use cg_desktop::sounds::Sounds;
 use cg_providers::cli::SUBSCRIPTIONS;
 use cg_speech::models::VoiceModel;
 use cg_speech::voice::LocalVoice;
@@ -49,7 +50,7 @@ pub fn run(runtime: &Runtime) -> Result<(), Failure> {
 /// Starts everything but the interface. The task ends once nothing is held or shared any more.
 async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     // Without a name the desktop grants no shortcuts. The rest works.
-    if let Err(error) = entry::install(&folders::data(), APP_ID) {
+    if let Err(error) = entry::program().and_then(|program| entry::install(&folders::data(), APP_ID, &program)) {
         eprintln!("The entry in the application menu cannot be written: {error}");
     }
     if let Err(error) = portal::register().await {
@@ -82,6 +83,8 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
         page: (!chosen.is_set_up).then_some(Page::Welcome),
     });
 
+    let sounds = Sounds::default();
+    let setup_sounds = sounds.clone();
     let (mut setup, setup_view) = Setup::new(Parts {
         settings,
         agents: registry,
@@ -94,12 +97,14 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
             // Without KWin, or if it refuses, the user clicks on their window.
             tokio::spawn(return_focus());
         }),
+        play: Box::new(move |cue| setup_sounds.play(cue)),
     });
     let (setup_orders, mut inbox) = mpsc::unbounded_channel();
     let links = Links {
         assistant: assistant.view(),
         level: assistant.level(),
         signals,
+        play: Box::new(move |cue| sounds.play(cue)),
         orders: assistant.orders(),
         setup: setup_view,
         setup_orders,

@@ -219,7 +219,7 @@ async fn a_bad_model_name_never_becomes_part_of_an_address() {
     for model in ["../models/other", "gemini-4-neon?key=leak", "models/gemini-4-neon", "bad model"] {
         let transport = reply(200, "");
         let provider = ApiProvider::new(Service::Gemini, Some(model), Ok("test-key".into()), transport.clone());
-        assert!(!provider.health_check().await.available, "{model}");
+        assert!(!provider.health_check().await.is_ready(), "{model}");
         let result = provider.decide(&context(), &|_| {}, &CancellationToken::new()).await;
         assert_eq!(shown(result), Failure::InvalidModel.message(&Service::Gemini));
         assert!(transport.requests.lock().unwrap().is_empty());

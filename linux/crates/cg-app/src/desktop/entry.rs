@@ -6,20 +6,31 @@ use std::fs::{create_dir_all, read_to_string, write};
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 
-/// Writes the entry to the user's `data` folder, unless a package has brought one.
-pub fn install(data: &Path, app_id: &str) -> Result<()> {
+const ICON: &str = include_str!("../../../../../assets/icon.svg");
+
+/// What starts Cloudglide. The files of an AppImage are only there while it runs, so that is the AppImage.
+pub fn program() -> Result<PathBuf> {
+    var_os("APPIMAGE").map_or_else(current_exe, |image| Ok(image.into()))
+}
+
+/// Writes the entry and its icon to the user's `data` folder, unless a package has brought them.
+pub fn install(data: &Path, app_id: &str, program: &Path) -> Result<()> {
     let file = Path::new("applications").join(format!("{app_id}.desktop"));
     if system_data().iter().any(|folder| folder.join(&file).exists()) {
         return Ok(());
     }
-    let program = current_exe()?;
-    let entry = entry(program.to_str().ok_or_else(|| Error::new(ErrorKind::InvalidInput, "its path is not valid text"))?);
-    let file = data.join(file);
-    if read_to_string(&file).is_ok_and(|written| written == entry) {
+    let program = program.to_str().ok_or_else(|| Error::new(ErrorKind::InvalidInput, "its path is not valid text"))?;
+    keep(&data.join("icons/hicolor/scalable/apps").join(format!("{app_id}.svg")), ICON)?;
+    keep(&data.join(file), &entry(app_id, program))
+}
+
+/// Writes the file unless it is there already.
+fn keep(file: &Path, content: &str) -> Result<()> {
+    if read_to_string(file).is_ok_and(|written| written == content) {
         return Ok(());
     }
-    create_dir_all(data.join("applications"))?;
-    write(file, entry)
+    file.parent().map_or(Ok(()), create_dir_all)?;
+    write(file, content)
 }
 
 fn system_data() -> Vec<PathBuf> {
@@ -27,7 +38,7 @@ fn system_data() -> Vec<PathBuf> {
     split_paths(&folders.unwrap_or_else(|| "/usr/local/share:/usr/share".into())).collect()
 }
 
-fn entry(program: &str) -> String {
+fn entry(app_id: &str, program: &str) -> String {
     // The specification has two layers: one for text, and one for quoted arguments.
     let mut quoted = String::new();
     for letter in program.chars() {
@@ -40,6 +51,7 @@ fn entry(program: &str) -> String {
     }
     format!(
         "[Desktop Entry]\nType=Application\nName=Cloudglide\nComment=Desktop assistant\nExec=\"{quoted}\"\n\
+         Icon={app_id}\n\
          Categories=Utility;\nStartupNotify=false\n"
     )
 }
@@ -51,13 +63,15 @@ mod tests {
     #[test]
     fn the_entry_starts_this_program() {
         let data = tempfile::tempdir().unwrap();
-        install(data.path(), "dev.cloudglide.Test").unwrap();
+        install(data.path(), "dev.cloudglide.Test", &program().unwrap()).unwrap();
+        assert!(data.path().join("icons/hicolor/scalable/apps/dev.cloudglide.Test.svg").exists());
         let written = read_to_string(data.path().join("applications/dev.cloudglide.Test.desktop")).unwrap();
         assert!(written.contains(&format!("Exec=\"{}\"\n", current_exe().unwrap().display())), "{written}");
+        assert!(written.contains("Icon=dev.cloudglide.Test\n"), "{written}");
     }
 
     #[test]
     fn unusual_paths_are_quoted() {
-        assert!(entry(r#"/a b/50%/$x/"y"\z"#).contains(r#"Exec="/a b/50%%/\\$x/\\"y\\"\\\\z""#));
+        assert!(entry("dev.cloudglide.Test", r#"/a b/50%/$x/"y"\z"#).contains(r#"Exec="/a b/50%%/\\$x/\\"y\\"\\\\z""#));
     }
 }
