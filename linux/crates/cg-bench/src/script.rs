@@ -29,6 +29,8 @@ const SCALE: f64 = 1024.0 / 1920.0;
 /// Words of the instructions that allow several actions in one answer. The scripted model does what the
 /// real one was seen to do: one action at a time without them.
 pub const JOINING: &str = "Join actions";
+/// Words of the instructions that ask for actions as short lists.
+pub const SHORT: &str = "as short lists";
 /// How the message for a step tells the age of its picture.
 pub const AGE: &str = "Taken ";
 
@@ -109,7 +111,11 @@ pub fn answer(instruction: &str, message: &str, instructions: &str) -> String {
     format!(
         "{{\"actions\":[{}],\"statusLabel\":\"{label}\",\"taskTitle\":\"Click the buttons\",\
          \"needsVerification\":{},\"done\":{is_done}}}",
-        actions.iter().map(ordered).collect::<Vec<_>>().join(","),
+        actions
+            .iter()
+            .map(|action| if instructions.contains(SHORT) { short(action) } else { ordered(action) })
+            .collect::<Vec<_>>()
+            .join(","),
         !is_done
     )
 }
@@ -120,6 +126,19 @@ fn ordered(action: &Value) -> String {
     let keys = ORDER.iter().chain(&["reason"]).filter(|key| !action[**key].is_null());
     let pairs: Vec<String> = keys.map(|key| format!("\"{key}\":{}", action[*key])).collect();
     format!("{{{}}}", pairs.join(","))
+}
+
+/// The same action as a short list.
+fn short(action: &Value) -> String {
+    let names: &[&str] = match action["kind"].as_str() {
+        Some("click") => &["kind", "x", "y", "reason"],
+        Some("scroll") => &["kind", "x", "y", "deltaY", "reason"],
+        Some("typeText") => &["kind", "text", "reason"],
+        Some("wait") => &["kind", "durationMs", "reason"],
+        // Without a modifier.
+        _ => return format!(r#"["pressKey",{},[],{}]"#, action["key"], action["reason"]),
+    };
+    format!("[{}]", names.iter().map(|name| action[*name].to_string()).collect::<Vec<_>>().join(","))
 }
 
 fn action(scene: &Scene, want: Want) -> Value {
@@ -150,6 +169,12 @@ mod tests {
         assert_eq!(kinds("- click: ok (Clicked)\n- typeText: deferred (Later)", ""), ["typeText"]);
         assert_eq!(kinds("- click: ok (a)\n- typeText: ok (b)\n- pressKey: ok (c)", JOINING), ["click"]);
         assert!(kinds("- click: ok (a)\n- typeText: ok (b)\n- pressKey: ok (c)\n- click: ok (d)", JOINING).is_empty());
+        let short = answer(SEARCH, "", &format!("{JOINING} {SHORT}"));
+        assert!(short.starts_with(r#"{"actions":[["click","#), "{short}");
+        assert!(
+            short.contains(r#"["typeText","quarterly report","Fill in Search"],["pressKey","return",[],"Press return"]]"#),
+            "{short}"
+        );
         assert_eq!(PARAGRAPH.split_whitespace().count(), 120);
     }
 

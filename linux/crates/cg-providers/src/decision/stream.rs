@@ -1,10 +1,11 @@
 //! Finds the finished parts of an answer that is still being written.
 
-use super::{Fields, action, annotation};
+use super::{action, annotation};
 use cg_core::models::{DesktopAction, DesktopActionKind};
 use cg_core::ports::DecisionChunk;
 use cg_core::trace::{self, Stage};
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 /// Collects an answer as it streams in. The pointer can start to move as soon as the first action
 /// is complete, well before the model has finished its reply.
@@ -68,7 +69,7 @@ impl DecisionStream {
             chunks.push(DecisionChunk::Text { text, index: self.actions.used });
         }
         while let Some(item) = self.annotations.next(&self.text) {
-            chunks.extend(annotation(&item).map(DecisionChunk::Annotation));
+            chunks.extend(item.as_object().and_then(annotation).map(DecisionChunk::Annotation));
         }
         if let Some(at) = self.status_label.as_mut().and_then(|key| key.value_start(&self.text))
             && let Read::Complete(label, _) = read::<String>(&self.text[at..])
@@ -110,7 +111,7 @@ impl Key {
     }
 }
 
-/// A list of objects that is read one by one.
+/// A list that is read item by item.
 #[derive(Debug)]
 struct List {
     key: Key,
@@ -132,7 +133,7 @@ impl List {
         Some(text[at..].trim_start_matches(is_between_items))
     }
 
-    fn next(&mut self, text: &str) -> Option<Fields> {
+    fn next(&mut self, text: &str) -> Option<Value> {
         if self.ended {
             return None;
         }
@@ -150,9 +151,9 @@ impl List {
         self.at = Some(at);
         let item = text[at..].trim_start_matches(is_between_items);
         match read(item) {
-            Read::Complete(fields, length) => {
+            Read::Complete(item_read, length) => {
                 self.at = Some(text.len() - item.len() + length);
-                Some(fields)
+                Some(item_read)
             }
             Read::Incomplete => None,
             Read::Other => {
@@ -163,16 +164,21 @@ impl List {
     }
 }
 
+/// What follows `start` at the beginning of an action.
+fn after<'t>(item: &'t str, start: &[&str]) -> Option<&'t str> {
+    start.iter().try_fold(item, |rest, expected| rest.trim_start().strip_prefix(expected))
+}
+
 /// A click whose place is written already. `None` unless it begins with its kind and both coordinates.
 fn aim(item: &str) -> Option<DesktopAction> {
-    let mut rest = item.strip_prefix('{')?;
+    let is_short = item.starts_with('[');
+    let mut rest = item.strip_prefix(['{', '['])?;
     let mut value = |name: &str| {
-        let after_key =
-            rest.trim_start_matches(is_between_items).strip_prefix(name)?.trim_start().strip_prefix(':')?.trim_start();
+        let value = if is_short { rest } else { after(rest, &[name, ":"])? };
         // Without the comma after it, a number may still go on.
-        let (value, after) = after_key.split_once(',')?;
+        let (value, after) = value.split_once(',')?;
         rest = after;
-        Some(value.trim_end())
+        Some(value.trim())
     };
     let kind = match value("\"kind\"")? {
         "\"click\"" => DesktopActionKind::Click,
@@ -191,11 +197,9 @@ fn is_between_items(c: char) -> bool {
 /// The text of a `typeText` action that is still being written, as far as it can be read for certain.
 /// `None` unless the action begins with its kind and its text, in this order.
 fn text_so_far(item: &str) -> Option<String> {
-    let mut rest = item.strip_prefix('{')?;
-    for expected in ["\"kind\"", ":", "\"typeText\"", ",", "\"text\"", ":", "\""] {
-        rest = rest.trim_start().strip_prefix(expected)?;
-    }
-    serde_json::from_str(&format!("\"{}\"", &rest[..whole_characters(rest)])).ok()
+    let inside = after(item, &["{", "\"kind\"", ":", "\"typeText\"", ",", "\"text\"", ":", "\""])
+        .or_else(|| after(item, &["[", "\"typeText\"", ",", "\""]))?;
+    serde_json::from_str(&format!("\"{}\"", &inside[..whole_characters(inside)])).ok()
 }
 
 /// How many bytes of the inside of a JSON string hold only whole characters. Ends at its closing quote.

@@ -316,6 +316,10 @@ against 28 of 32 before.
 | The pointer starts as soon as the place is written, and the pause before a look counts from the action | typed, whole request (side by side with the version before) | 5751 | 5588 | 16 of 16 | **built** |
 | | typed, until the last input | 3870 | 3693 | | |
 | | one-screen, whole request | 6484 | 6283 | | |
+| Actions as short lists | live, first action after the first token | 191 | 143 | 16 of 16, before 16 of 16 | **built** |
+| | live, whole answer after the first token | 594 | 522 | | |
+| | live, tokens of an answer | 135 | 100 | | |
+| | typed, whole request (side by side with the version before) | 5385 | 5316 | | |
 
 **Several actions in one answer.** Allowed are a click on a text field and then text, Ctrl+A (Cmd+A on
 macOS) between the two, text and then Enter or Tab, and text and then a click on another control that the
@@ -349,6 +353,12 @@ Nothing moves for a click that would need a yes or is forbidden. That took "chec
 began only when the model had written its last word. Now they count from the end of the action, so the
 application still gets all of them. 10 runs each of the old and the new version at the same time, load 21
 to 24. Two equal versions, compared in the same way with 6 runs, differed by up to 104 ms.
+
+**Shorter answers.** The model now writes `["click",511,413,"Click Save"]` instead of
+`{"kind":"click","x":511,"y":413,"reason":"Click Save"}`. The reason stays, and it is stricter: a short action
+with a value too many or too few, a value of the wrong type or an empty reason does nothing, and neither does
+anything after it. Rare actions such as drawings are still objects, and any action may be. Live, one pass of
+the 16 cases each: the whole answer was written faster in 14 of them.
 
 ## To confirm on a Plasma laptop
 
