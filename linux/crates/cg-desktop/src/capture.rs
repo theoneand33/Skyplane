@@ -163,7 +163,8 @@ impl Capture {
                 frontmost_app,
                 frontmost_app_id: app_id,
                 window_title: title,
-                controls: summary.controls.map(Arc::new),
+                // A window on top could get the click that is meant for one of them.
+                controls: summary.controls.filter(|_| !after.front_is_covered()).map(Arc::new),
                 ax_summary: [names, summary.text].iter().filter(|part| !part.is_empty()).cloned().collect::<Vec<_>>().join("\n"),
             };
             last.frame = Some((frame.clone(), picture, window));

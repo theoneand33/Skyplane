@@ -50,6 +50,8 @@ async fn a_label_that_is_not_clear_goes_to_the_model() {
         ("two of them", with_controls(vec![save(), control("link", "Save", 500.0, 40.0)])),
         ("a heading with the same words", with_controls(vec![save(), control("label", "Save", 500.0, 400.0)])),
         ("both readings exist", with_controls(vec![save(), control("push button", "Save button", 500.0, 40.0)])),
+        ("covered or switched off", with_controls(vec![Control { is_reachable: false, ..save() }])),
+        ("another kind", with_controls(vec![control("link", "Save", 100.0, 40.0)])),
         ("one says no place", with_controls(vec![save(), Control { place: None, ..save() }])),
         ("nothing to click", with_controls(vec![control("label", "Save", 100.0, 40.0)])),
         ("only a longer label", with_controls(vec![control("push button", "Save As…", 100.0, 40.0)])),
@@ -60,6 +62,24 @@ async fn a_label_that_is_not_clear_goes_to_the_model() {
         let (world, _) = world(Model::script(vec![done(vec![])])).showing(screen).run("click the Save button").await;
         assert_eq!((world.model.calls(), world.desktop.kinds().len()), (1, 0), "{case}");
     }
+}
+
+#[test]
+fn a_name_finds_only_what_it_says() {
+    let labels = |controls: &[(&str, &str)]| {
+        let place = |index: usize| (index as f64 * 100.0, 40.0);
+        let made = controls.iter().enumerate().map(|(index, (role, label))| control(role, label, place(index).0, place(index).1));
+        Controls { window: Rect2D::new(0.0, 0.0, 1440.0, 900.0), named: made.collect() }
+    };
+    let found = |controls: &[(&str, &str)], name: &str| labels(controls).only(name).map(|control| control.label.clone());
+    let button = "push button";
+    assert_eq!(found(&[(button, "Save As…")], "the \"Save as\" button").as_deref(), Some("Save As…"));
+    assert_eq!(found(&[(button, "Añadir")], "el botón de anadir").as_deref(), Some("Añadir"));
+    assert_eq!(found(&[("page tab", "Home")], "the Home tab").as_deref(), Some("Home"));
+    assert_eq!(found(&[("link", "Enlace de pago")], "enlace de pago").as_deref(), Some("Enlace de pago"));
+    assert_eq!(found(&[("link", "La Liga"), ("link", "Liga")], "La Liga"), None, "the article can be a part of the name");
+    assert_eq!(found(&[("link", "Home")], "the Home tab"), None);
+    assert_eq!(found(&[(button, "C++")], "C"), None);
 }
 
 #[tokio::test]

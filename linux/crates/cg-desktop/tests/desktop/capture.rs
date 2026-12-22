@@ -1,6 +1,7 @@
 use crate::support::{Desk, window};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
+use cg_core::controls::Controls;
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::Rect2D;
 use cg_core::ports::ScreenCapture;
@@ -44,7 +45,7 @@ impl Inspector for Reader {
         if let Some(meanwhile) = &self.meanwhile {
             meanwhile();
         }
-        Outline { text: format!("[0] frame \"{}\"", window.title), controls: None }
+        Outline { text: format!("[0] frame \"{}\"", window.title), controls: Some(Controls::default()) }
     }
 }
 
@@ -68,6 +69,18 @@ async fn a_frame_describes_the_front_window_and_the_open_apps() {
     assert_eq!(frame.ax_summary, "[Open Apps] Dolphin, Kate\n[0] frame \"Window 1\"");
     assert_eq!((frame.image_width, frame.image_height), (192, 108));
     assert_eq!(frame.jpeg[..2], [0xFF, 0xD8]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_controls_are_only_known_while_nothing_lies_over_the_window() {
+    let desk = Arc::new(Desk::new());
+    let (shared, _, capture) = capture(&desk, Reader::default());
+    shared.show(80);
+    assert!(capture.fresh_frame().await.unwrap().controls.is_some());
+    let mut note = window("2", "org.kde.plasmashell");
+    note.content = Rect2D::new(850.0, 50.0, 200.0, 100.0);
+    desk.desktop.send_modify(|desktop| desktop.windows.push(note));
+    assert!(capture.fresh_frame().await.unwrap().controls.is_none());
 }
 
 #[tokio::test(start_paused = true)]

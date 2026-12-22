@@ -197,7 +197,8 @@ impl Inspector for Desk {
 
     async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline {
         delays::take(OUTLINE).await;
-        let button = |name: &str| Control { role: "push button".into(), label: name.into(), place: Some(tool(name)) };
+        let button =
+            |name: &str| Control { role: "push button".into(), label: name.into(), place: Some(tool(name)), is_reachable: true };
         let controls = Controls { window: window.content, named: TOOLS.map(button).into() };
         Outline { text: outline(picture), controls: Some(controls) }
     }

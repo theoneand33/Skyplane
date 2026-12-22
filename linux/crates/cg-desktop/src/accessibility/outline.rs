@@ -31,6 +31,7 @@ pub struct Element {
     pub value: String,
     /// Global screen points.
     pub place: Option<Rect2D>,
+    pub is_disabled: bool,
     /// It is a password field and gets the keys.
     pub has_password_focus: bool,
     pub children: Vec<usize>,
@@ -50,8 +51,30 @@ pub fn outline(elements: &[Element], picture: ImageMapping<'_>) -> String {
 /// Everything with a name, except password fields.
 pub fn named(elements: &[Element]) -> Vec<Control> {
     let is_named = |element: &&Element| element.role != "password text" && !element.label.trim().is_empty();
-    let control = |element: &Element| Control { role: element.role.clone(), label: element.label.clone(), place: element.place };
-    elements.iter().filter(is_named).map(control).collect()
+    let mut parents = vec![None; elements.len()];
+    for (index, element) in elements.iter().enumerate() {
+        element.children.iter().for_each(|child| parents[*child] = Some(index));
+    }
+    let control = |(index, element): (usize, &Element)| Control {
+        role: element.role.clone(),
+        label: element.label.clone(),
+        place: element.place,
+        is_reachable: !element.is_disabled && is_in_reach(elements, &parents, index),
+    };
+    elements.iter().enumerate().filter(|(_, element)| is_named(element)).map(control).collect()
+}
+
+/// Whether the middle of an element lies within everything around it, and under nothing else. The
+/// data does not say what is on top, so whatever else is there counts as covering it.
+fn is_in_reach(elements: &[Element], parents: &[Option<usize>], index: usize) -> bool {
+    let Some(middle) = elements[index].place.map(|place| place.center()) else { return false };
+    let is_inside = |outer: usize, inner: usize| {
+        std::iter::successors(Some(inner), |inner: &usize| parents[*inner]).any(|around| around == outer)
+    };
+    elements.iter().enumerate().all(|(other, element)| {
+        let is_there = element.place.is_none_or(|place| place.contains(middle));
+        if is_inside(other, index) { is_there } else { element.place.is_none() || !is_there || is_inside(index, other) }
+    })
 }
 
 fn describe(elements: &[Element], picture: ImageMapping<'_>, index: usize, depth: usize, lines: &mut Vec<String>) {

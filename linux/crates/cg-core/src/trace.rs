@@ -155,7 +155,8 @@ fn add(mark: Mark) {
         let table = table(&marks);
         marks.clear();
         drop(marks);
-        eprint!("{table}");
+        // Nobody may be reading it, and that must not end the request.
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), table.as_bytes());
     }
 }
 

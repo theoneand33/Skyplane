@@ -54,6 +54,9 @@ impl Rect2D {
     pub fn center(&self) -> Point2D {
         Point2D::new(self.x + self.width / 2.0, self.y + self.height / 2.0)
     }
+    pub fn overlaps(&self, other: Self) -> bool {
+        self.x < other.max_x() && other.x < self.max_x() && self.y < other.max_y() && other.y < self.max_y()
+    }
     pub fn contains(&self, p: Point2D) -> bool {
         p.x >= self.min_x() && p.x <= self.max_x() && p.y >= self.min_y() && p.y <= self.max_y()
     }

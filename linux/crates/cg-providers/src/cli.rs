@@ -123,12 +123,11 @@ impl<A: Agent> Inner<A> {
         cancel: &CancellationToken,
     ) -> Result<Answer, ProviderError> {
         let current = cancel.run_until_cancelled(self.ready(warm)).await.ok_or(ProviderError::Cancelled)??;
+        // One that is stopped stays in the conversation too.
+        current.turns += 1;
         let ask = timeout(TURN_LIMIT, self.agent.ask(&mut current.session, question, on_text));
         match cancel.run_until_cancelled(ask).await {
-            Some(Ok(Ok(answer))) => {
-                current.turns += 1;
-                Ok(answer)
-            }
+            Some(Ok(Ok(answer))) => Ok(answer),
             Some(Ok(Err(error))) => {
                 *warm = None;
                 Err(error)
@@ -175,16 +174,17 @@ impl<A: Agent> ModelProvider for CliProvider<A> {
                 heard = true;
                 stream.feed(text).into_iter().for_each(on_chunk);
             };
-            match self.0.ask(&mut warm, &question, &mut on_text, cancel).await {
+            let answer = self.0.ask(&mut warm, &question, &mut on_text, cancel).await;
+            if warm.as_ref().is_some_and(|kept| kept.turns >= MAX_TURNS) {
+                let inner = self.0.clone();
+                tokio::spawn(async move { inner.renew_if_long().await });
+            }
+            match answer {
                 Ok(answer) => {
                     trace::mark(Stage::AnswerComplete);
                     let text = answer.text.clone();
                     let decision = decision::parse(answer)?;
                     self.0.agent.check(&text, &decision, context)?;
-                    if warm.as_ref().is_some_and(|kept| kept.turns >= MAX_TURNS) {
-                        let inner = self.0.clone();
-                        tokio::spawn(async move { inner.renew_if_long().await });
-                    }
                     return Ok(decision);
                 }
                 // A process that waited since the last turn can have lost its connection or its

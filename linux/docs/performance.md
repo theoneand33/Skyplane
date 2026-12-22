@@ -252,7 +252,9 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 `CLOUDGLIDE_TRACE=1 cloudglide` prints the stages of every request when it ends.
 
 1. **Pictures.** "screen captured" should take under 50 ms on a still screen. While a 4K video plays,
-   the `cloudglide` process should need less than a fifth of one core more than before.
+   the `cloudglide` process should need less than a fifth of one core more than before. If no picture
+   comes within 50 ms the last one counts as current, so watch for clicks into a dialog that opened
+   at that moment.
 2. **Clicks and scrolls.** The stages from "first action parsed" to "input dispatched" were 306 ms for
    a click and 492 for a scroll. Clicks have to land in GTK, Qt and Electron applications: the pause
    before a press now includes the last look at the screen.
@@ -260,7 +262,8 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
    and no longer from one about 130 ms later. Watch for "Skipped stale action" after something that
    opens slowly.
 4. **Local clicks.** "Click" and a label should skip "model request sent" in Kate, Firefox and Dolphin.
-   Windows with a list of more than 32 entries, or without accessibility data, still ask the model.
+   Windows with a list of more than 32 entries, without accessibility data, or partly covered by
+   another window still ask the model, and so do buttons that are switched off or out of view.
 5. **Places in the picture's pixels.** On a scaled display, a click by the model should land in the
    middle of small buttons. Before, the places it was given did not match its picture there.
 6. **Stopping.** Escape, then another request: "first token" should be like that of any other request.

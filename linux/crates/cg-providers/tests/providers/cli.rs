@@ -250,6 +250,17 @@ async fn a_cancelled_question_leaves_nothing_for_the_next_one() {
 }
 
 #[tokio::test]
+async fn stopped_questions_make_a_conversation_longer_too() {
+    let mock = Mock::new(json!({"hangs_at": 1}));
+    let claude = mock.claude();
+    ask_and_cancel(&claude, &mock, |mock| mock.log().len() == 2).await;
+    for _ in 1..14 {
+        ask(&claude).await.unwrap();
+    }
+    mock.logged(|mock| mock.starts().len() == 2).await;
+}
+
+#[tokio::test]
 async fn a_claude_that_does_not_stop_is_replaced() {
     let mock = Mock::new(json!({"hangs_at": 1, "ignores_interrupts": true}));
     let claude = mock.claude();

@@ -109,8 +109,8 @@ fn find_query(text: &str) -> Option<String> {
 /// The name in "click Save" or "haz clic en el botón Guardar".
 fn click_label(text: &str) -> Option<String> {
     let forms = patterns![
-        r#"(?i)^(?:click|tap)\s+(?:on\s+)?(?:the\s+)?(.+)$"#,
-        r#"(?i)^(?:(?:haz|hacer|da|dar)\s+cli[ck]k?|clica|clicar|clickea|cliquea)\s+(?:en|sobre|a)\s+(?:(?:el|la)\s+)?(?:(?:bot[oó]n|enlace|pesta[ñn]a|casilla)\s+)?(?:de\s+)?(.+)$"#
+        r#"(?i)^(?:click|tap)\s+(?:on\s+)?(.+)$"#,
+        r#"(?i)^(?:(?:haz|hacer|da|dar)\s+cli[ck]k?|clica|clicar|clickea|cliquea)\s+(?:en|sobre|a)\s+(.+)$"#
     ];
     let label = without_quotes(trim_outer(forms.iter().find_map(|form| form.capture(text))?)).trim();
     // Words that point at something instead of naming it.

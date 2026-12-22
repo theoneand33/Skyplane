@@ -47,7 +47,7 @@ fn a_click_keeps_the_name_as_it_was_said() {
         ("Click on the \"Export as PDF\" button.", "\"Export as PDF\" button"),
         ("could you please tap Next?", "Next"),
         ("haz clic en Guardar", "Guardar"),
-        ("Oye, haz click en el botón Añadir", "Añadir"),
+        ("Oye, haz click en el botón Añadir", "el botón Añadir"),
     ] {
         assert_eq!(parse(said), Some(DesktopRequest::Click { label: label.into() }), "{said}");
     }

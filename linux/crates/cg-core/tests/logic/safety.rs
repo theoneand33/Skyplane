@@ -131,7 +131,16 @@ fn keys_that_delete_or_close_need_a_yes() {
 
 #[test]
 fn consequential_words_need_a_yes() {
-    for reason in ["Delete project permanently", "Click Pay now", "Confirm purchase", "Eliminar archivo", "Uninstall the app"] {
+    for reason in [
+        "Delete project permanently",
+        "Click Pay now",
+        "Confirm purchase",
+        "Eliminar archivo",
+        "Uninstall the app",
+        "Click Desinstalar",
+        "Click Vaciar papelera",
+        "Click Place order",
+    ] {
         assert_eq!(tier(&click(reason), FIREFOX), RiskTier::Consequential, "{reason}");
     }
     assert_eq!(tier(&click("Open payment history"), FIREFOX), RiskTier::Reversible, "only whole words count");

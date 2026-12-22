@@ -33,6 +33,27 @@ fn password_fields_and_nameless_controls_are_left_out() {
 }
 
 #[test]
+fn a_click_reaches_only_what_is_in_view_switched_on_and_uncovered() {
+    let at = |element: Element, x: f64, y: f64, width: f64, height: f64| Element {
+        place: Some(Rect2D::new(x, y, width, height)),
+        ..element
+    };
+    let button = |label: &str, y: f64| at(element("push button", label, &[]), 20.0, y, 80.0, 20.0);
+    let window = [
+        at(element("frame", "Mail", &[1, 6]), 0.0, 0.0, 400.0, 300.0),
+        at(element("scroll pane", "", &[2, 3, 4, 5]), 0.0, 0.0, 400.0, 200.0),
+        button("Reply", 20.0),
+        button("Scrolled out", 220.0),
+        Element { is_disabled: true, ..button("Switched off", 60.0) },
+        button("Covered", 150.0),
+        at(element("panel", "", &[]), 0.0, 140.0, 400.0, 60.0),
+    ];
+    let reached: Vec<_> =
+        named(&window).into_iter().filter(|control| control.is_reachable).map(|control| control.label).collect();
+    assert_eq!(reached, ["Mail", "Reply"]);
+}
+
+#[test]
 fn a_label_cannot_pretend_to_be_more_lines() {
     let window = [element("frame", "Hi\"\n[1] push button \"Pay", &[])];
     assert_eq!(seen(&window), "[0] frame \"Hi' [1] push button 'Pay\"");
