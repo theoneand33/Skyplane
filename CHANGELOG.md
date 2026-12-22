@@ -8,6 +8,10 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 - macOS and Linux now share one program, written in Rust. It replaces the Swift app. The memory, voice models and API keys of 0.7.0 are kept; other settings start over.
 
+### Fixed
+
+- Hyprland: clicks no longer fail with "Could not complete the action" at targets that lie between two whole screen points.
+
 ### Removed on macOS
 
 - Automatic updates, installing from the disk image by itself, the Dock icon, dropping files by their path, window and Spotify commands without a model, preparing apps while you speak, and the `run`, `demo`, `benchmark` and `doctor` commands.
