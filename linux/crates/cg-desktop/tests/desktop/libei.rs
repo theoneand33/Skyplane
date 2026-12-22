@@ -2,7 +2,7 @@
 
 use cg_core::key_chord::KeyChord;
 use cg_core::models::Point2D;
-use cg_desktop::input::{Input, LEFT_BUTTON, Libei};
+use cg_desktop::input::{Input, LEFT_BUTTON, Libei, TextUse};
 use reis::PendingRequestResult;
 use reis::eis::{self, button::ButtonState, device::DeviceType, keyboard::KeyState, keyboard::KeymapType};
 use reis::handshake::EisHandshaker;
@@ -127,7 +127,7 @@ fn pointer() -> Vec<DeviceCapability> {
 #[tokio::test]
 async fn input_reaches_the_compositor_in_order() {
     let (compositor, socket) = compositor(vec![pointer(), vec![DeviceCapability::Keyboard]]);
-    let input = Libei::connect(socket).await.unwrap();
+    let input = Libei::connect(socket, false).await.unwrap();
     input.move_to(Point2D::new(12.5, 30.0)).unwrap();
     input.button(LEFT_BUTTON, true).unwrap();
     input.button(LEFT_BUTTON, false).unwrap();
@@ -146,14 +146,14 @@ async fn input_reaches_the_compositor_in_order() {
     for input in expected {
         assert_eq!(compositor.next(), input);
     }
-    assert!(!input.takes_text());
+    assert_eq!(input.text_use(), TextUse::Never);
 }
 
 #[tokio::test]
 async fn text_is_sent_where_the_compositor_takes_it() {
     let (compositor, socket) = compositor(vec![pointer(), vec![DeviceCapability::Keyboard], vec![DeviceCapability::Text]]);
-    let input = Libei::connect(socket).await.unwrap();
-    while !input.takes_text() {
+    let input = Libei::connect(socket, false).await.unwrap();
+    while input.text_use() != TextUse::Always {
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
     input.text("\u{e9}").unwrap();
@@ -163,7 +163,7 @@ async fn text_is_sent_where_the_compositor_takes_it() {
 #[tokio::test]
 async fn input_is_refused_while_the_compositor_pauses_it() {
     let (compositor, socket) = compositor(vec![pointer(), vec![DeviceCapability::Keyboard]]);
-    let input = Libei::connect(socket).await.unwrap();
+    let input = Libei::connect(socket, false).await.unwrap();
     compositor.orders.send(Order::Pause).unwrap();
     while input.move_to(Point2D::new(1.0, 1.0)).is_ok() {
         tokio::time::sleep(Duration::from_millis(1)).await;
@@ -180,5 +180,5 @@ async fn input_is_refused_while_the_compositor_pauses_it() {
 async fn a_compositor_that_hangs_up_is_an_error() {
     let (server, client) = UnixStream::pair().unwrap();
     drop(server);
-    assert!(Libei::connect(client).await.is_err());
+    assert!(Libei::connect(client, false).await.is_err());
 }

@@ -7,7 +7,7 @@ pub use picture::{Picture, PixelOrder, RawPicture};
 pub use pipewire::{PICTURES_PER_SECOND, PipeWire, SharedScreen};
 
 use crate::apps::Programs;
-use crate::windows::{Desktop, Window, Windows};
+use crate::windows::{Desktop, Pointer, Window, Windows, still_reports};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
 use cg_core::controls::Controls;
@@ -64,6 +64,7 @@ pub struct Capture {
     inspector: Arc<dyn Inspector>,
     programs: Arc<dyn Programs>,
     windows: Arc<dyn Windows>,
+    pointer: Pointer,
     front: Arc<Mutex<Front>>,
     last: Mutex<Last>,
     follower: JoinHandle<()>,
@@ -89,6 +90,7 @@ impl Capture {
     pub fn new(
         screen: Arc<dyn Screen>,
         windows: Arc<dyn Windows>,
+        pointer: Pointer,
         inspector: Arc<dyn Inspector>,
         programs: Arc<dyn Programs>,
     ) -> Self {
@@ -104,7 +106,7 @@ impl Capture {
                 }
             }
         });
-        Self { screen, inspector, programs, windows, front, last: Mutex::default(), follower }
+        Self { screen, inspector, programs, windows, pointer, front, last: Mutex::default(), follower }
     }
 
     async fn frame(&self, fresh: bool) -> Result<ScreenFrame, CaptureError> {
@@ -138,7 +140,7 @@ impl Capture {
                 trace::mark_since(Stage::AccessibilityRead, taken_at);
                 outline
             };
-            let (encoded, summary, names) = tokio::join!(encoding, summary, self.open_apps(&desktop));
+            let (encoded, summary, names) = tokio::join!(encoding, summary, self.surroundings(&desktop));
             let (jpeg, hash) = encoded.map_err(|_| CaptureError("The picture could not be encoded.".into()))?;
             let after = self.guarded().await?;
             if !is_same_window(desktop.front(), after.front()) {
@@ -175,7 +177,11 @@ impl Capture {
 
     /// The desktop, if it shows nothing that must stay private.
     async fn guarded(&self) -> Result<Desktop, CaptureError> {
-        let desktop = self.windows.desktop().borrow().clone();
+        let reports = self.windows.desktop();
+        if !still_reports(&reports) {
+            return Err(CaptureError("The desktop no longer reports its windows. Start sharing again.".into()));
+        }
+        let desktop = reports.borrow().clone();
         lock(&self.front).notice(&desktop);
         let blocked = |reason: &str| {
             lock(&self.last).frame = None;
@@ -191,7 +197,7 @@ impl Capture {
     }
 
     fn display(&self, desktop: &Desktop) -> Result<DisplayDescriptor, CaptureError> {
-        let pointer = self.windows.pointer().borrow().unwrap_or(Point2D::new(0.0, 0.0));
+        let pointer = self.pointer.borrow().unwrap_or(Point2D::new(0.0, 0.0));
         desktop.display_at(pointer).ok_or_else(|| CaptureError("The desktop reports no screen.".into()))
     }
 
@@ -229,8 +235,9 @@ impl Capture {
         (same && monotonic_ms() - frame.monotonic_ms < REUSE_MS).then(|| frame.clone())
     }
 
-    /// The names of open applications, so that the model uses the exact ones.
-    async fn open_apps(&self, desktop: &Desktop) -> String {
+    /// The name of the desktop, whose shortcuts differ, and those of the open applications, so that the
+    /// model uses the exact ones.
+    async fn surroundings(&self, desktop: &Desktop) -> String {
         let mut names: Vec<String> = Vec::new();
         for window in desktop.windows.iter().filter(|window| !holds_secrets(window)) {
             let name = self.name(window).await;
@@ -241,7 +248,9 @@ impl Capture {
         // By name and not by stacking order, since frames are compared.
         names.sort();
         names.truncate(16);
-        if names.is_empty() { String::new() } else { format!("[Open Apps] {}", names.join(", ")) }
+        let desktop = self.programs.desktop().map(|name| format!("[Desktop] {name}"));
+        let apps = (!names.is_empty()).then(|| format!("[Open Apps] {}", names.join(", ")));
+        desktop.into_iter().chain(apps).collect::<Vec<_>>().join("\n")
     }
 
     async fn name(&self, window: &Window) -> String {
@@ -277,7 +286,7 @@ impl Front {
     }
 }
 
-fn holds_secrets(window: &Window) -> bool {
+pub(crate) fn holds_secrets(window: &Window) -> bool {
     classify(&window.app_id, "") == AppClass::Credentials
 }
 

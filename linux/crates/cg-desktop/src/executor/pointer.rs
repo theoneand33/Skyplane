@@ -11,7 +11,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 const GLIDE_INTERVAL: Duration = Duration::from_micros(8_333);
-/// How long KWin may take to report the pointer on its target.
+/// How long the desktop may take to report the pointer on its target.
 const ARRIVAL_LIMIT: Duration = Duration::from_millis(60);
 
 impl Executor {
@@ -65,10 +65,10 @@ impl Executor {
         }
     }
 
-    /// Moves the pointer along a natural path and returns when KWin reports it there.
+    /// Moves the pointer along a natural path and returns when the desktop reports it there.
     pub(super) async fn glide(&self, to: Point2D, cancel: &CancellationToken) -> Result<(), DesktopError> {
         self.resting.send_replace(None);
-        let from = self.windows.pointer().borrow().unwrap_or(to);
+        let from = self.pointer.borrow().unwrap_or(to);
         let screens: Vec<Rect2D> = self.windows.desktop().borrow().screens.iter().map(|screen| screen.bounds).collect();
         let glide = PointerGlide::new(from, to, &screens, false);
         let start = Instant::now();
@@ -91,9 +91,9 @@ impl Executor {
         Ok(())
     }
 
-    /// Waits until KWin reports the pointer on `at`.
+    /// Waits until the desktop reports the pointer on `at`.
     pub(super) async fn confirm_pointer(&self, at: Point2D, cancel: &CancellationToken) -> Result<(), DesktopError> {
-        let mut pointer = self.windows.pointer();
+        let mut pointer = self.pointer.clone();
         let arrived = pointer.wait_for(|place| place.is_some_and(|place| PointerGlide::has_arrived(place, at)));
         tokio::select! {
             biased;

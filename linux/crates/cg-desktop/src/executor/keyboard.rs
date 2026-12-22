@@ -1,4 +1,5 @@
 use super::{Executor, failed, pause};
+use crate::input::TextUse;
 use cg_core::held_input::HeldInput;
 use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::ports::DesktopError;
@@ -33,15 +34,19 @@ impl Executor {
                 '\t' => "tab".into(),
                 c => c.to_string(),
             };
-            let by_key = matches!(c, '\n' | '\t') || !self.input.takes_text();
-            strokes.push(if by_key {
-                let keys = self.input.keys(&KeyChord { key, modifiers: [].into() });
-                let keys = keys.ok_or_else(|| {
-                    DesktopError::Failed(format!("The current keyboard layout cannot type \"{c}\". Nothing was typed."))
-                })?;
-                Stroke::Keys(keys)
-            } else {
-                Stroke::Text(key)
+            let text_use = if matches!(c, '\n' | '\t') { TextUse::Never } else { self.input.text_use() };
+            if text_use == TextUse::Always {
+                strokes.push(Stroke::Text(key));
+                continue;
+            }
+            strokes.push(match self.input.keys(&KeyChord { key: key.clone(), modifiers: [].into() }) {
+                Some(keys) => Stroke::Keys(keys),
+                None if text_use == TextUse::MissingKeys => Stroke::Text(key),
+                None => {
+                    return Err(DesktopError::Failed(format!(
+                        "The current keyboard layout cannot type \"{c}\". Nothing was typed."
+                    )));
+                }
             });
         }
         let desktop = self.windows.desktop();

@@ -103,7 +103,7 @@ impl AtSpi {
         let root = self.connection.root_accessible_on_registry().await.ok()?;
         let apps = join_all(root.get_children().await.ok()?.into_iter().map(async |app| {
             let name: BusName = app.name()?.clone().into();
-            let owns = processes.get_connection_unix_process_id(name).await.is_ok_and(|pid| pid == window.pid);
+            let owns = processes.get_connection_unix_process_id(name).await.is_ok_and(|pid| Some(pid) == window.pid);
             let frames = app.as_accessible_proxy(bus).await.ok()?.get_children().await.ok()?;
             let frames = join_all(frames.into_iter().map(async |frame| {
                 let proxy = frame.as_accessible_proxy(bus).await.ok()?;
@@ -152,12 +152,13 @@ impl AtSpi {
     }
 
     async fn place(&self, object: &ObjectRefOwned, window: &Window) -> Option<Rect2D> {
+        let content = window.content?;
         let bus = self.connection.connection();
         let component =
             ComponentProxy::builder(bus).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
         // A Wayland client knows places only within its own window.
         let (x, y, width, height) = component.build().await.ok()?.get_extents(CoordType::Window).await.ok()?;
-        let place = Rect2D::new(window.content.x + f64::from(x), window.content.y + f64::from(y), width.into(), height.into());
+        let place = Rect2D::new(content.x + f64::from(x), content.y + f64::from(y), width.into(), height.into());
         (width > 0 && height > 0).then_some(place)
     }
 
@@ -198,7 +199,7 @@ impl Inspector for AtSpi {
         let Some((elements, is_all)) = timeout(OUTLINE_LIMIT, self.read(window)).await.ok().flatten() else {
             return Outline::default();
         };
-        let controls = is_all.then(|| Controls { window: window.content, named: named(&elements) });
+        let controls = window.content.filter(|_| is_all).map(|window| Controls { window, named: named(&elements) });
         Outline { text: outline(&elements, picture), controls }
     }
 }

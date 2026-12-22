@@ -3,8 +3,11 @@
 //! All are layer-shell surfaces. The bar's window covers the part of its screen without panels and
 //! takes the pointer only where the bar is, so moving the bar never moves a window. An ink window
 //! covers its whole screen, lets every click through, and exists only while there is something to see.
+//!
+//! GNOME has no layer-shell. There the bar and the ink are on XWayland, where nothing can take the keys,
+//! so the bar's pages open in a window of their own.
 
-use crate::bar::{self, Bar};
+use crate::bar::{self, Bar, Part};
 use crate::ink::{self, Ink};
 use crate::mark;
 use crate::placement::{self, nearest_screen};
@@ -14,7 +17,8 @@ use cg_core::coordinates::ImageMapping;
 use cg_core::models::{Point2D, Rect2D};
 use rune::{
     App, AppHandle, AppSpec, Availability, Display, DisplayTarget, ExclusiveZone, KeyPolicy, OverlayHandle, OverlayInput,
-    OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, WindowSpec,
+    OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx, WindowHandle,
+    WindowOptions, WindowSpec,
 };
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{mpsc, watch};
@@ -37,10 +41,10 @@ pub struct Links {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ShellError {
-    #[error("Cloudglide needs a Wayland session, such as KDE Plasma 6. There is none here.")]
+    #[error("Cloudglide needs a desktop with Wayland. There is none here.")]
     NoWayland,
-    #[error("This desktop cannot show Cloudglide's bar: it lacks the layer-shell protocol. Use KDE Plasma 6.")]
-    NoLayerShell,
+    #[error("This desktop cannot show Cloudglide's bar: it has neither the layer-shell protocol nor XWayland. Install XWayland.")]
+    NoBar,
     #[error("The interface stopped: {0}")]
     Stopped(String),
 }
@@ -52,6 +56,13 @@ pub fn claim(app_id: &str) -> bool {
 
 /// Whether the desktop can show the windows.
 pub fn check() -> Result<(), ShellError> {
+    if has_layers()? || std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty()) {
+        return Ok(());
+    }
+    Err(ShellError::NoBar)
+}
+
+fn has_layers() -> Result<bool, ShellError> {
     struct Probe;
     impl Dispatch<WlRegistry, GlobalListContents> for Probe {
         fn event(
@@ -66,13 +77,13 @@ pub fn check() -> Result<(), ShellError> {
     }
     let connection = Connection::connect_to_env().map_err(|_| ShellError::NoWayland)?;
     let (globals, _) = registry_queue_init::<Probe>(&connection).map_err(|_| ShellError::NoWayland)?;
-    let has_layers = globals.contents().with_list(|list| list.iter().any(|global| global.interface == "zwlr_layer_shell_v1"));
-    if has_layers { Ok(()) } else { Err(ShellError::NoLayerShell) }
+    Ok(globals.contents().with_list(|list| list.iter().any(|global| global.interface == "zwlr_layer_shell_v1")))
 }
 
 /// Shows the interface until [`Links::setup`] ends. Runs on the main thread, inside a Tokio runtime.
 pub fn run(app_id: &str, links: Links) -> Result<(), ShellError> {
     check()?;
+    let has_layers = has_layers()?;
     rune::set_app_id(app_id);
     // Without this Rune would end the whole process by itself.
     rune::orderly_exit();
@@ -80,27 +91,36 @@ pub fn run(app_id: &str, links: Links) -> Result<(), ShellError> {
     let app_id = app_id.to_owned();
     let windows = move |displays: &[Display]| {
         let _guard = runtime.enter();
-        vec![WindowSpec::from_app("host", start(&app_id, displays, links))]
+        vec![WindowSpec::from_app("host", start(&app_id, displays, links, has_layers))]
     };
     // The command line is Cloudglide's own.
     rune::try_run_windows_with_args(RunOptions { accessory: true }, [], windows).map_err(ShellError::Stopped)
 }
 
 /// Rune wants an ordinary application behind the surfaces. It has no window.
-type Host = App<Option<OverlayHandle<Bar>>>;
+type Host = App<Option<Bars>>;
 
-fn start(app_id: &str, displays: &[Display], links: Links) -> Host {
+fn start(app_id: &str, displays: &[Display], links: Links, has_layers: bool) -> Host {
     let mut host: Host = App::new(AppSpec::new("Cloudglide", (1.0, 1.0), || None, |_, _| rune::el())).windowless();
-    let bar = Bar::new(
-        links.assistant.borrow().clone(),
-        links.setup.borrow().clone(),
-        links.orders.clone(),
-        links.setup_orders.clone(),
-    );
+    let new = |part| {
+        let (assistant, setup) = (links.assistant.borrow().clone(), links.setup.borrow().clone());
+        Bar::new(part, assistant, setup, links.orders.clone(), links.setup_orders.clone())
+    };
     let screen = links.setup.borrow().screen.clone();
-    let bar = host.overlay(bar_window(target(displays.get(bar_screen(displays, screen.as_deref())))), bar);
-    let window = bar.clone();
-    bar.update(move |bar, _| bar.attach(window));
+    let display = target(displays.get(bar_screen(displays, screen.as_deref())));
+    let bar = if has_layers {
+        // Sway takes the keys away from a bar again unless it is `Exclusive` or was clicked.
+        let keys = if std::env::var_os("SWAYSOCK").is_some() { KeyPolicy::Exclusive } else { KeyPolicy::OnDemand };
+        let bar = host.overlay(bar_window(display, keys), new(Part::Whole));
+        attach(&bar, keys);
+        Bars { bar, page: None }
+    } else {
+        let bar = host.overlay(bar_window(display, KeyPolicy::None), new(Part::Compact));
+        attach(&bar, KeyPolicy::None);
+        let (page, window) = host.window(page_window(new(Part::Page)));
+        page.update(move |bar, _| bar.attach(PageWindow(window)));
+        Bars { bar, page: Some(page) }
+    };
     let screens = Screens {
         host: host.handle(),
         bar: bar.clone(),
@@ -129,13 +149,13 @@ fn start(app_id: &str, displays: &[Display], links: Links) -> Host {
 }
 
 /// Passes on what the assistant and the setup report.
-fn follow(links: Links, bar: OverlayHandle<Bar>, stage: Stage, host: AppHandle<Option<OverlayHandle<Bar>>>) {
+fn follow(links: Links, bar: Bars, stage: Stage, host: AppHandle<Option<Bars>>) {
     let Links { mut assistant, mut level, mut signals, play, mut setup, .. } = links;
     let window = bar.clone();
     tokio::spawn(async move {
         while assistant.changed().await.is_ok() {
             let view = assistant.borrow_and_update().clone();
-            window.update(|bar, tx| bar.show(view, tx));
+            window.update(move |bar, tx| bar.show(view.clone(), tx));
         }
     });
     let window = bar.clone();
@@ -150,14 +170,14 @@ fn follow(links: Links, bar: OverlayHandle<Bar>, stage: Stage, host: AppHandle<O
         while setup.changed().await.is_ok() {
             let view = setup.borrow_and_update().clone();
             screens.use_screen(view.screen.as_ref());
-            window.update(|bar, tx| bar.show_setup(view, tx));
+            window.update(move |bar, tx| bar.show_setup(view.clone(), tx));
         }
         host.quit();
     });
     tokio::spawn(async move {
         while let Some(signal) = signals.recv().await {
             match signal {
-                Signal::Draft(text) => bar.update(|bar, _| bar.draft(text)),
+                Signal::Draft(text) => bar.update(move |bar, _| bar.draft(text.clone())),
                 Signal::Cue(cue) => play(cue),
                 signal => stage.show(signal),
             }
@@ -166,6 +186,29 @@ fn follow(links: Links, bar: OverlayHandle<Bar>, stage: Stage, host: AppHandle<O
 }
 
 // The bar
+
+/// The height of GNOME's panel, which a window on XWayland cannot ask for.
+const GNOME_PANEL: f32 = 32.0;
+
+/// The windows of the bar. Every one of them is told everything.
+#[derive(Clone)]
+struct Bars {
+    bar: OverlayHandle<Bar>,
+    page: Option<AppHandle<Bar>>,
+}
+
+impl Bars {
+    fn has_layers(&self) -> bool {
+        self.page.is_none()
+    }
+
+    fn update(&self, change: impl Fn(&mut Bar, &mut Tx) + Clone + Send + 'static) {
+        if let Some(page) = &self.page {
+            page.update(change.clone());
+        }
+        self.bar.update(change);
+    }
+}
 
 fn bar_screen(displays: &[Display], wanted: Option<&str>) -> usize {
     let screens: Vec<_> = displays.iter().map(|display| (display.name.as_deref(), display.primary)).collect();
@@ -176,13 +219,26 @@ fn target(display: Option<&Display>) -> DisplayTarget {
     display.and_then(|display| display.id.clone()).map_or(DisplayTarget::Primary, DisplayTarget::Id)
 }
 
-fn bar_window(display: DisplayTarget) -> OverlaySpec<Bar> {
+/// The part of a screen that a window covers, from `top` down. Layer-shell itself keeps clear of the
+/// panels, or not, as each window asks. On XWayland a window that covers a whole screen would hide GNOME's
+/// panel and its notifications, so one line stays free.
+fn covering(display: Option<&Display>, top: f32, has_layers: bool) -> OverlayPlacement {
+    match display {
+        Some(display) if !has_layers => {
+            let [_, _, width, height] = display.native_bounds();
+            OverlayPlacement::Rect { x: 0.0, y: top, width: width as f32, height: height as f32 - top.max(1.0) }
+        }
+        _ => OverlayPlacement::FullScreen,
+    }
+}
+
+fn bar_window(display: DisplayTarget, keys: KeyPolicy) -> OverlaySpec<Bar> {
     let options = OverlayOptions {
         placement: Some(OverlayPlacement::FullScreen),
         display,
         input: OverlayInput::Regions,
-        // Not `Exclusive`: signing in to an agent means typing elsewhere while a page is open.
-        keys: KeyPolicy::OnDemand,
+        keys,
+        xwayland_input: true,
         ..OverlayOptions::default()
     };
     OverlaySpec::new("cloudglide-bar", (1.0, 1.0), bar::view)
@@ -198,17 +254,81 @@ fn bar_window(display: DisplayTarget) -> OverlaySpec<Bar> {
         })
 }
 
-impl bar::Window for OverlayHandle<Bar> {
+fn attach(bar: &OverlayHandle<Bar>, keys: KeyPolicy) {
+    let own = BarWindow { handle: bar.clone(), keys };
+    bar.update(move |bar, _| bar.attach(own));
+}
+
+struct BarWindow {
+    handle: OverlayHandle<Bar>,
+    keys: KeyPolicy,
+}
+
+impl bar::Window for BarWindow {
     fn take_keys(&self, take: bool) {
-        if take { self.request_keys() } else { self.release_keys() }
+        if take { self.handle.request_keys() } else { self.handle.release_keys() }
     }
 
     fn show(&self) {
-        OverlayHandle::show(self);
+        self.handle.show();
     }
 
     fn hide(&self) {
-        OverlayHandle::hide(self);
+        self.handle.hide();
+    }
+
+    fn keeps_keys(&self) -> bool {
+        self.keys == KeyPolicy::Exclusive
+    }
+
+    fn renew(&self) {
+        self.handle.hide();
+        let own = self.handle.clone();
+        self.handle.after_hidden(move |_, _| {
+            own.show();
+            own.request_keys();
+        });
+    }
+
+    fn resize(&self, size: (f32, f32)) {
+        self.handle.resize(size);
+    }
+}
+
+/// An ordinary window. An overlay without layer-shell could not change its size once it is shown.
+fn page_window(page: Bar) -> WindowSpec<Bar> {
+    let mut spec = AppSpec::new("Cloudglide", (bar::PAGE_WIDTH, 1.0), || unreachable!("the state is given"), bar::view);
+    spec.poll = Some(Bar::poll);
+    spec.on_key = Some(Bar::key);
+    let app = App::new(spec).with_state(page).on_close(|bar, _| {
+        bar.close_page();
+    });
+    let options = WindowOptions::default().visible(false).borderless(true).transparent(true).min_size((0.0, 0.0));
+    WindowSpec::from_app("page", app).options(options)
+}
+
+/// The desktop places it, and gives it the keys when it appears.
+struct PageWindow(WindowHandle);
+
+impl bar::Window for PageWindow {
+    fn take_keys(&self, _: bool) {}
+
+    fn show(&self) {
+        self.0.open();
+    }
+
+    fn hide(&self) {
+        self.0.hide();
+    }
+
+    fn keeps_keys(&self) -> bool {
+        false
+    }
+
+    fn renew(&self) {}
+
+    fn resize(&self, size: (f32, f32)) {
+        self.0.resize_instant(size);
     }
 }
 
@@ -219,8 +339,8 @@ impl bar::Window for OverlayHandle<Bar> {
 struct Stage(Arc<Mutex<Screens>>);
 
 struct Screens {
-    host: AppHandle<Option<OverlayHandle<Bar>>>,
-    bar: OverlayHandle<Bar>,
+    host: AppHandle<Option<Bars>>,
+    bar: Bars,
     displays: Vec<Display>,
     /// In the order of the displays.
     inks: Vec<Screen>,
@@ -249,12 +369,14 @@ impl Stage {
         }
         for display in displays {
             let [x, y, width, height] = display.native_bounds();
-            let ink = ink_window(&screens.host, target(Some(display)), (width as f32, height as f32));
+            // Over the panels too: they can be what Cloudglide points at.
+            let placement = covering(Some(display), 0.0, screens.bar.has_layers());
+            let ink = ink_window(&screens.host, target(Some(display)), placement, (width as f32, height as f32));
             screens.inks.push(Screen { bounds: Rect2D::new(x, y, width, height), ink });
         }
         screens.displays = displays.to_vec();
-        let names = displays.iter().filter_map(|display| display.name.clone()).collect();
-        screens.bar.update(|bar, _| bar.show_screens(names));
+        let names: Vec<_> = displays.iter().filter_map(|display| display.name.clone()).collect();
+        screens.bar.update(move |bar, _| bar.show_screens(names.clone()));
         screens.place_bar();
     }
 
@@ -302,7 +424,9 @@ impl Screens {
     fn place_bar(&mut self) {
         self.bar_on = bar_screen(&self.displays, self.wanted.as_deref());
         self.current = self.bar_on;
-        self.bar.set_display(target(self.displays.get(self.bar_on)));
+        let display = self.displays.get(self.bar_on);
+        self.bar.bar.set_display(target(display));
+        self.bar.bar.set_placement(Some(covering(display, GNOME_PANEL, self.bar.has_layers())));
         // A window on a screen that is gone has to be made again.
         self.bar.update(|bar, _| bar.restore());
     }
@@ -318,7 +442,7 @@ impl Screens {
         let Some(Screen { ink, .. }) = self.inks.get(screen) else { return };
         let (ink, has_bar) = (ink.clone(), screen == self.bar_on);
         // By way of the bar's window, which knows where the bar is.
-        self.bar.update_if(move |bar, _| {
+        self.bar.bar.update_if(move |bar, _| {
             let (free, place) = bar.place();
             ink.update(move |ink, tx| {
                 if has_bar && free.0 > 0.0 {
@@ -333,17 +457,17 @@ impl Screens {
     }
 }
 
-fn ink_window(host: &AppHandle<Option<OverlayHandle<Bar>>>, display: DisplayTarget, size: (f32, f32)) -> OverlayHandle<Ink> {
+fn ink_window(
+    host: &AppHandle<Option<Bars>>,
+    display: DisplayTarget,
+    placement: OverlayPlacement,
+    size: (f32, f32),
+) -> OverlayHandle<Ink> {
     let window = host.overlay(move || {
-        let options = OverlayOptions {
-            placement: Some(OverlayPlacement::FullScreen),
-            display,
-            input: OverlayInput::None,
-            ..OverlayOptions::default()
-        };
+        let options =
+            OverlayOptions { placement: Some(placement), display, input: OverlayInput::None, ..OverlayOptions::default() };
         let spec = OverlaySpec::new("cloudglide-ink", size, ink::view)
             .options(options)
-            // Over the panels too: they can be what Cloudglide points at.
             .exclusive_zone(ExclusiveZone::Ignore)
             .poll(Ink::poll)
             .on_availability(|ink, availability, _| {
@@ -360,7 +484,7 @@ fn ink_window(host: &AppHandle<Option<OverlayHandle<Bar>>>, display: DisplayTarg
 
 // The tray
 
-fn tray(app_id: &str, bar: &OverlayHandle<Bar>, links: &Links) -> Result<Tray, rune::TrayError> {
+fn tray(app_id: &str, bar: &Bars, links: &Links) -> Result<Tray, rune::TrayError> {
     const SIDE: u32 = 64;
     let item = |id: &str, label: &str| TrayItem::Action { id: id.into(), label: label.into(), enabled: true };
     let menu = vec![

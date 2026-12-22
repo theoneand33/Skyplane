@@ -1,6 +1,6 @@
 # `cg-ui`: from Swift to Rust
 
-Status: **done, not yet tried on Plasma.** `cloudglide` runs in a headless `sway`: setup, settings, typing, dragging, a second start and quitting. What only Plasma can show is at the end.
+Status: **done, not yet tried on a real desktop.** `cloudglide` runs in headless sessions of Sway, labwc, Wayfire, niri, Hyprland, COSMIC, GNOME and KWin. What only a real session can show is at the end.
 
 | Swift | Rust | State |
 |---|---|---|
@@ -34,23 +34,24 @@ cargo run -p cg-ui --example scenes -- --scene composer --snap composer.png --sc
 
 ## Decisions for the windows
 
-- **Bar window:** `OverlayPlacement::FullScreen` with `ExclusiveZone::None`, so the window is the area that Plasma's panels leave free, and `OverlayInput::Regions`, so clicks beside the bar go through. The bar moves inside the window. Dragging never moves or resizes the surface, which avoids the `set_placement` workaround in [rune-check.md](rune-check.md).
-- **Keys:** `KeyPolicy::OnDemand`, requested when a page or the bar's menu opens and released when it closes. `Exclusive` would keep the user from typing in the browser while they sign in to an agent. KWin gives the keys to a surface that starts to ask for them; `sway` waits for a click. `SetupOrder::ReturnFocus` then activates the topmost normal window that is not ours, unless the user has already gone to another one.
+- **Bar window:** `OverlayPlacement::FullScreen` with `ExclusiveZone::None`, so the window is the area that the desktop's panels leave free, and `OverlayInput::Regions`, so clicks beside the bar go through. The bar moves inside the window. Dragging never moves or resizes the surface, which avoids the `set_placement` workaround in [rune-check.md](rune-check.md).
+- **Keys:** `KeyPolicy::OnDemand`, requested when a page or the bar's menu opens and released when it closes. `Exclusive` would keep the user from typing in the browser while they sign in to an agent. KWin, niri, Hyprland and COSMIC give the keys to a surface that starts to ask for them. labwc gives them only to one that appears, so after 150 ms without them the bar hides and comes back. Sway takes them away again, so there the bar is `Exclusive` and gives them up while the pointer is elsewhere. `SetupOrder::ReturnFocus` then activates the topmost normal window that is not ours, unless the user has already gone to another one.
 - **Ink windows:** one per display, `FullScreen`, `OverlayInput::None`, hidden while `Ink::is_empty()`. Cards avoid the bar: pass the size of the bar's window and `Bar::frame` to `Ink::keep_clear`. This takes panels to be at the bottom or right.
 - **Pointer:** Wayland does not let us hide or replace the system pointer. It moves itself through libei, so the overlay only adds a ring, a click ripple and a label.
 - **Screen of the bar:** the user's choice by the name of its connector, such as `DP-2`, while that screen is connected. Otherwise the primary one, or the first if the desktop names none.
-- Show the bar again on `on_availability(Unavailable)`, and place it again when the displays change. Without layer-shell, say so at the start.
-- **Quit** from the tray, and SIGTERM: `Assistant::close()`, the provider's process, `Plasma::closer()`, then the windows. After five seconds it ends anyway.
+- Show the bar again on `on_availability(Unavailable)`, and place it again when the displays change.
+- **Without layer-shell (GNOME):** the bar and the ink are on XWayland, where nothing can take the keys, and a line shorter than the screen: GNOME takes a window that covers it for a full-screen one and hides its panel. The pages are in an ordinary window, because an overlay there could not change its size. Without XWayland either, say so at the start.
+- **Quit** from the tray, and SIGTERM: `Assistant::close()`, the provider's process, `LocalDesktop::closer()`, then the windows. After five seconds it ends anyway.
 - A problem shows in the bar as a notice, and on an open page in the page.
 
 ## Left out
 
-Dock icon, updates, "Open folder" for voice models, and permission buttons: Plasma asks by itself. The pearl gradient and the shimmer are flat white, as the project allows no coloured gradients.
+Dock icon, updates, "Open folder" for voice models, and permission buttons: the desktop asks by itself. The pearl gradient and the shimmer are flat white, as the project allows no coloured gradients.
 
-## Only on a real Plasma session
+## Only on a real session
 
 1. The text field has the keyboard as soon as it opens, and the user's window has it again afterwards.
 2. The bar stays clear of the panels, on the chosen screen, also after a monitor is plugged in or out.
 3. The drawings cover the whole screen at 125% and 150%, and clicks go through them.
 4. The tray icon and its menu, and Cloudglide's icon in the application menu.
-5. A sign-in in the browser and, for OpenCode, in Konsole.
+5. A sign-in in the browser and, for OpenCode, in the terminal.

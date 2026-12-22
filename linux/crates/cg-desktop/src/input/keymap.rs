@@ -2,6 +2,9 @@
 
 use cg_core::key_chord::{KeyChord, Modifier};
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::Read;
+use std::os::fd::AsRawFd;
 use xkbcommon::xkb::{self, Keycode, Keysym, keysyms};
 
 /// Key codes of the Linux input system are this much lower than those of XKB.
@@ -14,9 +17,30 @@ const LAST_X11_CODE: u32 = 255;
 pub struct Keymap {
     /// For each layout group: the key with a symbol, and the modifier keys that symbol needs.
     groups: Vec<HashMap<Keysym, (u32, Vec<u32>)>>,
+    /// The modifiers, as XKB's mask, that each of the modifier keys holds.
+    modifiers: HashMap<u32, u32>,
 }
 
 impl Keymap {
+    /// The text of a keymap that a compositor shares as a file.
+    pub fn read_text(file: &impl AsRawFd, size: u32) -> Option<String> {
+        let mut text = Vec::new();
+        // The compositor may share one file among its clients, so its position is not ours to trust.
+        let mut file = File::open(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()?;
+        file.by_ref().take(size.into()).read_to_end(&mut text).ok()?;
+        while text.last() == Some(&0) {
+            text.pop();
+        }
+        String::from_utf8(text).ok()
+    }
+
+    /// The layout that `XKB_DEFAULT_LAYOUT` names, or a US one.
+    pub fn default_text() -> Option<String> {
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let map = xkb::Keymap::new_from_names(&context, "", "", "", "", None, xkb::KEYMAP_COMPILE_NO_FLAGS)?;
+        Some(map.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1))
+    }
+
     /// Reads a keymap in XKB's text format, as compositors send it.
     pub fn parse(text: String) -> Option<Self> {
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
@@ -66,7 +90,20 @@ impl Keymap {
                 }
             }
         }
-        Self { groups }
+        let mut state = xkb::State::new(map);
+        let mut held_by = |code| {
+            state.update_key(code, xkb::KeyDirection::Down);
+            let mask = state.serialize_mods(xkb::STATE_MODS_DEPRESSED);
+            state.update_key(code, xkb::KeyDirection::Up);
+            (code.raw() - EVDEV_OFFSET, mask)
+        };
+        let modifiers = codes().map(&mut held_by).filter(|(_, mask)| *mask != 0).collect();
+        Self { groups, modifiers }
+    }
+
+    /// The modifiers, as XKB's mask, that `key` holds. Zero for other keys.
+    pub fn modifier(&self, key: u32) -> u32 {
+        self.modifiers.get(&key).copied().unwrap_or_default()
     }
 
     /// The keys to hold for `chord` in this layout group, modifiers first.

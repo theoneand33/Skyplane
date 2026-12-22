@@ -1,4 +1,4 @@
-use super::{Input, InputError, Keymap};
+use super::{Input, InputError, Keymap, TextUse};
 use cg_core::clock::monotonic_ms;
 use cg_core::key_chord::KeyChord;
 use cg_core::models::Point2D;
@@ -6,8 +6,6 @@ use futures_util::StreamExt;
 use reis::ei::{self, button::ButtonState, handshake::ContextType, keyboard::KeyState};
 use reis::event::{Connection, Device, DeviceCapability, EiEvent};
 use reis::tokio::EiConvertEventStream;
-use std::fs::File;
-use std::io::Read;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -20,6 +18,7 @@ pub struct Libei(Arc<Shared>);
 
 struct Shared {
     connection: Connection,
+    keys_first: bool,
     state: Mutex<State>,
 }
 
@@ -34,8 +33,9 @@ struct State {
 }
 
 impl Libei {
-    /// Returns when a pointer and a keyboard are ready.
-    pub async fn connect(socket: UnixStream) -> Result<Self, InputError> {
+    /// Returns when a pointer and a keyboard are ready. With `keys_first` text is only for what the
+    /// keyboard layout lacks.
+    pub async fn connect(socket: UnixStream, keys_first: bool) -> Result<Self, InputError> {
         let failed = |error: &dyn std::fmt::Display| InputError(format!("Input control could not start: {error}"));
         let (ready, is_ready) = oneshot::channel();
         // The event stream holds callbacks that must stay on one thread.
@@ -54,7 +54,7 @@ impl Libei {
                     };
                     match started.await {
                         Ok((connection, events)) => {
-                            let shared = Arc::new(Shared { connection, state: Mutex::default() });
+                            let shared = Arc::new(Shared { connection, keys_first, state: Mutex::default() });
                             shared.follow(events, ready).await;
                         }
                         Err(error) => drop(ready.send(Err(error))),
@@ -94,7 +94,9 @@ impl Shared {
                     added.seat.bind_capabilities(PointerAbsolute | Button | Scroll | Keyboard | Text);
                 }
                 EiEvent::DeviceAdded(added) => {
-                    if let Some(keymap) = added.device.keymap().and_then(read_keymap) {
+                    if let Some(keymap) =
+                        added.device.keymap().and_then(|sent| Keymap::parse(Keymap::read_text(&sent.fd, sent.size)?))
+                    {
                         self.state().keymap = keymap;
                     }
                     // From version 3 of the protocol a device starts only after this answer.
@@ -143,17 +145,6 @@ impl State {
     }
 }
 
-fn read_keymap(sent: &reis::event::Keymap) -> Option<Keymap> {
-    let mut text = Vec::new();
-    // The compositor may share one file among its clients, so its position is not ours to trust.
-    let mut file = File::open(format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&sent.fd))).ok()?;
-    file.by_ref().take(sent.size.into()).read_to_end(&mut text).ok()?;
-    while text.last() == Some(&0) {
-        text.pop();
-    }
-    Keymap::parse(String::from_utf8(text).ok()?)
-}
-
 impl Input for Libei {
     fn move_to(&self, to: Point2D) -> Result<(), InputError> {
         self.0.send(|pointer: &ei::PointerAbsolute, _| pointer.motion_absolute(to.x as f32, to.y as f32))
@@ -178,8 +169,12 @@ impl Input for Libei {
         state.keymap.keys(chord, state.group)
     }
 
-    fn takes_text(&self) -> bool {
-        self.0.state().device::<ei::Text>().is_some()
+    fn text_use(&self) -> TextUse {
+        match self.0.state().device::<ei::Text>() {
+            None => TextUse::Never,
+            Some(_) if self.0.keys_first => TextUse::MissingKeys,
+            Some(_) => TextUse::Always,
+        }
     }
 
     fn text(&self, text: &str) -> Result<(), InputError> {

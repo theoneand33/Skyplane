@@ -5,7 +5,8 @@ use cg_providers::prompt::{INSTRUCTIONS, for_step};
 #[test]
 fn the_instructions_describe_this_desktop() {
     for part in [
-        "KDE Plasma",
+        "Linux desktop assistant",
+        "On any other desktop, such as sway or Hyprland, the user chooses these shortcuts",
         "one reversible action per fresh observation",
         "Do not chain dependent follow-up input",
         "Answer in the user's language",

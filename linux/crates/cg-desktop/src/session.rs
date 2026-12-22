@@ -4,7 +4,7 @@ use crate::apps::Programs;
 use crate::capture::{Capture, Inspector, Screen};
 use crate::executor::Executor;
 use crate::input::Input;
-use crate::windows::Windows;
+use crate::windows::{Pointer, Windows};
 use async_trait::async_trait;
 use cg_core::models::{ActionOutcome, DesktopAction, ScreenFrame};
 use cg_core::ports::{CaptureError, DesktopError, DesktopExecutor, ScreenCapture, Sharing, SharingError, SharingEvent};
@@ -20,6 +20,7 @@ pub trait Gate: Send + Sync {
 /// What the user's consent opens.
 pub struct Access {
     pub windows: Arc<dyn Windows>,
+    pub pointer: Pointer,
     pub input: Arc<dyn Input>,
     pub screen: Arc<dyn Screen>,
     pub inspector: Arc<dyn Inspector>,
@@ -72,9 +73,9 @@ impl SharedDesktop {
 #[async_trait]
 impl Sharing for SharedDesktop {
     async fn start(&self) -> Result<(), SharingError> {
-        let Access { windows, input, screen, inspector, programs, grant } = self.gate.open().await?;
-        let capture = Capture::new(screen, windows.clone(), inspector, programs.clone());
-        let executor = Executor::new(input, windows, programs);
+        let Access { windows, pointer, input, screen, inspector, programs, grant } = self.gate.open().await?;
+        let capture = Capture::new(screen, windows.clone(), pointer.clone(), inspector, programs.clone());
+        let executor = Executor::new(input, windows, pointer, programs);
         self.replace(Some(Open { capture, executor, grant }));
         Ok(())
     }

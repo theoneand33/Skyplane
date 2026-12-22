@@ -1,12 +1,15 @@
 mod apps;
+mod bus;
 mod capture;
 mod executor;
 mod hotkeys;
 mod keymap;
 mod kwin;
 mod libei;
+mod local;
 mod outline;
 mod picture;
 mod session;
+mod sockets;
 mod sounds;
 mod support;

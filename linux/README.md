@@ -1,13 +1,13 @@
 # Cloudglide for Linux
 
-A native port of Cloudglide to KDE Plasma 6 on Wayland, in Rust. The original macOS app is by [zqkra](https://github.com/zqkra/cloudglide). Its Swift sources define the behaviour.
+A native port of Cloudglide to Linux desktops with Wayland, in Rust. The original macOS app is by [zqkra](https://github.com/zqkra/cloudglide). Its Swift sources define the behaviour.
 
 | Crate | Contents |
 |---|---|
 | `cg-core` | The turn engine, the safety rules and everything else without a desktop. [Map](docs/core-map.md) |
 | `cg-providers` | The model providers. [Map](docs/providers-map.md) |
 | `cg-speech` | Microphone and speech recognition. [Map](docs/speech-map.md) |
-| `cg-desktop` | Screen, input, windows and applications on Plasma. [Map](docs/desktop-map.md) |
+| `cg-desktop` | Screen, input, windows and applications. [Map](docs/desktop-map.md) |
 | `cg-ui` | The bar, its settings and the drawings on the screen, in [Rune](https://github.com/anomalyco/rune). [Map](docs/ui-map.md) |
 | `cg-app` | The `cloudglide` command: it puts the parts together, and keeps the settings |
 | `cg-bench` | How long each part of a request takes. [Results](docs/performance.md) |
@@ -23,7 +23,37 @@ A native port of Cloudglide to KDE Plasma 6 on Wayland, in Rust. The original ma
 | `.AppImage` | Anything else: `chmod +x` it and start it |
 | `.tar.gz` | Unpack it anywhere and start `bin/cloudglide` |
 
-All need KDE Plasma 6 on Wayland and PipeWire. A tag such as `linux-v0.7.0` also puts them in a GitHub release; its number must be the version in `Cargo.toml`.
+All need a [desktop with Wayland](#desktops) and PipeWire. A tag such as `linux-v0.7.0` also puts them in a GitHub release; its number must be the version in `Cargo.toml`.
+
+## Desktops
+
+| Desktop | Also needs | Limits |
+|---|---|---|
+| KDE Plasma 6 | | |
+| GNOME | XWayland, which GNOME brings | Cloudglide adds an extension to GNOME Shell the first time you share the screen. Log out and in once after that. The text field and the settings open in a window of their own |
+| COSMIC | | Stop Cloudglide before you type the administrator's password: it may not notice that COSMIC asks for it |
+| Sway | `xdg-desktop-portal-wlr` | |
+| Hyprland | `xdg-desktop-portal-hyprland` | Share a whole screen. With an old portal, two screens of the same size cannot be told apart |
+| niri | `xdg-desktop-portal-gnome` | The model does not learn where windows are |
+| labwc, Wayfire and others based on wlroots | `xdg-desktop-portal-wlr` | The same. On Wayfire Cloudglide also does not notice when you take the mouse, so use the Stop shortcut |
+
+Any other desktop works if it has the layer-shell protocol or XWayland for the bar, a ScreenCast portal for the picture, and a RemoteDesktop portal or the wlroots protocols for the mouse and the keyboard.
+
+### Shortcuts
+
+KDE and GNOME ask whether Cloudglide may have its shortcuts. On other desktops, bind keys to these commands in the desktop's settings:
+
+```sh
+cloudglide press composer  # open or close the text field
+cloudglide press voice     # start or stop listening
+cloudglide press stop      # stop Cloudglide
+```
+
+For example in Sway:
+
+```
+bindsym --no-repeat Ctrl+Shift+j exec cloudglide press composer
+```
 
 ## Build
 
@@ -52,9 +82,9 @@ Cloudglide writes:
 
 - `~/.config/cloudglide/settings.json`: the settings, readable by you only
 - `~/.local/share/cloudglide`: the memory and the voice models
-- `~/.local/share/applications/dev.cloudglide.Cloudglide.desktop`, and its icon in `~/.local/share/icons`: its menu entry, unless a package brought one. Plasma grants the global shortcuts only to a program that has one
+- `~/.local/share/applications/dev.cloudglide.Cloudglide.desktop`, and its icon in `~/.local/share/icons`: its menu entry, unless a package brought one. Desktops grant the global shortcuts only to a program that has one
 
-API keys are in KWallet. Without the bar:
+API keys are in the system keyring, such as KWallet or GNOME Keyring. Without the bar:
 
 ```sh
 cloudglide ask "What is the capital of New Zealand?"

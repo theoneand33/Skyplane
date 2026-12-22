@@ -59,6 +59,7 @@ impl Gate for User {
         }
         Ok(Access {
             windows: self.desk.clone(),
+            pointer: self.desk.pointer.subscribe(),
             input: self.desk.clone(),
             screen: Arc::new(Dark),
             inspector: Arc::new(Dark),

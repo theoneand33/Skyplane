@@ -26,8 +26,8 @@ impl Application {
     }
 }
 
-/// `None` when the file is not an application for the menu.
-pub fn parse(id: &str, text: &str, locale: &str) -> Option<Application> {
+/// `None` when the file is not an application for the menu of a desktop with the names `desktops`.
+pub fn parse(id: &str, text: &str, locale: &str, desktops: &[String]) -> Option<Application> {
     let group = text.lines().map(str::trim).skip_while(|line| *line != "[Desktop Entry]").skip(1);
     let values: HashMap<&str, &str> = group
         .take_while(|line| !line.starts_with('['))
@@ -36,10 +36,13 @@ pub fn parse(id: &str, text: &str, locale: &str) -> Option<Application> {
         .map(|(key, value)| (key.trim_end(), value.trim_start()))
         .collect();
     let is = |key| values.get(key) == Some(&"true");
-    let lists_kde = |key| values.get(key).map(|desktops| desktops.split(';').any(|desktop| desktop == "KDE"));
-    let hidden =
-        is("NoDisplay") || is("Hidden") || lists_kde("OnlyShowIn") == Some(false) || lists_kde("NotShowIn") == Some(true);
-    if values.get("Type") != Some(&"Application") || hidden || is("Terminal") {
+    let lists = |key, desktop: &str| values.get(key).is_some_and(|listed| listed.split(';').any(|listed| listed == desktop));
+    // The first name that a list mentions decides.
+    let is_for_desktop = desktops
+        .iter()
+        .find_map(|desktop| if lists("OnlyShowIn", desktop) { Some(true) } else { lists("NotShowIn", desktop).then_some(false) })
+        .unwrap_or(!values.contains_key("OnlyShowIn"));
+    if values.get("Type") != Some(&"Application") || is("NoDisplay") || is("Hidden") || !is_for_desktop || is("Terminal") {
         return None;
     }
     let language = locale.split('_').next().unwrap_or_default();
