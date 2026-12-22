@@ -1,8 +1,9 @@
 //! Runs whole requests with the real assistant, engine, provider, capture and executor.
 
 use crate::delays::{self, MODEL_START};
-use crate::desk::{Desk, Did, tool};
-use crate::script::{ONE_CLICK, SCROLL, TWO_CLICKS, WARM};
+use crate::desk::Desk;
+use crate::scene::progress;
+use crate::script::{self, FORM, LONG_TEXT, ONE_CLICK, SCROLL, SEARCH, SLOW, TWO_CLICKS, WARM};
 use crate::voice::{Recorded, recognizer};
 use cg_core::assistant::{Assistant, Order, Setup, SharingState};
 use cg_core::engine::{EngineConfig, TurnEngine};
@@ -53,7 +54,7 @@ enum Before {
     LongTalk,
 }
 
-pub const SCENARIOS: [Scenario; 7] = [
+pub const SCENARIOS: [Scenario; 11] = [
     Scenario {
         name: "typed",
         about: "typed, two clicks in two steps",
@@ -97,6 +98,34 @@ pub const SCENARIOS: [Scenario; 7] = [
         before: Before::LongTalk,
     },
     Scenario {
+        name: "one-screen",
+        about: "typed: click a field, type, press Enter, then one more click",
+        instruction: SEARCH,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "form",
+        about: "typed: click and fill in two fields",
+        instruction: FORM,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "long-text",
+        about: "typed: write 120 words",
+        instruction: LONG_TEXT,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "slow-app",
+        about: "typed: two clicks, and the window answers the first after 1 s",
+        instruction: SLOW,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
         name: "dictation",
         about: "one long utterance, real speech recognition",
         instruction: "",
@@ -109,6 +138,8 @@ pub const SCENARIOS: [Scenario; 7] = [
 pub struct Run {
     pub marks: Vec<Mark>,
     pub delays: Vec<(f64, f64)>,
+    /// When the last input came.
+    pub last_input_at: Option<f64>,
     /// Whether exactly the right input reached the desktop.
     pub is_right: bool,
 }
@@ -123,16 +154,6 @@ impl Scenario {
         self.input != Input::Dictated || recognizer().is_some()
     }
 
-    fn expects(&self, did: &[Did]) -> bool {
-        let on = |did: &Did, name: &str| matches!(did, Did::Click(at) if tool(name).contains(*at));
-        match self.instruction {
-            TWO_CLICKS => matches!(did, [first, second] if on(first, "Save") && on(second, "Bold")),
-            ONE_CLICK => matches!(did, [click] if on(click, "Save")),
-            SCROLL => !did.is_empty() && did.iter().all(|did| matches!(did, Did::Scroll(y) if *y > 0.0)),
-            _ => did.is_empty(),
-        }
-    }
-
     /// Runs it once with everything new. `model` is the program that stands in for Claude Code.
     pub async fn run(&self, model: PathBuf) -> Run {
         trace::collect();
@@ -140,7 +161,8 @@ impl Scenario {
         provider.warm_up().await;
         sleep(MODEL_START + Duration::from_millis(100)).await;
 
-        let desk = Desk::new();
+        let scene = script::scene(self.instruction);
+        let desk = Desk::new(scene.clone());
         let desktop = Arc::new(SharedDesktop::new(desk.clone()));
         let memory = Arc::new(MemoryStore::in_memory().expect("a store in memory"));
         let engine = TurnEngine::new(
@@ -206,7 +228,9 @@ impl Scenario {
         let ended = ended.await.is_ok();
         // The application may still be moving.
         sleep(Duration::from_millis(300)).await;
-        let run = Run { marks, delays: delays::drain(), is_right: ended && self.expects(&desk.did()) };
+        let wants = script::wants(self.instruction);
+        let is_right = ended && progress(&scene, &wants, &desk.did()) == Some(wants.len());
+        let run = Run { marks, delays: delays::drain(), last_input_at: desk.last_input_at(), is_right };
         assistant.close().await;
         provider.shutdown().await;
         run

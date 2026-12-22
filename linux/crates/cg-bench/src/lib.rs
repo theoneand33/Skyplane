@@ -8,5 +8,6 @@ pub mod desk;
 pub mod picture;
 pub mod report;
 pub mod run;
+pub mod scene;
 pub mod script;
 pub mod voice;

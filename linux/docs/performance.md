@@ -1,7 +1,8 @@
 # Where the time goes
 
 How long Cloudglide takes from the end of a request to its first action, and for each step after
-that, before and after the work on the `linux-perf` branch.
+that, before and after the work on the `linux-perf` branch. The part [Fewer steps](#fewer-steps) is
+newer: it is about tasks of several steps, and has a baseline of its own.
 
 Every number says how it was made:
 
@@ -18,6 +19,7 @@ cargo run --release -p cg-bench --bin cloudglide-bench -- loop      # whole requ
 cargo run --release -p cg-bench --bin cloudglide-bench -- stages    # pictures and speech, real
 cargo run --release -p cg-bench --bin cloudglide-bench -- outline --pid PID --title TITLE
 cargo run --release -p cg-bench --bin cloudglide-bench -- model     # asks your Claude Code
+cargo run --release -p cg-bench --bin cloudglide-bench -- cases     # 16 questions to it, right or wrong
 CLOUDGLIDE_TRACE=1 cloudglide                                       # the stages of your own requests
 ```
 
@@ -25,7 +27,9 @@ CLOUDGLIDE_TRACE=1 cloudglide                                       # the stages
   developing. Its numbers do not belong in this file.
 - `stages` and the `dictation` scenario need `CLOUDGLIDE_MODELS_DIR`, a folder with
   `moonshine-streaming-small`.
-- `model` counts against your Claude subscription.
+- `model` and `cases` count against your Claude subscription. `cases` asks once for each case, and
+  `--only NAME` picks some of them.
+- Both `loop` and `cases` fail if anything but the expected input reaches the desktop.
 - A trace holds the names of the stages and their times, and nothing else. It goes to the standard
   error output. Switched off it costs one read of a flag at each stage.
 
@@ -246,6 +250,52 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 | Move the pointer faster | own | **propose** | 140 to 480 ms by distance. It is made to be seen, so this is a matter of taste |
 | Voice and screen in one live connection (Gemini Live, OpenAI Realtime) | paper only | **propose** | It would replace the 541 ms for the transcript and part of the 1250 ms. It needs a paid key, sends the microphone and the screen out all the time, and the safety check would have to stay on our side |
 | Point with a local model (Dexter-1) | paper only | **drop** | It needs a GPU. The model writes a click in 134 to 212 ms, and that is all it could save beside the first token |
+
+## Fewer steps
+
+Ideas for tasks of several steps, taken from what FlashCUA does (its code has no licence, so none of it
+was used).
+
+### Baseline
+
+`main` at 0e9fae8 with the new scenarios and cases. 6 runs each, one at a time, load 3.0 before and
+5.4 after. Medians in milliseconds, with the p90 in brackets. No run did anything else than asked.
+
+| Scenario | Model asked | Request to first action | Request to last input | Whole request | How |
+|---|---:|---:|---:|---:|---|
+| **one-screen**: click a field, type, press Enter, then one more click | 5 times | 1798 (1812) | 7632 (7702) | 9426 (9545) | stand-in |
+| **form**: click and fill in two fields | 5 times | 1786 (1834) | 7474 (7559) | 9394 (9494) | stand-in |
+| **long-text**: write 120 words | 2 times | 3126 (3171) | 7520 (7621) | 9318 (9423) | stand-in |
+| **slow-app**: two clicks, the window answers the first after 1 s | 4 times | 1811 (1840) | 5489 (5509) | 7302 (7343) | stand-in |
+| typed | 3 times | 1769 (1796) | 3686 (3725) | 5502 (5521) | stand-in |
+| spoken | 3 times | 2236 (2250) | 4147 (4183) | 5920 (5957) | stand-in |
+| scroll | never | 386 (436) | 493 (544) | 754 (792) | stand-in |
+| label | never | 408 (445) | 408 (445) | 713 (753) | stand-in |
+| after-stop | 3 times | 1768 (1805) | 3683 (3738) | 5472 (5539) | stand-in |
+| long-talk | 3 times | 1776 (1809) | 3676 (3710) | 5477 (5496) | stand-in |
+| dictation, until the transcript 1454 (1536) | 2 times | | | 2992 (3065) | real speech recognition, the rest stand-in |
+| Any of it with real applications under Plasma | | | | | laptop only |
+
+One more step costs 1800 to 1920 ms, and 1250 of them are the wait for the model's first token. In
+**long-text** the model writes for 1633 ms, and only then Cloudglide starts to type, for about 4400 ms.
+In **slow-app** the scripted model asks for the same click again, because the picture 300 ms after it
+shows no change yet. The live model does the same (below). Cloudglide refuses to click twice, which costs a step.
+
+16 live cases, each one question to Claude Code 2.1.356 with `sonnet` at one step of a task, through the
+whole engine on the made-up desktop. The simulated user denies every confirmation. Two passes:
+
+| | Baseline | How |
+|---|---:|---|
+| Right | 28 of 32 | real model, stand-in desktop |
+| Input done in all cases | 21 | real model, stand-in desktop |
+| First token | 1325 (2703) | real |
+| First action written after it | 184 (246) | real |
+| Whole answer written after it | 425 (548) | real |
+| Tokens of an answer | 127 (285) | real |
+
+Wrong are only the two cases with a slow application, both times: the model repeats the click that it did
+0.3 s before. (`location` was counted wrong once at first, because it pressed Ctrl+L, a good way that the
+case did not know yet.) The answers hold one action each, as the instructions ask.
 
 ## To confirm on a Plasma laptop
 

@@ -13,6 +13,8 @@ fn main() {
         println!("{}", json!({"loggedIn": true, "subscriptionType": "scripted"}));
         return;
     }
+    let instructions = args.iter().position(|arg| arg == "--system-prompt").and_then(|at| args.get(at + 1)).cloned();
+    let instructions = instructions.unwrap_or_default();
     let ready_at = Instant::now() + MODEL_START;
     let (sender, messages) = channel();
     std::thread::spawn(move || {
@@ -24,23 +26,18 @@ fn main() {
     });
     while let Ok(message) = messages.recv() {
         match message["type"].as_str() {
-            Some("user") => tell(&message, ready_at, &messages),
+            Some("user") => tell(&message, &instructions, ready_at, &messages),
             Some("control_request") => confirm(&message),
             _ => {}
         }
     }
 }
 
-fn tell(message: &Value, ready_at: Instant, messages: &Receiver<Value>) {
+fn tell(message: &Value, instructions: &str, ready_at: Instant, messages: &Receiver<Value>) {
     let text = message["message"]["content"][0]["text"].as_str().unwrap_or_default();
-    let part = |from: &str, to: char| {
-        let start = text.find(from)? + from.len();
-        text[start..].split(to).next()
-    };
-    let instruction = part("User instruction: ", '\n').unwrap_or_default();
-    let step = part("\nStep ", ' ').and_then(|step| step.parse().ok()).unwrap_or(1);
+    let instruction = text.strip_prefix("User instruction: ").and_then(|rest| rest.lines().next()).unwrap_or_default();
     let is_warm = instruction == WARM;
-    let answer = answer(instruction, step);
+    let answer = answer(instruction, text, instructions);
     let mut wait = if is_warm { Duration::ZERO } else { ready_at.saturating_duration_since(Instant::now()) + FIRST_TOKEN };
     let characters: Vec<char> = answer.chars().collect();
     for token in characters.chunks(TOKEN_CHARS) {

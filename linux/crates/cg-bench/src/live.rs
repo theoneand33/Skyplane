@@ -4,6 +4,7 @@ use crate::Failure;
 use async_trait::async_trait;
 use cg_bench::desk::outline;
 use cg_bench::picture::Canvas;
+use cg_bench::scene::Scene;
 use cg_bench::script::ONE_CLICK;
 use cg_core::capabilities::{ProviderCapabilities, ProviderHealth};
 use cg_core::clock::monotonic_ms;
@@ -88,7 +89,7 @@ fn context(picture: &Picture, jpeg: Vec<u8>) -> TurnContext {
     let bounds = Rect2D::new(0.0, 0.0, 1920.0, 1080.0);
     let display = DisplayDescriptor { id: 0, bounds, scale_factor: 1.0, is_primary: true };
     let mapping = ImageMapping { image_width: picture.width, image_height: picture.height, display: &display };
-    let ax_summary = format!("[Open Apps] KWrite\n{}", outline(mapping));
+    let ax_summary = format!("[Open Apps] KWrite\n{}", outline(&Scene::editor(), mapping));
     TurnContext {
         turn_id: new_id(),
         task_id: 1,
