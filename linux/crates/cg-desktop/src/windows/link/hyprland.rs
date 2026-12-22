@@ -102,6 +102,14 @@ impl Hyprland {
         });
         Ok(Self { folder, desktop, follower })
     }
+
+    /// The pointer's place from an answer like `320, 180`. Hyprland rounds both numbers down, which can hide
+    /// more than a point of distance. The middle of what they stand for is never that far off.
+    pub fn place(answer: &str) -> Option<Point2D> {
+        let (x, y) = answer.split_once(',')?;
+        let middle = |number: &str| Some(number.trim().parse::<f64>().ok()? + 0.5);
+        Some(Point2D::new(middle(x)?, middle(y)?))
+    }
 }
 
 /// Follows the pointer. The common protocol tells that it moves, but not where to: Hyprland sends
@@ -115,17 +123,11 @@ pub fn pointer(folder: PathBuf) -> Result<Option<Pointer>, Error> {
             if sender.receiver_count() == 1 {
                 continue;
             }
-            let Ok(Some(at)) = ask(&folder, "cursorpos").await.map(|answer| place(&answer)) else { continue };
+            let Ok(Some(at)) = ask(&folder, "cursorpos").await.map(|answer| Hyprland::place(&answer)) else { continue };
             sender.send_replace(Some(at));
         }
     });
     Ok(Some(pointer))
-}
-
-/// Reads `320, 180`.
-fn place(answer: &str) -> Option<Point2D> {
-    let (x, y) = answer.split_once(',')?;
-    Some(Point2D::new(x.trim().parse().ok()?, y.trim().parse().ok()?))
 }
 
 #[async_trait]
