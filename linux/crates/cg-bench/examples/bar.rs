@@ -41,7 +41,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let provider = Arc::new(CliProvider::new(Claude::new(Program(model), None)));
     runtime.block_on(provider.warm_up());
     let desk = Desk::new();
-    let desktop = Arc::new(SharedDesktop::new(desk.clone()));
+    let (reduced_motion, reduced) = watch::channel(true);
+    let desktop = Arc::new(SharedDesktop::new(desk.clone()).with_reduced_motion(reduced));
     let engine = TurnEngine::new(
         provider.clone(),
         desktop.clone(),
@@ -60,6 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (setup, setup_view) = watch::channel(fixtures::setup());
     let (setup_orders, mut quit) = mpsc::unbounded_channel();
     let links = Links {
+        reduced_motion,
         assistant: assistant.view(),
         level: assistant.level(),
         signals,
