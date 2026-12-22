@@ -4,7 +4,7 @@
 set -eu
 package=$(realpath "$1")
 
-# What the .tar.gz and the .AppImage expect of every Plasma desktop. The other two ask for it themselves.
+# What the .tar.gz and the .AppImage expect of every desktop. The other two ask for it themselves.
 libraries() {
 	if command -v dnf >/dev/null; then
 		dnf install -y -q --setopt=install_weak_deps=False pipewire-libs libxkbcommon libstdc++ ca-certificates
@@ -45,7 +45,7 @@ if said=$("$program" 2>&1); then
 	echo "It started without a desktop"
 	exit 1
 fi
-echo "$said" | grep -q "needs a Wayland session" || {
+echo "$said" | grep -q "needs a desktop with Wayland" || {
 	echo "It ended with: $said"
 	exit 1
 }
