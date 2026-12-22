@@ -18,6 +18,7 @@ pub struct FakeVoice {
     events: Mutex<Option<mpsc::UnboundedSender<VoiceEvent>>>,
     texts: Mutex<Vec<String>>,
     transcriptions: AtomicUsize,
+    cancelled: AtomicUsize,
     /// Holds back transcriptions while it is set.
     slow: AtomicBool,
     go_on: Notify,
@@ -38,6 +39,10 @@ impl FakeVoice {
 
     pub fn transcriptions(&self) -> usize {
         self.transcriptions.load(SeqCst)
+    }
+
+    pub fn cancelled(&self) -> usize {
+        self.cancelled.load(SeqCst)
     }
 
     pub fn hold(&self) {
@@ -106,7 +111,10 @@ impl Voice for FakeVoice {
         while self.slow.load(SeqCst) {
             tokio::select! {
                 () = self.go_on.notified() => {}
-                () = cancel.cancelled() => return Err(VoiceError("Cancelled".into())),
+                () = cancel.cancelled() => {
+                    self.cancelled.fetch_add(1, SeqCst);
+                    return Err(VoiceError("Cancelled".into()));
+                }
             }
         }
         Ok(self.texts.lock().unwrap()[samples[0] as usize].clone())
@@ -198,6 +206,7 @@ pub fn start(scene: Scene, remembers_sharing: bool) -> User {
         events: Mutex::default(),
         texts: Mutex::default(),
         transcriptions: 0.into(),
+        cancelled: 0.into(),
         slow: false.into(),
         go_on: Notify::new(),
     });

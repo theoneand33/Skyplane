@@ -154,6 +154,7 @@ The before and after tables are measured one run at a time.
 | Up to 30 pictures a second instead of 10, and 50 ms of waiting for one instead of 120 | typed, action to next action | 1993 | 1897 |
 | | scroll, request to first action (after: one run at a time) | 448 | 360 |
 | | label, request to first action (after: one run at a time) | 444 | 367 |
+| The text of the whole speech no longer waits for a preview | dictation, until the transcript (both: 8 runs, one at a time) | 1768 | 1569 |
 
 Up to 30 pictures a second cost processor time while something moves on the screen: making a picture
 small takes up to 5.6 ms at 4K, so up to 17 % of one core during a video there, and up to 6 % before.
@@ -169,8 +170,9 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 | Match simple commands locally | freefall | **build** | Shortcuts are matched already. "Scroll down" still takes 2087 ms, of which 1441 are the model |
 | Aim before a scroll as before a click | own | **build** | Aiming a scroll takes 492 ms, a click 306. The engine waits 215 ms for a preview and then the pointer moves all the same |
 | Click a unique label locally | OpenSkydive | **build** | "Click Save" takes 1865 ms, of which 1405 are the model |
-| Cut speech into phrases at pauses | open-skydive-alternative, freefall | **build**, for long speech | 1777 ms after 8 s of speech, 541 after 2 s. Short requests keep one piece, since a command cut in two reads worse |
-| Keep the latest frame ready | open-skydive, cua | **build** | The stream is open already. But each step waits three times for a picture (up to 120 ms each) and throws one away: 129 + up to 75 for each wait |
+| Cut speech into phrases at pauses | open-skydive-alternative, freefall | tried and **dropped** | It took the transcript of 8 s of speech from 1777 to 629 ms. But in 2 of 4 cuts the recogniser made up words at the seam: "for you, ask not. what you can do". In an instruction that can cause a wrong action |
+| Stop a preview that nobody needs any more | own | **build** | Of the 1777 ms after 8 s of speech, one pass over it takes about 1100 |
+| Keep the latest frame ready | open-skydive, cua | **build** | The stream is open already. But each step waits three times for a picture (up to 120 ms each) and throws one away: 129 ms for that one, and up to 75 ms of each other wait |
 | Shorter answers | own | **build** | The 298 ms after the first action are mostly empty keys. Live, an answer without them has 64 tokens instead of 102 |
 | Give the places of the controls in the picture's pixels | own | **build** | They came in screen points, while the model has to answer in pixels. It thought for up to 173 tokens before it answered the first question of a conversation, and its first token came after 2634 and 2965 ms. With pixels it did not think in any of four calls, and that first token came after 1350 ms |
 | Turn the model's thinking off | own | **drop** | `MAX_THINKING_TOKENS=0` did not prevent it in 2 of 4 calls, and once the model aimed 10 pixels off |
@@ -182,7 +184,26 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 | Speak the first sentence before the reply ends | freefall | **drop** | The port does not speak |
 | Yes/no judgements by a small model | freefall | **drop** | The safety check is a set of rules and takes under 1 ms. A second model could only make it slower |
 | KWin input and capture pitfalls | cua-driver-kwin-fixes | **propose** | An application that draws 24 times a second missed a click of 12 ms. The port holds it for 34 ms, which must not get shorter. Laptop only |
+| Compile the patterns for local commands at the start | own | **drop** | 20 ms, once after each start |
 | Notice when the keyboard is back | own | **propose** | 121 ms on every typed request, but only KWin can show how soon it is back. Too early would type into Cloudglide's own bar |
 | Move the pointer faster | own | **propose** | 140 to 480 ms by distance. It is made to be seen, so this is a matter of taste |
 | Voice and screen in one live connection (Gemini Live, OpenAI Realtime) | paper only | **propose** | It would replace the 541 ms for the transcript and part of the 1250 ms. It needs a paid key, sends the microphone and the screen out all the time, and the safety check would have to stay on our side |
 | Point with a local model (Dexter-1) | paper only | **drop** | It needs a GPU. The model writes a click in 134 to 212 ms, and that is all it could save beside the first token |
+
+## To confirm on a Plasma laptop
+
+`CLOUDGLIDE_TRACE=1 cloudglide` prints the stages of every request when it ends.
+
+1. **Pictures.** "screen captured" should take under 50 ms on a still screen. While a 4K video plays,
+   the `cloudglide` process should need less than a fifth of one core more than before.
+2. **Clicks and scrolls.** The stages from "first action parsed" to "input dispatched" were 306 ms for
+   a click and 492 for a scroll. Clicks have to land in GTK, Qt and Electron applications: the pause
+   before a press now includes the last look at the screen.
+3. **Slow applications.** The next step starts from the picture that is taken 220 ms after an action,
+   and no longer from one about 130 ms later. Watch for "Skipped stale action" after something that
+   opens slowly.
+4. **Local clicks.** "Click" and a label should skip "model request sent" in Kate, Firefox and Dolphin.
+   Windows with a list of more than 32 entries, or without accessibility data, still ask the model.
+5. **Places in the picture's pixels.** On a scaled display, a click by the model should land in the
+   middle of small buttons. Before, the places it was given did not match its picture there.
+6. **Stopping.** Escape, then another request: "first token" should be like that of any other request.
