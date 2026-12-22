@@ -20,6 +20,8 @@ pub enum DecisionChunk {
         action: DesktopAction,
         index: usize,
     },
+    /// Where the first action will click. The click itself follows, with its reason.
+    Aim(DesktopAction),
     /// The text of a `typeText` action, as much of it as was written. The action itself follows with all of it.
     Text {
         text: String,

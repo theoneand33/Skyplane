@@ -1,6 +1,7 @@
 //! Finds the finished parts of an answer that is still being written.
 
 use super::{Fields, action, annotation};
+use cg_core::models::{DesktopAction, DesktopActionKind};
 use cg_core::ports::DecisionChunk;
 use cg_core::trace::{self, Stage};
 use serde::de::DeserializeOwned;
@@ -15,6 +16,7 @@ pub struct DecisionStream {
     status_label: Option<Key>,
     /// How much of the unfinished action's text was reported.
     typed: usize,
+    has_aimed: bool,
 }
 
 impl Default for DecisionStream {
@@ -25,6 +27,7 @@ impl Default for DecisionStream {
             annotations: List::named("annotations"),
             status_label: Some(Key::named("statusLabel")),
             typed: 0,
+            has_aimed: false,
         }
     }
 }
@@ -49,6 +52,14 @@ impl DecisionStream {
             chunks.push(DecisionChunk::Action { action, index: self.actions.used });
             self.actions.used += 1;
             self.typed = 0;
+        }
+        // Only the first one: the pointer moves for the others once the one before them is done.
+        if !self.has_aimed
+            && self.actions.used == 0
+            && let Some(action) = self.actions.unfinished(&self.text).and_then(aim)
+        {
+            self.has_aimed = true;
+            chunks.push(DecisionChunk::Aim(action));
         }
         if let Some(text) = self.actions.unfinished(&self.text).and_then(text_so_far)
             && text.len() > self.typed
@@ -150,6 +161,27 @@ impl List {
             }
         }
     }
+}
+
+/// A click whose place is written already. `None` unless it begins with its kind and both coordinates.
+fn aim(item: &str) -> Option<DesktopAction> {
+    let mut rest = item.strip_prefix('{')?;
+    let mut value = |name: &str| {
+        let after_key =
+            rest.trim_start_matches(is_between_items).strip_prefix(name)?.trim_start().strip_prefix(':')?.trim_start();
+        // Without the comma after it, a number may still go on.
+        let (value, after) = after_key.split_once(',')?;
+        rest = after;
+        Some(value.trim_end())
+    };
+    let kind = match value("\"kind\"")? {
+        "\"click\"" => DesktopActionKind::Click,
+        "\"doubleClick\"" => DesktopActionKind::DoubleClick,
+        "\"rightClick\"" => DesktopActionKind::RightClick,
+        _ => return None,
+    };
+    let (x, y): (f64, f64) = (value("\"x\"")?.parse().ok()?, value("\"y\"")?.parse().ok()?);
+    (x.is_finite() && y.is_finite()).then(|| DesktopAction { x: Some(x), y: Some(y), ..DesktopAction::new(kind) })
 }
 
 fn is_between_items(c: char) -> bool {

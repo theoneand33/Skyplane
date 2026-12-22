@@ -193,3 +193,28 @@ fn the_stream_does_not_depend_on_how_the_text_is_cut() {
         assert_eq!(list, ["Clicking Save", "click 0", "targetRing"], "pieces of {size}");
     }
 }
+
+#[test]
+fn only_the_first_click_is_aimed_at_and_only_with_both_numbers() {
+    let chunks = |answer: &str| {
+        let (chunks, mut stream) = (Chunks::default(), DecisionStream::default());
+        answer.chars().flat_map(|c| stream.feed(&c.to_string())).for_each(|chunk| chunks.add(chunk));
+        chunks.list()
+    };
+    let click = r#"{"actions": [{"kind": "click", "x": 511, "y": 41.5,"#;
+    assert_eq!(chunks(click), ["aim click Point2D { x: 511.0, y: 41.5 }"]);
+    assert_eq!(chunks(&click[..click.len() - 1]), Vec::<String>::new(), "more digits could follow");
+    let two = format!("{click} \"reason\": \"a\"}}, {{\"kind\": \"click\", \"x\": 1, \"y\": 2, ");
+    assert_eq!(chunks(&two)[1..], ["click 0"]);
+    for other in [
+        r#"{"actions": [{"kind": "move", "x": 1, "y": 2, "#,
+        r#"{"actions": [{"kind": "drag", "x": 1, "y": 2, "#,
+        r#"{"actions": [{"x": 1, "y": 2, "kind": "click", "#,
+        r#"{"actions": [{"kind": "click", "y": 1, "x": 2, "#,
+        r#"{"actions": [{"kind": "click", "x": 1e999, "y": 2, "#,
+        r#"{"actions": [{"kind": "click", "x": null, "y": 2, "#,
+        r#"{"spokenReply": "{\"kind\": \"click\", \"x\": 1, \"y\": 2, "#,
+    ] {
+        assert_eq!(chunks(other), Vec::<String>::new(), "{other}");
+    }
+}

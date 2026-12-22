@@ -309,10 +309,13 @@ against 28 of 32 before.
 | | form, whole request | 9394 | 5239 | | |
 | | form, until the last input | 7474 | 3451 | | |
 | The model hears how old the picture is, and what its earlier clicks were for | slow-app, whole request | 7302 | 7428, no change | 6 of 6 with a slow application, before 0 of 6 | **built**, for what it gets right |
-| Typing while the model still writes | long-text, whole request | 9318 | 8238 | see the pointer below | **built** |
+| Typing while the model still writes | long-text, whole request | 9318 | 8238 | 16 of 16, together with the pointer | **built** |
 | | long-text, until the last input | 7520 | 6388 | | |
 | | form, whole request (before: joined actions) | 5239 | 4817 | | |
 | | one-screen, whole request (before: joined actions) | 6510 | 6150 | | |
+| The pointer starts as soon as the place is written, and the pause before a look counts from the action | typed, whole request (side by side with the version before) | 5751 | 5588 | 16 of 16 | **built** |
+| | typed, until the last input | 3870 | 3693 | | |
+| | one-screen, whole request | 6484 | 6283 | | |
 
 **Several actions in one answer.** Allowed are a click on a text field and then text, Ctrl+A (Cmd+A on
 macOS) between the two, text and then Enter or Tab, and text and then a click on another control that the
@@ -338,6 +341,14 @@ field has the keyboard. If the answer breaks off, the model hears what was typed
 there. In long-text the model needs 1.7 s for the text and the keyboard 4.4 s, about 6 ms a character, so
 now typing itself is the longest part. These runs had a load of 24 to 32 from other work on this machine,
 the runs before them 3 to 5.
+
+**The pointer starts early.** Once the first click's kind and both numbers are written, the pointer sets
+off. The press waits for the whole action, its reason, its safety check and the last look at the screen.
+Nothing moves for a click that would need a yes or is forbidden. That took "check, aim and act" from 229 to
+167 ms, but the whole request was no faster at first (5562 and 5586): the 220 ms before the look at a result
+began only when the model had written its last word. Now they count from the end of the action, so the
+application still gets all of them. 10 runs each of the old and the new version at the same time, load 21
+to 24. Two equal versions, compared in the same way with 6 runs, differed by up to 104 ms.
 
 ## To confirm on a Plasma laptop
 

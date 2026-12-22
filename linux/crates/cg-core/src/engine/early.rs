@@ -34,6 +34,7 @@ pub(super) struct Ran {
     pub performed: Performed,
     /// The beginning of its text, if only that was typed.
     pub part: Option<String>,
+    pub ended_ms: f64,
 }
 
 /// What already happened while the model was still writing its decision: drawings shown and actions
@@ -46,10 +47,17 @@ pub(super) struct Early {
 #[derive(Default)]
 pub(super) struct Slot {
     pub annotations: Vec<ScreenAnnotation>,
-    worker: Option<(mpsc::UnboundedSender<Part>, JoinHandle<Vec<Ran>>)>,
+    worker: Option<(mpsc::UnboundedSender<Written>, JoinHandle<Vec<Ran>>)>,
 }
 
-/// A part of the decision's actions, in the order in which they were written.
+/// What the worker is told, in the order in which it was written.
+enum Written {
+    /// Where the first click will be.
+    Aim(DesktopAction),
+    Part(Part),
+}
+
+/// A part of the decision's actions.
 struct Part {
     index: usize,
     action: DesktopAction,
@@ -75,6 +83,10 @@ impl Early {
     /// Takes a part of the decision. The first one starts the work, if it may.
     pub fn receive(&self, chunk: DecisionChunk, frame: &ScreenFrame, repeats: &Repeats) {
         let part = match chunk {
+            DecisionChunk::Aim(action) => {
+                let _ = self.worker(&mut self.lock(), frame, repeats).send(Written::Aim(action));
+                return;
+            }
             DecisionChunk::Action { action, index } => Part { index, action, is_open: false },
             DecisionChunk::Text { text, index } => {
                 Part { index, action: DesktopAction { text: Some(text), ..DesktopAction::new(Kind::TypeText) }, is_open: true }
@@ -82,18 +94,26 @@ impl Early {
             _ => return,
         };
         let mut slot = self.lock();
-        if slot.worker.is_none() && part.index == 0 {
-            let (sender, parts) = mpsc::unbounded_channel();
-            let worker = Worker { hand: self.hand.clone(), seen: frame.clone(), repeats: repeats.clone(), ran: Vec::new() };
-            if !part.is_open && !worker.may_run(&part.action, frame) {
-                return;
-            }
-            slot.worker = Some((sender, tokio::spawn(worker.run(parts))));
+        if slot.worker.is_none()
+            && !(part.index == 0 && (part.is_open || self.new_worker(frame, repeats).may_run(&part.action, frame)))
+        {
+            return;
         }
-        if let Some((sender, _)) = &slot.worker {
-            // It may have stopped already.
-            let _ = sender.send(part);
-        }
+        // It may have stopped already.
+        let _ = self.worker(&mut slot, frame, repeats).send(Written::Part(part));
+    }
+
+    fn new_worker(&self, frame: &ScreenFrame, repeats: &Repeats) -> Worker {
+        Worker { hand: self.hand.clone(), seen: frame.clone(), repeats: repeats.clone(), ran: Vec::new(), aimed: None }
+    }
+
+    /// The worker, which starts when it is first needed.
+    fn worker<'s>(&self, slot: &'s mut Slot, frame: &ScreenFrame, repeats: &Repeats) -> &'s mpsc::UnboundedSender<Written> {
+        let (sender, _) = slot.worker.get_or_insert_with(|| {
+            let (sender, written) = mpsc::unbounded_channel();
+            (sender, tokio::spawn(self.new_worker(frame, repeats).run(written)))
+        });
+        sender
     }
 
     /// What ran, once the last of it has ended, and everything drawn.
@@ -120,11 +140,20 @@ struct Worker {
     seen: ScreenFrame,
     repeats: Repeats,
     ran: Vec<Ran>,
+    /// The first click, once the pointer is where it will be.
+    aimed: Option<DesktopAction>,
 }
 
 impl Worker {
-    async fn run(mut self, mut parts: mpsc::UnboundedReceiver<Part>) -> Vec<Ran> {
-        while let Some(part) = parts.recv().await {
+    async fn run(mut self, mut written: mpsc::UnboundedReceiver<Written>) -> Vec<Ran> {
+        while let Some(next) = written.recv().await {
+            let part = match next {
+                Written::Part(part) => part,
+                Written::Aim(action) => {
+                    self.point_at(action).await;
+                    continue;
+                }
+            };
             if part.index < self.ran.len() {
                 continue;
             }
@@ -133,7 +162,7 @@ impl Worker {
             }
             let Some(on) = self.ground(&part.action).await else { break };
             let ran = if part.is_open {
-                self.type_along(part, &mut parts, on).await
+                self.type_along(part, &mut written, on).await
             } else if self.may_run(&part.action, &on) {
                 self.perform(part.action, on).await
             } else {
@@ -149,6 +178,18 @@ impl Worker {
             }
         }
         self.ran
+    }
+
+    /// Brings the pointer to where a click will be, whose reason is not known yet. It presses nothing.
+    async fn point_at(&mut self, click: DesktopAction) {
+        if !self.ran.is_empty() || !self.may_run(&click, &self.seen) {
+            return;
+        }
+        let Hand { shared, cancel, .. } = &self.hand;
+        let _in_use = shared.desktop_in_use.lock().await;
+        if !cancel.is_cancelled() && matches!(shared.desktop.prepare_pointer(&click, &self.seen, cancel).await, Ok(true)) {
+            self.aimed = Some(click);
+        }
     }
 
     /// The screen that `action` rests on: the one the model saw, or what the action before it left.
@@ -172,23 +213,28 @@ impl Worker {
             && self.hand.user_quiet_left().is_zero()
     }
 
-    async fn perform(&self, action: DesktopAction, on: ScreenFrame) -> Option<Ran> {
+    async fn perform(&mut self, action: DesktopAction, on: ScreenFrame) -> Option<Ran> {
+        let what = |action: &DesktopAction| (action.kind, action.start());
+        let aimed = self.aimed.take().filter(|aimed| what(aimed) == what(&action));
+        // The executor knows by the id that its pointer is there.
+        let id = aimed.as_ref().map_or_else(|| action.id.clone(), |aimed| aimed.id.clone());
+        let action = DesktopAction { id, ..action };
         self.hand.announce(&action, &on, action.kind.as_str()).ok()?;
         let is_first = self.ran.is_empty();
         let aims = action.kind.uses_coordinates();
         let lead = Lead {
-            approach: aims && action.primary_point().is_some(),
+            approach: aims && action.primary_point().is_some() && aimed.is_none(),
             // One that follows another was checked just now, but the pointer's way takes time.
             check_frame: needs_same_screen(action.kind) && (is_first || aims),
             target: None,
             keeps_field: false,
         };
         let performed = self.hand.shared.perform(&action, &on, lead, &self.hand.cancel).await;
-        Some(Ran { action, on, performed, part: None })
+        Some(Ran { action, on, performed, part: None, ended_ms: monotonic_ms() })
     }
 
     /// Types a text while it is being written. `None` if nothing of it was typed.
-    async fn type_along(&self, part: Part, parts: &mut mpsc::UnboundedReceiver<Part>, on: ScreenFrame) -> Option<Ran> {
+    async fn type_along(&self, part: Part, parts: &mut mpsc::UnboundedReceiver<Written>, on: ScreenFrame) -> Option<Ran> {
         let shared = &self.hand.shared;
         let _in_use = shared.desktop_in_use.lock().await;
         let started = monotonic_ms();
@@ -209,14 +255,15 @@ impl Worker {
             Err(DesktopError::Cancelled) => (ActionOutcome::cancelled(&action), Some(so_far)),
             Err(DesktopError::Failed(detail)) => (ActionOutcome::failure(&action, detail), Some(so_far)),
         };
-        Some(Ran { action, on, performed: outcome.took(monotonic_ms() - started).into(), part })
+        let ended_ms = monotonic_ms();
+        Some(Ran { action, on, performed: outcome.took(ended_ms - started).into(), part, ended_ms })
     }
 
     /// Hands on what may be typed of a text that is still being written.
     async fn feed(
         &self,
         first: Part,
-        parts: &mut mpsc::UnboundedReceiver<Part>,
+        parts: &mut mpsc::UnboundedReceiver<Written>,
         on: &ScreenFrame,
         pieces: mpsc::UnboundedSender<String>,
     ) -> Fed {
@@ -258,6 +305,7 @@ impl Worker {
                         .as_deref()
                         .is_some_and(|text| text.starts_with(&action.text.as_deref().unwrap_or_default()[..given]))
             };
+            let next = next.and_then(|next| if let Written::Part(part) = next { Some(part) } else { None });
             match next.filter(goes_on) {
                 Some(next) => (action, is_open) = (DesktopAction { id: action.id, ..next.action }, next.is_open),
                 None => return Fed { action, whole: false, reason: "the rest of your answer was not as expected" },

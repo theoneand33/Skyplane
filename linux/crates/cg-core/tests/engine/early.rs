@@ -2,6 +2,7 @@
 //! it comes.
 
 use crate::support::*;
+use cg_core::clock::monotonic_ms;
 use cg_core::engine::TurnEnd;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, ModelDecision, ScreenFrame};
 use cg_core::ports::{DecisionChunk, ProviderError};
@@ -253,4 +254,85 @@ async fn stopping_ends_a_text_that_is_still_being_written() {
     let typed = world.desktop.typed();
     tokio::time::sleep(ms(30)).await;
     assert_eq!(world.desktop.typed(), typed);
+}
+
+/// The first click is aimed at, and its whole action comes after a pause.
+fn aiming(aim: DesktopAction, click: DesktopAction) -> Vec<(Duration, DecisionChunk)> {
+    let mut last = whole(0, click);
+    last.0 = ms(200);
+    vec![(Duration::ZERO, DecisionChunk::Aim(aim)), last]
+}
+
+#[tokio::test]
+async fn the_pointer_starts_before_the_reason_is_written_and_the_press_waits_for_it() {
+    let go = click(540.0, 112.0);
+    let model = Model::script(vec![done(vec![go.clone()])]).writing(aiming(go.clone(), go));
+    let world = world(model).showing(form(None)).start();
+    let turn = world.submit("Do it");
+    until(|| !world.desktop.log().is_empty()).await;
+    tokio::time::sleep(ms(60)).await;
+    assert_eq!(world.desktop.log(), ["glide:click", "arrived"], "nothing is pressed yet");
+    assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded);
+    assert_eq!(world.desktop.log(), ["glide:click", "arrived", "execute:click"]);
+}
+
+#[tokio::test]
+async fn a_click_whose_reason_is_risky_still_waits_for_the_user() {
+    let pay = DesktopAction { reason: "Pay now".into(), ..click(540.0, 112.0) };
+    let model = Model::script(vec![done(vec![pay.clone()])]).writing(aiming(click(540.0, 112.0), pay));
+    let world = world(model).showing(form(None)).start();
+    let turn = world.submit("Do it");
+    let pending = world.confirmation().await;
+    assert_eq!(world.desktop.kinds(), []);
+    world.engine.respond_to_confirmation(&pending.id, false);
+    assert_eq!(turn.await.unwrap().reply, "Action denied.");
+    assert_eq!(world.desktop.kinds(), []);
+}
+
+#[tokio::test]
+async fn a_click_goes_where_the_whole_action_says() {
+    let model = Model::script(vec![done(vec![click(540.0, 112.0)])]).writing(aiming(click(5.0, 5.0), click(540.0, 112.0)));
+    let (world, _) = world(model).showing(form(None)).run("Do it").await;
+    assert_eq!(world.desktop.log(), ["glide:click", "arrived", "glide:click", "arrived", "execute:click"]);
+    assert_eq!(world.desktop.executed.lock().unwrap()[0].0.start().unwrap().x, 540.0);
+}
+
+#[tokio::test]
+async fn nothing_is_aimed_at_where_a_click_needs_a_yes_or_is_forbidden() {
+    for (app, id) in [("Slack", "com.slack.Slack"), ("KeePassXC", "org.keepassxc.KeePassXC"), ("Konsole", "org.kde.konsole")] {
+        let screen = ScreenFrame { frontmost_app: app.into(), frontmost_app_id: id.into(), ..form(None) };
+        let model =
+            Model::script(vec![say("No.", done(vec![]))]).writing(vec![(Duration::ZERO, DecisionChunk::Aim(click(9.0, 9.0)))]);
+        let (world, _) = world(model.delay(ms(40))).showing(screen).run("Do it").await;
+        assert_eq!(world.desktop.log().len(), 0, "{app}");
+    }
+}
+
+#[tokio::test]
+async fn a_screen_that_changed_after_aiming_is_not_clicked() {
+    let go = click(540.0, 112.0);
+    let model = Model::script(vec![check(vec![go.clone()]), done(vec![])]).writing(aiming(go.clone(), go));
+    let world = world(model).showing(form(None)).start();
+    let turn = world.submit("Do it");
+    until(|| world.desktop.log().len() == 2).await;
+    world.screen.change(|now| now.window_title = "Another".into());
+    assert!(turn.await.unwrap().outcomes[0].skipped_due_to_stale_frame);
+    assert_eq!(world.desktop.kinds(), []);
+}
+
+#[tokio::test]
+async fn the_look_at_a_result_waits_from_the_action_and_not_from_the_end_of_the_answer() {
+    // The answer goes on for 300 ms after the click. The pause of 200 ms is over by then.
+    for (delay, at_least, at_most) in [(300, 300.0, 480.0), (0, 200.0, 5_000.0)] {
+        let go = click(540.0, 112.0);
+        let model = Model::script(vec![check(vec![go.clone()]), done(vec![])]).writing(vec![whole(0, go)]).delay(ms(delay));
+        let world = world(model).showing(form(None)).config(|c| c.settle = ms(200)).start();
+        let turn = world.submit("Do it");
+        until(|| !world.desktop.kinds().is_empty()).await;
+        let clicked = monotonic_ms();
+        until(|| world.model.calls() == 2).await;
+        let passed = monotonic_ms() - clicked;
+        assert!((at_least - 10.0..at_most).contains(&passed), "{passed}");
+        assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded);
+    }
 }

@@ -52,6 +52,8 @@ pub(super) struct Turn {
     display_bounds: Option<Rect2D>,
     /// When the last action ended. Waiting is none.
     last_action_ms: Option<f64>,
+    /// When the last action ended, whatever came of it.
+    ended_ms: f64,
     /// The screen after the last action, which the next round starts from.
     result: Option<ScreenFrame>,
     /// The control this round's click was matched to by its label, without the model.
@@ -126,6 +128,7 @@ impl Turn {
             decisions: 0,
             display_bounds: None,
             last_action_ms: None,
+            ended_ms: 0.0,
             result: None,
             target: None,
             repeats: Repeats::default(),
@@ -454,22 +457,22 @@ impl Turn {
             }
             let begun = ran.pop_front();
             let mut done_early = None;
-            if let Some(Ran { on, performed, part, .. }) = begun {
+            if let Some(Ran { on, performed, part, ended_ms, .. }) = begun {
                 frame = on;
                 match part {
                     Some(part) if performed.outcome.skipped_due_to_stale_frame => {
                         self.typed = Some((part, frame.clone()));
                         match self.look_at_typed(&action).await? {
                             Some(now) => (frame, footing) = (now, Footing::Joined),
-                            None => done_early = Some(performed),
+                            None => done_early = Some((performed, ended_ms)),
                         }
                     }
-                    _ => done_early = Some(performed),
+                    _ => done_early = Some((performed, ended_ms)),
                 }
             }
             let fingerprint = Fingerprint::new(&action, &frame, &self.hand.shared.safety.home);
-            let performed = match done_early {
-                Some(performed) => performed,
+            let (performed, ended_ms) = match done_early {
+                Some(done) => done,
                 None => {
                     if let Some(objection) =
                         self.repeats.objection(&action, &fingerprint, &frame, self.hand.shared.config.max_hash_delta)
@@ -500,9 +503,11 @@ impl Turn {
                     }
                     let typed = typed.filter(|typed| goes_on(typed, &action, &frame));
                     let typed = typed.map(|(typed, _)| typed).unwrap_or_default();
-                    self.dispatch(&action, &typed, &frame, &decision.status_label, footing).await?
+                    let performed = self.dispatch(&action, &typed, &frame, &decision.status_label, footing).await?;
+                    (performed, monotonic_ms())
                 }
             };
+            self.ended_ms = ended_ms;
             self.hand.live()?;
             if !self.accept(performed)? {
                 return Ok(acted);
@@ -512,7 +517,7 @@ impl Turn {
             acted.did_something = true;
             acted.used_desktop = true;
             if action.kind != Kind::Wait {
-                self.last_action_ms = Some(monotonic_ms());
+                self.last_action_ms = Some(ended_ms);
             }
             last_kind = Some(action.kind);
             let rest = &decision.actions[index + 1..];
@@ -540,7 +545,8 @@ impl Turn {
                 footing = Footing::Seen;
             }
         }
-        if let Some(Ran { on, performed, part, .. }) = ran.pop_front() {
+        if let Some(Ran { on, performed, part, ended_ms, .. }) = ran.pop_front() {
+            self.ended_ms = ended_ms;
             // The finished answer does not hold it, but it was done.
             self.typed = part.map(|part| (part, on));
             self.accept(performed)?;
@@ -718,7 +724,8 @@ impl Turn {
     async fn verify(&mut self, waiting_since: Option<f64>) -> Step<()> {
         self.show(AssistantState::Verifying)?;
         let started = monotonic_ms();
-        let settle = self.hand.shared.config.settle;
+        // The application has been at it since the action, also while the model wrote the rest of its answer.
+        let settle = self.hand.shared.config.settle.saturating_sub(from_millis(monotonic_ms() - self.ended_ms));
         self.hand.sleep(waiting_since.map_or(settle, |since| settle.min(self.wait_left(since)))).await?;
         let seen = self.hand.shared.screen.fresh_frame().await;
         self.hand.live()?;

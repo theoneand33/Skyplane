@@ -62,6 +62,7 @@ impl Chunks {
     pub fn add(&self, chunk: DecisionChunk) {
         self.0.lock().unwrap().push(match chunk {
             DecisionChunk::Action { action, index } => format!("{} {index}", action.kind.as_str()),
+            DecisionChunk::Aim(action) => format!("aim {} {:?}", action.kind.as_str(), action.start().unwrap()),
             DecisionChunk::Annotation(annotation) => annotation.kind.as_str().into(),
             DecisionChunk::Text { text, index } => format!("text {index} {text}"),
             DecisionChunk::StatusLabel(label) => label,
