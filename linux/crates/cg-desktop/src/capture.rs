@@ -10,6 +10,7 @@ use crate::apps::Programs;
 use crate::windows::{Desktop, Window, Windows};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
+use cg_core::controls::Controls;
 use cg_core::models::{DisplayDescriptor, Point2D, Rect2D, ScreenFrame};
 use cg_core::ports::{CaptureError, ScreenCapture};
 use cg_core::safety::apps::{AppClass, classify};
@@ -44,8 +45,16 @@ pub trait Screen: Send + Sync {
 pub trait Inspector: Send + Sync {
     /// Whether the user's keys go into a password field now.
     async fn password_has_focus(&self) -> bool;
-    /// The controls in `window`, one per line, with their place in global screen points.
-    async fn outline(&self, window: &Window) -> String;
+    async fn outline(&self, window: &Window) -> Outline;
+}
+
+/// What a window consists of.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Outline {
+    /// The controls, one per line, with their place in global screen points.
+    pub text: String,
+    /// `None` if some may be missing.
+    pub controls: Option<Controls>,
 }
 
 pub struct Capture {
@@ -121,7 +130,7 @@ impl Capture {
             let summary = async {
                 let outline = match desktop.front() {
                     Some(window) => self.inspector.outline(window).await,
-                    None => String::new(),
+                    None => Outline::default(),
                 };
                 trace::mark_since(Stage::AccessibilityRead, taken_at);
                 outline
@@ -151,7 +160,8 @@ impl Capture {
                 frontmost_app,
                 frontmost_app_id: app_id,
                 window_title: title,
-                ax_summary: [names, summary].iter().filter(|part| !part.is_empty()).cloned().collect::<Vec<_>>().join("\n"),
+                controls: summary.controls.map(Arc::new),
+                ax_summary: [names, summary.text].iter().filter(|part| !part.is_empty()).cloned().collect::<Vec<_>>().join("\n"),
             };
             last.frame = Some((frame.clone(), picture, window));
             return Ok(frame);

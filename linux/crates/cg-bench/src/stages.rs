@@ -7,7 +7,7 @@ use cg_bench::voice::{phrase, recognizer, recording};
 use cg_core::clock::monotonic_ms;
 use cg_core::models::Rect2D;
 use cg_desktop::accessibility::AtSpi;
-use cg_desktop::capture::{Inspector, Picture};
+use cg_desktop::capture::{Inspector, Outline, Picture};
 use cg_desktop::windows::Window;
 use std::hint::black_box;
 use tokio_util::sync::CancellationToken;
@@ -63,20 +63,20 @@ pub async fn outline(pid: u32, title: String, runs: usize, shows: bool) -> Resul
     let inspector = AtSpi::connect().await?;
     let content = Rect2D::new(0.0, 0.0, 1920.0, 1080.0);
     let window = Window { id: String::new(), app_id: String::new(), title, pid, content };
-    let (mut outlines, mut checks, mut text) = (Vec::new(), Vec::new(), String::new());
+    let (mut outlines, mut checks, mut seen) = (Vec::new(), Vec::new(), Outline::default());
     for _ in 0..runs {
         let start = monotonic_ms();
-        text = inspector.outline(&window).await;
+        seen = inspector.outline(&window).await;
         outlines.push(monotonic_ms() - start);
         let start = monotonic_ms();
         inspector.password_has_focus().await;
         checks.push(monotonic_ms() - start);
     }
     println!("{:<40}{:>9}{:>9}", "stage (ms)", "median", "p90");
-    show(&format!("read {} controls", text.lines().count()), &outlines);
+    show(&format!("read {} controls", seen.text.lines().count()), &outlines);
     show("ask for a password field", &checks);
     if shows {
-        println!("{text}");
+        println!("{}\n{:#?}", seen.text, seen.controls);
     }
     Ok(())
 }

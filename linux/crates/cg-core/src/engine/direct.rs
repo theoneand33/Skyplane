@@ -1,15 +1,24 @@
-//! Instructions that are one keyboard shortcut or a search on the page. They need no model, but
-//! they go through the same checks as a model's decision.
+//! Instructions that need no model: one keyboard shortcut, a search on the page, one scroll, or a
+//! click on the only control with that label. They go through the same checks as a model's decision.
 
+use crate::controls::Control;
+use crate::coordinates::ImageMapping;
 use crate::desktop_request::{DesktopRequest, Shortcut, parse};
-use crate::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision};
+use crate::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D, ScreenFrame};
+
+pub(super) struct Direct {
+    pub decision: ModelDecision,
+    /// What it clicks. It has to be in the same place when the click is sent.
+    pub target: Option<Control>,
+}
 
 /// What to do in this round of the turn. `None` leaves it to the model, also when the first
 /// attempt did not work out.
-pub(super) fn decide(instruction: &str, round: usize) -> Option<ModelDecision> {
+pub(super) fn decide(instruction: &str, round: usize, frame: &ScreenFrame) -> Option<Direct> {
     if round > 1 {
         return None;
     }
+    let mut target = None;
     let (status_label, action, done) = match (parse(instruction)?, round) {
         (DesktopRequest::Shortcut(shortcut), 0) => {
             let (status, modifiers, key) = keys(shortcut);
@@ -20,9 +29,31 @@ pub(super) fn decide(instruction: &str, round: usize) -> Option<ModelDecision> {
             let status = format!("Finding “{query}”");
             (status, DesktopAction { text: Some(query), ..DesktopAction::new(Kind::TypeText) }, true)
         }
+        (DesktopRequest::Scroll { delta_y }, 0) => {
+            // Not where the pointer happens to be, which can be over another window.
+            let action = at(frame.controls.as_ref()?.window.center(), Kind::Scroll, frame)?;
+            let status = if delta_y < 0.0 { "Scrolling down" } else { "Scrolling up" };
+            (status.to_owned(), DesktopAction { delta_y: Some(delta_y), ..action }, true)
+        }
+        (DesktopRequest::Click { label }, 0) => {
+            let control = frame.controls.as_ref()?.only(&label)?;
+            // The safety rules read the control's own label here, not what the user called it.
+            let reason = format!("Click {}", control.label);
+            let action = at(control.place?.center(), Kind::Click, frame)?;
+            target = Some(control.clone());
+            (reason.clone(), DesktopAction { reason, ..action }, true)
+        }
         _ => return None,
     };
-    Some(ModelDecision { status_label, actions: vec![action], done, needs_verification: !done, ..ModelDecision::default() })
+    let decision =
+        ModelDecision { status_label, actions: vec![action], done, needs_verification: !done, ..ModelDecision::default() };
+    Some(Direct { decision, target })
+}
+
+/// An action at a global screen point, if the picture shows it.
+fn at(point: Point2D, kind: Kind, frame: &ScreenFrame) -> Option<DesktopAction> {
+    let pixel = ImageMapping::from(frame).from_screen(point)?;
+    Some(DesktopAction { x: Some(pixel.x), y: Some(pixel.y), ..DesktopAction::new(kind) })
 }
 
 fn press(modifiers: &[&str], key: &str) -> DesktopAction {

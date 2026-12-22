@@ -98,8 +98,9 @@ fn path(marks: &[Mark], from: f64, input: usize) -> Vec<(f64, &'static str)> {
             (mark.stage == stage || is_look) && mark.at_ms >= last && mark.at_ms <= end
         });
         let at = if stage == Stage::PictureEncoded {
-            let asked = marks.iter().find(|mark| mark.stage == Stage::RequestSent && mark.at_ms >= last);
-            let until = asked.map_or(end, |mark| mark.at_ms);
+            // Without a model it ends where the action is judged. Later pictures check the screen.
+            let has_seen = |mark: &&Mark| matches!(mark.stage, Stage::RequestSent | Stage::SafetyChecked) && mark.at_ms >= last;
+            let until = marks.iter().find(has_seen).map_or(end, |mark| mark.at_ms);
             of_stage.rfind(|mark| mark.at_ms <= until)
         } else {
             of_stage.next()

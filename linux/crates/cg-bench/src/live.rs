@@ -102,6 +102,7 @@ fn context(picture: &Picture, jpeg: Vec<u8>) -> TurnContext {
             frontmost_app_id: "org.kde.kwrite".into(),
             window_title: "Draft".into(),
             ax_summary: format!("[Open Apps] KWrite\n{}", outline()),
+            controls: None,
         },
         recent_history: Vec::new(),
         memory_context: String::new(),

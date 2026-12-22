@@ -1,3 +1,4 @@
+use cg_core::controls::Control;
 use cg_core::models::Rect2D;
 
 const MAX_LINES: usize = 65;
@@ -42,6 +43,13 @@ pub fn outline(elements: &[Element]) -> String {
         describe(elements, 0, 0, &mut lines);
     }
     lines.join("\n")
+}
+
+/// Everything with a name, except password fields.
+pub fn named(elements: &[Element]) -> Vec<Control> {
+    let is_named = |element: &&Element| element.role != "password text" && !element.label.trim().is_empty();
+    let control = |element: &Element| Control { role: element.role.clone(), label: element.label.clone(), place: element.place };
+    elements.iter().filter(is_named).map(control).collect()
 }
 
 fn describe(elements: &[Element], index: usize, depth: usize, lines: &mut Vec<String>) {

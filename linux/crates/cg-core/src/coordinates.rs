@@ -27,6 +27,17 @@ impl ImageMapping<'_> {
         Point2D::new(self.display.bounds.x + local.x, self.display.bounds.y + local.y)
     }
 
+    /// The reverse of [`Self::to_screen`]. `None` for a point the image does not show.
+    pub fn from_screen(&self, point: Point2D) -> Option<Point2D> {
+        let bounds = self.display.bounds;
+        (!self.is_empty() && bounds.contains(point)).then(|| {
+            Point2D::new(
+                (point.x - bounds.x) / bounds.width * f64::from(self.image_width),
+                (point.y - bounds.y) / bounds.height * f64::from(self.image_height),
+            )
+        })
+    }
+
     /// Converts an image pixel to a point relative to the display's top left corner, for overlays.
     pub fn to_display(&self, pixel: Point2D) -> Point2D {
         let axis = |value: f64, pixels: u32, length: f64| {

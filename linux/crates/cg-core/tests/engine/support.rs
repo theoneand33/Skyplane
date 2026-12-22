@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::clock::monotonic_ms;
+use cg_core::controls::{Control, Controls};
 use cg_core::engine::{EngineConfig, TurnEngine, TurnResult};
 use cg_core::memory::{MemoryStore, TaskState};
 use cg_core::models::*;
@@ -33,7 +34,17 @@ pub fn frame(sequence: u64) -> ScreenFrame {
         frontmost_app_id: "org.kde.kwrite".into(),
         window_title: "Draft".into(),
         ax_summary: "[0] Button \"Save\"".into(),
+        controls: None,
     }
+}
+
+pub fn control(role: &str, label: &str, x: f64, y: f64) -> Control {
+    Control { role: role.into(), label: label.into(), place: Some(Rect2D::new(x, y, 80.0, 24.0)) }
+}
+
+/// A frame of a window with these controls, which fills the screen.
+pub fn with_controls(named: Vec<Control>) -> ScreenFrame {
+    ScreenFrame { controls: Some(Arc::new(Controls { window: display().bounds, named })), ..frame(1) }
 }
 
 pub fn in_app(name: &str, id: &str) -> ScreenFrame {

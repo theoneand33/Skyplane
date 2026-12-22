@@ -40,8 +40,37 @@ fn single_shortcuts_run_without_a_model() {
 }
 
 #[test]
+fn a_click_keeps_the_name_as_it_was_said() {
+    for (said, label) in [
+        ("click Save", "Save"),
+        ("Click on the \"Export as PDF\" button.", "\"Export as PDF\" button"),
+        ("could you please tap Next?", "Next"),
+        ("haz clic en Guardar", "Guardar"),
+        ("Oye, haz click en el botón Añadir", "Añadir"),
+    ] {
+        assert_eq!(parse(said), Some(DesktopRequest::Click { label: label.into() }), "{said}");
+    }
+}
+
+#[test]
+fn scrolling_has_a_direction() {
+    for (said, delta_y) in [("scroll down", -420.0), ("Scroll up, please", 420.0), ("desplázate hacia abajo", -420.0)] {
+        assert_eq!(parse(said), Some(DesktopRequest::Scroll { delta_y }), "{said}");
+    }
+}
+
+#[test]
 fn anything_unclear_goes_to_the_model() {
     for said in [
+        "click it",
+        "click here",
+        "haz clic ahí",
+        "don't click Save",
+        "click Save, then click Bold",
+        "click Save and close the window",
+        "double click Save",
+        "scroll down until you see the total",
+        "keep scrolling",
         "busca eso en esta página",
         "don't zoom in yet",
         "zoom in and click on the chart",

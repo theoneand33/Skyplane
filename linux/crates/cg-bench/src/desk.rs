@@ -5,11 +5,12 @@ use crate::delays::{self, ANIMATION, OUTLINE, PASSWORD_CHECK, POINTER_REPORT, RE
 use crate::picture::Canvas;
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
+use cg_core::controls::{Control, Controls};
 use cg_core::key_chord::KeyChord;
 use cg_core::models::{Point2D, Rect2D};
 use cg_core::ports::SharingError;
 use cg_desktop::apps::{Application, Programs, StartError};
-use cg_desktop::capture::{Inspector, PICTURES_PER_SECOND, Picture, Pictures, Screen};
+use cg_desktop::capture::{Inspector, Outline, PICTURES_PER_SECOND, Picture, Pictures, Screen};
 use cg_desktop::input::{Input, InputError};
 use cg_desktop::session::{Access, Gate, Grant};
 use cg_desktop::windows::{Desktop, Screen as Monitor, Window, Windows};
@@ -191,9 +192,11 @@ impl Inspector for Desk {
         false
     }
 
-    async fn outline(&self, _: &Window) -> String {
+    async fn outline(&self, window: &Window) -> Outline {
         delays::take(OUTLINE).await;
-        outline()
+        let button = |name: &str| Control { role: "push button".into(), label: name.into(), place: Some(tool(name)) };
+        let controls = Controls { window: window.content, named: TOOLS.map(button).into() };
+        Outline { text: outline(), controls: Some(controls) }
     }
 }
 

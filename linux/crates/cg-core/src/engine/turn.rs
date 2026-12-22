@@ -5,6 +5,7 @@ use super::perform::{Lead, Performed, needs_same_screen, preview_point};
 use super::repeats::{Fingerprint, Repeats};
 use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, State, TurnEnd, TurnResult};
 use crate::clock::{monotonic_ms, unix_seconds};
+use crate::controls::Control;
 use crate::memory::{MemoryScope, TaskRecord, TaskState};
 use crate::models::{
     ActionOutcome, AssistantState, DesktopAction, DesktopActionKind as Kind, ModelDecision, PendingConfirmation, Rect2D,
@@ -47,6 +48,8 @@ pub(super) struct Turn {
     decisions: usize,
     first_action_seen: bool,
     display_bounds: Option<Rect2D>,
+    /// The control this round's click was matched to by its label, without the model.
+    target: Option<Control>,
     repeats: Repeats,
     duplicate_steps: usize,
     empty_steps: usize,
@@ -98,6 +101,7 @@ impl Turn {
             decisions: 0,
             first_action_seen: false,
             display_bounds: None,
+            target: None,
             repeats: Repeats::default(),
             duplicate_steps: 0,
             empty_steps: 0,
@@ -217,8 +221,10 @@ impl Turn {
     }
 
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early) -> Step<(ModelDecision, f64)> {
-        if let Some(decision) = super::direct::decide(&self.instruction, self.rounds) {
-            return Ok((decision, 0.0));
+        let direct = super::direct::decide(&self.instruction, self.rounds, frame);
+        self.target = direct.as_ref().and_then(|direct| direct.target.clone());
+        if let Some(direct) = direct {
+            return Ok((direct.decision, 0.0));
         }
         let context = self.context(frame);
         let provider = self.shared.state().provider.clone();
@@ -297,6 +303,7 @@ impl Turn {
         let lead = Lead {
             approach: action.kind.uses_coordinates() && action.primary_point().is_some(),
             check_frame: needs_same_screen(action.kind),
+            target: None,
         };
         Some(tokio::spawn(async move { shared.perform(&action, &frame, lead, &cancel).await }))
     }
@@ -483,7 +490,7 @@ impl Turn {
                 }
             }
         } else if needs_same_screen(action.kind)
-            && let Err(stale) = self.shared.check_frame(frame).await
+            && let Err(stale) = self.shared.check_frame(frame, self.target.as_ref()).await
         {
             return Ok(Performed::stale(action, stale));
         }
@@ -505,7 +512,8 @@ impl Turn {
         self.first_action_seen = true;
         let aims = action.kind.uses_coordinates() && !continues_drawing;
         // The pointer's way there and the user's answer take time, so the screen is checked again.
-        let lead = Lead { approach: aims && action.primary_point().is_some(), check_frame: aims || risky };
+        let approach = aims && action.primary_point().is_some();
+        let lead = Lead { approach, check_frame: aims || risky, target: self.target.clone() };
         Ok(self.shared.perform(action, frame, lead, &self.cancel).await)
     }
 

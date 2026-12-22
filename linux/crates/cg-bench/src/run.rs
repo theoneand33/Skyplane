@@ -233,6 +233,7 @@ fn question(text: &str) -> TurnContext {
             frontmost_app_id: String::new(),
             window_title: String::new(),
             ax_summary: String::new(),
+            controls: None,
         },
         recent_history: Vec::new(),
         memory_context: String::new(),

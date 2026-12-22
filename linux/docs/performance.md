@@ -142,6 +142,8 @@ The before and after tables are measured one run at a time.
 | Claude's process stays when a request is stopped, and is renewed in the background after 14 questions | after-stop, request to first action | 3545 | 1844 |
 | | long-talk, request to first action | 3566 | 1870 |
 | | spoken, request to first action | 3985 | 2288 |
+| "Scroll down" needs no model | scroll, request to first action | 2087 | 786 |
+| "Click Save" needs no model if exactly one control has that name | label, request to first action | 1865 | 597 |
 
 ## Ideas
 

@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
 use cg_core::models::Rect2D;
 use cg_core::ports::ScreenCapture;
-use cg_desktop::capture::{Capture, Inspector, Picture, Pictures, PixelOrder, RawPicture, Screen};
+use cg_desktop::capture::{Capture, Inspector, Outline, Picture, Pictures, PixelOrder, RawPicture, Screen};
 use cg_desktop::windows::Window;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,11 +39,11 @@ impl Inspector for Reader {
         self.password.load(Ordering::Relaxed)
     }
 
-    async fn outline(&self, window: &Window) -> String {
+    async fn outline(&self, window: &Window) -> Outline {
         if let Some(meanwhile) = &self.meanwhile {
             meanwhile();
         }
-        format!("[0] frame \"{}\"", window.title)
+        Outline { text: format!("[0] frame \"{}\"", window.title), controls: None }
     }
 }
 

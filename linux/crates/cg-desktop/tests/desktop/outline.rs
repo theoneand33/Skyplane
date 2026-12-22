@@ -1,5 +1,5 @@
 use cg_core::models::Rect2D;
-use cg_desktop::accessibility::{Element, outline};
+use cg_desktop::accessibility::{Element, named, outline};
 
 fn element(role: &str, label: &str, children: &[usize]) -> Element {
     Element { role: role.into(), label: label.into(), children: children.into(), ..Element::default() }
@@ -19,6 +19,8 @@ fn password_fields_and_nameless_controls_are_left_out() {
     let password = Element { value: "hunter2".into(), ..element("password text", "Password", &[]) };
     let window = [element("frame", "Sign in", &[1, 2]), password, element("push button", "", &[])];
     assert_eq!(outline(&window), "[0] frame \"Sign in\"");
+    let names: Vec<_> = named(&window).into_iter().map(|control| control.label).collect();
+    assert_eq!(names, ["Sign in"]);
 }
 
 #[test]

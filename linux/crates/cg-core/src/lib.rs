@@ -8,6 +8,7 @@ pub mod assistant;
 pub mod capabilities;
 pub mod clock;
 pub mod confirmation;
+pub mod controls;
 pub mod coordinates;
 pub mod desktop_request;
 pub mod drag_gesture;
