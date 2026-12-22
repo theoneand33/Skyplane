@@ -95,6 +95,13 @@ impl Position {
     }
 }
 
+/// The screen for the bar: the one with the `wanted` name while it is connected, or else the primary one.
+/// `screens` are names, and whether each is the primary one.
+pub fn bar_screen(screens: &[(Option<&str>, bool)], wanted: Option<&str>) -> usize {
+    let named = wanted.and_then(|wanted| screens.iter().position(|(name, _)| *name == Some(wanted)));
+    named.or_else(|| screens.iter().position(|(_, primary)| *primary)).unwrap_or(0)
+}
+
 /// The one of the `screens` that shows `point`, or else the one closest to it.
 pub fn nearest_screen(screens: &[Rect2D], point: Point2D) -> usize {
     let outside = |value: f64, from: f64, length: f64| (from - value).max(value - (from + length)).max(0.0);

@@ -10,7 +10,7 @@ pub mod voices;
 
 use crate::settings::{Agent as Choice, SettingsFile};
 use agents::{Agents, Checked};
-use cg_core::assistant::{Order, Page, View};
+use cg_core::assistant::{Cue, Order, Page, View};
 use cg_core::memory::{MemoryScope, MemoryStore};
 use cg_core::onboarding::{AgentStep, CatalogEntry, agent_step};
 use cg_core::ports::ModelProvider;
@@ -36,6 +36,8 @@ pub struct Parts {
     pub assistant: watch::Receiver<View>,
     pub assistant_orders: mpsc::UnboundedSender<Order>,
     pub return_focus: Box<dyn Fn() + Send + Sync>,
+    /// Plays a sound and returns at once.
+    pub play: Box<dyn Fn(Cue) + Send + Sync>,
 }
 
 enum Message {
@@ -99,7 +101,7 @@ impl Setup {
     pub fn new(parts: Parts) -> (Self, watch::Receiver<SetupView>) {
         let (messages, mail) = mpsc::unbounded_channel();
         let settings = parts.settings.get();
-        let view = SetupView { position: settings.position, ..SetupView::default() };
+        let view = SetupView { position: settings.position, screen: settings.screen, ..SetupView::default() };
         let (shown, seen) = watch::channel(view.clone());
         let mut setup = Self {
             parts,
@@ -224,6 +226,10 @@ impl Setup {
                 self.view.position = position;
                 self.parts.settings.change(|settings| settings.position = position);
             }
+            SetupOrder::UseScreen(screen) => {
+                self.view.screen.clone_from(&screen);
+                self.parts.settings.change(|settings| settings.screen = screen);
+            }
             SetupOrder::Remember { kind, name, text } => {
                 let saved = match self.scope(kind) {
                     Some(scope) => self.parts.memory.upsert_note(scope, &name, &text).map_err(|error| error.to_string()),
@@ -239,7 +245,10 @@ impl Setup {
                 let forgotten = self.scope(kind).map_or(Ok(()), |scope| self.parts.memory.clear_scope(scope));
                 self.noted(forgotten.map_err(|error| error.to_string()));
             }
-            SetupOrder::Finish => self.parts.settings.change(|settings| settings.is_set_up = true),
+            SetupOrder::Finish => {
+                self.parts.settings.change(|settings| settings.is_set_up = true);
+                (self.parts.play)(Cue::Done);
+            }
             SetupOrder::ReturnFocus => (self.parts.return_focus)(),
             // It ends `run`.
             SetupOrder::Quit => {}
@@ -283,6 +292,10 @@ impl Setup {
             Message::KeyRemoved(_, Err(problem)) => self.view.message = Some(problem),
             Message::Arrived(number, share) if number == self.download.number => self.view.download = Download::Running(share),
             Message::Downloaded(number, result) if number == self.download.number => {
+                // The last step of the first-run setup.
+                if result.is_ok() && !self.parts.settings.get().is_set_up {
+                    (self.parts.play)(Cue::Done);
+                }
                 self.view.download = result.map_or_else(Download::Failed, |()| Download::None);
                 self.list_voices();
             }
@@ -359,6 +372,11 @@ impl Setup {
         if self.view.message.as_deref() == Some(CHECKING) {
             self.view.message = None;
         }
+        let unclear = self.checked.iter().find(|checked| checked.status == AgentStatus::Unclear);
+        if let Some(checked) = unclear.filter(|_| self.view.message.is_none()) {
+            let name = self.name(&checked.health.provider_id);
+            self.view.message = Some(format!("{name} could not be checked: {}", checked.health.reason));
+        }
         let catalog = self.view.agents.iter().filter(|agent| agent.kind == AgentKind::Subscription);
         let entry =
             |agent: &Agent| CatalogEntry { id: agent.id.clone(), title: agent.name.clone(), models: agent.models.clone() };
@@ -375,7 +393,7 @@ impl Setup {
     fn replace_agent(&mut self) {
         let may_replace = self.view.active().is_none_or(|agent| {
             matches!(agent.kind, AgentKind::Subscription | AgentKind::Custom)
-                && !matches!(agent.status, AgentStatus::Ready | AgentStatus::Checking)
+                && !matches!(agent.status, AgentStatus::Ready | AgentStatus::Checking | AgentStatus::Unclear)
         });
         if !may_replace || self.view.connecting.is_some() || !self.parts.settings.get().is_set_up {
             return;
@@ -398,7 +416,7 @@ impl Setup {
                 Some(provider) => {
                     let capabilities = provider.capabilities();
                     let needs_key = agents::kind(&capabilities) == AgentKind::Key;
-                    let is_missing = needs_key && !provider.health_check().await.available;
+                    let is_missing = needs_key && !provider.health_check().await.is_ready();
                     is_missing
                         .then(|| format!("{} disconnected. Choose another agent or reconnect.", agents::name(&capabilities)))
                 }

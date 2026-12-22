@@ -59,6 +59,7 @@ pub fn setup() -> SetupView {
             Shortcut { name: "Stop", keys: "Ctrl+Alt+Space".into() },
         ],
         position: Position::BottomCenter,
+        screen: None,
     }
 }
 

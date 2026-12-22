@@ -77,12 +77,7 @@ impl ModelProvider for ApiProvider {
 
     /// Looks only at the settings: asking the service would cost time at every start.
     async fn health_check(&self) -> ProviderHealth {
-        let (available, reason) = match self.ready() {
-            Ok(_) => (true, "Ready".into()),
-            Err(error) => (false, error.to_string()),
-        };
-        let capabilities = self.capabilities();
-        ProviderHealth { provider_id: capabilities.provider_id.clone(), available, reason, capabilities }
+        ProviderHealth::new(self.capabilities(), self.ready().map(|_| "Ready".into()))
     }
 
     async fn decide(

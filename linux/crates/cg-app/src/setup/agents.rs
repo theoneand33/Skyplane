@@ -1,7 +1,7 @@
 //! The model providers, as the setup needs them.
 
 use async_trait::async_trait;
-use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
+use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth, Readiness};
 use cg_core::ports::{ModelProvider, ProviderError};
 use cg_providers::api::{Service, verify_key};
 use cg_providers::cli::Subscription;
@@ -59,7 +59,8 @@ impl Agents for Registry {
                 let health = registry.provider(id, None).await?.health_check().await;
                 let status = match registry.key_source(id).await {
                     _ if Subscription::find(id).is_some_and(|known| !known.is_installed()) => AgentStatus::NotInstalled,
-                    _ if !health.available => AgentStatus::SignedOut,
+                    _ if health.readiness == Readiness::Unclear => AgentStatus::Unclear,
+                    _ if health.readiness == Readiness::NeedsUser => AgentStatus::SignedOut,
                     Some(KeySource::Environment) => AgentStatus::FromEnvironment,
                     Some(KeySource::Keyring) | None => AgentStatus::Ready,
                 };
@@ -79,7 +80,7 @@ impl Agents for Registry {
         let subscription = Subscription::find(id).ok_or("This agent has no sign-in.")?;
         subscription.sign_in().await.map_err(message)?;
         let provider = Self::provider(self, id, None).await.ok_or("This agent is not known.")?;
-        if provider.health_check().await.available { Ok(()) } else { Err("Account not verified. Try reconnecting.".into()) }
+        if provider.health_check().await.is_ready() { Ok(()) } else { Err("Account not verified. Try reconnecting.".into()) }
     }
 
     async fn add(&self, command: &str) -> Result<(), String> {
@@ -89,7 +90,7 @@ impl Agents for Registry {
             Some(provider) => provider.health_check().await,
             None => return Err("Enter the command that starts the agent.".into()),
         };
-        if health.available {
+        if health.is_ready() {
             return Ok(());
         }
         *self.custom_agent.lock().unwrap_or_else(PoisonError::into_inner) = before;

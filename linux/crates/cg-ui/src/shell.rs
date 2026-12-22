@@ -7,9 +7,9 @@
 use crate::bar::{self, Bar};
 use crate::ink::{self, Ink};
 use crate::mark;
-use crate::placement::nearest_screen;
+use crate::placement::{self, nearest_screen};
 use crate::setup::{SetupOrder, SetupView};
-use cg_core::assistant::{Order, Page, Signal, View};
+use cg_core::assistant::{Cue, Order, Page, Signal, View};
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::{Point2D, Rect2D};
 use rune::{
@@ -27,6 +27,8 @@ pub struct Links {
     pub assistant: watch::Receiver<View>,
     pub level: watch::Receiver<f32>,
     pub signals: mpsc::UnboundedReceiver<Signal>,
+    /// Plays a sound and returns at once.
+    pub play: Box<dyn Fn(Cue) + Send>,
     pub orders: mpsc::UnboundedSender<Order>,
     /// The interface ends when the sender is dropped.
     pub setup: watch::Receiver<SetupView>,
@@ -95,10 +97,20 @@ fn start(app_id: &str, displays: &[Display], links: Links) -> Host {
         links.orders.clone(),
         links.setup_orders.clone(),
     );
-    let bar = host.overlay(bar_window(target(displays.get(bar_screen(displays)))), bar);
+    let screen = links.setup.borrow().screen.clone();
+    let bar = host.overlay(bar_window(target(displays.get(bar_screen(displays, screen.as_deref())))), bar);
     let window = bar.clone();
     bar.update(move |bar, _| bar.attach(window));
-    let stage = Stage(Arc::new(Mutex::new(Screens { host: host.handle(), bar: bar.clone(), inks: Vec::new(), current: 0 })));
+    let screens = Screens {
+        host: host.handle(),
+        bar: bar.clone(),
+        displays: Vec::new(),
+        inks: Vec::new(),
+        bar_on: 0,
+        wanted: screen,
+        current: 0,
+    };
+    let stage = Stage(Arc::new(Mutex::new(screens)));
     stage.set_up(displays);
     match tray(app_id, &bar, &links) {
         // The icon goes with the process.
@@ -118,7 +130,7 @@ fn start(app_id: &str, displays: &[Display], links: Links) -> Host {
 
 /// Passes on what the assistant and the setup report.
 fn follow(links: Links, bar: OverlayHandle<Bar>, stage: Stage, host: AppHandle<Option<OverlayHandle<Bar>>>) {
-    let Links { mut assistant, mut level, mut signals, mut setup, .. } = links;
+    let Links { mut assistant, mut level, mut signals, play, mut setup, .. } = links;
     let window = bar.clone();
     tokio::spawn(async move {
         while assistant.changed().await.is_ok() {
@@ -133,10 +145,11 @@ fn follow(links: Links, bar: OverlayHandle<Bar>, stage: Stage, host: AppHandle<O
             window.update(move |bar, tx| bar.hear(level, tx));
         }
     });
-    let window = bar.clone();
+    let (window, screens) = (bar.clone(), stage.clone());
     tokio::spawn(async move {
         while setup.changed().await.is_ok() {
             let view = setup.borrow_and_update().clone();
+            screens.use_screen(view.screen.as_ref());
             window.update(|bar, tx| bar.show_setup(view, tx));
         }
         host.quit();
@@ -145,6 +158,7 @@ fn follow(links: Links, bar: OverlayHandle<Bar>, stage: Stage, host: AppHandle<O
         while let Some(signal) = signals.recv().await {
             match signal {
                 Signal::Draft(text) => bar.update(|bar, _| bar.draft(text)),
+                Signal::Cue(cue) => play(cue),
                 signal => stage.show(signal),
             }
         }
@@ -153,8 +167,9 @@ fn follow(links: Links, bar: OverlayHandle<Bar>, stage: Stage, host: AppHandle<O
 
 // The bar
 
-fn bar_screen(displays: &[Display]) -> usize {
-    displays.iter().position(|display| display.primary).unwrap_or(0)
+fn bar_screen(displays: &[Display], wanted: Option<&str>) -> usize {
+    let screens: Vec<_> = displays.iter().map(|display| (display.name.as_deref(), display.primary)).collect();
+    placement::bar_screen(&screens, wanted)
 }
 
 fn target(display: Option<&Display>) -> DisplayTarget {
@@ -206,15 +221,18 @@ struct Stage(Arc<Mutex<Screens>>);
 struct Screens {
     host: AppHandle<Option<OverlayHandle<Bar>>>,
     bar: OverlayHandle<Bar>,
+    displays: Vec<Display>,
     /// In the order of the displays.
     inks: Vec<Screen>,
+    /// The screen the bar is on, and the name of the one the user wants it on.
+    bar_on: usize,
+    wanted: Option<String>,
     /// Where the last thing was drawn, or the bar is.
     current: usize,
 }
 
 struct Screen {
     bounds: Rect2D,
-    has_bar: bool,
     ink: OverlayHandle<Ink>,
 }
 
@@ -226,19 +244,27 @@ impl Stage {
     /// Covers these displays. What was drawn on others is gone.
     fn set_up(&self, displays: &[Display]) {
         let mut screens = self.lock();
-        let bar = bar_screen(displays);
         for old in screens.inks.drain(..) {
             old.ink.close();
         }
-        for (index, display) in displays.iter().enumerate() {
+        for display in displays {
             let [x, y, width, height] = display.native_bounds();
             let ink = ink_window(&screens.host, target(Some(display)), (width as f32, height as f32));
-            screens.inks.push(Screen { bounds: Rect2D::new(x, y, width, height), has_bar: index == bar, ink });
+            screens.inks.push(Screen { bounds: Rect2D::new(x, y, width, height), ink });
         }
-        screens.current = bar;
-        screens.bar.set_display(target(displays.get(bar)));
-        // A window on a screen that is gone has to be made again.
-        screens.bar.update(|bar, _| bar.restore());
+        screens.displays = displays.to_vec();
+        let names = displays.iter().filter_map(|display| display.name.clone()).collect();
+        screens.bar.update(|bar, _| bar.show_screens(names));
+        screens.place_bar();
+    }
+
+    /// Moves the bar to the screen the user wants it on.
+    fn use_screen(&self, wanted: Option<&String>) {
+        let mut screens = self.lock();
+        if screens.wanted.as_ref() != wanted {
+            screens.wanted = wanted.cloned();
+            screens.place_bar();
+        }
     }
 
     fn show(&self, signal: Signal) {
@@ -264,14 +290,23 @@ impl Stage {
                 for screen in 0..screens.inks.len() {
                     screens.change(screen, |ink, _| ink.clear());
                 }
-                screens.current = screens.inks.iter().position(|screen| screen.has_bar).unwrap_or(0);
+                screens.current = screens.bar_on;
             }
+            // They are not for the ink.
             Signal::Draft(_) | Signal::Cue(_) => {}
         }
     }
 }
 
 impl Screens {
+    fn place_bar(&mut self) {
+        self.bar_on = bar_screen(&self.displays, self.wanted.as_deref());
+        self.current = self.bar_on;
+        self.bar.set_display(target(self.displays.get(self.bar_on)));
+        // A window on a screen that is gone has to be made again.
+        self.bar.update(|bar, _| bar.restore());
+    }
+
     /// The screen that shows `point`. What follows is drawn there too.
     fn nearest(&mut self, point: Point2D) -> usize {
         let bounds: Vec<_> = self.inks.iter().map(|screen| screen.bounds).collect();
@@ -280,8 +315,8 @@ impl Screens {
     }
 
     fn change(&self, screen: usize, change: impl FnOnce(&mut Ink, f64) + Send + 'static) {
-        let Some(Screen { ink, has_bar, .. }) = self.inks.get(screen) else { return };
-        let (ink, has_bar) = (ink.clone(), *has_bar);
+        let Some(Screen { ink, .. }) = self.inks.get(screen) else { return };
+        let (ink, has_bar) = (ink.clone(), screen == self.bar_on);
         // By way of the bar's window, which knows where the bar is.
         self.bar.update_if(move |bar, _| {
             let (free, place) = bar.place();

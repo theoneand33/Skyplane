@@ -127,8 +127,8 @@ impl ModelProvider for Stub {
         }
     }
     async fn health_check(&self) -> ProviderHealth {
-        let capabilities = self.capabilities();
-        ProviderHealth { provider_id: self.id.into(), available: self.available, reason: String::new(), capabilities }
+        let state = if self.available { Ok(String::new()) } else { Err(ProviderError::UserFacing(String::new())) };
+        ProviderHealth::new(self.capabilities(), state)
     }
     async fn decide(&self, _: &TurnContext, _: ChunkHandler<'_>, _: &CancellationToken) -> Result<ModelDecision, ProviderError> {
         unreachable!()

@@ -23,6 +23,7 @@ type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Parser)]
 #[command(
+    name = "cloudglide",
     version,
     about = "Desktop assistant for KDE Plasma",
     long_about = "Desktop assistant for KDE Plasma. Without a command it shows its bar."

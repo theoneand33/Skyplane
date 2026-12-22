@@ -287,7 +287,7 @@ impl ModelProvider for Model {
     }
 
     async fn health_check(&self) -> ProviderHealth {
-        ProviderHealth { provider_id: "test".into(), available: true, reason: String::new(), capabilities: self.capabilities() }
+        ProviderHealth::new(self.capabilities(), Ok(String::new()))
     }
 
     async fn decide(

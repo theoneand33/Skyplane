@@ -7,7 +7,7 @@ pub async fn run(registry: &Registry) -> Result<(), Failure> {
     let choice = registry.choose(None, None).await;
     let chosen = choice.provider.map(|provider| provider.capabilities().provider_id);
     for health in choice.healths {
-        let mark = match (health.available, Some(&health.provider_id) == chosen.as_ref()) {
+        let mark = match (health.is_ready(), Some(&health.provider_id) == chosen.as_ref()) {
             (true, true) => "*",
             (true, false) => "+",
             (false, _) => "-",

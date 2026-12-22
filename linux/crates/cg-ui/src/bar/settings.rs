@@ -15,7 +15,7 @@ const PAGES: [(Page, &str); 4] =
 
 pub(super) fn view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>) -> El {
     let content = match page {
-        Page::General => general(bar),
+        Page::General => general(bar, menus),
         Page::Access => access(bar, menus),
         Page::Memory => memory(bar, menus),
         _ => return frame(bar, page, area).child(scroll("agents", agents::list(bar, menus))).child(agents::footer(bar)),
@@ -49,7 +49,33 @@ pub(super) fn scroll(key: &str, content: El) -> El {
     col().key(key.to_owned()).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(content)
 }
 
-fn general(bar: &Bar) -> El {
+/// What the menu calls the screen that Cloudglide picks.
+const ANY_SCREEN: &str = "Automatic";
+
+/// Lets the user choose the screen of the bar, if there is a choice.
+fn screen(bar: &Bar, menus: &mut Vec<El>) -> Option<El> {
+    if bar.screens.len() < 2 {
+        return None;
+    }
+    let names: Vec<&str> = [ANY_SCREEN].into_iter().chain(bar.screens.iter().map(String::as_str)).collect();
+    // One that is not connected now stays chosen for later, but the bar is elsewhere.
+    let chosen = bar.setup.screen.as_deref().filter(|chosen| names.contains(chosen)).unwrap_or(ANY_SCREEN);
+    let menu = agents::select(bar, "screen".into(), "Screen of the bar", &names, Some(chosen), |bar, name| {
+        bar.set_up(SetupOrder::UseScreen((name != ANY_SCREEN).then(|| name.to_owned())));
+    });
+    let menu = menu.width(150.0).build(&kit(), menus);
+    Some(
+        row()
+            .key("screen-row")
+            .w_full()
+            .items_center()
+            .child(strong("Screen", 13.0))
+            .child(space())
+            .child(el().key("screen-menu").child(menu)),
+    )
+}
+
+fn general(bar: &Bar, menus: &mut Vec<El>) -> El {
     let places = [
         (Position::BottomLeft, "Bottom left", (4.0, 34.0)),
         (Position::BottomCenter, "Bottom center", (23.0, 34.0)),
@@ -86,6 +112,7 @@ fn general(bar: &Bar) -> El {
         .child(strong("Position of the bar", 13.0))
         .child(row().w_full().gap(8.0).children(tiles))
         .child(quiet("You can also drag the bar anywhere. It moves out of the way at the edges.", 12.0).wrap())
+        .children(screen(bar, menus))
         .child(space())
         .child(quiet(concat!("Cloudglide ", env!("CARGO_PKG_VERSION"), " for Linux"), 11.5))
 }

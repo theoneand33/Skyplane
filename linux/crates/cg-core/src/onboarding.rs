@@ -38,7 +38,7 @@ pub fn agent_step(healths: Option<&[ProviderHealth]>, catalog: &[CatalogEntry], 
     let detected: Vec<_> = catalog
         .iter()
         .filter_map(|entry| {
-            let health = healths.iter().find(|h| h.provider_id == entry.id && h.available)?;
+            let health = healths.iter().find(|h| h.provider_id == entry.id && h.is_ready())?;
             let offered = &health.capabilities.available_models;
             let models = if offered.is_empty() { entry.models.clone() } else { offered.clone() };
             let preferred = &health.capabilities.default_model;

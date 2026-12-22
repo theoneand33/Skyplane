@@ -1,0 +1,132 @@
+name: Linux
+
+on:
+  pull_request:
+    paths: [linux/**, assets/icon.svg, .github/workflows/linux.yml]
+  push:
+    branches: [main, linux-rust]
+    tags: [linux-v*]
+    paths: [linux/**, assets/icon.svg, .github/workflows/linux.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST: 1.100.1
+  PACKAGES: clang libclang-dev libpipewire-0.3-dev libxkbcommon-dev patchelf pkg-config
+
+defaults:
+  run:
+    working-directory: linux
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - name: Install the tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq $PACKAGES dbus-daemon xkb-data
+          rustup toolchain install "$RUST" --profile minimal --component clippy,rustfmt
+          rustup default "$RUST"
+          echo "TRANSCRIBE_DIR=$(bun scripts/fetch-transcribe.ts)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: linux
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  package:
+    name: Package
+    # The packages need the C library of this system or a newer one, so it is the oldest that will do.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - name: Install the tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq $PACKAGES
+          rustup toolchain install "$RUST" --profile minimal
+          rustup default "$RUST"
+          echo "TRANSCRIBE_DIR=$(bun scripts/fetch-transcribe.ts)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: linux
+      - name: Check that the tag is the version
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#linux-v}\"" Cargo.toml
+      - run: cargo build --release --locked -p cg-app
+      - run: bun scripts/package.ts
+      # One by one, so that nobody gets a .zip with a package in it.
+      - uses: actions/upload-artifact@v7
+        with: { path: "linux/dist/*.AppImage", archive: false, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { path: "linux/dist/*.deb", archive: false, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { path: "linux/dist/*.rpm", archive: false, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { path: "linux/dist/*.tar.gz", archive: false, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { path: "linux/dist/SHA256SUMS", archive: false, if-no-files-found: error }
+
+  install:
+    name: Install ${{ matrix.package }} on ${{ matrix.system }}
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: deb, system: "debian:13" }
+          - { package: deb, system: "ubuntu:24.04" }
+          - { package: rpm, system: "fedora:43" }
+          - { package: tar.gz, system: "fedora:43" }
+          - { package: AppImage, system: "debian:13" }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: linux/dist
+          merge-multiple: true
+      - run: sha256sum --check SHA256SUMS
+        working-directory: linux/dist
+      - name: Install and run it in a clean container
+        run: |
+          docker run --rm -v "$PWD:/linux:ro" "${{ matrix.system }}" \
+            sh -c 'cp /linux/dist/cloudglide*.${{ matrix.package }} /tmp && sh /linux/scripts/check-package.sh /tmp/cloudglide*.${{ matrix.package }}'
+
+  release:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: [test, install]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: linux/dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Cloudglide for Linux ${GITHUB_REF_NAME#linux-v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

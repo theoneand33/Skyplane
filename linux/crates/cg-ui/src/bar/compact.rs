@@ -25,7 +25,7 @@ pub(super) fn view(bar: &Bar, area: (f32, f32)) -> El {
 fn body(element: El, area: (f32, f32), click: fn(&mut Bar)) -> El {
     grip(element, area, click)
         .on_long_press(|bar: &mut Bar, _, _| bar.order(Order::Open(Page::Composer)))
-        .on_secondary_press(|bar: &mut Bar, _, _| bar.menu = !bar.menu)
+        .on_secondary_press(|bar: &mut Bar, _, _| bar.toggle_menu())
 }
 
 fn launcher(area: (f32, f32)) -> El {
@@ -192,7 +192,7 @@ pub(super) fn hide_button(place: Rect) -> El {
 pub(super) fn menu(bar: &Bar, place: Rect, area: (f32, f32)) -> El {
     const ROW: f32 = 30.0;
     const SIZE: (f32, f32) = (190.0, 5.0 * ROW + 12.0);
-    let item = |key: &'static str, symbol, label: &'static str, action: fn(&mut Bar)| {
+    let entry = |key: &'static str, symbol, label: &'static str| {
         row()
             .key(key)
             .role("menuitem")
@@ -206,10 +206,19 @@ pub(super) fn menu(bar: &Bar, place: Rect, area: (f32, f32)) -> El {
             .hover_fill(white(0.09))
             .child(icon(symbol, 14.0).color(white(0.8)))
             .child(text(label).font(look::style(13.0, 400.0)).color(white(1.0)))
-            .on_press(move |bar: &mut Bar| {
-                bar.menu = false;
-                action(bar);
-            })
+    };
+    let item = |key, symbol, label, action: fn(&mut Bar)| {
+        entry(key, symbol, label).on_press(move |bar: &mut Bar| {
+            bar.close_menu();
+            action(bar);
+        })
+    };
+    // The page needs the keys that the menu has, so they are not given back in between.
+    let page = |key, symbol, label, page| {
+        entry(key, symbol, label).on_press(move |bar: &mut Bar| {
+            bar.menu = false;
+            bar.order(Order::Open(page));
+        })
     };
     let talk = if bar.assistant.microphone == Microphone::Off {
         item("menu-talk", &icons::MIC, "Talk", |bar| bar.order(Order::ToggleVoice))
@@ -223,8 +232,8 @@ pub(super) fn menu(bar: &Bar, place: Rect, area: (f32, f32)) -> El {
             .h_full()
             .padding(6.0)
             .child(talk)
-            .child(item("menu-type", &icons::KEYBOARD, "Type", |bar| bar.order(Order::Open(Page::Composer))))
-            .child(item("menu-settings", &icons::SETTINGS, "Settings", |bar| bar.order(Order::Open(Page::Agent))))
+            .child(page("menu-type", &icons::KEYBOARD, "Type", Page::Composer))
+            .child(page("menu-settings", &icons::SETTINGS, "Settings", Page::Agent))
             .child(item("menu-center", &icons::CENTER, "Move to the middle", |bar| {
                 bar.move_to(crate::placement::Position::BottomCenter);
             }))

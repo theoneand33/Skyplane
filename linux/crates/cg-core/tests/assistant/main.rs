@@ -85,12 +85,13 @@ async fn moving_the_mouse_takes_over() {
 
 #[tokio::test]
 async fn stopping_lets_go_of_the_keys_before_sharing_ends() {
-    let user = user(world(Model::script(vec![check(vec![wait(5_000)])])));
+    let mut user = user(world(Model::script(vec![check(vec![wait(5_000)])])));
     user.order(Order::Submit("Wait".into()));
     until(|| user.world.desktop.count(Kind::Wait) == 1).await;
     let released = user.world.desktop.clone();
     user.desktop.on_stop(move || *released.released.lock().unwrap());
     user.order(Order::Stop);
+    user.signal(|signal| *signal == Signal::Cue(Cue::Cancelled)).await;
     let view = user.view_until(|view| view.sharing == SharingState::Off).await;
     assert_eq!((view.state, view.microphone), (AssistantState::Idle, Microphone::Off));
     until(|| user.desktop.stops() == 1).await;

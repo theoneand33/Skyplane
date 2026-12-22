@@ -3,7 +3,7 @@ use super::voices::{Progress, Voices};
 use super::{Parts, Setup};
 use crate::settings::{Agent as Choice, SettingsFile};
 use async_trait::async_trait;
-use cg_core::assistant::{Order, Page, View};
+use cg_core::assistant::{Cue, Order, Page, View};
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::memory::{MemoryScope, MemoryStore, TaskState};
 use cg_core::models::{ModelDecision, TurnContext};
@@ -74,8 +74,12 @@ impl FakeAgents {
             available_models: vec![format!("{id}-model"), "other".into()],
             notes: String::new(),
         };
-        let available = matches!(status, AgentStatus::Ready | AgentStatus::FromEnvironment);
-        Checked { health: ProviderHealth { provider_id: id.into(), available, reason: String::new(), capabilities }, status }
+        let state = match status {
+            AgentStatus::Ready | AgentStatus::FromEnvironment => Ok(String::new()),
+            AgentStatus::Unclear => Err(ProviderError::Other("The command took too long".into())),
+            _ => Err(ProviderError::UserFacing("Sign in first.".into())),
+        };
+        Checked { health: ProviderHealth::new(capabilities, state), status }
     }
 
     fn ids(&self) -> Vec<&'static str> {
@@ -171,6 +175,7 @@ struct User {
     assistant: watch::Sender<View>,
     orders: mpsc::UnboundedSender<SetupOrder>,
     given: mpsc::UnboundedReceiver<Order>,
+    played: Arc<Mutex<Vec<Cue>>>,
     view: watch::Receiver<SetupView>,
     task: JoinHandle<()>,
     _folder: TempDir,
@@ -191,6 +196,8 @@ fn user(agent: Option<&str>, prepare: impl FnOnce(&FakeAgents)) -> User {
     let memory = Arc::new(MemoryStore::in_memory().unwrap());
     let assistant = watch::Sender::new(View { remembers_sharing: true, ..View::default() });
     let (assistant_orders, given) = mpsc::unbounded_channel();
+    let played = Arc::new(Mutex::new(Vec::new()));
+    let heard = played.clone();
     let (mut setup, view) = Setup::new(Parts {
         settings: settings.clone(),
         agents: agents.clone(),
@@ -200,13 +207,14 @@ fn user(agent: Option<&str>, prepare: impl FnOnce(&FakeAgents)) -> User {
         assistant: assistant.subscribe(),
         assistant_orders,
         return_focus: Box::new(|| {}),
+        play: Box::new(move |cue| heard.lock().unwrap().push(cue)),
     });
     let (orders, mut inbox) = mpsc::unbounded_channel();
     let task = tokio::spawn(async move {
         setup.run(&mut inbox).await;
         setup.close().await;
     });
-    User { agents, voices, memory, settings, assistant, orders, given, view, task, _folder: folder }
+    User { agents, voices, memory, settings, assistant, orders, given, played, view, task, _folder: folder }
 }
 
 impl User {
@@ -305,6 +313,42 @@ async fn a_key_is_used_once_it_works_and_not_after_it_is_removed() {
     let view = user.until(|view| view.message.as_ref().is_some_and(|message| message.contains("disconnected"))).await;
     assert_eq!(view.active().unwrap().id, KEY);
     user.until(|view| view.active().unwrap().status == AgentStatus::SignedOut).await;
+}
+
+#[tokio::test]
+async fn an_agent_that_does_not_answer_the_check_is_kept() {
+    let mut user = user(Some("claude-subscription"), |agents| {
+        agents.set("claude-subscription", AgentStatus::Unclear);
+        agents.set("codex-subscription", AgentStatus::Ready);
+    });
+    let view = user.checked().await;
+    assert_eq!(view.active().unwrap().status, AgentStatus::Unclear);
+    assert_eq!(view.message.as_deref(), Some("Claude could not be checked: The command took too long"));
+    assert_eq!(user.active().as_deref(), Some("claude-subscription"));
+    user.agents.set("claude-subscription", AgentStatus::Ready);
+    user.order(SetupOrder::Refresh);
+    let view = user.until(|view| view.active().unwrap().status == AgentStatus::Ready).await;
+    assert_eq!(view.message, None);
+}
+
+#[tokio::test]
+async fn the_screen_of_the_bar_is_remembered() {
+    let mut user = user(None, |_| {});
+    user.order(SetupOrder::UseScreen(Some("DP-2".into())));
+    user.until(|view| view.screen.as_deref() == Some("DP-2")).await;
+    assert_eq!(user.settings.get().screen.as_deref(), Some("DP-2"));
+    user.order(SetupOrder::UseScreen(None));
+    user.until(|view| view.screen.is_none()).await;
+    assert_eq!(user.settings.get().screen, None);
+}
+
+#[tokio::test]
+async fn the_end_of_the_first_run_can_be_heard() {
+    let mut user = user(None, |_| {});
+    user.order(SetupOrder::Finish);
+    user.order(SetupOrder::UseScreen(Some("DP-2".into())));
+    user.until(|view| view.screen.is_some()).await;
+    assert_eq!(*user.played.lock().unwrap(), [Cue::Done]);
 }
 
 #[tokio::test]

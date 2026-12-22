@@ -8,4 +8,5 @@ mod libei;
 mod outline;
 mod picture;
 mod session;
+mod sounds;
 mod support;

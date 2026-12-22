@@ -1,5 +1,7 @@
 //! What a model provider can do and whether it is ready.
 
+use crate::ports::ProviderError;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthMode {
     /// A signed-in command-line tool; its credentials stay with that tool.
@@ -20,10 +22,35 @@ pub struct ProviderCapabilities {
     pub notes: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readiness {
+    Ready,
+    /// The user has to do something first, such as sign in.
+    NeedsUser,
+    /// The check itself failed, for example because it took too long.
+    Unclear,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderHealth {
     pub provider_id: String,
-    pub available: bool,
+    pub readiness: Readiness,
     pub reason: String,
     pub capabilities: ProviderCapabilities,
+}
+
+impl ProviderHealth {
+    /// `state` says why the provider is ready, or what is in the way.
+    pub fn new(capabilities: ProviderCapabilities, state: Result<String, ProviderError>) -> Self {
+        let (readiness, reason) = match state {
+            Ok(reason) => (Readiness::Ready, reason),
+            Err(ProviderError::UserFacing(reason)) => (Readiness::NeedsUser, reason),
+            Err(error) => (Readiness::Unclear, error.to_string()),
+        };
+        Self { provider_id: capabilities.provider_id.clone(), readiness, reason, capabilities }
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.readiness == Readiness::Ready
+    }
 }

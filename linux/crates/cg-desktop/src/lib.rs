@@ -23,4 +23,5 @@ pub mod input;
 pub mod plasma;
 pub mod portal;
 pub mod session;
+pub mod sounds;
 pub mod windows;

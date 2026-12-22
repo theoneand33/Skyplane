@@ -11,6 +11,19 @@ A native port of Cloudglide to KDE Plasma 6 on Wayland, in Rust. The original ma
 | `cg-ui` | The bar, its settings and the drawings on the screen, in [Rune](https://github.com/anomalyco/rune). [Map](docs/ui-map.md) |
 | `cg-app` | The `cloudglide` command: it puts the parts together, and keeps the settings |
 
+## Install
+
+[The Linux workflow](https://github.com/theoneand33/cloudglide/actions/workflows/linux.yml) builds packages for x86_64. Open its latest run and take one from **Artifacts**, which needs a GitHub account:
+
+| File | For |
+|---|---|
+| `.rpm` | Fedora, openSUSE: `sudo dnf install ./cloudglide-*.rpm` |
+| `.deb` | Debian 13, Ubuntu 24.04 and later: `sudo apt install ./cloudglide_*.deb` |
+| `.AppImage` | Anything else: `chmod +x` it and start it |
+| `.tar.gz` | Unpack it anywhere and start `bin/cloudglide` |
+
+All need KDE Plasma 6 on Wayland and PipeWire. A tag such as `linux-v0.7.0` also puts them in a GitHub release; its number must be the version in `Cargo.toml`.
+
 ## Build
 
 Fedora packages: `clang`, `pipewire-devel` and `libxkbcommon-devel`.
@@ -24,6 +37,8 @@ cargo build
 
 Without `TRANSCRIBE_DIR` Cargo compiles transcribe.cpp itself, which also needs `cmake`.
 
+`cargo build --release && bun scripts/package.ts` makes the packages in `dist`. It needs `TRANSCRIBE_DIR` and `patchelf`.
+
 ## Use
 
 ```sh
@@ -36,7 +51,7 @@ Cloudglide writes:
 
 - `~/.config/cloudglide/settings.json`: the settings, readable by you only
 - `~/.local/share/cloudglide`: the memory and the voice models
-- `~/.local/share/applications/dev.cloudglide.Cloudglide.desktop`: its menu entry, unless a package brought one. Plasma grants the global shortcuts only to a program that has one
+- `~/.local/share/applications/dev.cloudglide.Cloudglide.desktop`, and its icon in `~/.local/share/icons`: its menu entry, unless a package brought one. Plasma grants the global shortcuts only to a program that has one
 
 API keys are in KWallet. Without the bar:
 
