@@ -11,7 +11,12 @@ const BUTTON: HeldInput = HeldInput::Button(LEFT_BUTTON);
 
 impl Executor {
     pub(super) async fn drag(
-        &self, from: Point2D, to: Point2D, display: Rect2D, action: &str, cancel: &CancellationToken,
+        &self,
+        from: Point2D,
+        to: Point2D,
+        display: Rect2D,
+        action: &str,
+        cancel: &CancellationToken,
     ) -> Result<(), DesktopError> {
         self.bring_pointer(from, action, cancel).await?;
         self.resting.send_replace(None);
@@ -35,7 +40,10 @@ impl Executor {
 
     /// Draws strokes with the button held. Returns how many points they had.
     pub(super) async fn draw(
-        &self, strokes: &[Vec<Point2D>], display: Rect2D, cancel: &CancellationToken,
+        &self,
+        strokes: &[Vec<Point2D>],
+        display: Rect2D,
+        cancel: &CancellationToken,
     ) -> Result<usize, DesktopError> {
         let mut drawn = 0;
         for stroke in strokes {

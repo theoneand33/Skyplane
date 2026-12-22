@@ -37,7 +37,8 @@ pub fn parse(id: &str, text: &str, locale: &str) -> Option<Application> {
         .collect();
     let is = |key| values.get(key) == Some(&"true");
     let lists_kde = |key| values.get(key).map(|desktops| desktops.split(';').any(|desktop| desktop == "KDE"));
-    let hidden = is("NoDisplay") || is("Hidden") || lists_kde("OnlyShowIn") == Some(false) || lists_kde("NotShowIn") == Some(true);
+    let hidden =
+        is("NoDisplay") || is("Hidden") || lists_kde("OnlyShowIn") == Some(false) || lists_kde("NotShowIn") == Some(true);
     if values.get("Type") != Some(&"Application") || hidden || is("Terminal") {
         return None;
     }
@@ -59,23 +60,19 @@ pub fn parse(id: &str, text: &str, locale: &str) -> Option<Application> {
 fn unescape(value: &str) -> String {
     let (mut text, mut chars) = (String::new(), value.chars());
     while let Some(c) = chars.next() {
-        text.push(match c {
-            '\\' => match chars.next() {
-                Some('s') => ' ',
-                Some('n') => '\n',
-                Some('t') => '\t',
-                Some('r') => '\r',
-                Some(other) => {
-                    // `\\` is one backslash. Others, such as `\"`, are for the command line.
-                    if other != '\\' {
-                        text.push('\\');
-                    }
-                    other
-                }
-                None => '\\',
-            },
-            c => c,
-        });
+        if c != '\\' {
+            text.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('s') => text.push(' '),
+            Some('n') => text.push('\n'),
+            Some('t') => text.push('\t'),
+            Some('r') => text.push('\r'),
+            Some('\\') | None => text.push('\\'),
+            // Others, such as `\"`, are for the command line.
+            Some(other) => text.extend(['\\', other]),
+        }
     }
     text
 }

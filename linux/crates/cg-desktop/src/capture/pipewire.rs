@@ -98,7 +98,10 @@ fn receive(remote: OwnedFd, screens: Vec<(u32, Sender)>, stopped: channel::Recei
 
 /// Receives one screen while the result lives.
 fn follow<'a>(
-    core: &'a CoreRc, main_loop: &MainLoopRc, node: u32, sender: Sender,
+    core: &'a CoreRc,
+    main_loop: &MainLoopRc,
+    node: u32,
+    sender: Sender,
 ) -> Result<(StreamListener<VideoInfoRaw>, StreamBox<'a>), pipewire::Error> {
     let properties = properties! {
         *keys::MEDIA_TYPE => "Video",

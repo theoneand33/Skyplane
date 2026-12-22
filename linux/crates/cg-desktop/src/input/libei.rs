@@ -125,7 +125,8 @@ impl Shared {
     /// Sends one event through the device that has the interface `T`.
     fn send<T: ei::Interface>(&self, event: impl FnOnce(&T, &Device)) -> Result<(), InputError> {
         let state = self.state();
-        let (interface, device) = state.device::<T>().ok_or_else(|| InputError("The desktop has stopped input control.".into()))?;
+        let (interface, device) =
+            state.device::<T>().ok_or_else(|| InputError("The desktop has stopped input control.".into()))?;
         event(&interface, device);
         device.device().frame(self.connection.serial(), (monotonic_ms() * 1000.0) as u64);
         self.connection.flush().map_err(|error| InputError(format!("The input was not sent: {error}")))

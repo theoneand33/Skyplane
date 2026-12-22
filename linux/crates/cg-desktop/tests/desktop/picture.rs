@@ -1,12 +1,12 @@
 use cg_desktop::capture::{Picture, PixelOrder, RawPicture};
 
-/// Red on the left and blue on the right, with `gap` unused bytes after each row.
+/// Blue on the left and red on the right, with `gap` unused bytes after each row.
 fn two_halves(width: u32, height: u32, gap: usize, order: PixelOrder) -> Vec<u8> {
     let (red, blue) = match order {
         PixelOrder::Rgbx => ([255, 0, 0, 0], [0, 0, 255, 0]),
         PixelOrder::Bgrx => ([0, 0, 255, 0], [255, 0, 0, 0]),
     };
-    let row = || (0..width).flat_map(move |x| if x < width / 2 { red } else { blue }).chain(std::iter::repeat_n(255, gap));
+    let row = || (0..width).flat_map(move |x| if x < width / 2 { blue } else { red }).chain(std::iter::repeat_n(255, gap));
     (0..height).flat_map(|_| row()).collect()
 }
 
@@ -29,8 +29,9 @@ fn colour_order_and_row_gaps_do_not_change_the_picture() {
     let plain = picture(1920, 1080, 0, PixelOrder::Rgbx);
     let other = picture(1920, 1080, 64, PixelOrder::Bgrx);
     assert_eq!(plain.hash(), other.hash());
-    assert_ne!(plain.hash(), 0, "red is brighter than blue");
-    assert_eq!(plain.jpeg(), other.jpeg());
+    // Red is brighter than blue, and the middle one of the nine columns is half and half.
+    assert_eq!(plain.hash(), 0x1818_1818_1818_1818);
+    assert!(plain.jpeg() == other.jpeg(), "the pictures differ");
 }
 
 #[test]

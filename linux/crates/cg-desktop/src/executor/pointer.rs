@@ -15,7 +15,11 @@ const ARRIVAL_LIMIT: Duration = Duration::from_millis(60);
 
 impl Executor {
     pub(super) async fn click(
-        &self, at: Point2D, kind: DesktopActionKind, action: &str, cancel: &CancellationToken,
+        &self,
+        at: Point2D,
+        kind: DesktopActionKind,
+        action: &str,
+        cancel: &CancellationToken,
     ) -> Result<(), DesktopError> {
         let button = HeldInput::Button(if kind == DesktopActionKind::RightClick { RIGHT_BUTTON } else { LEFT_BUTTON });
         self.bring_pointer(at, action, cancel).await?;
@@ -87,10 +91,17 @@ impl Executor {
         }
     }
 
-    pub(super) async fn scroll(&self, x: f64, y: f64, modifiers: &[String], cancel: &CancellationToken) -> Result<(), DesktopError> {
+    pub(super) async fn scroll(
+        &self,
+        x: f64,
+        y: f64,
+        modifiers: &[String],
+        cancel: &CancellationToken,
+    ) -> Result<(), DesktopError> {
         let distance = x.abs().max(y.abs());
         // With a modifier a scroll is a zoom, which needs more and smaller steps.
-        let steps = if modifiers.is_empty() { (distance / 60.0).clamp(1.0, 8.0) } else { (distance / 20.0).clamp(6.0, 12.0) }.floor();
+        let steps =
+            if modifiers.is_empty() { (distance / 60.0).clamp(1.0, 8.0) } else { (distance / 20.0).clamp(6.0, 12.0) }.floor();
         let mut held = Vec::new();
         for name in modifiers {
             let modifier = Modifier::parse(name).ok_or_else(|| DesktopError::Failed(format!("Unknown modifier: {name}")))?;
@@ -114,7 +125,8 @@ impl Executor {
     fn modifier_key(&self, modifier: Modifier) -> Result<u32, DesktopError> {
         // Any key has the modifier in front of it; space is on every layout.
         let chord = KeyChord { key: "space".into(), modifiers: [modifier].into() };
-        let keys = self.input.keys(&chord).ok_or_else(|| DesktopError::Failed("The keyboard layout lacks that modifier".into()))?;
+        let keys =
+            self.input.keys(&chord).ok_or_else(|| DesktopError::Failed("The keyboard layout lacks that modifier".into()))?;
         Ok(keys[0])
     }
 }

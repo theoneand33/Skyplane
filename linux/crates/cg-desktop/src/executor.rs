@@ -70,7 +70,10 @@ impl Executor {
     }
 
     async fn perform(
-        &self, action: &DesktopAction, frame: &ScreenFrame, cancel: &CancellationToken,
+        &self,
+        action: &DesktopAction,
+        frame: &ScreenFrame,
+        cancel: &CancellationToken,
     ) -> Result<ActionOutcome, DesktopError> {
         use DesktopActionKind as Kind;
         let done = |detail: String| Ok(ActionOutcome::success(action, detail));
@@ -117,7 +120,9 @@ impl Executor {
                               Use the application's file picker, or drag the file from a file manager window.";
                 Ok(ActionOutcome { safe_to_replan: true, ..ActionOutcome::failure(action, detail) })
             }
-            Kind::Drag if action.strokes.as_ref().is_none_or(Vec::is_empty) && action.points.as_ref().is_none_or(|p| p.len() < 3) => {
+            Kind::Drag
+                if action.strokes.as_ref().is_none_or(Vec::is_empty) && action.points.as_ref().is_none_or(|p| p.len() < 3) =>
+            {
                 let (from, to) = (place(action.start())?, place(action.end())?);
                 self.drag(from, to, frame.display.bounds, &action.id, cancel).await?;
                 done(format!("Dragged {} -> {}", show(from), show(to)))
@@ -167,7 +172,8 @@ impl Executor {
     /// Brings an application's window to the front, starting it if it does not run.
     async fn open(&self, name: &str, cancel: &CancellationToken) -> Result<(), DesktopError> {
         let app = self.programs.find(name).await;
-        let app = app.ok_or_else(|| DesktopError::Failed(format!("No installed application, or more than one, is called {name}")))?;
+        let app =
+            app.ok_or_else(|| DesktopError::Failed(format!("No installed application, or more than one, is called {name}")))?;
         let running = self.windows.desktop().borrow().windows.iter().rev().find(|window| app.owns(&window.app_id)).cloned();
         let limit = match running {
             Some(window) => {
@@ -238,7 +244,10 @@ impl Executor {
 #[async_trait]
 impl DesktopExecutor for Executor {
     async fn execute(
-        &self, action: &DesktopAction, frame: &ScreenFrame, cancel: &CancellationToken,
+        &self,
+        action: &DesktopAction,
+        frame: &ScreenFrame,
+        cancel: &CancellationToken,
     ) -> Result<ActionOutcome, DesktopError> {
         if cancel.is_cancelled() {
             return Err(DesktopError::Cancelled);
@@ -256,7 +265,10 @@ impl DesktopExecutor for Executor {
     }
 
     async fn prepare_pointer(
-        &self, action: &DesktopAction, frame: &ScreenFrame, cancel: &CancellationToken,
+        &self,
+        action: &DesktopAction,
+        frame: &ScreenFrame,
+        cancel: &CancellationToken,
     ) -> Result<bool, DesktopError> {
         *self.prepared() = None;
         use DesktopActionKind as Kind;

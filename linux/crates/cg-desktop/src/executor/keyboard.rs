@@ -5,7 +5,12 @@ use cg_core::ports::DesktopError;
 use tokio_util::sync::CancellationToken;
 
 impl Executor {
-    pub(super) async fn press_chord(&self, key: &str, modifiers: &[String], cancel: &CancellationToken) -> Result<(), DesktopError> {
+    pub(super) async fn press_chord(
+        &self,
+        key: &str,
+        modifiers: &[String],
+        cancel: &CancellationToken,
+    ) -> Result<(), DesktopError> {
         let unknown = || DesktopError::Failed(format!("Unsupported key: {key}"));
         let chord = KeyChord::parse(key, modifiers).ok_or_else(unknown)?;
         let keys = self.input.keys(&chord).ok_or_else(unknown)?;
@@ -30,7 +35,9 @@ impl Executor {
             let by_key = matches!(c, '\n' | '\t') || !self.input.takes_text();
             strokes.push(if by_key {
                 let keys = self.input.keys(&KeyChord { key, modifiers: [].into() });
-                let keys = keys.ok_or_else(|| DesktopError::Failed(format!("The current keyboard layout cannot type \"{c}\". Nothing was typed.")))?;
+                let keys = keys.ok_or_else(|| {
+                    DesktopError::Failed(format!("The current keyboard layout cannot type \"{c}\". Nothing was typed."))
+                })?;
                 Stroke::Keys(keys)
             } else {
                 Stroke::Text(key)

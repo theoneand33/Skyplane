@@ -36,7 +36,7 @@ pub struct RemoteSession {
 
 /// Names Cloudglide to the portals. It must run before any other portal call of this process.
 pub async fn register() -> Result<(), PortalError> {
-    let id = ashpd::AppID::try_from(APP_ID).map_err(ashpd::Error::from)?;
+    let id = ashpd::AppID::try_from(APP_ID)?;
     Ok(ashpd::register_host_app(id).await?)
 }
 
@@ -46,15 +46,15 @@ impl RemoteSession {
         let (control, cast) = (RemoteDesktop::new().await?, Screencast::new().await?);
         let session = control.create_session(CreateSessionOptions::default()).await?;
         let devices = SelectDevicesOptions::default()
-            .set_devices(DeviceType::Keyboard | DeviceType::Pointer)
+            .set_devices(DeviceType::KEYBOARD | DeviceType::POINTER)
             .set_persist_mode(PersistMode::ExplicitlyRevoked)
             .set_restore_token(restore_token);
         control.select_devices(&session, devices).await?;
         let sources = SelectSourcesOptions::default()
             .set_multiple(true)
-            .set_sources(SourceType::Monitor)
+            .set_sources(SourceType::MONITOR)
             // The model finds its own marks on a screen better without the pointer over them.
-            .set_cursor_mode(CursorMode::Hidden);
+            .set_cursor_mode(CursorMode::HIDDEN);
         cast.select_sources(&session, sources).await?;
         let granted = control.start(&session, None, StartOptions::default()).await?.response().map_err(|error| match error {
             ashpd::Error::Response(_) => PortalError::Refused,
@@ -70,7 +70,7 @@ impl RemoteSession {
             })
             .collect();
         let allowed = granted.devices();
-        if screens.is_empty() || !allowed.contains(DeviceType::Keyboard) || !allowed.contains(DeviceType::Pointer) {
+        if screens.is_empty() || !allowed.contains(DeviceType::KEYBOARD) || !allowed.contains(DeviceType::POINTER) {
             let _ = session.close().await;
             return Err(PortalError::Incomplete);
         }

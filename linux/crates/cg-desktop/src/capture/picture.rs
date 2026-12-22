@@ -2,6 +2,7 @@ use cg_core::coordinates::difference_hash;
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use jpeg_encoder::{ColorType, Encoder};
+use std::borrow::Cow;
 
 /// Wide enough to read a screen and small enough to send at every step.
 const MAX_WIDTH: u32 = 1024;
@@ -40,16 +41,17 @@ impl Picture {
     /// `None` if the pixels do not fill the size.
     pub fn new(raw: RawPicture<'_>, taken_at: f64) -> Option<Self> {
         let RawPicture { width, height, stride, order, pixels } = raw;
-        // Rows can be longer than the picture, so the picture is the left part of a wider one.
-        let row = u32::try_from(stride / 4).ok().filter(|row| *row >= width && stride % 4 == 0)?;
-        let source = ImageRef::new(row, height, pixels.get(..stride * height as usize)?, PixelType::U8x4).ok()?;
+        let (row, rows) = (width as usize * 4, height as usize);
+        let pixels = match stride.checked_sub(row)? {
+            0 => Cow::Borrowed(pixels.get(..row * rows)?),
+            // The unused end of each row would bleed into the edge of the smaller picture.
+            _ => Cow::Owned(pixels.get(..stride * rows)?.chunks(stride).flat_map(|line| &line[..row]).copied().collect()),
+        };
+        let source = ImageRef::new(width, height, &pixels, PixelType::U8x4).ok()?;
         let small_width = width.min(MAX_WIDTH);
         let small_height = (f64::from(small_width) * f64::from(height) / f64::from(width)).round().max(1.0) as u32;
         let mut small = Image::new(small_width, small_height, PixelType::U8x4);
-        let options = ResizeOptions::new()
-            .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
-            .crop(0.0, 0.0, width.into(), height.into())
-            .use_alpha(false);
+        let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear)).use_alpha(false);
         Resizer::new().resize(&source, &mut small, &options).ok()?;
         Some(Self { width: small_width, height: small_height, taken_at, order, pixels: small.into_vec() })
     }

@@ -40,7 +40,8 @@ async fn double_and_right_clicks_use_the_right_buttons() {
     run(&executor, &at(Kind::DoubleClick, 200.0, 100.0)).await.unwrap();
     run(&executor, &at(Kind::RightClick, 200.0, 100.0)).await.unwrap();
     let buttons = [LEFT_BUTTON, LEFT_BUTTON, RIGHT_BUTTON];
-    let expected: Vec<Sent> = buttons.iter().flat_map(|button| [Sent::Button(*button, true), Sent::Button(*button, false)]).collect();
+    let expected: Vec<Sent> =
+        buttons.iter().flat_map(|button| [Sent::Button(*button, true), Sent::Button(*button, false)]).collect();
     assert_eq!(desk.sent(), expected);
 }
 
@@ -143,7 +144,8 @@ async fn typing_presses_each_key_in_turn() {
     let (desk, executor) = on(Desk::new());
     let typing = DesktopAction { text: Some("a\nb".into()), ..DesktopAction::new(Kind::TypeText) };
     run(&executor, &typing).await.unwrap();
-    let expected: Vec<Sent> = ['a', '\n', 'b'].iter().flat_map(|c| [Sent::Key(*c as u32, true), Sent::Key(*c as u32, false)]).collect();
+    let expected: Vec<Sent> =
+        ['a', '\n', 'b'].iter().flat_map(|c| [Sent::Key(*c as u32, true), Sent::Key(*c as u32, false)]).collect();
     assert_eq!(desk.sent(), expected);
 }
 
@@ -220,7 +222,8 @@ async fn web_addresses_open_in_the_browser() {
 #[tokio::test(start_paused = true)]
 async fn dropping_files_is_refused_without_touching_anything() {
     let (desk, executor) = on(Desk::new());
-    let drop = DesktopAction { file_paths: vec!["/tmp/a".into()], to_x: Some(1.0), to_y: Some(1.0), ..DesktopAction::new(Kind::Drag) };
+    let drop =
+        DesktopAction { file_paths: vec!["/tmp/a".into()], to_x: Some(1.0), to_y: Some(1.0), ..DesktopAction::new(Kind::Drag) };
     let outcome = run(&executor, &drop).await.unwrap();
     assert!(!outcome.succeeded && outcome.safe_to_replan);
     assert!(desk.sent().is_empty() && desk.moves.lock().unwrap().is_empty());

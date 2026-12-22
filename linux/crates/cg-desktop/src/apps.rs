@@ -80,12 +80,13 @@ impl AppIndex {
         let bare = WRAPPER.strip(&full).into_owned();
         let bare = ARTICLE.strip(&bare).into_owned();
         for name in [&full, &bare] {
-            if self.named(name).next().is_some() {
-                return only(self.named(name));
+            let found = self.named(name);
+            if !found.is_empty() {
+                return only(&found);
             }
         }
         let meant = ALIASES.iter().find(|(said, _)| *said == bare).map_or(bare.as_str(), |(_, name)| name);
-        if let Some(app) = only(self.named(meant)) {
+        if let Some(app) = only(&self.named(meant)) {
             return Some(app);
         }
         let words = fold_words(meant);
@@ -96,12 +97,9 @@ impl AppIndex {
         let without_channel = |name: &str| fold(name).split_once('(').is_some_and(|(before, _)| before.trim() == meant);
         let holds_words = |name: &str| format!(" {} ", fold_words(name)).contains(&format!(" {words} "));
         let begins = |name: &str| words.chars().count() >= 4 && fold_words(name).starts_with(&words);
-        only(self.matching(without_channel)).or_else(|| {
-            if self.matching(holds_words).next().is_some() {
-                only(self.matching(holds_words))
-            } else {
-                only(self.matching(begins))
-            }
+        only(&self.matching(without_channel)).or_else(|| {
+            let found = self.matching(holds_words);
+            only(&if found.is_empty() { self.matching(begins) } else { found })
         })
     }
 
@@ -109,18 +107,17 @@ impl AppIndex {
         self.apps.iter().find(|app| app.owns(window_app_id))
     }
 
-    fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Application> {
-        self.matching(move |own| fold(own).trim() == name.trim())
+    fn named(&self, name: &str) -> Vec<&Application> {
+        self.matching(|own| fold(own).trim() == name.trim())
     }
 
-    fn matching<'a>(&'a self, fits: impl Fn(&str) -> bool + 'a) -> impl Iterator<Item = &'a Application> {
-        self.apps.iter().filter(move |app| app.names.iter().any(|name| fits(name)))
+    fn matching(&self, fits: impl Fn(&str) -> bool) -> Vec<&Application> {
+        self.apps.iter().filter(|app| app.names.iter().any(|name| fits(name))).collect()
     }
 }
 
-fn only<'a>(mut found: impl Iterator<Item = &'a Application>) -> Option<&'a Application> {
-    let first = found.next()?;
-    found.next().is_none().then_some(first)
+fn only<'a>(found: &[&'a Application]) -> Option<&'a Application> {
+    if let [app] = found { Some(app) } else { None }
 }
 
 /// Every `.desktop` file below `folder`.

@@ -6,6 +6,8 @@ use xkbcommon::xkb::{self, Keycode, Keysym, keysyms};
 
 /// Key codes of the Linux input system are this much lower than those of XKB.
 const EVDEV_OFFSET: u32 = 8;
+/// X11 programs, which run through XWayland, get no keys above this.
+const LAST_X11_CODE: u32 = 255;
 
 /// A keyboard layout as a table from symbols to keys.
 #[derive(Debug, Default)]
@@ -23,7 +25,8 @@ impl Keymap {
     }
 
     pub fn read(map: &xkb::Keymap) -> Self {
-        let codes = || (map.min_keycode().raw().max(EVDEV_OFFSET)..=map.max_keycode().raw()).map(Keycode::new);
+        let (first, last) = (map.min_keycode().raw().max(EVDEV_OFFSET), map.max_keycode().raw().min(LAST_X11_CODE));
+        let codes = || (first..=last).map(Keycode::new);
         let plain = |symbol| codes().find(|code| map.key_get_syms_by_level(*code, 0, 0) == [Keysym::new(symbol)]);
         // Only Shift and AltGr choose a level without doing something else.
         let shifts: Vec<(u32, u32)> = [(xkb::MOD_NAME_SHIFT, keysyms::KEY_Shift_L), ("Mod5", keysyms::KEY_ISO_Level3_Shift)]
@@ -53,7 +56,9 @@ impl Keymap {
                     let [symbol] = map.key_get_syms_by_level(code, layout, level) else { continue };
                     let mut masks = [0; 16];
                     let count = map.key_get_mods_for_level(code, layout, level, &mut masks);
-                    let Some(held) = masks[..count].iter().filter_map(|mask| held_for(*mask)).min_by_key(Vec::len) else { continue };
+                    let Some(held) = masks[..count].iter().filter_map(|mask| held_for(*mask)).min_by_key(Vec::len) else {
+                        continue;
+                    };
                     let better = symbols.get(symbol).is_none_or(|(_, now): &(u32, Vec<u32>)| held.len() < now.len());
                     if better {
                         symbols.insert(*symbol, (code.raw() - EVDEV_OFFSET, held));

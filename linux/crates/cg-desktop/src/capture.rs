@@ -75,7 +75,10 @@ struct Last {
 impl Capture {
     /// Must be called within a Tokio runtime.
     pub fn new(
-        screen: Arc<dyn Screen>, windows: Arc<dyn Windows>, inspector: Arc<dyn Inspector>, programs: Arc<dyn Programs>,
+        screen: Arc<dyn Screen>,
+        windows: Arc<dyn Windows>,
+        inspector: Arc<dyn Inspector>,
+        programs: Arc<dyn Programs>,
     ) -> Self {
         let front = Arc::new(Mutex::new(Front::default()));
         let follower = tokio::spawn({
@@ -96,7 +99,8 @@ impl Capture {
         for _ in 0..TRIES {
             let desktop = self.guarded().await?;
             let display = self.display(&desktop)?;
-            let closed = || CaptureError("This screen is not shared with Cloudglide. Share it in the screen sharing request.".into());
+            let closed =
+                || CaptureError("This screen is not shared with Cloudglide. Share it in the screen sharing request.".into());
             let mut pictures = self.screen.pictures(display.bounds).ok_or_else(closed)?;
             let picture = self.current_picture(&mut pictures, fresh).await?;
             if !fresh && let Some(frame) = self.reusable(&picture, &desktop, &display) {
@@ -121,6 +125,10 @@ impl Capture {
             }
             let window = after.front().cloned();
             let (app_id, title) = window.as_ref().map(|w| (w.app_id.clone(), w.title.clone())).unwrap_or_default();
+            let frontmost_app = match &window {
+                Some(window) => self.name(window).await,
+                None => "Desktop".into(),
+            };
             let mut last = lock(&self.last);
             last.sequence += 1;
             let frame = ScreenFrame {
@@ -131,10 +139,7 @@ impl Capture {
                 image_height: picture.height,
                 jpeg: jpeg.into(),
                 perceptual_hash: hash,
-                frontmost_app: match &window {
-                    Some(window) => self.name(window).await,
-                    None => "Desktop".into(),
-                },
+                frontmost_app,
                 frontmost_app_id: app_id,
                 window_title: title,
                 ax_summary: [names, summary].iter().filter(|part| !part.is_empty()).cloned().collect::<Vec<_>>().join("\n"),

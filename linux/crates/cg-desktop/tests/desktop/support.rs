@@ -79,12 +79,7 @@ pub fn frame() -> ScreenFrame {
     ScreenFrame {
         sequence: 1,
         monotonic_ms: 0.0,
-        display: DisplayDescriptor {
-            id: 0,
-            bounds: Rect2D::new(0.0, 0.0, 1920.0, 1080.0),
-            scale_factor: 1.0,
-            is_primary: true,
-        },
+        display: DisplayDescriptor { id: 0, bounds: Rect2D::new(0.0, 0.0, 1920.0, 1080.0), scale_factor: 1.0, is_primary: true },
         image_width: 960,
         image_height: 540,
         jpeg: Vec::new().into(),

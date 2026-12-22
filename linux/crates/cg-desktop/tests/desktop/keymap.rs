@@ -5,18 +5,20 @@ use xkbcommon::xkb;
 // Codes from linux/input-event-codes.h
 const KEY_Q: u32 = 16;
 const KEY_A: u32 = 30;
-const KEY_E: u32 = 18;
 const KEY_1: u32 = 2;
 const KEY_ENTER: u32 = 28;
 const LEFT_SHIFT: u32 = 42;
 const LEFT_CTRL: u32 = 29;
-const RIGHT_ALT: u32 = 100;
 
-fn keymap(layouts: &str) -> Keymap {
+fn layout(names: &str) -> xkb::Keymap {
     let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-    let map = xkb::Keymap::new_from_names(&context, "evdev", "pc105", layouts, "", None, xkb::KEYMAP_COMPILE_NO_FLAGS);
+    let map = xkb::Keymap::new_from_names(&context, "evdev", "pc105", names, "", None, xkb::KEYMAP_COMPILE_NO_FLAGS);
+    map.expect("the system has the usual layouts")
+}
+
+fn keymap(names: &str) -> Keymap {
     // As text, the way a compositor sends it.
-    Keymap::parse(map.expect("the system has the usual layouts").get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1)).unwrap()
+    Keymap::parse(layout(names).get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1)).unwrap()
 }
 
 fn keys(map: &Keymap, chord: &str, group: u32) -> Option<Vec<u32>> {
@@ -43,5 +45,13 @@ fn the_layout_in_use_decides() {
 
 #[test]
 fn alt_gr_characters_are_found() {
-    assert_eq!(keys(&keymap("de"), "\u{20ac}", 0), Some(vec![RIGHT_ALT, KEY_E]));
+    let found = keys(&keymap("de"), "\u{20ac}", 0).unwrap();
+    // Several keys can stand for AltGr, so what counts is the character they give.
+    let mut state = xkb::State::new(&layout("de"));
+    let codes: Vec<_> = found.iter().map(|key| xkb::Keycode::new(key + 8)).collect();
+    for code in &codes {
+        state.update_key(*code, xkb::KeyDirection::Down);
+    }
+    assert_eq!(state.key_get_utf8(codes[1]), "\u{20ac}");
+    assert_eq!(found.len(), 2);
 }

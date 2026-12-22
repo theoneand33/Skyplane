@@ -7,7 +7,7 @@ use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio::process::Command;
-use zbus::zvariant::Value;
+use zbus::Variant;
 
 /// New installations appear after this long.
 const INDEX_LIFETIME: Duration = Duration::from_secs(60);
@@ -70,7 +70,7 @@ impl Programs for System {
     async fn notify(&self, title: &str, message: &str) -> Result<(), StartError> {
         let failed = |error: zbus::Error| StartError(format!("The notification was not shown: {error}"));
         let bus = zbus::Connection::session().await.map_err(failed)?;
-        let hints = HashMap::from([("desktop-entry", Value::from("dev.cloudglide.Cloudglide"))]);
+        let hints = HashMap::from([("desktop-entry", Variant::from("dev.cloudglide.Cloudglide"))]);
         // Notifications may contain markup, and this text comes from the model.
         let message = message.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         let parameters = ("Cloudglide", 0_u32, "", title, message, Vec::<&str>::new(), hints, -1_i32);
@@ -97,7 +97,8 @@ fn spawn(command: &[String]) -> Result<(), StartError> {
 fn application_folders() -> Vec<PathBuf> {
     let home = var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let own = var_os("XDG_DATA_HOME").filter(|path| !path.is_empty()).map_or_else(|| home.join(".local/share"), PathBuf::from);
-    let shared = var_os("XDG_DATA_DIRS").filter(|paths| !paths.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let shared =
+        var_os("XDG_DATA_DIRS").filter(|paths| !paths.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     std::iter::once(own).chain(split_paths(&shared)).map(|folder| folder.join("applications")).collect()
 }
 

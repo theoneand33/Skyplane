@@ -21,7 +21,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
-use zbus::names::BusName;
+// AT-SPI's crate has its own version of the D-Bus library.
+use atspi::zbus::{fdo::DBusProxy, names::BusName};
 
 /// A slow application must not hold up the model.
 const OUTLINE_LIMIT: Duration = Duration::from_millis(400);
@@ -83,7 +84,7 @@ impl AtSpi {
     /// The accessible object of `window`: the active one of the process that owns it.
     async fn frame(&self, window: &Window) -> Option<ObjectRefOwned> {
         let bus = self.connection.connection();
-        let processes = zbus::fdo::DBusProxy::new(bus).await.ok()?;
+        let processes = DBusProxy::new(bus).await.ok()?;
         let root = self.connection.root_accessible_on_registry().await.ok()?;
         let frames = join_all(root.get_children().await.ok()?.into_iter().map(async |app| {
             let name: BusName = app.name()?.clone().into();
@@ -125,7 +126,8 @@ impl AtSpi {
 
     async fn place(&self, object: &ObjectRefOwned, window: &Window) -> Option<Rect2D> {
         let bus = self.connection.connection();
-        let component = ComponentProxy::builder(bus).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
+        let component =
+            ComponentProxy::builder(bus).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
         // A Wayland client knows places only within its own window.
         let (x, y, width, height) = component.build().await.ok()?.get_extents(CoordType::Window).await.ok()?;
         let place = Rect2D::new(window.content.x + f64::from(x), window.content.y + f64::from(y), width.into(), height.into());
@@ -134,7 +136,7 @@ impl AtSpi {
 
     async fn value(&self, object: &ObjectRefOwned, role: Role, states: StateSet) -> String {
         match role {
-            Role::CheckBox | Role::RadioButton | Role::ToggleButton | Role::Switch | Role::CheckMenuItem => {
+            Role::CheckBox | Role::RadioButton | Role::ToggleButton | Role::CheckMenuItem => {
                 if states.contains(State::Checked) || states.contains(State::Pressed) { "on".into() } else { "off".into() }
             }
             Role::Entry | Role::Text | Role::SpinButton | Role::ComboBox => self.text(object).await.unwrap_or_default(),
@@ -154,7 +156,8 @@ impl Inspector for AtSpi {
     async fn password_has_focus(&self) -> bool {
         let Some(field) = self.password.lock().unwrap_or_else(PoisonError::into_inner).clone() else { return false };
         // Applications may not say when they lose the focus, so the field itself is asked.
-        let states = async { field.as_accessible_proxy(self.connection.connection()).await?.get_state().await.map_err(AtspiError::from) };
+        let states =
+            async { field.as_accessible_proxy(self.connection.connection()).await?.get_state().await.map_err(AtspiError::from) };
         match timeout(FOCUS_LIMIT, states).await {
             Ok(Ok(states)) => states.contains(State::Focused),
             // The field is gone.
