@@ -1,0 +1,116 @@
+use crate::support::{Desk, Sent, frame};
+use async_trait::async_trait;
+use cg_core::models::{DesktopAction, DesktopActionKind, Point2D, Rect2D};
+use cg_core::ports::{DesktopExecutor, ScreenCapture, Sharing, SharingError, SharingEvent};
+use cg_desktop::capture::{Inspector, Pictures, Screen};
+use cg_desktop::session::{Access, Gate, Grant, SharedDesktop};
+use cg_desktop::windows::Window;
+use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
+
+struct Dark;
+
+impl Screen for Dark {
+    fn pictures(&self, _: Rect2D) -> Option<Pictures> {
+        None
+    }
+}
+
+#[async_trait]
+impl Inspector for Dark {
+    async fn password_has_focus(&self) -> bool {
+        false
+    }
+
+    async fn outline(&self, _: &Window) -> String {
+        String::new()
+    }
+}
+
+#[derive(Clone, Default)]
+struct Consent {
+    taken_back: CancellationToken,
+    closed: CancellationToken,
+}
+
+#[async_trait]
+impl Grant for Consent {
+    async fn ended(&self) {
+        self.taken_back.cancelled().await;
+    }
+
+    async fn close(&self) {
+        self.closed.cancel();
+    }
+}
+
+struct User {
+    agrees: bool,
+    desk: Arc<Desk>,
+    consent: Consent,
+}
+
+#[async_trait]
+impl Gate for User {
+    async fn open(&self) -> Result<Access, SharingError> {
+        if !self.agrees {
+            return Err(SharingError("No".into()));
+        }
+        Ok(Access {
+            windows: self.desk.clone(),
+            input: self.desk.clone(),
+            screen: Arc::new(Dark),
+            inspector: Arc::new(Dark),
+            programs: self.desk.clone(),
+            grant: Box::new(self.consent.clone()),
+        })
+    }
+}
+
+fn desktop(agrees: bool) -> (Arc<Desk>, Consent, SharedDesktop) {
+    let (desk, consent) = (Arc::new(Desk::new()), Consent::default());
+    let desktop = SharedDesktop::new(User { agrees, desk: desk.clone(), consent: consent.clone() });
+    (desk, consent, desktop)
+}
+
+async fn click(desktop: &SharedDesktop) -> bool {
+    let action = DesktopAction { x: Some(50.0), y: Some(50.0), ..DesktopAction::new(DesktopActionKind::Click) };
+    desktop.execute(&action, &frame(), &CancellationToken::new()).await.is_ok()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_desktop_can_be_used_only_while_it_is_shared() {
+    let (desk, consent, desktop) = desktop(true);
+    assert!(!click(&desktop).await);
+    assert!(desktop.latest_frame().await.unwrap_err().0.contains("not shared"));
+
+    desktop.start().await.unwrap();
+    assert!(click(&desktop).await);
+    assert!(matches!(desk.sent()[..], [Sent::Button(_, true), Sent::Button(_, false)]));
+
+    desktop.stop().await;
+    assert!(consent.closed.is_cancelled());
+    assert!(!click(&desktop).await);
+    assert_eq!(desk.sent().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refusal_shares_nothing() {
+    let (_, _, desktop) = desktop(false);
+    assert_eq!(desktop.start().await.unwrap_err().0, "No");
+    assert!(!click(&desktop).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn it_reports_when_the_user_takes_the_pointer_or_the_consent() {
+    let (desk, consent, desktop) = desktop(true);
+    desktop.start().await.unwrap();
+    assert!(click(&desktop).await);
+    let (event, ()) = tokio::join!(desktop.event(), async {
+        tokio::task::yield_now().await;
+        desk.pointer.send_replace(Some(Point2D::new(900.0, 900.0)));
+    });
+    assert_eq!(event, SharingEvent::UserTookOver);
+    consent.taken_back.cancel();
+    assert_eq!(desktop.event().await, SharingEvent::Ended);
+}

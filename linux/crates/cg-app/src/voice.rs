@@ -1,9 +1,10 @@
 //! `cloudglide voice`: the voice models, and trying them out.
 
 use crate::{Failure, folders};
+use cg_core::ports::VoiceEvent;
 use cg_core::vad::VadEvent;
 use cg_speech::download::download;
-use cg_speech::microphone::{Microphone, VoiceEvent};
+use cg_speech::microphone::Microphone;
 use cg_speech::models::{CATALOG, VoiceModel};
 use cg_speech::transcriber::Transcriber;
 use cg_speech::wav;

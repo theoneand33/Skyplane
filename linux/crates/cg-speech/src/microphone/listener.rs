@@ -1,17 +1,9 @@
-use cg_core::vad::{FRAME_SAMPLES, SAMPLE_RATE, VadEvent, VoiceDetector};
+use cg_core::ports::VoiceEvent;
+use cg_core::vad::{FRAME_SAMPLES, SAMPLE_RATE, VoiceDetector};
 
 /// About 30 per second, enough for a smooth level display.
 const LEVEL_INTERVAL_MS: f64 = 33.0;
 const FRAME_MS: f64 = FRAME_SAMPLES as f64 * 1000.0 / SAMPLE_RATE as f64;
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum VoiceEvent {
-    /// The loudness, from 0 to 1.
-    Level(f32),
-    Speech(VadEvent),
-    /// The sound system went away. Nothing more will be heard.
-    Lost,
-}
 
 /// Cuts sound of any length into the detector's frames and reports what it finds.
 #[derive(Default)]

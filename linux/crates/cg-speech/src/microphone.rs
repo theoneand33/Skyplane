@@ -3,9 +3,10 @@
 
 mod listener;
 
-pub use listener::{Listener, VoiceEvent};
+pub use listener::Listener;
 
 use cg_core::clock::monotonic_ms;
+use cg_core::ports::VoiceEvent;
 use cg_core::vad::SAMPLE_RATE;
 use pipewire::channel;
 use pipewire::context::ContextRc;

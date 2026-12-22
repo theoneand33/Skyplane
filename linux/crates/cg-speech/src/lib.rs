@@ -5,4 +5,5 @@ pub mod download;
 pub mod microphone;
 pub mod models;
 pub mod transcriber;
+pub mod voice;
 pub mod wav;

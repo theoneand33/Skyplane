@@ -1,6 +1,7 @@
 use crate::transcriber::speech;
+use cg_core::ports::VoiceEvent;
 use cg_core::vad::VadEvent;
-use cg_speech::microphone::{Listener, VoiceEvent};
+use cg_speech::microphone::Listener;
 
 /// Plays `sound` to a new listener in pieces of `length` samples.
 fn hear(sound: &[f32], length: usize) -> (Listener, Vec<VoiceEvent>) {

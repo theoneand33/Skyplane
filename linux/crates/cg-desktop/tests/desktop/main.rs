@@ -7,4 +7,5 @@ mod kwin;
 mod libei;
 mod outline;
 mod picture;
+mod session;
 mod support;

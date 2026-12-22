@@ -17,6 +17,7 @@ name = "speech"
 path = "tests/speech/main.rs"
 
 [dependencies]
+async-trait.workspace = true
 cg-core.workspace = true
 hound = "3"
 pipewire = "0.10"

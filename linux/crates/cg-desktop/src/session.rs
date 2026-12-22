@@ -1,0 +1,133 @@
+//! The desktop, for as long as the user shares it with Cloudglide.
+
+use crate::apps::Programs;
+use crate::capture::{Capture, Inspector, Screen};
+use crate::executor::Executor;
+use crate::input::Input;
+use crate::windows::Windows;
+use async_trait::async_trait;
+use cg_core::models::{ActionOutcome, DesktopAction, ScreenFrame};
+use cg_core::ports::{CaptureError, DesktopError, DesktopExecutor, ScreenCapture, Sharing, SharingError, SharingEvent};
+use std::sync::{Arc, Mutex, PoisonError};
+use tokio_util::sync::CancellationToken;
+
+/// Asks the user to share the desktop.
+#[async_trait]
+pub trait Gate: Send + Sync {
+    async fn open(&self) -> Result<Access, SharingError>;
+}
+
+/// What the user's consent opens.
+pub struct Access {
+    pub windows: Arc<dyn Windows>,
+    pub input: Arc<dyn Input>,
+    pub screen: Arc<dyn Screen>,
+    pub inspector: Arc<dyn Inspector>,
+    pub programs: Arc<dyn Programs>,
+    pub grant: Box<dyn Grant>,
+}
+
+/// The consent itself.
+#[async_trait]
+pub trait Grant: Send + Sync {
+    /// Returns when the user takes it back.
+    async fn ended(&self);
+    async fn close(&self);
+}
+
+/// The hands and eyes of the engine. Without the user's consent every use of them fails.
+pub struct SharedDesktop {
+    gate: Box<dyn Gate>,
+    open: Mutex<Option<Arc<Open>>>,
+}
+
+struct Open {
+    capture: Capture,
+    executor: Executor,
+    grant: Box<dyn Grant>,
+}
+
+impl SharedDesktop {
+    pub fn new(gate: impl Gate + 'static) -> Self {
+        Self { gate: Box::new(gate), open: Mutex::default() }
+    }
+
+    fn open(&self) -> Option<Arc<Open>> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn replace(&self, open: Option<Open>) -> Option<Arc<Open>> {
+        std::mem::replace(&mut self.open.lock().unwrap_or_else(PoisonError::into_inner), open.map(Arc::new))
+    }
+
+    fn capture(&self) -> Result<Arc<Open>, CaptureError> {
+        self.open().ok_or_else(|| CaptureError("The screen is not shared with Cloudglide.".into()))
+    }
+
+    fn executor(&self) -> Result<Arc<Open>, DesktopError> {
+        self.open().ok_or_else(|| DesktopError::Failed("Cloudglide may not use the pointer and keyboard now.".into()))
+    }
+}
+
+#[async_trait]
+impl Sharing for SharedDesktop {
+    async fn start(&self) -> Result<(), SharingError> {
+        let Access { windows, input, screen, inspector, programs, grant } = self.gate.open().await?;
+        let capture = Capture::new(screen, windows.clone(), inspector, programs.clone());
+        let executor = Executor::new(input, windows, programs);
+        self.replace(Some(Open { capture, executor, grant }));
+        Ok(())
+    }
+
+    async fn stop(&self) {
+        if let Some(open) = self.replace(None) {
+            open.grant.close().await;
+        }
+    }
+
+    async fn event(&self) -> SharingEvent {
+        let Some(open) = self.open() else { return SharingEvent::Ended };
+        tokio::select! {
+            () = open.grant.ended() => SharingEvent::Ended,
+            () = open.executor.user_takes_over() => SharingEvent::UserTookOver,
+        }
+    }
+}
+
+#[async_trait]
+impl ScreenCapture for SharedDesktop {
+    async fn latest_frame(&self) -> Result<ScreenFrame, CaptureError> {
+        self.capture()?.capture.latest_frame().await
+    }
+
+    async fn fresh_frame(&self) -> Result<ScreenFrame, CaptureError> {
+        self.capture()?.capture.fresh_frame().await
+    }
+}
+
+#[async_trait]
+impl DesktopExecutor for SharedDesktop {
+    async fn execute(
+        &self,
+        action: &DesktopAction,
+        frame: &ScreenFrame,
+        cancel: &CancellationToken,
+    ) -> Result<ActionOutcome, DesktopError> {
+        self.executor()?.executor.execute(action, frame, cancel).await
+    }
+
+    async fn release_all_held_inputs(&self) {
+        if let Some(open) = self.open() {
+            open.executor.release_all_held_inputs().await;
+        }
+    }
+
+    async fn prepare_pointer(
+        &self,
+        action: &DesktopAction,
+        frame: &ScreenFrame,
+        cancel: &CancellationToken,
+    ) -> Result<bool, DesktopError> {
+        self.executor()?.executor.prepare_pointer(action, frame, cancel).await
+    }
+}
