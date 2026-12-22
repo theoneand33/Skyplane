@@ -9,8 +9,10 @@ pub mod codex;
 mod json_lines;
 mod process;
 mod rpc;
+mod subscription;
 
 pub use process::Program;
+pub use subscription::{SUBSCRIPTIONS, Subscription};
 
 use crate::decision::{self, Answer, DecisionStream};
 use crate::prompt;

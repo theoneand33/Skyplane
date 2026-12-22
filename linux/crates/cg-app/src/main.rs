@@ -52,9 +52,11 @@ async fn run(command: Command) -> Result<(), Failure> {
         keys: Arc::new(Keyring),
         transport: Arc::new(Http::new()?),
         environment: Box::new(|name| std::env::var(name).ok()),
-        custom_agent: std::env::var("CLOUDGLIDE_ACP_COMMAND")
-            .ok()
-            .map(|command| (std::env::var("CLOUDGLIDE_ACP_NAME").unwrap_or_default(), command)),
+        custom_agent: std::sync::Mutex::new(
+            std::env::var("CLOUDGLIDE_ACP_COMMAND")
+                .ok()
+                .map(|command| (std::env::var("CLOUDGLIDE_ACP_NAME").unwrap_or_default(), command)),
+        ),
     };
     match command {
         Command::Ask(args) => ask::run(&registry, args).await,

@@ -360,6 +360,10 @@ impl Actor {
             Order::UseProvider(provider) => {
                 self.has_provider = provider.is_some();
                 if let Some(provider) = provider {
+                    // The user agreed to show the screen to the model they had.
+                    if !self.view.remembers_sharing {
+                        self.unshare("Model changed");
+                    }
                     if self.stop_turn("Model changed") {
                         self.rest();
                     }

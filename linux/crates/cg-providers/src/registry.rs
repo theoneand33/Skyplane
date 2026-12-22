@@ -4,12 +4,15 @@ use crate::api::{ApiProvider, Service, Transport};
 use crate::cli::acp::{Acp, Profile};
 use crate::cli::claude::{self, Claude};
 use crate::cli::codex::{self, Codex};
-use crate::cli::{CliProvider, Program};
+use crate::cli::{CliProvider, Program, SUBSCRIPTIONS};
 use crate::keys::KeyStore;
-use cg_core::capabilities::{AuthMode, ProviderHealth};
+use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::ports::ModelProvider;
 use futures_util::future::join_all;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// The id of the agent the user added.
+pub const CUSTOM: &str = "acp-custom";
 
 /// Settings from outside the app, by the name of the environment variable.
 pub type Environment = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -19,15 +22,22 @@ pub struct Registry {
     pub transport: Arc<dyn Transport>,
     pub environment: Environment,
     /// Name and command line of an ACP agent the user added.
-    pub custom_agent: Option<(String, String)>,
+    pub custom_agent: Mutex<Option<(String, String)>>,
+}
+
+/// Where a service's key comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeySource {
+    Keyring,
+    Environment,
 }
 
 impl Registry {
     /// Every provider there is, in the order in which they are preferred.
     pub fn ids(&self) -> Vec<&'static str> {
         let local = self.local_server();
-        let mut ids = vec![codex::ID, claude::ID, "acp-opencode", "acp-antigravity", "acp-cursor", "acp-devin"];
-        ids.extend(self.custom_agent.is_some().then_some("acp-custom"));
+        let mut ids: Vec<_> = SUBSCRIPTIONS.iter().map(|subscription| subscription.id).collect();
+        ids.extend(self.custom_agent().is_some().then_some(CUSTOM));
         ids.extend(local.as_ref().map(Service::id));
         ids.extend(Service::HOSTED.iter().map(Service::id));
         ids
@@ -35,6 +45,25 @@ impl Registry {
 
     /// `None` for an unknown id.
     pub async fn provider(&self, id: &str, model: Option<&str>) -> Option<Arc<dyn ModelProvider>> {
+        let key = match self.service(id) {
+            Some(service) => self.key(&service).await.map(|(key, _)| key),
+            None => Err(String::new()),
+        };
+        self.make(id, model, key)
+    }
+
+    /// What a provider offers, without a look at its key or its sign-in.
+    pub fn capabilities(&self, id: &str) -> Option<ProviderCapabilities> {
+        Some(self.make(id, None, Err(String::new()))?.capabilities())
+    }
+
+    /// `None` if it has no key, or needs none.
+    pub async fn key_source(&self, id: &str) -> Option<KeySource> {
+        self.key(&self.service(id)?).await.ok().map(|(_, source)| source)
+    }
+
+    /// `key` is only for a service.
+    fn make(&self, id: &str, model: Option<&str>, key: Result<String, String>) -> Option<Arc<dyn ModelProvider>> {
         let model = model.map(str::trim).filter(|model| !model.is_empty());
         let agent = |profile| Some(Arc::new(CliProvider::new(Acp::new(profile, model))) as Arc<dyn ModelProvider>);
         match id {
@@ -44,15 +73,11 @@ impl Registry {
             "acp-antigravity" => agent(Profile::antigravity()),
             "acp-cursor" => agent(Profile::cursor()),
             "acp-devin" => agent(Profile::devin()),
-            "acp-custom" => {
-                let (name, command) = self.custom_agent.as_ref()?;
-                agent(Profile::custom(name, command)?)
+            CUSTOM => {
+                let (name, command) = self.custom_agent()?;
+                agent(Profile::custom(&name, &command)?)
             }
-            _ => {
-                let service = Service::HOSTED.into_iter().chain(self.local_server()).find(|service| service.id() == id)?;
-                let key = self.key(&service).await;
-                Some(Arc::new(ApiProvider::new(service, model, key, self.transport.clone())))
-            }
+            _ => Some(Arc::new(ApiProvider::new(self.service(id)?, model, key, self.transport.clone()))),
         }
     }
 
@@ -65,11 +90,19 @@ impl Registry {
         choose(preferred, providers.into_iter().flatten().collect()).await
     }
 
+    fn custom_agent(&self) -> Option<(String, String)> {
+        self.custom_agent.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn service(&self, id: &str) -> Option<Service> {
+        Service::HOSTED.into_iter().chain(self.local_server()).find(|service| service.id() == id)
+    }
+
     fn local_server(&self) -> Option<Service> {
         (self.environment)("CLOUDGLIDE_OPENAI_BASE_URL").filter(|url| !url.trim().is_empty()).map(Service::Local)
     }
 
-    async fn key(&self, service: &Service) -> Result<String, String> {
+    async fn key(&self, service: &Service) -> Result<(String, KeySource), String> {
         // Each variable belongs to one service, so no key ever reaches another one.
         let (variable, prefer_variable) = match service {
             Service::Gemini => (Some("GEMINI_API_KEY"), false),
@@ -78,14 +111,15 @@ impl Registry {
         };
         let from_environment = variable.and_then(&self.environment).filter(|key| !key.trim().is_empty());
         if matches!(service, Service::Local(_)) {
-            return Ok(from_environment.unwrap_or_default());
+            return Ok((from_environment.unwrap_or_default(), KeySource::Environment));
         }
         if prefer_variable && let Some(key) = from_environment {
-            return Ok(key);
+            return Ok((key, KeySource::Environment));
         }
         let stored = self.keys.load(service.id()).await;
         match (stored, from_environment) {
-            (Ok(Some(key)), _) | (_, Some(key)) => Ok(key),
+            (Ok(Some(key)), _) => Ok((key, KeySource::Keyring)),
+            (_, Some(key)) => Ok((key, KeySource::Environment)),
             (Ok(None), None) => Err(format!("Add a {} API key first.", service.name())),
             (Err(error), None) => Err(error.to_string()),
         }

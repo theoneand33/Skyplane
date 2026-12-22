@@ -6,7 +6,7 @@ use cg_core::models::{ModelDecision, TurnContext};
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError};
 use cg_providers::api::Service;
 use cg_providers::keys::{KeyError, KeyStore};
-use cg_providers::registry::{Registry, choose};
+use cg_providers::registry::{KeySource, Registry, choose};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
@@ -35,7 +35,7 @@ fn registry(stored: &[(&str, &str)], environment: &'static [(&str, &str)], trans
         keys: Arc::new(Keys(Mutex::new(stored))),
         transport,
         environment: Box::new(|name| environment.iter().find(|(known, _)| *known == name).map(|(_, value)| (*value).to_owned())),
-        custom_agent: None,
+        custom_agent: Mutex::default(),
     }
 }
 
@@ -77,15 +77,26 @@ async fn only_known_variables_are_used() {
 }
 
 #[tokio::test]
+async fn it_is_known_where_a_key_comes_from() {
+    const BOTH: &[(&str, &str)] = &[("OPENAI_API_KEY", "x"), ("GEMINI_API_KEY", "x")];
+    let registry = registry(&[("openai-api", "x"), ("gemini-api", "x")], BOTH, reply(200, ""));
+    assert_eq!(registry.key_source("openai-api").await, Some(KeySource::Environment));
+    assert_eq!(registry.key_source("gemini-api").await, Some(KeySource::Keyring));
+    assert_eq!(registry.key_source("anthropic-api").await, None);
+    assert_eq!(registry.key_source("codex-subscription").await, None);
+}
+
+#[tokio::test]
 async fn every_listed_provider_can_be_made() {
     const LOCAL: &[(&str, &str)] = &[("CLOUDGLIDE_OPENAI_BASE_URL", "http://localhost:1234/v1")];
-    let mut registry = registry(&[], LOCAL, reply(200, ""));
-    registry.custom_agent = Some(("My agent".into(), "my-agent --acp".into()));
+    let registry = registry(&[], LOCAL, reply(200, ""));
+    *registry.custom_agent.lock().unwrap() = Some(("My agent".into(), "my-agent --acp".into()));
     let ids = registry.ids();
     assert_eq!(ids.len(), 13);
     for id in ids {
         let capabilities = registry.provider(id, Some("  ")).await.unwrap().capabilities();
         assert_eq!(capabilities.provider_id, id);
+        assert_eq!(registry.capabilities(id).unwrap(), capabilities);
         assert_eq!(capabilities.available_models.first(), Some(&capabilities.default_model), "{id}");
         if !matches!(id, "opencode-go" | "gemini-api") {
             let chosen = registry.provider(id, Some("other-model")).await.unwrap().capabilities();

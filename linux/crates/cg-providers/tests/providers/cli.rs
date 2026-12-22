@@ -4,7 +4,7 @@ use cg_core::ports::{ModelProvider, ProviderError};
 use cg_providers::cli::acp::{Acp, Profile};
 use cg_providers::cli::claude::Claude;
 use cg_providers::cli::codex::Codex;
-use cg_providers::cli::{CliProvider, Program};
+use cg_providers::cli::{CliProvider, Program, Subscription};
 use cg_providers::prompt::INSTRUCTIONS;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -334,4 +334,22 @@ async fn opencode_offers_the_models_the_user_has() {
     assert_eq!(health.capabilities.default_model, "anthropic/claude-x", "the usual default is not among them");
     mock.change(json!({}));
     assert!(!mock.acp(Profile::open_code()).health_check().await.available);
+}
+
+#[tokio::test]
+async fn signing_in_is_left_to_the_command() {
+    let mock = Mock::new(json!({"exits": 0}));
+    let agent = |command: &str| Subscription {
+        id: "acp-agent",
+        name: "Agent",
+        command: command.to_owned().leak(),
+        sign_in: &["auth", "login"],
+        needs_terminal: false,
+    };
+    let known = agent(mock.program().0.to_str().unwrap());
+    known.sign_in().await.unwrap();
+    assert_eq!(texts(&mock.starts()[0]["args"]), ["auth", "login"]);
+    mock.change(json!({"exits": 1}));
+    assert_eq!(shown(known.sign_in().await), "Account not verified. Try reconnecting.");
+    assert_eq!(shown(agent("/nowhere/agent").sign_in().await), "Install the /nowhere/agent command to connect Agent.");
 }

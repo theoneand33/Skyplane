@@ -107,3 +107,17 @@ async fn stop_sharing_is_remembered_and_listening_goes_on() {
     user.order(Order::RememberSharing(true));
     user.view_until(|view| view.sharing == SharingState::On).await;
 }
+
+#[tokio::test]
+async fn another_model_needs_consent_of_its_own() {
+    for remembers in [false, true] {
+        let mut user = if remembers { user(answer()) } else { careful_user(answer()) };
+        user.order(Order::ShareScreen(Some("Summarise this".into())));
+        user.signal(said_done).await;
+        user.order(Order::UseProvider(Some(user.world.model.clone())));
+        // Orders are carried out one after the other.
+        user.order(Order::Open(Page::Memory));
+        let view = user.view_until(|view| view.page.is_some()).await;
+        assert_eq!(view.sharing == SharingState::On, remembers);
+    }
+}
