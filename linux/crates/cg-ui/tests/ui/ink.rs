@@ -136,6 +136,31 @@ fn an_answer_is_next_to_what_it_is_about_and_never_on_the_bar() {
 }
 
 #[test]
+fn a_long_answer_stays_until_it_can_be_read() {
+    let mut overlay = Overlay::new();
+    // Some 500 letters, which take half a minute.
+    let text = "The invoice is in the folder of last month. ".repeat(12);
+    overlay.change(|ink, now| ink.say(&text, now));
+    overlay.wait(30.0);
+    assert!(!overlay.is_empty());
+    overlay.wait(35.0);
+    assert!(overlay.is_empty());
+}
+
+#[test]
+fn cards_are_larger_for_a_user_who_reads_larger_text() {
+    let mut overlay = Overlay::new();
+    overlay.change(|ink, now| ink.say("It is half past two.", now));
+    let usual = overlay.card("It is half past two.");
+    overlay.change(|ink, now| {
+        ink.enlarge(1.5);
+        ink.say("It is half past two.", now);
+    });
+    let large = overlay.card("It is half past two.");
+    assert!(large.h > usual.h * 1.3 && large.w > usual.w * 1.3 && is_inside(large), "{usual:?} {large:?}");
+}
+
+#[test]
 fn the_pointer_says_what_it_does_for_a_moment() {
     let mut overlay = Overlay::new();
     overlay.change(|ink, now| ink.point([1190.0, 10.0], " Closing the window ", now));

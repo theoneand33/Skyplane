@@ -107,6 +107,27 @@ impl Mark {
         moves || self.ring > 0.0
     }
 
+    /// The pose it is moving to, for users who want no motion. Sound does not move the strokes then, and
+    /// only the ring turns, which is what says that work goes on.
+    pub fn settled(&self) -> Self {
+        let pose = |is_there| if is_there { 1.0 } else { 0.0 };
+        Self {
+            upright: pose(self.mood != Mood::Resting),
+            ring: pose(self.mood == Mood::Working),
+            levels: [0.0; 7],
+            ..self.clone()
+        }
+    }
+
+    /// How loud the user is, from 0 to 1.
+    pub fn loudness(&self) -> f32 {
+        self.levels[3]
+    }
+
+    pub fn mood(&self) -> Mood {
+        self.mood
+    }
+
     /// In a square of [`SIZE`].
     pub fn shape(&self, color: Color) -> Shape {
         let ease = |t: f32| t * t * (3.0 - 2.0 * t);

@@ -1,9 +1,10 @@
 use crate::fixtures;
 use cg_core::assistant::{Activity, ActivityKind, Microphone, Order, Page, SharingState, View};
+use cg_core::memory::{MemoryScope, Note};
 use cg_ui::bar::{self, Bar, Part, Window};
 use cg_ui::placement::Position;
 use cg_ui::setup::{AgentStatus, NoteKind, SetupOrder, SetupView};
-use rune::{Env, Key, KeyEvent, Runtime};
+use rune::{ElementInfo, Env, Key, KeyEvent, LiveRegion, Runtime};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
@@ -74,6 +75,44 @@ impl Screen {
 
     fn show(&mut self, view: View) {
         self.runtime.update(|bar, tx| bar.show(view, tx));
+        self.settle();
+    }
+
+    fn set_up(&mut self, setup: SetupView) {
+        self.runtime.update(|bar, tx| bar.show_setup(setup, tx));
+        self.settle();
+    }
+
+    /// What a screen reader says when `change` happens.
+    fn hears(&mut self, change: impl FnOnce(&mut Bar, &mut rune::Tx)) -> Vec<(String, LiveRegion)> {
+        let mut said = Vec::new();
+        self.runtime.update(|bar, tx| {
+            change(bar, tx);
+            said = tx.requested().announcements().map(|(text, how)| (text.to_owned(), how)).collect();
+        });
+        self.settle();
+        said
+    }
+
+    fn element(&self, key: &str) -> ElementInfo {
+        let named = |element: &ElementInfo| element.key.as_deref() == Some(key) && !element.exiting;
+        self.runtime.elements().into_iter().find(named).unwrap_or_else(|| panic!("no {key}"))
+    }
+
+    fn focused(&self) -> Option<String> {
+        self.runtime.elements().into_iter().find(|element| element.focused).and_then(|element| element.key)
+    }
+
+    /// Whether all of `key` can be seen on the bar.
+    fn is_in_sight(&self, key: &str) -> bool {
+        let ([x, y, w, h], [left, top, width, height]) = (self.runtime.presented(key).expect(key).0, self.place());
+        x >= left && y >= top && x + w <= left + width && y + h <= top + height
+    }
+
+    fn open_menu(&mut self) {
+        let (x, y) = self.runtime.find("write").unwrap();
+        self.runtime.secondary_down(x, y);
+        self.runtime.secondary_up(x, y);
         self.settle();
     }
 
@@ -385,16 +424,26 @@ fn a_model_is_chosen_from_its_menu() {
 }
 
 #[test]
-fn a_key_is_sent_once_and_forgotten() {
+fn a_key_stays_in_the_field_until_it_is_saved() {
     let mut setup = fixtures::setup();
     setup.agents.retain(|agent| agent.id == "openai-api");
-    let mut screen = Screen::new(fixtures::on(Page::Agent), setup);
+    let mut screen = Screen::new(fixtures::on(Page::Agent), setup.clone());
     screen.click("openai-api-action");
     assert!(screen.setup_orders.try_recv().is_err(), "there is no key yet");
     screen.write("openai-api-key", " sk-made-up ");
     screen.click("openai-api-action");
     let SetupOrder::SaveKey { id, key } = screen.setup_order() else { panic!("the key") };
     assert_eq!((id.as_str(), key.as_str()), ("openai-api", "sk-made-up"));
+
+    // It was refused, and the user tries it again.
+    screen.set_up(SetupView { message: Some("Check your API key.".into()), ..setup.clone() });
+    screen.click("openai-api-action");
+    assert!(matches!(screen.setup_order(), SetupOrder::SaveKey { key, .. } if key == "sk-made-up"));
+
+    let mut saved = setup.clone();
+    saved.agents[0].status = AgentStatus::Ready;
+    screen.set_up(saved);
+    screen.set_up(setup);
     screen.click("openai-api-action");
     assert!(screen.setup_orders.try_recv().is_err(), "the field is empty again");
 }
@@ -416,6 +465,22 @@ fn notes_are_added_and_forgotten() {
     screen.click("add-note");
     let SetupOrder::Remember { kind, name, text } = screen.setup_order() else { panic!("a note") };
     assert_eq!((kind, name.as_str(), text.as_str()), (NoteKind::Preference, "Tone", "Be brief"));
+
+    // It was refused, and the user tries it again.
+    screen.set_up(SetupView { note_problem: Some("Not now".into()), ..fixtures::setup() });
+    screen.click("add-note");
+    assert!(matches!(screen.setup_order(), SetupOrder::Remember { name, .. } if name == "Tone"));
+    let mut saved = fixtures::setup();
+    saved.notes.push(Note {
+        id: "3".into(),
+        scope: MemoryScope::Preference,
+        key: "Tone".into(),
+        content: "Be brief".into(),
+        updated_at: 0.0,
+    });
+    screen.set_up(saved);
+    screen.click("add-note");
+    assert!(screen.setup_orders.try_recv().is_err(), "the fields are empty again");
     screen.click("forget-2");
     assert!(matches!(screen.setup_order(), SetupOrder::Forget(id) if id == "2"));
 }
@@ -521,4 +586,188 @@ fn a_bar_that_keeps_all_keys_lets_go_when_the_pointer_leaves() {
     };
     assert_eq!(calls_at((x + w / 2.0, y + h / 2.0)), ["take keys"]);
     assert_eq!(calls_at((x + w / 2.0, y - 50.0)), ["give keys back"]);
+}
+
+#[test]
+fn a_long_confirmation_can_be_read_to_its_end() {
+    for page in [None, Some(Page::Composer)] {
+        let height = |reason: String| {
+            let screen = Screen::new(View { page, ..fixtures::asking_to(reason) }, fixtures::setup());
+            let whole = screen
+                .runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.text.as_deref().is_some_and(|text| text.starts_with("everything")));
+            let whole = whole.expect("the reason").rect[3];
+            assert!(screen.is_in_sight("allow") && screen.is_in_sight("cancel"));
+            let shown = screen.element("reason");
+            (screen.place()[3], shown.rect[3], whole, shown.focusable)
+        };
+        let (short, ..) = height(fixtures::long(2));
+        let (long, shown, whole, _) = height(fixtures::long(40));
+        assert!(long > short && shown >= whole - 1.0, "{page:?}: {shown} of {whole}");
+        let (_, shown, whole, is_reachable) = height(fixtures::long(400));
+        assert!(shown < whole && is_reachable, "the keyboard can scroll it");
+    }
+}
+
+#[test]
+fn a_press_answers_only_the_confirmation_it_began_on() {
+    for page in [None, Some(Page::Composer)] {
+        let mut screen = Screen::new(View { page, ..fixtures::confirming() }, fixtures::setup());
+        let (x, y) = screen.runtime.find("allow").unwrap();
+        screen.runtime.pointer_down(x, y);
+        let mut other = View { page, ..fixtures::confirming() };
+        other.confirmation.as_mut().unwrap().request.id = "another".into();
+        screen.show(other);
+        screen.runtime.pointer_up(x, y);
+        screen.settle();
+        assert!(screen.orders.try_recv().is_err());
+    }
+}
+
+#[test]
+fn the_text_field_keeps_the_last_answer() {
+    let mut screen = Screen::new(fixtures::answered(fixtures::long(30)), fixtures::setup());
+    let shown = screen.element("reply").rect;
+    assert!(shown[3] > 40.0, "all of it: {shown:?}");
+    assert!(screen.is_in_sight("reply") && screen.is_in_sight("collapse"));
+    let asked = Activity { kind: ActivityKind::Instruction, text: "And tomorrow?".into() };
+    let mut view = fixtures::answered("At two.".into());
+    view.activity.push(asked);
+    screen.show(view);
+    assert!(!screen.has("reply") && screen.has("asked"));
+}
+
+#[test]
+fn every_page_fits_a_small_screen_and_larger_text() {
+    let last = [
+        (Page::Composer, "collapse"),
+        (Page::Agent, "refresh"),
+        (Page::General, "collapse"),
+        (Page::Access, "collapse"),
+        (Page::Memory, "add-note"),
+    ];
+    for (page, button) in last {
+        for (area, text_scale) in [((480.0, 320.0), 1.0), ((1100.0, 700.0), 2.0)] {
+            let mut screen = Screen::new(fixtures::on(page), fixtures::setup());
+            screen.runtime.set_viewport(area, 1.0);
+            screen.runtime.set_system_text_scale(text_scale);
+            screen.settle();
+            let place = screen.runtime.state.place().1.unwrap();
+            assert!(
+                place.x >= 0.0 && place.right() <= area.0 && place.y >= 0.0 && place.bottom() <= area.1,
+                "{page:?} {place:?}"
+            );
+            assert!(screen.is_in_sight(button), "{page:?} at {area:?}");
+        }
+    }
+}
+
+#[test]
+fn larger_text_makes_the_bar_larger() {
+    let mut screen = resting();
+    let usual = screen.runtime.state.place().1.unwrap();
+    screen.runtime.set_system_text_scale(1.5);
+    screen.settle();
+    let large = screen.runtime.state.place().1.unwrap();
+    assert_eq!((large.w, large.h), (usual.w * 1.5, usual.h * 1.5));
+    assert_eq!(screen.runtime.state.place().0, AREA, "the window is the same");
+}
+
+#[test]
+fn the_bar_can_be_used_with_the_keyboard() {
+    let mut screen = resting();
+    screen.press(Key::Tab);
+    assert_eq!(screen.focused().as_deref(), Some("write"));
+    screen.press(Key::Enter);
+    assert!(matches!(screen.order(), Order::Open(Page::Composer)));
+
+    let mut screen = Screen::new(fixtures::replying(), fixtures::setup());
+    screen.press(Key::Tab);
+    screen.press(Key::Enter);
+    assert!(matches!(screen.order(), Order::DismissNotice));
+}
+
+#[test]
+fn the_menu_can_be_used_with_the_keyboard() {
+    let mut screen = resting();
+    screen.open_menu();
+    assert_eq!(screen.focused().as_deref(), Some("menu-talk"));
+    screen.press(Key::Tab);
+    assert!(screen.focused().is_some_and(|key| key.starts_with("menu-")), "what is behind it is out of reach");
+    screen.press(Key::Home);
+    screen.press(Key::Down);
+    screen.press(Key::Enter);
+    assert!(matches!(screen.order(), Order::Open(Page::Composer)));
+}
+
+#[test]
+fn what_appears_is_announced_once() {
+    let mut screen = resting();
+    let said = screen.hears(|bar, tx| bar.show(fixtures::confirming(), tx));
+    let [(text, LiveRegion::Assertive)] = said.as_slice() else { panic!("{said:?}") };
+    assert!(text.contains("Kontact") && text.contains("See you at eight"));
+    assert!(screen.hears(|bar, tx| bar.show(fixtures::confirming(), tx)).is_empty(), "it is the same one");
+    let said = screen.hears(|bar, tx| bar.show(fixtures::replying(), tx));
+    assert!(matches!(said.as_slice(), [(text, LiveRegion::Polite)] if text.contains("Robin")), "{said:?}");
+
+    let said = screen.hears(|bar, tx| bar.show(View { page: None, ..fixtures::answered("At two.".into()) }, tx));
+    assert_eq!(said, [("At two.".to_owned(), LiveRegion::Polite)]);
+
+    // The window of the pages is not seen then.
+    let mut page = Screen::of(Part::Page, false, View::default(), fixtures::setup());
+    assert!(page.hears(|bar, tx| bar.show(fixtures::replying(), tx)).is_empty());
+    page.show(fixtures::on(Page::Agent));
+    let setup = SetupView { message: Some("Connected Claude.".into()), ..fixtures::setup() };
+    let said = page.hears(|bar, tx| bar.show_setup(setup, tx));
+    assert_eq!(said, [("Connected Claude.".to_owned(), LiveRegion::Polite)]);
+}
+
+#[test]
+fn a_key_is_removed_only_after_a_question() {
+    let mut setup = fixtures::setup();
+    setup.agents.retain(|agent| agent.id == "openrouter-api");
+    let mut screen = Screen::new(fixtures::on(Page::Agent), setup);
+    screen.click("openrouter-api-action");
+    assert!(screen.setup_orders.try_recv().is_err());
+    screen.click("openrouter-api-keep");
+    assert!(!screen.has("openrouter-api-keep") && screen.setup_orders.try_recv().is_err());
+    let remove = screen.runtime.find("openrouter-api-action").unwrap();
+    for _ in 0..2 {
+        screen.runtime.pointer_down(remove.0, remove.1);
+        screen.runtime.pointer_up(remove.0, remove.1);
+        screen.settle();
+    }
+    assert!(screen.setup_orders.try_recv().is_err(), "a double click removes nothing");
+    screen.click("openrouter-api-action");
+    screen.click("openrouter-api-remove");
+    assert!(matches!(screen.setup_order(), SetupOrder::RemoveKey(id) if id == "openrouter-api"));
+}
+
+#[test]
+fn deleted_notes_can_be_brought_back() {
+    let mut setup = fixtures::setup();
+    let mut screen = Screen::new(fixtures::on(Page::Memory), setup.clone());
+    assert!(!screen.has("undo"));
+    setup.forgotten = vec![setup.notes.remove(1)];
+    screen.set_up(setup);
+    screen.click("undo");
+    assert!(matches!(screen.setup_order(), SetupOrder::RestoreNotes));
+}
+
+#[test]
+fn a_button_that_cannot_be_used_says_so() {
+    let screen = Screen::new(fixtures::on(Page::Memory), fixtures::setup());
+    assert!(screen.element("add-note").disabled);
+    let screen = Screen::new(fixtures::on(Page::Welcome), fixtures::fresh());
+    assert!(screen.element("Voice").disabled && !screen.element("Agent").disabled);
+}
+
+#[test]
+fn the_text_field_opens_at_once() {
+    let mut screen = resting();
+    screen.runtime.update(|bar, tx| bar.show(fixtures::on(Page::Composer), tx));
+    screen.runtime.frame(1.0 / 60.0);
+    assert_eq!(screen.place()[2], bar::PAGE_WIDTH);
 }

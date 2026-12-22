@@ -8,8 +8,19 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 - macOS and Linux now share one program, written in Rust. It replaces the Swift app. The memory, voice models and API keys of 0.7.0 are kept; other settings start over.
 
+- Removing an API key asks first, and deleted notes can be brought back with Undo until you leave the Memory page.
+- The text field keeps the last answer, and a long answer stays on the screen for up to a minute.
+- The bar follows the system's text size, up to twice as large.
+- The bar's body and its menu work with the keyboard and with screen readers, which now also hear confirmations, notices and problems as they appear.
+
 ### Fixed
 
+- Confirmations show all of their text. Before, a long one was cut off after two or three lines, above the button that allows it.
+- “Live screen context” now says that it shares the screen whenever you talk or send an instruction, without asking in Cloudglide.
+- Pages fit small screens, where buttons used to lie outside the bar.
+- An API key or a note that could not be saved stays in its field, so it can be corrected.
+- Messages about the screen, the keyring and notes say what to do next.
+- With reduced motion the level meter and the working mark no longer change their shape.
 - Hyprland: clicks no longer fail with "Could not complete the action" at targets that lie between two whole screen points.
 
 ### Removed on macOS

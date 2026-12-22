@@ -41,6 +41,11 @@ fn main() {
             ("page-confirming", |bar| {
                 *bar = scene(View { page: Some(Page::Composer), ..fixtures::confirming() }, fixtures::setup());
             }),
+            ("composer-answer", |bar| {
+                let reply = "The meeting with Robin is at 14:30 in room 4. You have an hour before it starts.";
+                *bar = scene(fixtures::answered(reply.into()), fixtures::setup());
+            }),
+            ("confirming-long", |bar| *bar = scene(fixtures::asking_to(fixtures::long(40)), fixtures::setup())),
             ("agent", |bar| *bar = scene(fixtures::on(Page::Agent), fixtures::setup())),
             ("general", |bar| *bar = scene(fixtures::on(Page::General), fixtures::setup())),
             ("screens", |bar| {
@@ -55,6 +60,11 @@ fn main() {
             }),
             ("access", |bar| *bar = scene(fixtures::on(Page::Access), fixtures::setup())),
             ("memory", |bar| *bar = scene(fixtures::on(Page::Memory), fixtures::setup())),
+            ("forgotten", |bar| {
+                let mut setup = fixtures::setup();
+                setup.forgotten = vec![setup.notes.remove(1)];
+                *bar = scene(fixtures::on(Page::Memory), setup);
+            }),
             ("welcome", |bar| *bar = scene(fixtures::on(Page::Welcome), fixtures::fresh())),
         ],
         ..AppSpec::new("Cloudglide", (760.0, 460.0), || scene(View::default(), fixtures::setup()), view)

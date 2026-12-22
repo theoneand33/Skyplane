@@ -429,6 +429,35 @@ async fn notes_can_be_kept_and_forgotten() {
 }
 
 #[tokio::test]
+async fn deleted_notes_come_back_until_the_page_is_left() {
+    let mut user = user(None, |_| {});
+    for (key, text) in [("Printer", "Second floor"), ("Browser", "Firefox")] {
+        user.memory.upsert_note(MemoryScope::Global, key, text).unwrap();
+    }
+    user.assistant.send_modify(|view| view.page = Some(Page::Memory));
+    user.until(|view| view.notes.len() == 2).await;
+    for id in user.memory.notes(None).unwrap().into_iter().map(|note| note.id) {
+        user.order(SetupOrder::Forget(id));
+    }
+    user.until(|view| view.notes.is_empty() && view.forgotten.len() == 2).await;
+    // A newer note wins over the deleted one with its name.
+    user.memory.upsert_note(MemoryScope::Global, "Browser", "Chromium").unwrap();
+    user.order(SetupOrder::RestoreNotes);
+    let view = user.until(|view| view.forgotten.is_empty() && view.notes.len() == 2).await;
+    let text = |key: &str| view.notes.iter().find(|note| note.key == key).unwrap().content.clone();
+    assert_eq!((text("Printer").as_str(), text("Browser").as_str()), ("Second floor", "Chromium"));
+
+    user.order(SetupOrder::ForgetAll(NoteKind::General));
+    user.until(|view| view.forgotten.len() == 2).await;
+    user.assistant.send_modify(|view| view.page = Some(Page::Composer));
+    user.until(|view| view.forgotten.is_empty()).await;
+    user.order(SetupOrder::RestoreNotes);
+    user.order(SetupOrder::MoveBar(Position::TopCenter));
+    let view = user.until(|view| view.position == Position::TopCenter).await;
+    assert!(view.notes.is_empty(), "they are gone for good");
+}
+
+#[tokio::test]
 async fn choices_are_kept() {
     let mut user = user(None, |_| {});
     user.order(SetupOrder::MoveBar(Position::TopCenter));

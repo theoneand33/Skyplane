@@ -43,6 +43,8 @@ cargo run -p cg-ui --example scenes -- --scene composer --snap composer.png --sc
 - **Without layer-shell (GNOME):** the bar and the ink are on XWayland, where nothing can take the keys, and a line shorter than the screen: GNOME takes a window that covers it for a full-screen one and hides its panel. The pages are in an ordinary window, because an overlay there could not change its size. Without XWayland either, say so at the start.
 - **Quit** from the tray, and SIGTERM: `Assistant::close()`, the provider's process, `LocalDesktop::closer()`, then the windows. After five seconds it ends anyway.
 - A problem shows in the bar as a notice, and on an open page in the page.
+- **Text is never cut:** `look::Passage` is as high as its text, and scrolls from a limit on. The bar takes its size from it.
+- **Sizes:** `Bar::size` is what the bar would like, and `placement::frame` gives it what the screen has. So a page must scroll or shrink. A large system text enlarges the whole bar (`Cx::zoom`), which leaves it a smaller screen.
 
 - **macOS:** the bar's window is a panel over the part of the screen that the menu bar and the Dock leave free. The interface itself registers the global shortcuts (`Links::global_keys`), because macOS gives them to a running application.
 

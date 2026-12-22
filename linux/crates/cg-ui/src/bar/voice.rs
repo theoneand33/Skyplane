@@ -6,6 +6,9 @@ use crate::look::{self, kit, primary, quiet, secondary, strong};
 use crate::setup::{Download, SetupOrder};
 use rune::{El, col, row};
 
+/// What is beside the menu in the settings: the name on one side, the progress and a button on the other.
+const OTHERS: f32 = 246.0;
+
 pub(super) fn menu(bar: &Bar, menus: &mut Vec<El>) -> El {
     let names: Vec<_> = bar.setup.voices.iter().map(|voice| voice.name).collect();
     let chosen = bar.setup.voice();
@@ -16,7 +19,7 @@ pub(super) fn menu(bar: &Bar, menus: &mut Vec<El>) -> El {
         }
     });
     let details: Vec<_> = bar.setup.voices.iter().map(|voice| Some(format!("{} · {}", voice.badge, voice.size))).collect();
-    menu.details(&details).width(250.0).build(&kit(), menus)
+    menu.details(&details).width((bar.page_content() - OTHERS).min(250.0)).build(&kit(), menus)
 }
 
 pub(super) fn download() -> El {
@@ -28,11 +31,11 @@ pub(super) fn cancel() -> El {
 }
 
 pub(super) fn percent(share: f32) -> String {
-    format!("{} %", (share * 100.0) as u32)
+    format!("{}%", (share * 100.0) as u32)
 }
 
 pub(super) fn problem(message: &str) -> El {
-    quiet(message, 11.5).key("problem").color(look::WARNING).wrap().max_lines(2)
+    quiet(message, 12.0).key("problem").color(look::WARNING).wrap()
 }
 
 /// The voice model in the settings.
@@ -48,7 +51,7 @@ pub(super) fn setting(bar: &Bar, menus: &mut Vec<El>) -> El {
                 .w(96.0)
                 .gap(1.0)
                 .child(strong("Voice", 12.5))
-                .child(quiet(if is_ready { "On this computer" } else { "Not installed" }, 11.0)),
+                .child(quiet(if is_ready { "On this computer" } else { "Not installed" }, 12.0)),
         )
         .child(menu(bar, menus))
         .child(look::space());

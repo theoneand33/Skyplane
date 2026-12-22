@@ -24,5 +24,9 @@ serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 
+[dev-dependencies]
+# Shows a test what the bar asks of the window, such as to announce something.
+rune = { git = "https://github.com/anomalyco/rune", rev = "56ea30042d14bbae74c1b26ec46d9841d2e0e045", features = ["test-support"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-client = "0.31"

@@ -69,7 +69,10 @@ impl Actor {
     /// Carries out an instruction, now or once the screen is shared.
     pub(super) fn instruct(&mut self, instruction: Instruction) {
         self.spanish = looks_spanish(&instruction.text, self.spanish);
-        self.stop_turn("New instruction");
+        if !self.stop_turn("New instruction") {
+            // The answer to the one before may still be there.
+            self.signal(Signal::Clear);
+        }
         self.hearing.forget_speech();
         self.dismiss_notice();
         self.view.page = None;
