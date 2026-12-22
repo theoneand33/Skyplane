@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Cloudglide
+Comment=Desktop assistant
+Exec=cloudglide
+Icon=dev.cloudglide.Cloudglide
+Categories=Utility;
+StartupNotify=false

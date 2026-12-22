@@ -1,0 +1,39 @@
+#!/bin/sh
+# Installs one package on this system and checks that it runs: check-package.sh cloudglide.rpm
+# Meant for a fresh container. A voice model is not needed.
+set -eu
+package=$(realpath "$1")
+case $package in
+*.deb)
+	apt-get update -qq
+	apt-get install -y -qq --no-install-recommends "$package"
+	program=cloudglide
+	;;
+*.rpm)
+	dnf install -y -q --setopt=install_weak_deps=False "$package"
+	program=cloudglide
+	;;
+*.tar.gz)
+	tar xzf "$package" -C /opt
+	program=$(echo /opt/cloudglide-*/bin/cloudglide)
+	;;
+*.AppImage)
+	chmod +x "$package"
+	# Containers have no FUSE.
+	export APPIMAGE_EXTRACT_AND_RUN=1
+	program=$package
+	;;
+esac
+
+"$program" --version
+"$program" voice models
+# Without a desktop it says so and ends.
+if said=$("$program" 2>&1); then
+	echo "It started without a desktop"
+	exit 1
+fi
+echo "$said" | grep -q "needs a Wayland session" || {
+	echo "It ended with: $said"
+	exit 1
+}
+echo "ok: $(basename "$package")"
