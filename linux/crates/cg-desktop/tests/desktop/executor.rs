@@ -1,4 +1,5 @@
 use crate::support::{CTRL, Desk, Sent, frame};
+use cg_core::key_chord::Modifier;
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Point2D};
 use cg_core::ports::{DesktopError, DesktopExecutor};
 use cg_desktop::executor::Executor;
@@ -230,7 +231,8 @@ async fn scrolling_down_is_split_into_steps() {
 #[tokio::test(start_paused = true)]
 async fn zooming_scrolls_with_the_modifier_held() {
     let (desk, executor) = on(Desk::new());
-    let zoom = DesktopAction { delta_y: Some(120.0), modifiers: vec!["ctrl".into()], ..DesktopAction::new(Kind::Scroll) };
+    let zoom =
+        DesktopAction { delta_y: Some(120.0), modifiers: vec![Modifier::MAIN_NAME.into()], ..DesktopAction::new(Kind::Scroll) };
     run(&executor, &zoom).await.unwrap();
     let sent = desk.sent();
     assert_eq!((sent.first(), sent.last()), (Some(&Sent::Key(CTRL, true)), Some(&Sent::Key(CTRL, false))));

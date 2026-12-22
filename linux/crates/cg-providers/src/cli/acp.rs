@@ -250,7 +250,7 @@ impl Agent for Acp {
     }
 
     async fn ask(&self, session: &mut Session, question: &Question, on_text: TextHandler<'_>) -> Result<Answer, ProviderError> {
-        let lead = if session.instructed { REMINDER } else { prompt::INSTRUCTIONS };
+        let lead = if session.instructed { REMINDER } else { prompt::INSTRUCTIONS.as_str() };
         let mut content = vec![json!({"type": "text", "text": format!("{lead}\n\n{}", question.text)})];
         if session.takes_images && !question.jpeg.is_empty() {
             content.push(json!({"type": "image", "mimeType": "image/jpeg", "data": BASE64_STANDARD.encode(&question.jpeg)}));

@@ -1,4 +1,4 @@
-use super::{Picture, Pictures, PixelOrder, RawPicture, Screen};
+use super::{PICTURES_PER_SECOND, Picture, Pictures, PixelOrder, RawPicture, Screen};
 use crate::windows::Pointer;
 use cg_core::clock::monotonic_ms;
 use cg_core::models::{Point2D, Rect2D};
@@ -47,9 +47,6 @@ struct Receiver {
     pictures: watch::Sender<Option<Arc<Picture>>>,
     pointer: watch::Sender<Option<Point2D>>,
 }
-
-/// The most pictures a second that are asked for. A still screen sends none.
-pub const PICTURES_PER_SECOND: u32 = 30;
 
 impl PipeWire {
     /// `remote` is the connection the ScreenCast portal gives, which reaches only the shared screens.

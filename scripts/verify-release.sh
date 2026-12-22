@@ -42,7 +42,7 @@ if [[ "$(plutil -extract CloudglideBuildConfiguration raw "$app/Contents/Info.pl
 fi
 codesign --verify --deep --strict -R="$identity and identifier \"dev.cloudglide.desktop\"" "$app"
 lipo -verify_arch arm64 "$app/Contents/MacOS/Cloudglide"
-for item in "$name" "$app" "$app/Contents/Frameworks/CTranscribe.framework"; do
+for item in "$name" "$app" "$app"/Contents/Frameworks/*.dylib; do
   info="$(codesign -dvv "$item" 2>&1)"
   if ! grep -q '^Timestamp=' <<<"$info"; then
     echo "Missing secure timestamp on $(basename "$item")." >&2

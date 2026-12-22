@@ -7,8 +7,32 @@ use std::time::Duration;
 
 /// How long the user may take in the browser.
 const BROWSER_LIMIT: Duration = Duration::from_secs(240);
+/// Terminal has no command of its own that waits for another. macOS asks the user whether Cloudglide may
+/// control it.
+#[cfg(target_os = "macos")]
+const TERMINALS: &[(&str, &[&str])] = &[(
+    "osascript",
+    &[
+        "-e",
+        "on run words
+            set command to \"\"
+            repeat with one in words
+                set command to command & quoted form of one & \" \"
+            end repeat
+            tell application \"Terminal\"
+                activate
+                set shell to do script command
+                delay 1
+                repeat while busy of shell
+                    delay 0.5
+                end repeat
+            end tell
+        end run",
+    ],
+)];
 /// Terminals, and what stands before the command they should run. The desktop's own choice is first.
-const TERMINALS: [(&str, &[&str]); 13] = [
+#[cfg(target_os = "linux")]
+const TERMINALS: &[(&str, &[&str])] = &[
     ("xdg-terminal-exec", &[]),
     ("konsole", &["-e"]),
     ("ptyxis", &["--"]),

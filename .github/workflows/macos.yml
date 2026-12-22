@@ -2,9 +2,11 @@ name: macOS
 
 on:
   pull_request:
-    branches: [main]
+    paths: [linux/**, scripts/**, assets/icon.svg, .github/workflows/macos.yml]
   push:
     branches: [main]
+    paths: [linux/**, scripts/**, assets/icon.svg, .github/workflows/macos.yml]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,40 +15,43 @@ concurrency:
   group: macos-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  RUST: 1.100.1
+
 jobs:
   build:
     name: Build and test on Apple Silicon
     runs-on: xcode-27
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: Cloudglide-CI
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          path: Cloudglide-CI
-      - name: Check the toolchain and packaging scripts
+      - uses: oven-sh/setup-bun@v2
+      - name: Install the tools
         run: |
-          swift --version
-          test "$(uname -m)" = arm64
+          rustup toolchain install "$RUST" --profile minimal --component clippy
+          rustup default "$RUST"
+          echo "TRANSCRIBE_DIR=$(bun linux/scripts/fetch-transcribe.ts)" >> "$GITHUB_ENV"
           for script in scripts/*.sh; do bash -n "$script"; done
-      - name: Build the app bundle
-        run: ./scripts/build-app.sh release
-      - name: Run the test suite
-        run: .build/release/cloudglide-tests
-      - name: Build the drag-and-drop QA probe
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: linux
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        working-directory: linux
+      - run: cargo test --workspace --locked
+        working-directory: linux
+      - name: Use the real desktop
+        working-directory: linux
         run: |
-          bash -n scripts/drag-drop/build-probe.sh
-          python3 -m py_compile scripts/drag-drop/server.py scripts/drag-drop/smoke-test.py
-          bash scripts/drag-drop/build-probe.sh
-      - name: Verify asynchronous shutdown after relaunch
-        run: |
-          swiftc -swift-version 6 -parse-as-library Sources/CloudglideMacOS/ApplicationTermination.swift scripts/RelaunchProbe.swift -o "$RUNNER_TEMP/relaunch-probe"
-          "$RUNNER_TEMP/relaunch-probe"
-      - name: Check the local bundle
-        run: |
-          codesign --verify --deep --strict dist/Cloudglide.app
-          test -s dist/Cloudglide.app/Contents/Resources/Cloudglide.icns
-          test -s dist/Cloudglide.app/Contents/Resources/LICENSE
-          lipo -verify_arch arm64 dist/Cloudglide.app/Contents/MacOS/Cloudglide
+          mkdir -p "$RUNNER_TEMP/pictures"
+          CLOUDGLIDE_TEST_DESKTOP="$RUNNER_TEMP/pictures" cargo test --locked -p cg-desktop --test macos
+      - run: ./scripts/build-app.sh release
+      - run: ./scripts/check-app.sh dist/Cloudglide.app "$RUNNER_TEMP/pictures/bar.png"
+      - run: ./scripts/build-dmg.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/pictures", if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v7
+        with: { path: "dist/*.dmg", archive: false, if-no-files-found: error }

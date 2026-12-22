@@ -90,20 +90,25 @@ async fn ask_and_cancel(provider: &dyn ModelProvider, mock: &Mock, received: imp
     assert!(stopped_at.elapsed() < Duration::from_millis(500), "the cancelled question went on");
 }
 
+/// What `ps` tells about processes.
+fn ps(arguments: &[&str]) -> String {
+    let output = std::process::Command::new("ps").args(arguments).output().expect("ps is there");
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
 fn is_running(pid: u32) -> bool {
+    let state = ps(&["-o", "stat=", "-p", &pid.to_string()]);
     // A process that ended but was not collected yet is a zombie.
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z "))
+    !state.trim().is_empty() && !state.trim().starts_with('Z')
 }
 
 /// The processes that were started through this path.
 fn running(mock: &Mock) -> Vec<u32> {
     let path = mock.program().0.into_os_string().into_string().unwrap();
-    let ids = std::fs::read_dir("/proc").unwrap().filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<u32>().ok());
-    ids.filter(|pid| {
-        let command = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-        command.split(|byte| *byte == 0).next() == Some(path.as_bytes()) && is_running(*pid)
-    })
-    .collect()
+    let list = ps(&["-axww", "-o", "pid=,args="]);
+    let started =
+        list.lines().filter_map(|line| line.trim().split_once(' ').filter(|(_, command)| command.trim().starts_with(&path)));
+    started.filter_map(|(pid, _)| pid.parse().ok()).filter(|pid| is_running(*pid)).collect()
 }
 
 #[tokio::test]
@@ -146,7 +151,7 @@ async fn agents_get_no_tools_and_an_empty_folder() {
     let claude = texts(&starts[0]["args"]);
     let after = |args: &[&str], flag: &str| args.iter().position(|arg| *arg == flag).map(|at| args[at + 1].to_owned());
     assert_eq!(after(&claude, "--tools").as_deref(), Some(""));
-    assert_eq!(after(&claude, "--system-prompt").as_deref(), Some(INSTRUCTIONS));
+    assert_eq!(after(&claude, "--system-prompt").as_deref(), Some(INSTRUCTIONS.as_str()));
     assert_eq!(after(&claude, "--model").as_deref(), Some("sonnet"));
     assert!(claude.contains(&"--strict-mcp-config"));
 
@@ -192,7 +197,7 @@ async fn an_acp_agent_is_set_up_to_plan_with_the_chosen_model() {
         set.iter().map(|params| (params["configId"].as_str().unwrap(), params["value"].as_str().unwrap())).collect();
     assert_eq!(set, [("mode", "plan"), ("model", "opencode/nemotron-3.5-super-vl-free")]);
     let prompts = mock.requests("session/prompt");
-    let has_rules = |prompt: &Value| prompt["prompt"][0]["text"].as_str().unwrap().contains(INSTRUCTIONS);
+    let has_rules = |prompt: &Value| prompt["prompt"][0]["text"].as_str().unwrap().contains(INSTRUCTIONS.as_str());
     assert!(has_rules(&prompts[0]) && !has_rules(&prompts[1]), "the rules are given once");
     let answers = mock.log();
     let refused = |id: &str| answers.iter().find(|entry| entry["id"] == id).unwrap();
@@ -222,7 +227,8 @@ async fn long_conversations_start_anew() {
     let count = |command: &str| starts.iter().filter(|start| start["args"][0] == command).count();
     assert_eq!((count("-p"), count("acp")), (2, 1), "Claude Code can only do that with a new process");
     let prompts = mock.requests("session/prompt");
-    let with_rules = prompts.iter().filter(|prompt| prompt["prompt"][0]["text"].as_str().unwrap().contains(INSTRUCTIONS));
+    let with_rules =
+        prompts.iter().filter(|prompt| prompt["prompt"][0]["text"].as_str().unwrap().contains(INSTRUCTIONS.as_str()));
     assert_eq!((mock.requests("session/new").len(), with_rules.count()), (2, 2));
 }
 

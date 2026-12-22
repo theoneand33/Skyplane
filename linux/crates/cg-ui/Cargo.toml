@@ -23,4 +23,6 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "56ea30042d14bbae7
 serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
 wayland-client = "0.31"

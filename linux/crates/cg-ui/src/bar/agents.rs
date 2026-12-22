@@ -4,6 +4,7 @@ use super::{Bar, Fields};
 use crate::look::{enabled, kit, line, quiet, secondary, strong, style, white};
 use crate::setup::{Agent, AgentKind, AgentStatus, SetupOrder};
 use crate::{icons, look};
+use cg_core::system::KEYRING;
 use rune::{El, TextEdit, col, el, icon, row, text};
 use rune_kit::{Select, SelectAppearance, TextInput};
 
@@ -133,10 +134,12 @@ fn local(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
     entry(agent, status).child(models(bar, agent, menus))
 }
 
+const IN_THE_KEYRING: &str = if cfg!(target_os = "macos") { "In the keychain" } else { "In the keyring" };
+
 fn key(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
     let status = match agent.status {
         _ if agent.active => "Active",
-        AgentStatus::Ready => "In the keyring",
+        AgentStatus::Ready => IN_THE_KEYRING,
         AgentStatus::FromEnvironment => "Environment",
         AgentStatus::Checking => "Checking",
         AgentStatus::SignedOut | AgentStatus::NotInstalled | AgentStatus::Unclear => "API key",
@@ -144,7 +147,7 @@ fn key(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
     let entry = entry(agent, status);
     let id = agent.id.clone();
     if agent.status == AgentStatus::Ready {
-        let remove = action(&agent.id, "Remove", format!("Remove the {} key from the keyring", agent.name), true, move |bar| {
+        let remove = action(&agent.id, "Remove", format!("Remove the {} key from the {KEYRING}", agent.name), true, move |bar| {
             bar.set_up(SetupOrder::RemoveKey(id.clone()));
         });
         return entry.child(models(bar, agent, menus)).child(remove);

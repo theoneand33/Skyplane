@@ -39,7 +39,7 @@ impl SafetyAssessment {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Target<'a> {
     pub app_name: &'a str,
-    /// Desktop file id or window class, for example `org.kde.konsole`.
+    /// Desktop file id, window class or bundle id, for example `org.kde.konsole`.
     pub app_id: &'a str,
     pub window_title: &'a str,
 }
@@ -227,6 +227,13 @@ fn sends_input(kind: Kind) -> bool {
 
 fn risky_chord(chord: &KeyChord, class: AppClass) -> Option<&'static str> {
     let held = |m| chord.modifiers.contains(&m);
+    if cfg!(target_os = "macos") {
+        return match chord.key.as_str() {
+            "delete" | "backspace" if held(Modifier::Meta) => Some("Command+Delete can move files to the Trash."),
+            "q" if held(Modifier::Meta) => Some("Command+Q quits an application."),
+            _ => None,
+        };
+    }
     match chord.key.as_str() {
         "delete" | "backspace" if held(Modifier::Ctrl) && held(Modifier::Alt) => Some("Ctrl+Alt+Delete ends the session."),
         "delete" if held(Modifier::Shift) => Some("Shift+Delete removes files permanently."),

@@ -6,15 +6,23 @@ use std::collections::BTreeSet;
 pub enum Modifier {
     Ctrl,
     Shift,
+    /// Option on a Mac.
     Alt,
+    /// Command on a Mac.
     Meta,
 }
 
 impl Modifier {
-    /// "cmd" means Ctrl: models often write macOS shortcuts, and Cmd+C is Ctrl+C here.
+    /// What applications use for their own shortcuts, such as Copy: Command on a Mac and Ctrl elsewhere.
+    /// "cmd" means this one, since models often write macOS shortcuts.
+    pub const MAIN: Self = if cfg!(target_os = "macos") { Self::Meta } else { Self::Ctrl };
+    /// How to write it in an action.
+    pub const MAIN_NAME: &str = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+
     pub fn parse(name: &str) -> Option<Self> {
         Some(match name.trim().to_lowercase().as_str() {
-            "ctrl" | "control" | "cmd" | "command" => Self::Ctrl,
+            "ctrl" | "control" => Self::Ctrl,
+            "cmd" | "command" => Self::MAIN,
             "shift" => Self::Shift,
             "alt" | "opt" | "option" => Self::Alt,
             "meta" | "super" | "win" | "windows" => Self::Meta,

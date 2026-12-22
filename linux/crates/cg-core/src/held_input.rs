@@ -3,7 +3,8 @@
 
 use std::sync::{Mutex, PoisonError};
 
-/// A key or pointer button by its Linux input event code. Modifiers are ordinary keys.
+/// A key by the code the desktop knows it by, or a pointer button by its Linux input event code.
+/// Modifiers are ordinary keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeldInput {
     Key(u32),

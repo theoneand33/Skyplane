@@ -1,6 +1,6 @@
 [package]
 name = "cg-app"
-description = "Cloudglide, a desktop assistant for Linux"
+description = "Cloudglide, a desktop assistant for Linux and macOS"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -26,4 +26,6 @@ serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 tokio-util.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "6", default-features = false, features = ["tokio"] }

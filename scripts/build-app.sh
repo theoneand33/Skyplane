@@ -4,8 +4,14 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Cloudglide"
 BUILD_CONFIG="${1:-release}"
+case "$BUILD_CONFIG" in
+  release) PROFILE=release ;;
+  debug) PROFILE=dev ;;
+  *) echo "Error: the build is either release or debug." >&2; exit 2 ;;
+esac
 # The committed release version. Override both values to build a release candidate from a clean checkout.
-VERSION="${CLOUDGLIDE_VERSION:-0.7.0}"
+COMMITTED_VERSION="$(awk -F'"' '/^version = / {print $2; exit}' "$ROOT_DIR/linux/Cargo.toml")"
+VERSION="${CLOUDGLIDE_VERSION:-$COMMITTED_VERSION}"
 BUILD_NUMBER="${CLOUDGLIDE_BUILD_NUMBER:-10}"
 if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$ ]]; then
   echo "Error: CLOUDGLIDE_VERSION must be MAJOR.MINOR.PATCH with an optional SemVer pre-release, such as 0.7.0-rc.1." >&2
@@ -55,12 +61,11 @@ fi
 
 echo "Building Cloudglide ($BUILD_CONFIG)..."
 cd "$ROOT_DIR"
-swift build -c "$BUILD_CONFIG"
-
-BIN_PATH="$ROOT_DIR/.build/${BUILD_CONFIG}/cloudglide"
-if [[ ! -x "$BIN_PATH" ]]; then
-  BIN_PATH="$(swift build -c "$BUILD_CONFIG" --show-bin-path)/cloudglide"
-fi
+# The ready-made speech library, unless another one is named.
+export TRANSCRIBE_DIR="${TRANSCRIBE_DIR:-$(bun linux/scripts/fetch-transcribe.ts)}"
+export MACOSX_DEPLOYMENT_TARGET=14.0
+(cd linux && cargo build --locked --profile "$PROFILE" -p cg-app)
+BIN_PATH="${CARGO_TARGET_DIR:-$ROOT_DIR/linux/target}/$BUILD_CONFIG/cloudglide"
 
 # Keep the previous verified app intact if the timestamp service is unavailable.
 FINAL_BUNDLE="$APP_BUNDLE"
@@ -71,17 +76,12 @@ APP_BUNDLE="$STAGING/$APP_NAME.app"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/Cloudglide"
 chmod +x "$APP_BUNDLE/Contents/MacOS/Cloudglide"
+# The build also knows the place of the library on the computer it ran on.
+install_name_tool -delete_rpath "$TRANSCRIBE_DIR/lib" "$APP_BUNDLE/Contents/MacOS/Cloudglide"
 mkdir -p "$APP_BUNDLE/Contents/Frameworks"
-cp -RX "$(dirname "$BIN_PATH")/CTranscribe.framework" "$APP_BUNDLE/Contents/Frameworks/"
-# SwiftPM stores binary artifacts under the root package identity, which it derives from the
-# checkout directory name rather than the package name.
-PACKAGE_IDENTITY="$(swift package show-dependencies --format json | plutil -extract identity raw -o - -)"
-XCFRAMEWORK_DIR="$ROOT_DIR/.build/artifacts/$PACKAGE_IDENTITY/CTranscribe/TranscribeCpp.xcframework"
-if [[ ! -d "$XCFRAMEWORK_DIR" ]]; then
-  echo "Error: TranscribeCpp.xcframework not found at $XCFRAMEWORK_DIR." >&2
-  exit 1
-fi
-cp -X "$XCFRAMEWORK_DIR"/LICENSE* "$APP_BUNDLE/Contents/Resources/"
+cp -X "$TRANSCRIBE_DIR"/lib/*.dylib "$APP_BUNDLE/Contents/Frameworks/"
+cp -RX "$TRANSCRIBE_DIR/lib/licenses" "$APP_BUNDLE/Contents/Resources/transcribe.cpp"
+cp -X "$ROOT_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/"
 
 if [[ -f "$ROOT_DIR/assets/icon.svg" ]]; then
   bash scripts/icon.sh "$APP_BUNDLE/Contents/Resources/Cloudglide.icns"
@@ -116,6 +116,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
   <string>$BUILD_CONFIG</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
+  <key>LSUIElement</key>
+  <true/>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key>
@@ -126,6 +128,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
   <string>Cloudglide views your screen to understand context and verify desktop actions.</string>
   <key>NSAccessibilityUsageDescription</key>
   <string>Cloudglide uses Accessibility to inspect UI controls and perform mouse and keyboard actions when you ask.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Cloudglide opens Terminal so you can sign in to an assistant's own command.</string>
 </dict>
 </plist>
 PLIST
@@ -135,12 +139,12 @@ PLIST
 # Apple notarization (which requires secure timestamps + hardened runtime on every binary).
 if [[ -n "$SIGN_IDENTITY" ]]; then
   echo "Signing with identity: $SIGN_IDENTITY"
-  codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" "$APP_BUNDLE/Contents/Frameworks/CTranscribe.framework"
-  codesign --force --deep --timestamp --options runtime --entitlements "$ROOT_DIR/scripts/Cloudglide.entitlements" --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+  codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" "$APP_BUNDLE"/Contents/Frameworks/*.dylib
+  codesign --force --timestamp --options runtime --entitlements "$ROOT_DIR/scripts/Cloudglide.entitlements" --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 else
   echo "No stable signing identity found; using ad-hoc signature"
-  codesign --force --timestamp=none --sign - "$APP_BUNDLE/Contents/Frameworks/CTranscribe.framework"
-  codesign --force --deep --entitlements "$ROOT_DIR/scripts/Cloudglide.entitlements" --sign - "$APP_BUNDLE"
+  codesign --force --timestamp=none --sign - "$APP_BUNDLE"/Contents/Frameworks/*.dylib
+  codesign --force --entitlements "$ROOT_DIR/scripts/Cloudglide.entitlements" --sign - "$APP_BUNDLE"
 fi
 
 codesign --verify --deep --strict "$APP_BUNDLE"

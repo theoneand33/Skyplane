@@ -1,0 +1,79 @@
+mod entry;
+
+pub use cg_desktop::portal::APP_ID;
+
+use super::name;
+use crate::folders;
+use crate::settings::SettingsFile;
+use crate::setup::ShortcutsSender;
+use cg_desktop::hotkeys::{self, Hotkey, Hotkeys};
+use cg_desktop::local::{self, LocalDesktop};
+use cg_desktop::portal;
+use cg_ui::setup::Shortcut;
+use cg_ui::shell::GlobalKeys;
+use std::sync::Arc;
+use tokio::sync::mpsc;
+
+/// Without a name the desktop grants no shortcuts. The rest works.
+pub async fn prepare() {
+    if let Err(error) = entry::program().and_then(|program| entry::install(&folders::data(), APP_ID, &program)) {
+        eprintln!("The entry in the application menu cannot be written: {error}");
+    }
+    if let Err(error) = portal::register().await {
+        eprintln!("{error}");
+    }
+}
+
+/// The desktop to share, and what lets go of it in the end.
+pub fn desktop(settings: &Arc<SettingsFile>) -> (LocalDesktop, impl Future<Output = ()> + Send + use<>) {
+    let kept = settings.clone();
+    let local = LocalDesktop::new(settings.get().restore_token, move |token| {
+        kept.change(|settings| settings.restore_token = Some(token.to_owned()));
+    });
+    let close = local.closer();
+    (local, close)
+}
+
+pub fn return_focus() {
+    // If the desktop refuses, the user clicks on their window.
+    tokio::spawn(local::return_focus());
+}
+
+/// Follows the shortcuts of the desktop's portal and those of `cloudglide press`. No window has to ask for
+/// them.
+pub fn hotkeys(
+    pressed: mpsc::UnboundedSender<Hotkey>,
+    shortcuts: ShortcutsSender,
+) -> (Option<GlobalKeys>, impl Future<Output = ()> + Send) {
+    let commands = pressed.clone();
+    let from_commands = async move {
+        let bus = zbus::Connection::session().await?;
+        hotkeys::receive(&bus, commands).await?;
+        // It answers for as long as the connection is there.
+        std::future::pending::<zbus::Result<()>>().await
+    };
+    let from_commands = async {
+        if let Err(error) = from_commands.await {
+            eprintln!("`cloudglide press` will not work: {error}");
+        }
+    };
+    let asked = async {
+        tokio::join!(follow_portal(pressed, shortcuts), from_commands);
+    };
+    (None, asked)
+}
+
+async fn follow_portal(pressed: mpsc::UnboundedSender<Hotkey>, shortcuts: ShortcutsSender) {
+    let mut hotkeys = match Hotkeys::bind().await {
+        Ok(hotkeys) => hotkeys,
+        Err(error) => return eprintln!("The desktop grants no global shortcuts: {error}"),
+    };
+    let shown = hotkeys.triggers.iter().map(|(key, keys)| Shortcut { name: name(*key), keys: keys.clone() });
+    shortcuts.send(shown.collect());
+    while let Some(key) = hotkeys.next().await {
+        if pressed.send(key).is_err() {
+            return;
+        }
+    }
+    shortcuts.send(Vec::new());
+}

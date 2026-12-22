@@ -4,12 +4,14 @@ mod ask;
 mod desktop;
 mod folders;
 mod key;
+#[cfg(target_os = "linux")]
 mod press;
 mod providers;
 mod settings;
 mod setup;
 mod voice;
 
+use cg_core::system;
 use cg_providers::api::Http;
 use cg_providers::keys::Keyring;
 use cg_providers::registry::Registry;
@@ -26,8 +28,8 @@ type Failure = Box<dyn std::error::Error + Send + Sync>;
 #[command(
     name = "cloudglide",
     version,
-    about = "Desktop assistant for Linux",
-    long_about = "Desktop assistant for Linux. Without a command it shows its bar."
+    about = format!("Desktop assistant for {}", system::NAME),
+    long_about = format!("Desktop assistant for {}. Without a command it shows its bar.", system::NAME)
 )]
 struct Cli {
     #[command(subcommand)]
@@ -38,12 +40,12 @@ struct Cli {
 enum Command {
     /// Ask one question and print the answer. No screenshot is taken.
     Ask(ask::Args),
+    #[cfg(target_os = "linux")]
     /// Press a shortcut of the running Cloudglide, for a key that the desktop's own settings bind.
     Press(press::Args),
     /// List the model providers and whether they are ready.
     Providers,
-    /// Store or remove an API key in the system keyring.
-    #[command(subcommand)]
+    #[command(subcommand, about = format!("Store or remove an API key in the system {}", system::KEYRING))]
     Key(key::Command),
     /// Voice models and speech recognition.
     #[command(subcommand)]
@@ -77,6 +79,7 @@ async fn run(command: Command) -> Result<(), Failure> {
     let registry = || registry(&SettingsFile::open(folders::settings()).get());
     match command {
         Command::Ask(args) => ask::run(&registry()?, args).await,
+        #[cfg(target_os = "linux")]
         Command::Press(args) => press::run(args).await,
         Command::Providers => providers::run(&registry()?).await,
         Command::Key(command) => key::run(&registry()?, command).await,

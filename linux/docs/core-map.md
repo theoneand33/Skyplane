@@ -1,6 +1,6 @@
 # Where each Swift Core file went
 
-The Swift files in `Sources/CloudglideCore` are the spec. Modules below are in `linux/crates/cg-core/src`.
+The Swift files in `Sources/CloudglideCore`, which are in the history up to commit `6feb752`, were the spec. Modules below are in `linux/crates/cg-core/src`.
 
 | Swift file | Rust | Notes |
 |---|---|---|

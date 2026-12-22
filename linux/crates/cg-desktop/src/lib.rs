@@ -1,18 +1,18 @@
-//! Cloudglide's hands and eyes on Linux desktops with Wayland.
+//! Cloudglide's hands and eyes on Linux desktops with Wayland, and on macOS.
 //!
 //! [`executor`] carries out the model's actions and [`capture`] takes the frames it decides on.
 //! The engine uses them through [`session::SharedDesktop`], which has them only while the user shares
-//! the desktop. [`local::LocalDesktop`] asks for that and opens the real one, with what its compositor offers.
+//! the desktop. [`local::LocalDesktop`] asks for that and opens the real one, with what its system offers.
 //!
 //! Both reach the desktop through small traits, so their rules are tested without one:
 //!
-//! | Trait | Real one |
-//! |---|---|
-//! | [`windows::Windows`] | One for each kind of compositor: see [`windows`] |
-//! | [`input::Input`] | [`input::VirtualInput`], devices that the compositor lets programs add, or [`input::Libei`], events through the RemoteDesktop portal |
-//! | [`capture::Screen`] | [`capture::PipeWire`], pictures through the ScreenCast portal |
-//! | [`capture::Inspector`] | [`accessibility::AtSpi`] |
-//! | [`apps::Programs`] | [`apps::System`] |
+//! | Trait | On Linux | On macOS |
+//! |---|---|---|
+//! | [`windows::Windows`] | One for each kind of compositor: see [`windows`] | `WindowServer`, its list of windows |
+//! | [`input::Input`] | [`input::VirtualInput`], devices that the compositor lets programs add, or [`input::Libei`], events through the RemoteDesktop portal | `Events`, Quartz events |
+//! | [`capture::Screen`] | [`capture::PipeWire`], pictures through the ScreenCast portal | `ScreenCaptureKit` |
+//! | [`capture::Inspector`] | [`accessibility::AtSpi`] | `Ax`, the Accessibility API |
+//! | [`apps::Programs`] | [`apps::System`] | the same |
 
 pub mod accessibility;
 pub mod apps;
@@ -21,8 +21,10 @@ pub mod executor;
 pub mod hotkeys;
 pub mod input;
 pub mod local;
+#[cfg(target_os = "linux")]
 pub mod portal;
 pub mod session;
 pub mod sounds;
+#[cfg(target_os = "linux")]
 pub mod wayland;
 pub mod windows;

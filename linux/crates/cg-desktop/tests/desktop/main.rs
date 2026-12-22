@@ -1,15 +1,28 @@
+#[cfg(target_os = "linux")]
 mod apps;
+#[cfg(target_os = "macos")]
+mod bundles;
+#[cfg(target_os = "linux")]
 mod bus;
 mod capture;
 mod executor;
 mod hotkeys;
+#[cfg(target_os = "linux")]
 mod keymap;
+#[cfg(target_os = "linux")]
 mod kwin;
+#[cfg(target_os = "linux")]
 mod libei;
+#[cfg(target_os = "linux")]
 mod local;
+#[cfg(target_os = "linux")]
+mod loudspeaker;
 mod outline;
 mod picture;
+#[cfg(target_os = "linux")]
+mod presses;
 mod session;
+#[cfg(target_os = "linux")]
 mod sockets;
 mod sounds;
 mod support;

@@ -1,10 +1,16 @@
 //! Takes the frames the model decides on: the screen under the pointer, with what is in front.
 
 mod picture;
+#[cfg(target_os = "linux")]
 mod pipewire;
+#[cfg(target_os = "macos")]
+mod screen_capture_kit;
 
 pub use picture::{Picture, PixelOrder, RawPicture};
-pub use pipewire::{PICTURES_PER_SECOND, PipeWire, SharedScreen};
+#[cfg(target_os = "linux")]
+pub use pipewire::{PipeWire, SharedScreen};
+#[cfg(target_os = "macos")]
+pub use screen_capture_kit::ScreenCaptureKit;
 
 use crate::apps::Programs;
 use crate::windows::{Desktop, Pointer, Window, Windows, still_reports};
@@ -21,6 +27,8 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+/// The most pictures a second that are asked for. A still screen sends none.
+pub const PICTURES_PER_SECOND: u32 = 30;
 /// A frame younger than this is served again if nothing has changed.
 const REUSE_MS: f64 = 250.0;
 /// Pictures come only when something on the screen changes. When none comes in the time between two of

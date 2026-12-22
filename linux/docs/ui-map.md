@@ -44,6 +44,8 @@ cargo run -p cg-ui --example scenes -- --scene composer --snap composer.png --sc
 - **Quit** from the tray, and SIGTERM: `Assistant::close()`, the provider's process, `LocalDesktop::closer()`, then the windows. After five seconds it ends anyway.
 - A problem shows in the bar as a notice, and on an open page in the page.
 
+- **macOS:** the bar's window is a panel over the part of the screen that the menu bar and the Dock leave free. The interface itself registers the global shortcuts (`Links::global_keys`), because macOS gives them to a running application.
+
 ## Left out
 
 Dock icon, updates, "Open folder" for voice models, and permission buttons: the desktop asks by itself. The pearl gradient and the shimmer are flat white, as the project allows no coloured gradients.

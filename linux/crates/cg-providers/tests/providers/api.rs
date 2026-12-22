@@ -96,7 +96,7 @@ async fn every_service_gets_the_question_and_the_screenshot() {
 
         let request = transport.only_request();
         let body = request.body.unwrap().to_string();
-        let instructions = serde_json::to_string(INSTRUCTIONS).unwrap();
+        let instructions = serde_json::to_string(&*INSTRUCTIONS).unwrap();
         for part in [instructions.as_str(), PICTURE_BASE64, "Click the Save button"] {
             assert!(body.contains(part), "{service:?} was not sent {}", &part[..part.len().min(30)]);
         }

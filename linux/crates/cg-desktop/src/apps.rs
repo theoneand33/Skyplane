@@ -1,15 +1,15 @@
 //! Finds installed applications by the name a person says, and starts them.
 
-mod entry;
+#[cfg(target_os = "macos")]
+mod bundle;
+#[cfg(target_os = "linux")]
+mod desktop_entry;
 mod system;
 
-pub use entry::Application;
 pub use system::{Programs, StartError, System};
 
 use cg_core::safety::apps::{AppClass, classify};
 use cg_core::text::{Pattern, fold, fold_words};
-use std::collections::{BTreeMap, HashSet};
-use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// Words around a name: "the app Dolphin", "la aplicación de Dolphin", "die Anwendung Dolphin".
@@ -33,31 +33,41 @@ const ALIASES: &[(&[&str], &[&str])] = &[
     (&["chrome"], &["google chrome"]),
 ];
 
-/// The applications in the menu. Those that hold secrets are left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Application {
+    /// What the system calls it: the name of its `.desktop` file without the ending, such as
+    /// `org.kde.dolphin`, or on macOS the identifier of its bundle, such as `com.apple.Safari`.
+    pub id: String,
+    /// The name in the user's language, then the plain one if it differs.
+    pub names: Vec<String>,
+    /// The program and its arguments.
+    pub command: Vec<String>,
+    /// The class of its windows when that is not the id.
+    pub window_class: Option<String>,
+}
+
+impl Application {
+    pub fn name(&self) -> &str {
+        &self.names[0]
+    }
+
+    /// Whether a window with this application id belongs to it.
+    pub fn owns(&self, window_app_id: &str) -> bool {
+        let is = |id: &str| id.eq_ignore_ascii_case(window_app_id);
+        is(&self.id) || self.window_class.as_deref().is_some_and(is)
+    }
+}
+
+/// The installed applications. Those that hold secrets are left out.
 #[derive(Debug, Default)]
 pub struct AppIndex {
     apps: Vec<Application>,
 }
 
 impl AppIndex {
-    /// Reads the `.desktop` files in `folders`. A file in an earlier folder replaces one with the
-    /// same id in a later folder, as the desktop entry specification asks. `locale` is like `es_ES`,
-    /// and `desktops` are the names in `XDG_CURRENT_DESKTOP`.
-    pub fn read(folders: &[PathBuf], locale: &str, desktops: &[String]) -> Self {
-        let mut found = BTreeMap::new();
-        for folder in folders {
-            for file in desktop_files(folder) {
-                let Some(id) = entry_id(folder, &file) else { continue };
-                if let std::collections::btree_map::Entry::Vacant(place) = found.entry(id)
-                    && let Ok(text) = std::fs::read_to_string(&file)
-                {
-                    let app = entry::parse(place.key(), &text, locale, desktops);
-                    place.insert(app);
-                }
-            }
-        }
+    pub fn new(installed: impl IntoIterator<Item = Application>) -> Self {
         let allowed = |app: &Application| app.names.iter().all(|name| classify(&app.id, name) != AppClass::Credentials);
-        Self { apps: found.into_values().flatten().filter(allowed).collect() }
+        Self { apps: installed.into_iter().filter(allowed).collect() }
     }
 
     /// The application meant by `spoken`, or `None` when no or several applications fit.
@@ -116,29 +126,4 @@ impl AppIndex {
 
 fn only<'a>(found: &[&'a Application]) -> Option<&'a Application> {
     if let [app] = found { Some(app) } else { None }
-}
-
-/// Every `.desktop` file below `folder`.
-fn desktop_files(folder: &Path) -> Vec<PathBuf> {
-    let (mut files, mut folders, mut seen) = (Vec::new(), vec![folder.to_owned()], HashSet::new());
-    while let Some(folder) = folders.pop() {
-        // Links can lead in circles.
-        if !folder.canonicalize().is_ok_and(|real| seen.insert(real)) {
-            continue;
-        }
-        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                folders.push(path);
-            } else if path.extension().is_some_and(|extension| extension == "desktop") {
-                files.push(path);
-            }
-        }
-    }
-    files
-}
-
-/// `kde/okular.desktop` has the id `kde-okular`.
-fn entry_id(folder: &Path, file: &Path) -> Option<String> {
-    Some(file.strip_prefix(folder).ok()?.with_extension("").to_str()?.replace('/', "-"))
 }

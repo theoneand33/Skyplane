@@ -10,6 +10,7 @@ mod world;
 use crate::support::*;
 use crate::world::*;
 use cg_core::assistant::{ActivityKind, Cue, Microphone, Order, Page, SharingState, Signal};
+use cg_core::key_chord::Modifier;
 use cg_core::models::{AssistantState, DesktopActionKind as Kind};
 use cg_core::ports::SharingEvent;
 
@@ -42,7 +43,7 @@ async fn typed_text_comes_back_when_the_turn_fails() {
 
 #[tokio::test]
 async fn a_question_about_a_typed_instruction_opens_the_composer() {
-    let user = user(world(Model::script(vec![done(vec![press("q", &["ctrl"])])])));
+    let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
     user.order(Order::Submit("Quit".into()));
     let view = user.view_until(|view| view.confirmation.is_some()).await;
     assert_eq!(view.page, Some(Page::Composer));

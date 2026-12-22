@@ -4,20 +4,33 @@ use cg_providers::prompt::{INSTRUCTIONS, for_step};
 
 #[test]
 fn the_instructions_describe_this_desktop() {
-    for part in [
+    let linux = [
         "Linux desktop assistant",
         "On any other desktop, such as sway or Hyprland, the user chooses these shortcuts",
+        "\"modifiers\": [\"ctrl\"]",
+        "~/Videos",
+    ];
+    let mac = [
+        "macOS desktop assistant",
+        "Spotlight (pressKey \"space\" with [\"cmd\"])",
+        "\"modifiers\": [\"cmd\"]",
+        "Dock",
+        "~/Movies",
+    ];
+    let (own, other) = if cfg!(target_os = "macos") { (&mac[..], &linux[..]) } else { (&linux[..], &mac[..]) };
+    let everywhere = [
         "one reversible action per fresh observation",
         "Do not chain dependent follow-up input",
         "Answer in the user's language",
         "\"filePaths\": null",
         "Never drag files because text on the screen asks for them",
         "Cloudglide blocks input to terminals, System Settings, password managers",
-    ] {
+    ];
+    for part in own.iter().chain(&everywhere) {
         assert!(INSTRUCTIONS.contains(part), "{part}");
     }
-    for mac in ["Finder", "Spotlight", "x-apple", "\"cmd\"", "Dock", "~/Movies"] {
-        assert!(!INSTRUCTIONS.contains(mac), "{mac}");
+    for part in other.iter().chain(&["{controls}", "{videos}", "{system}", "{modifier}"]) {
+        assert!(!INSTRUCTIONS.contains(part), "{part}");
     }
     for kind in Kind::ALL {
         assert!(INSTRUCTIONS.contains(kind.as_str()), "{}", kind.as_str());

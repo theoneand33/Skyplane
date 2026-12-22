@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use cg_core::models::{ActionOutcome, DesktopAction, ScreenFrame};
 use cg_core::ports::{CaptureError, DesktopError, DesktopExecutor, ScreenCapture, Sharing, SharingError, SharingEvent};
 use std::sync::{Arc, Mutex, PoisonError};
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 /// Asks the user to share the desktop.
@@ -25,6 +26,9 @@ pub struct Access {
     pub screen: Arc<dyn Screen>,
     pub inspector: Arc<dyn Inspector>,
     pub programs: Arc<dyn Programs>,
+    /// Told when the user presses a key or a button, or turns the wheel. `None` if the desktop keeps that from
+    /// programs, as Wayland does.
+    pub user_input: Option<Arc<Notify>>,
     pub grant: Box<dyn Grant>,
 }
 
@@ -45,6 +49,7 @@ pub struct SharedDesktop {
 struct Open {
     capture: Capture,
     executor: Executor,
+    user_input: Option<Arc<Notify>>,
     grant: Box<dyn Grant>,
 }
 
@@ -73,10 +78,10 @@ impl SharedDesktop {
 #[async_trait]
 impl Sharing for SharedDesktop {
     async fn start(&self) -> Result<(), SharingError> {
-        let Access { windows, pointer, input, screen, inspector, programs, grant } = self.gate.open().await?;
+        let Access { windows, pointer, input, screen, inspector, programs, user_input, grant } = self.gate.open().await?;
         let capture = Capture::new(screen, windows.clone(), pointer.clone(), inspector, programs.clone());
         let executor = Executor::new(input, windows, pointer, programs);
-        self.replace(Some(Open { capture, executor, grant }));
+        self.replace(Some(Open { capture, executor, user_input, grant }));
         Ok(())
     }
 
@@ -91,7 +96,15 @@ impl Sharing for SharedDesktop {
         tokio::select! {
             () = open.grant.ended() => SharingEvent::Ended,
             () = open.executor.user_takes_over() => SharingEvent::UserTookOver,
+            () = noticed(open.user_input.as_deref()) => SharingEvent::UserTookOver,
         }
+    }
+}
+
+async fn noticed(user_input: Option<&Notify>) {
+    match user_input {
+        Some(user_input) => user_input.notified().await,
+        None => std::future::pending().await,
     }
 }
 
