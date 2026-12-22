@@ -32,6 +32,23 @@ pub fn still(side: f32, color: Color) -> Shape {
     draw(capsules, color)
 }
 
+/// The still mark in white, as RGBA rows for a square of `side` pixels.
+pub fn pixels(side: u32) -> Vec<u8> {
+    let scale = side as f32 / 100.0;
+    let middle = side as f32 / 2.0;
+    let coverage = |x: f32, y: f32| {
+        // Straightens the picture instead of tilting the strokes.
+        let [x, y] = turned([x - middle, y - middle], -TILT);
+        let distance = STROKES.iter().map(|&(left, top, height)| {
+            let (from, to) = ((top + 7.5 - 50.0) * scale, (top + height - 7.5 - 50.0) * scale);
+            (x - (left + 7.5 - 50.0) * scale).hypot(y - y.clamp(from.min(to), to.max(from))) - 7.5 * scale
+        });
+        (0.5 - distance.fold(f32::INFINITY, f32::min)).clamp(0.0, 1.0)
+    };
+    let places = (0..side).flat_map(|y| (0..side).map(move |x| (x as f32 + 0.5, y as f32 + 0.5)));
+    places.flat_map(|(x, y)| [255, 255, 255, (coverage(x, y) * 255.0).round() as u8]).collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mood {
     #[default]

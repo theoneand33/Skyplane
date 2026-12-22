@@ -1,4 +1,5 @@
-use cg_ui::placement::{Position, RESTING, drag, frame, opens_down};
+use cg_core::models::{Point2D, Rect2D};
+use cg_ui::placement::{Position, RESTING, drag, frame, nearest_screen, opens_down};
 
 const AREA: (f32, f32) = (1280.0, 676.0);
 
@@ -51,4 +52,13 @@ fn the_active_bar_stays_centred_on_the_resting_one() {
     let corner = Position::BottomCenter.corner(AREA);
     let active = frame(corner, (146.0, 44.0), AREA);
     assert_eq!(active.middle(), [corner[0] + RESTING.0 / 2.0, corner[1] + RESTING.1 / 2.0]);
+}
+
+#[test]
+fn a_place_between_the_screens_belongs_to_the_nearest_one() {
+    let screens = [Rect2D::new(0.0, 0.0, 1920.0, 1080.0), Rect2D::new(1920.0, 200.0, 1280.0, 720.0)];
+    let on = |x: f64, y: f64| nearest_screen(&screens, Point2D::new(x, y));
+    assert_eq!((on(10.0, 10.0), on(2000.0, 300.0)), (0, 1));
+    assert_eq!((on(2500.0, 100.0), on(-5.0, 2000.0)), (1, 0));
+    assert_eq!(nearest_screen(&[], Point2D::new(1.0, 1.0)), 0);
 }

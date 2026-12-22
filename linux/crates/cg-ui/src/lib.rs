@@ -7,3 +7,4 @@ mod look;
 pub mod mark;
 pub mod placement;
 pub mod setup;
+pub mod shell;

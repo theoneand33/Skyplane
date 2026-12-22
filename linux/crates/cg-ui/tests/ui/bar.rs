@@ -23,6 +23,10 @@ impl Window for Recorder {
         self.0.lock().unwrap().push(if take { "take keys" } else { "give keys back" });
     }
 
+    fn show(&self) {
+        self.0.lock().unwrap().push("show");
+    }
+
     fn hide(&self) {
         self.0.lock().unwrap().push("hide");
     }
@@ -38,6 +42,7 @@ impl Screen {
         let runtime = Runtime::new(bar, bar::view, AREA, Env { system_dark: true, scale: 1.0 });
         let mut screen = Self { runtime, orders: inbox, setup_orders: setup_inbox, window };
         screen.settle();
+        assert_eq!(screen.window.lock().unwrap().remove(0), "show");
         screen
     }
 
@@ -156,17 +161,36 @@ fn the_other_button_opens_a_menu() {
     screen.click("menu-hide");
     assert_eq!(*screen.window.lock().unwrap(), ["hide"]);
     assert!(!screen.has("menu"));
+    assert_eq!(screen.runtime.state.place(), (AREA, None));
+}
+
+#[test]
+fn a_hidden_bar_comes_back_when_there_is_something_to_show() {
+    let mut screen = Screen::new(fixtures::listening(), fixtures::setup());
+    let (x, y) = screen.runtime.find("session").unwrap();
+    screen.runtime.secondary_down(x, y);
+    screen.runtime.secondary_up(x, y);
+    screen.settle();
+    screen.click("menu-hide");
+    assert!(matches!(screen.order(), Order::Stop), "nothing goes on out of sight");
+    screen.show(fixtures::listening());
+    screen.runtime.state.restore();
+    screen.show(View::default());
+    assert_eq!(*screen.window.lock().unwrap(), ["hide"]);
+    screen.show(fixtures::replying());
+    assert_eq!(*screen.window.lock().unwrap(), ["hide", "show"]);
+    assert!(screen.runtime.state.place().1.is_some());
 }
 
 #[test]
 fn keys_go_to_the_bar_only_while_a_page_is_open() {
     let mut screen = resting();
     screen.show(fixtures::on(Page::Composer));
-    assert_eq!(*screen.window.lock().unwrap(), ["take keys"]);
+    assert_eq!(*screen.window.lock().unwrap(), ["show", "take keys"]);
     screen.show(fixtures::on(Page::Agent));
-    assert_eq!(screen.window.lock().unwrap().len(), 1);
+    assert_eq!(screen.window.lock().unwrap().len(), 2);
     screen.show(View::default());
-    assert_eq!(*screen.window.lock().unwrap(), ["take keys", "give keys back"]);
+    assert_eq!(*screen.window.lock().unwrap(), ["show", "take keys", "give keys back"]);
     assert!(matches!(screen.setup_order(), SetupOrder::ReturnFocus));
 }
 

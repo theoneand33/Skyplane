@@ -263,7 +263,6 @@ impl User {
     }
 
     pub async fn close(self) -> (Arc<FakeDesktop>, World) {
-        drop(self.orders);
         self.assistant.close().await;
         (self.desktop, self.world)
     }

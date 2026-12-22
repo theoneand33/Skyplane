@@ -150,6 +150,24 @@ fn the_pointer_says_what_it_does_for_a_moment() {
 }
 
 #[test]
+fn its_window_is_there_only_while_there_is_something_to_see() {
+    let mut overlay = Overlay::new();
+    let (sender, shown) = std::sync::mpsc::channel();
+    overlay.runtime.state.attach(move |visible| sender.send(visible).unwrap());
+    overlay.wait(1.0);
+    overlay.change(|ink, now| ink.say("Done.", now));
+    overlay.wait(1.0);
+    assert_eq!(shown.try_iter().collect::<Vec<_>>(), [true]);
+    overlay.runtime.state.restore();
+    assert_eq!(shown.try_iter().collect::<Vec<_>>(), [true]);
+    overlay.wait(5.0);
+    assert_eq!(shown.try_iter().collect::<Vec<_>>(), [false]);
+    overlay.change(|ink, now| ink.say("Done.", now));
+    overlay.change(|ink, _| ink.clear());
+    assert_eq!(shown.try_iter().collect::<Vec<_>>(), [true, false]);
+}
+
+#[test]
 fn marks_without_a_place_are_left_out() {
     let mut overlay = Overlay::new();
     let nowhere = ScreenAnnotation::new(AnnotationKind::Arrow);

@@ -28,6 +28,9 @@ const RIPPLE: f64 = 0.36;
 const FRAME: f64 = 1.0 / 60.0;
 
 pub struct Ink {
+    /// Told whether there is something to see.
+    window: Option<Box<dyn Fn(bool) + Send>>,
+    is_shown: bool,
     size: (f32, f32),
     /// The part of the screen without panels, and where the bar is in it.
     free: (f32, f32),
@@ -80,6 +83,8 @@ impl Ink {
     /// For a screen of `size` points.
     pub fn new(size: (f32, f32)) -> Self {
         Self {
+            window: None,
+            is_shown: false,
             size,
             free: size,
             bar: None,
@@ -91,6 +96,20 @@ impl Ink {
             captions: Vec::new(),
             answer: None,
             pointer: None,
+        }
+    }
+
+    /// `window` gets shown and hidden by [`Ink::poll`], which therefore has to follow every change.
+    pub fn attach(&mut self, window: impl Fn(bool) + Send + 'static) {
+        self.window = Some(Box::new(window));
+    }
+
+    /// The window is gone, for example with its screen. Showing it makes a new one.
+    pub fn restore(&mut self) {
+        if self.is_shown
+            && let Some(window) = &self.window
+        {
+            window(true);
         }
     }
 
@@ -210,9 +229,6 @@ impl Ink {
     /// Removes what has been shown long enough. Returns whether the picture changes, and asks for the
     /// next moment at which it does.
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
-        if self.is_empty() {
-            return false;
-        }
         self.now = now;
         if now >= self.drawings_until + FADE_OUT {
             self.clear_drawings();
@@ -222,7 +238,14 @@ impl Ink {
         if let Some(next) = self.next_change() {
             tx.wake_after(Duration::from_secs_f64((next - now).max(FRAME)));
         }
-        true
+        let is_shown = !self.is_empty();
+        let was_shown = std::mem::replace(&mut self.is_shown, is_shown);
+        if is_shown != was_shown
+            && let Some(window) = &self.window
+        {
+            window(is_shown);
+        }
+        is_shown || was_shown
     }
 
     /// When the picture changes next. While something moves, that is now.

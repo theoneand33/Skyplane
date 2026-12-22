@@ -1,6 +1,7 @@
 //! Where the bar sits. All sizes are points; `area` is the part of the screen that panels leave
 //! free, with its origin at the top left.
 
+use cg_core::models::{Point2D, Rect2D};
 use serde::{Deserialize, Serialize};
 
 /// The space between the bar and the edges of the area.
@@ -92,6 +93,14 @@ impl Position {
             .find(is_near)
             .unwrap_or(Self::Custom { x: share(corner[0], left, right), y: share(corner[1], top, bottom) })
     }
+}
+
+/// The one of the `screens` that shows `point`, or else the one closest to it.
+pub fn nearest_screen(screens: &[Rect2D], point: Point2D) -> usize {
+    let outside = |value: f64, from: f64, length: f64| (from - value).max(value - (from + length)).max(0.0);
+    let distance = |screen: &Rect2D| outside(point.x, screen.x, screen.width).hypot(outside(point.y, screen.y, screen.height));
+    let nearest = screens.iter().enumerate().min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)));
+    nearest.map_or(0, |(index, _)| index)
 }
 
 /// Where a bar dragged to `corner` goes, and whether it snapped to the middle.

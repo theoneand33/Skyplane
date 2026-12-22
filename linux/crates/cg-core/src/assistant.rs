@@ -172,6 +172,7 @@ pub enum Cue {
 
 /// The assistant's task. Dropping it ends what is going on; [`Assistant::close`] also waits for it.
 pub struct Assistant {
+    closing: DropGuard,
     orders: mpsc::UnboundedSender<Order>,
     view: watch::Receiver<View>,
     level: watch::Receiver<f32>,
@@ -218,8 +219,9 @@ impl Assistant {
             spanish: false,
             unclear: false,
         };
-        let task = tokio::spawn(actor.run(inbox, mail));
-        (Self { orders, view: seen, level: heard, task }, shown)
+        let closing = CancellationToken::new();
+        let task = tokio::spawn(actor.run(inbox, mail, closing.clone()));
+        (Self { closing: closing.drop_guard(), orders, view: seen, level: heard, task }, shown)
     }
 
     pub fn orders(&self) -> mpsc::UnboundedSender<Order> {
@@ -235,10 +237,9 @@ impl Assistant {
         self.level.clone()
     }
 
-    /// Ends everything and returns once no key is held and nothing is shared any more. Senders from
-    /// [`Assistant::orders`] must be gone by then.
+    /// Ends everything and returns once no key is held and nothing is shared any more.
     pub async fn close(self) {
-        drop(self.orders);
+        drop(self.closing);
         let _ = self.task.await;
     }
 }
@@ -292,7 +293,12 @@ struct Actor {
 }
 
 impl Actor {
-    async fn run(mut self, mut orders: mpsc::UnboundedReceiver<Order>, mut mail: mpsc::UnboundedReceiver<Message>) {
+    async fn run(
+        mut self,
+        mut orders: mpsc::UnboundedReceiver<Order>,
+        mut mail: mpsc::UnboundedReceiver<Message>,
+        closing: CancellationToken,
+    ) {
         loop {
             let expiry = async {
                 match self.expiry {
@@ -302,10 +308,8 @@ impl Actor {
             };
             tokio::select! {
                 biased;
-                order = orders.recv() => match order {
-                    Some(order) => self.obey(order),
-                    None => break,
-                },
+                () = closing.cancelled() => break,
+                Some(order) = orders.recv() => self.obey(order),
                 Some(message) = mail.recv() => self.receive(message),
                 Some(event) = self.hearing.next() => self.hear(event),
                 () = expiry => self.expire(),

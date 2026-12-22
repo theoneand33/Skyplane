@@ -26,6 +26,7 @@ const FRAME: Duration = Duration::from_millis(16);
 pub trait Window: Send {
     /// Keys go to the bar from now on, or back to where they went before.
     fn take_keys(&self, take: bool);
+    fn show(&self);
     fn hide(&self);
 }
 
@@ -35,6 +36,10 @@ pub struct Bar {
     orders: UnboundedSender<Order>,
     setup_orders: UnboundedSender<SetupOrder>,
     window: Option<Box<dyn Window>>,
+    /// The user hid it. It comes back once there is something to show.
+    is_hidden: bool,
+    /// The size of its window, which is the part of the screen without panels.
+    area: (f32, f32),
     /// Where a drag has taken it. Otherwise it is where the settings say.
     dragged: Option<Dragged>,
     hovered: bool,
@@ -96,6 +101,8 @@ impl Bar {
             orders,
             setup_orders,
             window: None,
+            is_hidden: false,
+            area: (0.0, 0.0),
             dragged: None,
             hovered: false,
             menu: false,
@@ -108,6 +115,7 @@ impl Bar {
     }
 
     pub fn attach(&mut self, window: impl Window + 'static) {
+        window.show();
         if self.assistant.page.is_some() {
             window.take_keys(true);
         }
@@ -117,8 +125,12 @@ impl Bar {
     // What comes in
 
     pub fn show(&mut self, assistant: View, tx: &mut Tx) {
+        let was_resting = matches!(self.face(), Face::Launcher);
         let before = std::mem::replace(&mut self.assistant, assistant).page;
         let page = self.assistant.page;
+        if was_resting && !matches!(self.face(), Face::Launcher) {
+            self.reveal();
+        }
         if page != before {
             self.menu = false;
             self.fields.open_select = None;
@@ -218,8 +230,27 @@ impl Bar {
 
     fn hide(&mut self) {
         self.menu = false;
+        self.is_hidden = true;
+        if !matches!(self.face(), Face::Launcher) {
+            self.order(Order::Stop);
+        }
         if let Some(window) = &self.window {
             window.hide();
+        }
+    }
+
+    /// Shows the bar after the user hid it.
+    pub fn reveal(&mut self) {
+        self.is_hidden = false;
+        if let Some(window) = &self.window {
+            window.show();
+        }
+    }
+
+    /// The window is gone, for example with its screen. Showing it makes a new one.
+    pub fn restore(&mut self) {
+        if !self.is_hidden {
+            self.reveal();
         }
     }
 
@@ -285,8 +316,12 @@ impl Bar {
         self.dragged.map_or_else(|| self.setup.position.corner(area), |dragged| dragged.to)
     }
 
-    /// The place of the bar in the free `area` of its screen.
-    pub fn frame(&self, area: (f32, f32)) -> Rect {
+    /// The size of the window the bar is in, and the place of the bar there.
+    pub fn place(&self) -> ((f32, f32), Option<Rect>) {
+        (self.area, (!self.is_hidden).then(|| self.frame(self.area)))
+    }
+
+    fn frame(&self, area: (f32, f32)) -> Rect {
         placement::frame(self.corner(area), self.size(), area)
     }
 
@@ -343,7 +378,14 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
         .motion(look::RESIZE)
         .on_hover_change(|bar: &mut Bar, hovered, _| bar.hovered = hovered)
         .child(content);
-    let mut root = el().w_full().h_full().child(island);
+    let mut root = el()
+        .w_full()
+        .h_full()
+        .on_layout_tx(|bar: &mut Bar, [_, _, w, h], tx| {
+            bar.area = (w, h);
+            tx.live_only();
+        })
+        .child(island);
     if matches!(bar.face(), Face::Session) && bar.is_busy() {
         root = root.child(working_mark(bar, place, area));
     }
