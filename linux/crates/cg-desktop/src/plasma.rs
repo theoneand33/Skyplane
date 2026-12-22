@@ -6,11 +6,16 @@ use crate::capture::PipeWire;
 use crate::input::Libei;
 use crate::portal::RemoteSession;
 use crate::session::{Access, Gate, Grant};
-use crate::windows::KWin;
+use crate::windows::{self, KWin};
 use async_trait::async_trait;
 use cg_core::ports::SharingError;
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::OnceCell;
+
+/// Gives the keyboard back to the window the user was in before Cloudglide's own.
+pub async fn return_focus() -> zbus::Result<()> {
+    windows::return_focus(&zbus::Connection::session().await?).await
+}
 
 pub struct Plasma {
     /// Lasts as long as the program: KWin runs one copy of the script that reports windows.

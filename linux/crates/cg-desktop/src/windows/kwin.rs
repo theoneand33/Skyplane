@@ -85,12 +85,24 @@ impl Windows for KWin {
     }
 
     async fn activate(&self, window: &Window) {
-        const NAME: &str = "cloudglide-activate";
         let script = include_str!("activate.js").replace("WINDOW_ID", &serde_json::json!(window.id).to_string());
         // A failure shows in the desktop reports, where the window does not come to the front.
-        let _ = run_script(&self.bus, NAME, &script).await;
-        let _ = unload(&self.bus, NAME).await;
+        let _ = run_once(&self.bus, "cloudglide-activate", &script).await;
     }
+}
+
+/// Gives the keyboard back to the window the user was in before Cloudglide's own. `bus` is the session
+/// bus.
+pub async fn return_focus(bus: &Connection) -> zbus::Result<()> {
+    let script = include_str!("return-focus.js").replace("OWN_PROCESS", &std::process::id().to_string());
+    run_once(bus, "cloudglide-return-focus", &script).await
+}
+
+/// Runs a script that has nothing left to do afterwards.
+async fn run_once(bus: &Connection, name: &str, source: &str) -> zbus::Result<()> {
+    let ran = run_script(bus, name, source).await;
+    unload(bus, name).await?;
+    ran
 }
 
 /// Runs `source` in KWin. KWin has read the file when `run` returns.

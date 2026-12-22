@@ -2,7 +2,7 @@
 
 mod kwin;
 
-pub use kwin::KWin;
+pub use kwin::{KWin, return_focus};
 
 use async_trait::async_trait;
 use cg_core::models::{DisplayDescriptor, Point2D, Rect2D};
