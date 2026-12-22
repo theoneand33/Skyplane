@@ -140,10 +140,18 @@ async fn open(
         }
         (None, Some(socket)) => {
             let input = Libei::connect(socket, keys_first).await.map_err(|error| SharingError(error.0))?;
-            let pointer = pointer.ok_or_else(|| SharingError("The desktop does not tell where the pointer is.".into()))?;
+            let pointer = pointer.ok_or_else(|| {
+                SharingError(
+                    "The desktop does not tell where the pointer is. Update its xdg-desktop-portal, then share again.".into(),
+                )
+            })?;
             (screen, Arc::new(input), pointer)
         }
-        (None, None) => return Err(SharingError("The desktop gave no pointer and keyboard.".into())),
+        (None, None) => {
+            return Err(SharingError(
+                "The desktop gave no pointer and keyboard. Share again, and allow remote control when it asks.".into(),
+            ));
+        }
     })
 }
 

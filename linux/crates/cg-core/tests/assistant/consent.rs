@@ -20,7 +20,8 @@ async fn an_instruction_waits_until_the_screen_is_shared() {
     let mut user = careful_user(answer());
     user.order(Order::Submit("Summarise this".into()));
     let view = user.view_until(|view| view.request.is_some()).await;
-    assert_eq!((view.notice.as_deref(), view.sharing), (Some("Screen off"), SharingState::Off));
+    assert_eq!(view.notice.as_deref(), Some("Click to review screen sharing."));
+    assert_eq!(view.sharing, SharingState::Off);
     user.signal(|signal| *signal == Signal::Draft("Summarise this".into())).await;
     assert_eq!((user.world.model.calls(), user.desktop.log().len()), (0, 0));
     user.order(Order::ShareScreen(None));

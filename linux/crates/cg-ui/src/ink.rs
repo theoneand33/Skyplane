@@ -35,6 +35,8 @@ pub struct Ink {
     /// The part of the screen without panels, and where the bar is in it.
     free: (f32, f32),
     bar: Option<Rect>,
+    /// How much larger than usual the user reads text.
+    zoom: f32,
     now: f64,
 
     /// The ids of the annotations that are drawn, to add only what is new.
@@ -58,6 +60,7 @@ struct Card {
     text: String,
     place: Rect,
     look: CardLook,
+    zoom: f32,
     from: f64,
     until: f64,
 }
@@ -88,6 +91,7 @@ impl Ink {
             size,
             free: size,
             bar: None,
+            zoom: 1.0,
             now: 0.0,
             drawn: Vec::new(),
             lines: Vec::new(),
@@ -117,6 +121,11 @@ impl Ink {
     pub fn keep_clear(&mut self, free: (f32, f32), bar: Option<Rect>) {
         self.free = free;
         self.bar = bar;
+    }
+
+    /// New cards have text that is larger by `zoom`.
+    pub fn enlarge(&mut self, zoom: f32) {
+        self.zoom = zoom;
     }
 
     pub fn is_empty(&self) -> bool {
@@ -285,13 +294,14 @@ impl Ink {
     }
 
     fn card(&self, content: &str, look: CardLook, w: f32, h: f32, target: Rect, gap: f32) -> Card {
-        let area = self.card_area();
-        let [left, right, y] = look.padding();
+        let (area, zoom) = (self.card_area(), self.zoom);
+        let (w, h) = (w * zoom, h * zoom);
+        let [left, right, y] = look.padding(zoom);
         let widest = w.min(area.w) - left - right;
-        let (w, needed) = rune::text::measure(content, &[], look.style(), Some(widest));
+        let (w, needed) = rune::text::measure(content, &[], look.style(zoom), Some(widest));
         let size = (w.min(widest).ceil() + left + right, needed.min(h.min(area.h) - 2.0 * y).ceil() + 2.0 * y);
         let place = self.place(size, target, gap);
-        Card { text: content.to_owned(), place, look, from: self.now, until: f64::INFINITY }
+        Card { text: content.to_owned(), place, look, zoom, from: self.now, until: f64::INFINITY }
     }
 
     fn card_area(&self) -> Rect {
@@ -305,28 +315,30 @@ impl Ink {
     }
 }
 
-/// How long an answer stays: a glance for a few words, up to 18 seconds for an explanation.
+/// How long an answer stays: a glance for a few words, up to a minute for a long explanation. After that
+/// the text field of the bar still has it.
 fn reading_time(text: &str) -> f64 {
     let letters = text.chars().count();
     if letters <= 28 && text.split_whitespace().count() <= 4 {
         return 3.8;
     }
-    (2.4 + letters as f64 / 14.0).clamp(5.0, 18.0)
+    (2.4 + letters as f64 / 14.0).clamp(5.0, 60.0)
 }
 
 impl CardLook {
-    fn style(self) -> TextStyle {
-        let size = if self == Self::Answer { 13.0 } else { 12.0 };
+    fn style(self, zoom: f32) -> TextStyle {
+        let size = if self == Self::Answer { 13.0 } else { 12.0 } * zoom;
         TextStyle { line_height: (size * 1.25_f32).ceil(), ..look::style(size, 500.0) }
     }
 
     /// On the left, on the right, and above and below the text.
-    fn padding(self) -> [f32; 3] {
-        match self {
+    fn padding(self, zoom: f32) -> [f32; 3] {
+        let padding: [f32; 3] = match self {
             Self::Answer => [33.0, 13.0, 9.0],
             Self::Activity => [33.0, 11.0, 7.0],
             Self::Caption(_) => [21.0, 11.0, 7.0],
-        }
+        };
+        padding.map(|space| space * zoom)
     }
 }
 
@@ -423,12 +435,15 @@ fn circle(shape: Shape, at: [f32; 2], radius: f32, alpha: f32) -> Shape {
 
 impl Card {
     fn view(&self) -> El {
-        let [left, right, y] = self.look.padding();
-        let style = self.look.style();
+        let [left, right, y] = self.look.padding(self.zoom);
+        let style = self.look.style(self.zoom);
+        let z = self.zoom;
         let first_line = y + style.line_height / 2.0;
         let sign = match self.look {
-            CardLook::Caption(ink) => el().absolute(11.0, first_line - 4.0).size(2.5, 8.0).radius(1.25).fill(ink),
-            _ => canvas(mark::still(14.0, white(0.8))).absolute(11.0, first_line - 7.0).size(14.0, 14.0),
+            CardLook::Caption(ink) => {
+                el().absolute(11.0 * z, first_line - 4.0 * z).size(2.5 * z, 8.0 * z).radius(1.25 * z).fill(ink)
+            }
+            _ => canvas(mark::still(14.0 * z, white(0.8))).absolute(11.0 * z, first_line - 7.0 * z).size(14.0 * z, 14.0 * z),
         };
         let lines = ((self.place.h - 2.0 * y) / style.line_height).floor().max(1.0) as usize;
         let content = text(self.text.clone()).font(style).color(white(0.97)).wrap().max_lines(lines);

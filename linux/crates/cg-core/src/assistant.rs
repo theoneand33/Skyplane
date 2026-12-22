@@ -444,6 +444,8 @@ impl Actor {
         }
         self.unshare("Stopped");
         self.stop_turn("Stopped");
+        // An answer stays after its turn.
+        self.signal(Signal::Clear);
         self.stop_listening();
         self.dismiss_notice();
         self.set_state(AssistantState::Idle);

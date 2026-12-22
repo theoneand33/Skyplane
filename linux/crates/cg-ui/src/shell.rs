@@ -460,11 +460,12 @@ impl Screens {
         let (ink, has_bar) = (ink.clone(), screen == self.bar_on);
         // By way of the bar's window, which knows where the bar is.
         self.bar.bar.update_if(move |bar, _| {
-            let (free, place) = bar.place();
+            let ((free, place), zoom) = (bar.place(), bar.zoom());
             ink.update(move |ink, tx| {
                 if has_bar && free.0 > 0.0 {
                     ink.keep_clear(free, place);
                 }
+                ink.enlarge(zoom);
                 let now = tx.clock();
                 change(ink, now);
                 ink.poll(now, tx);

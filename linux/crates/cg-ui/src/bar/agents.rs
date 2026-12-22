@@ -1,16 +1,18 @@
 //! The list of model providers, in the first-run setup and in the settings.
 
 use super::{Bar, Fields};
-use crate::look::{enabled, kit, line, quiet, secondary, strong, style, white};
+use crate::look::{Passage, enabled, kit, line, quiet, secondary, strong, style, white};
 use crate::setup::{Agent, AgentKind, AgentStatus, SetupOrder};
 use crate::{icons, look};
 use cg_core::system::KEYRING;
-use rune::{El, TextEdit, col, el, icon, row, text};
+use rune::{El, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Select, SelectAppearance, TextInput};
 
 const ROW: f32 = 48.0;
 const NAME: f32 = 122.0;
 const ACTION: f32 = 112.0;
+/// Four lines. What an agent says about an error can be long, and the list needs room too.
+const MOST_MESSAGE: f32 = 64.0;
 
 pub(super) fn list(bar: &Bar, menus: &mut Vec<El>) -> El {
     let of = |kind| bar.setup.agents.iter().filter(move |agent| agent.kind == kind);
@@ -65,20 +67,20 @@ fn name(title: &str, status: &str, active: bool) -> El {
     if active {
         heading = heading.child(icon(&icons::CHECK, 12.0).color(white(1.0)));
     }
-    col().w(NAME).gap(1.0).child(heading).child(quiet(status, 11.0))
+    col().w(NAME).gap(1.0).child(heading).child(quiet(status, 12.0))
 }
 
 fn entry(agent: &Agent, status: &str) -> El {
     row().w_full().h(ROW).gap(12.0).items_center().child(name(&agent.name, status, agent.active))
 }
 
+fn button(id: &str, label: &str, spoken: String) -> El {
+    secondary(&format!("{id}-action"), label).label(spoken).w(ACTION).px(0.0)
+}
+
 fn action(id: &str, label: &str, spoken: String, is_enabled: bool, act: impl Fn(&mut Bar) + 'static) -> El {
-    let button = secondary(&format!("{id}-action"), label).label(spoken).w(ACTION).px(0.0);
-    enabled(button, is_enabled).on_press(move |bar: &mut Bar| {
-        if is_enabled {
-            act(bar);
-        }
-    })
+    let button = button(id, label, spoken);
+    enabled(button, is_enabled, act)
 }
 
 fn models(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
@@ -134,6 +136,21 @@ fn local(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
     entry(agent, status).child(models(bar, agent, menus))
 }
 
+/// Asks before a key goes away, as only its service can show it again.
+fn removal(entry: El, agent: &Agent) -> El {
+    let id = agent.id.clone();
+    // It is where "Remove" was, so that a double click does not remove the key.
+    let keep = secondary(&format!("{id}-keep"), "Keep").label(format!("Keep the {} key", agent.name)).w(ACTION).px(0.0);
+    let remove = secondary(&format!("{id}-remove"), "Remove key").label(format!("Remove the {} key", agent.name));
+    entry
+        .child(quiet("Remove this key?", 12.0).wrap().grow(1.0).min_w(0.0))
+        .child(remove.on_press(move |bar: &mut Bar| {
+            bar.fields.removing = None;
+            bar.set_up(SetupOrder::RemoveKey(id.clone()));
+        }))
+        .child(keep.on_press(|bar: &mut Bar| bar.fields.removing = None))
+}
+
 const IN_THE_KEYRING: &str = if cfg!(target_os = "macos") { "In the keychain" } else { "In the keyring" };
 
 fn key(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
@@ -147,8 +164,13 @@ fn key(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
     let entry = entry(agent, status);
     let id = agent.id.clone();
     if agent.status == AgentStatus::Ready {
-        let remove = action(&agent.id, "Remove", format!("Remove the {} key from the {KEYRING}", agent.name), true, move |bar| {
-            bar.set_up(SetupOrder::RemoveKey(id.clone()));
+        if bar.fields.removing.as_ref() == Some(&agent.id) {
+            return removal(entry, agent);
+        }
+        let label = format!("Remove the {} key from the {KEYRING}", agent.name);
+        let remove = button(&agent.id, "Remove", label).on_press(move |bar: &mut Bar, tx: &mut Tx| {
+            bar.fields.removing = Some(id.clone());
+            tx.focus_when_shown(format!("{id}-keep"), tx.focus_visible());
         });
         return entry.child(models(bar, agent, menus)).child(remove);
     }
@@ -161,7 +183,6 @@ fn key(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
     let connect = move |bar: &mut Bar| {
         let key = bar.fields.key(&id).text.trim().to_owned();
         if !key.is_empty() && bar.setup.connecting.is_none() {
-            bar.fields.keys.remove(&id);
             bar.set_up(SetupOrder::SaveKey { id: id.clone(), key });
         }
     };
@@ -222,7 +243,11 @@ pub(super) fn footer(bar: &Bar) -> El {
         Some(agent) => format!("Active agent · {}", agent.name),
         None => "No agent is ready yet".into(),
     });
-    row().w_full().gap(10.0).items_center().child(quiet(message, 11.5).wrap().max_lines(2).grow(1.0).min_w(0.0)).child(
+    // The refresh button is beside it.
+    let width = bar.page_content() - 40.0;
+    let message =
+        Passage { key: "message", content: &message, font: style(12.0, 400.0), color: white(0.62), width, most: MOST_MESSAGE };
+    row().w_full().gap(10.0).items_center().child(message.view()).child(
         look::round("refresh", &icons::REFRESH, "Check the agents again", None)
             .on_press(|bar: &mut Bar| bar.set_up(SetupOrder::Refresh)),
     )

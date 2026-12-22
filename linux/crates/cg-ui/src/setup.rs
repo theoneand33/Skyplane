@@ -19,6 +19,8 @@ pub struct SetupView {
     pub notes: Vec<Note>,
     /// Why the last note was not saved.
     pub note_problem: Option<String>,
+    /// The deleted notes, the latest first, while they can still come back.
+    pub forgotten: Vec<Note>,
     /// Global shortcuts, as the desktop shows them. Empty if it granted none.
     pub shortcuts: Vec<Shortcut>,
     pub position: Position,
@@ -121,6 +123,8 @@ pub enum SetupOrder {
     },
     Forget(String),
     ForgetAll(NoteKind),
+    /// Brings back the notes that were deleted last.
+    RestoreNotes,
     /// The user has finished the first-run setup.
     Finish,
     /// The keyboard should go back to the application the user was in.
