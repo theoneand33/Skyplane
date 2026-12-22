@@ -101,6 +101,8 @@ pub struct Ground {
     pub window: String,
     /// How many dialogs and menus are open in it, as far as it tells.
     pub popups: usize,
+    /// How many lists it shows. One that suggests how to go on changes what Enter does.
+    pub lists: usize,
     /// `None` if something else than a text field has the keyboard, or if that is not certain.
     pub field: Option<Field>,
 }

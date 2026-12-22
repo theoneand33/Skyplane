@@ -136,6 +136,20 @@ async fn no_text_is_typed_where_it_does_not_belong() {
 }
 
 #[tokio::test]
+async fn a_text_does_not_start_early_once_another_field_has_the_keyboard() {
+    let mut parts = growing(0, LETTER);
+    parts[0].0 = ms(100);
+    let model = Model::script(vec![done(vec![type_text(LETTER)])]).writing(parts).delay(ms(200));
+    let world = world(model).showing(form(search())).start();
+    let turn = world.submit("Write it");
+    until(|| world.model.calls() == 1).await;
+    world.screen.change(|now| set_focus(now, field("City", 300.0, 100.0)));
+    tokio::time::sleep(ms(200)).await;
+    assert_eq!(world.desktop.typed(), "");
+    turn.await.unwrap();
+}
+
+#[tokio::test]
 async fn no_text_is_typed_on_a_screen_that_the_model_did_not_see() {
     let model = Model::script(vec![check(vec![type_text(LETTER)]), done(vec![])]).writing(growing(0, LETTER));
     let world = world(model).showing(form(search())).start();

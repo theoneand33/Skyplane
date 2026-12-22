@@ -243,3 +243,21 @@ async fn a_broken_action_ends_the_answer_and_is_told_to_the_model() {
     let told = contexts[1].previous_outcomes.last().unwrap();
     assert!(!told.succeeded && told.detail.contains("could not be understood"), "{told:?}");
 }
+
+#[tokio::test]
+async fn enter_does_not_take_a_suggestion_that_the_model_has_not_seen() {
+    type Change = fn(&mut ScreenFrame);
+    let cases: [(Change, usize); 4] = [
+        (|_| {}, 2),
+        (|screen| screen.perceptual_hash = 1, 2),
+        (|screen| screen.ground.as_mut().unwrap().lists = 1, 1),
+        (|screen| screen.perceptual_hash = !0, 1),
+    ];
+    for (suggest, runs) in cases {
+        for key in ["return", "tab"] {
+            let model = Model::script(vec![check(vec![type_text("report"), press(key, &[])]), done(vec![])]);
+            let (world, _) = world(model).showing(form(search())).on_action(move |_, screen| suggest(screen)).run("Search").await;
+            assert_eq!(world.desktop.kinds().len(), runs, "{key}");
+        }
+    }
+}

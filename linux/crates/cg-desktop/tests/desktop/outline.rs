@@ -1,6 +1,6 @@
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::{DisplayDescriptor, Rect2D};
-use cg_desktop::accessibility::{Element, named, outline, popups};
+use cg_desktop::accessibility::{Element, lists, named, outline, popups};
 
 /// The outline next to a picture half as large as the screen, which is to the right of another.
 fn seen(window: &[Element]) -> String {
@@ -58,6 +58,9 @@ fn an_open_dialog_or_menu_is_noticed() {
     let window = |inside: &str| [element("frame", "Mail", &[1]), element(inside, "", &[])];
     for (inside, open) in [("panel", 0), ("menu item", 0), ("menu", 1), ("popup menu", 1), ("dialog", 1), ("alert", 1)] {
         assert_eq!(popups(&window(inside)), open, "{inside}");
+    }
+    for (inside, open) in [("panel", 0), ("list item", 0), ("list", 1), ("list box", 1), ("table", 1)] {
+        assert_eq!(lists(&window(inside)), open, "{inside}");
     }
 }
 

@@ -60,7 +60,7 @@ pub fn form(focused: Option<Field>) -> ScreenFrame {
         control("entry", "City", 300.0, 100.0),
         control("push button", "Go", 500.0, 100.0),
     ];
-    ScreenFrame { ground: Some(Ground { window: "1".into(), popups: 0, field: focused }), ..with_controls(named) }
+    ScreenFrame { ground: Some(Ground { window: "1".into(), popups: 0, lists: 0, field: focused }), ..with_controls(named) }
 }
 
 pub fn in_app(name: &str, id: &str) -> ScreenFrame {

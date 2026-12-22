@@ -1,4 +1,4 @@
-use super::{Element, named, outline, popups};
+use super::{Element, lists, named, outline, popups};
 use crate::capture::{Inspector, Outline};
 use crate::windows::Window;
 use ::atspi::connection::set_session_accessibility;
@@ -242,7 +242,7 @@ impl Inspector for AtSpi {
             return Outline::default();
         };
         let controls = window.content.filter(|_| is_all).map(|window| Controls { window, named: named(&elements) });
-        Outline { text: outline(&elements, picture), controls, popups: popups(&elements), field }
+        Outline { text: outline(&elements, picture), controls, popups: popups(&elements), lists: lists(&elements), field }
     }
 }
 

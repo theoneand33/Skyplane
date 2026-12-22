@@ -67,6 +67,7 @@ pub struct Outline {
     pub controls: Option<Controls>,
     /// Open dialogs and menus, as far as they could be read.
     pub popups: usize,
+    pub lists: usize,
     /// The text field that has the keyboard. `None` if that is not certain.
     pub field: Option<Field>,
 }
@@ -164,8 +165,8 @@ impl Capture {
                 Some(window) => self.name(window).await,
                 None => "Desktop".into(),
             };
-            let (popups, field) = (summary.popups, summary.field);
-            let ground = window.as_ref().map(|window| Ground { window: window.id.clone(), popups, field });
+            let (popups, lists, field) = (summary.popups, summary.lists, summary.field);
+            let ground = window.as_ref().map(|window| Ground { window: window.id.clone(), popups, lists, field });
             let mut last = lock(&self.last);
             last.sequence += 1;
             let frame = ScreenFrame {

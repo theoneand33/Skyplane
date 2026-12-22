@@ -340,7 +340,7 @@ impl Worker {
     async fn changed(&self, on: &ScreenFrame, has_begun: bool) -> Option<&'static str> {
         let shared = &self.hand.shared;
         if !has_begun && self.ran.is_empty() {
-            return shared.check_frame(on, None, false).await.is_err().then_some("the screen changed");
+            return shared.check_frame(on, None, true).await.is_err().then_some("the screen changed");
         }
         if !has_begun && monotonic_ms() - on.monotonic_ms < PAUSE_MS {
             return None;

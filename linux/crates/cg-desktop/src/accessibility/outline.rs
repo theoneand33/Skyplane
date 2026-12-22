@@ -51,7 +51,16 @@ pub fn outline(elements: &[Element], picture: ImageMapping<'_>) -> String {
 /// How many dialogs and menus are open. The entries of a menu bar count as well, but they are always there.
 pub fn popups(elements: &[Element]) -> usize {
     const POPUPS: &[&str] = &["alert", "color chooser", "dialog", "file chooser", "font chooser", "menu", "popup menu"];
-    elements.iter().filter(|element| POPUPS.contains(&element.role.as_str())).count()
+    count(elements, POPUPS)
+}
+
+/// How many lists there are, such as one of suggestions under a text field.
+pub fn lists(elements: &[Element]) -> usize {
+    count(elements, &["list", "list box", "table", "tree", "tree table"])
+}
+
+fn count(elements: &[Element], roles: &[&str]) -> usize {
+    elements.iter().filter(|element| roles.contains(&element.role.as_str())).count()
 }
 
 /// Everything with a name, except password fields.

@@ -4,7 +4,8 @@
 //! still right. What must hold instead is read from the desktop, after the same pause as before every
 //! look at a result: the same window in front, no new dialog or menu, and
 //!
-//! - for keys, that the field which was meant has them,
+//! - for keys, that the field which was meant has them, and for Enter after a text, that no list of
+//!   suggestions opened,
 //! - for a click, that the same control is still at that place, on a screen that looks as it did.
 //!
 //! Where that cannot be shown, the model looks again. A password field, a password manager or a system
@@ -13,7 +14,7 @@
 use super::EngineConfig;
 use super::fence::{difference, same_geometry};
 use crate::controls::Control;
-use crate::coordinates::ImageMapping;
+use crate::coordinates::{ImageMapping, hash_distance};
 use crate::key_chord::{KeyChord, Modifier};
 use crate::models::{DesktopAction, DesktopActionKind as Kind, Field, ScreenFrame};
 
@@ -74,6 +75,13 @@ pub(super) fn objection(
         let target = |frame: &ScreenFrame| Some(control_at(frame, next)?.clone());
         let (was, is) = (target(seen), target(now));
         return (is.is_none() || was != is).then(|| "its target cannot be told for certain".to_owned());
+    }
+    if last.action.kind == Kind::TypeText {
+        // Enter or Tab could take a suggestion that nobody has read. A list that cannot be read shows in the picture.
+        let lists = |frame: &ScreenFrame| frame.ground.as_ref().map_or(0, |ground| ground.lists);
+        if lists(now) > lists(last.on) || hash_distance(last.on.perceptual_hash, now.perceptual_hash) > config.max_hash_delta {
+            return because("more than the text appeared, such as suggestions");
+        }
     }
     let Some(field) = focused(now) else { return because("no text field is known to have the keyboard") };
     let is_meant = match last.action.kind {
