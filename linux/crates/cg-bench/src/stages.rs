@@ -5,7 +5,8 @@ use cg_bench::picture::Canvas;
 use cg_bench::report::percentile;
 use cg_bench::voice::{phrase, recognizer, recording};
 use cg_core::clock::monotonic_ms;
-use cg_core::models::Rect2D;
+use cg_core::coordinates::ImageMapping;
+use cg_core::models::{DisplayDescriptor, Rect2D};
 use cg_desktop::accessibility::AtSpi;
 use cg_desktop::capture::{Inspector, Outline, Picture};
 use cg_desktop::windows::Window;
@@ -62,11 +63,14 @@ fn show(name: &str, times: &[f64]) {
 pub async fn outline(pid: u32, title: String, runs: usize, shows: bool) -> Result<(), Failure> {
     let inspector = AtSpi::connect().await?;
     let content = Rect2D::new(0.0, 0.0, 1920.0, 1080.0);
+    let display = DisplayDescriptor { id: 0, bounds: content, scale_factor: 1.0, is_primary: true };
+    // As it is, so that the places are the window's own.
+    let picture = ImageMapping { image_width: 1920, image_height: 1080, display: &display };
     let window = Window { id: String::new(), app_id: String::new(), title, pid, content };
     let (mut outlines, mut checks, mut seen) = (Vec::new(), Vec::new(), Outline::default());
     for _ in 0..runs {
         let start = monotonic_ms();
-        seen = inspector.outline(&window).await;
+        seen = inspector.outline(&window, picture).await;
         outlines.push(monotonic_ms() - start);
         let start = monotonic_ms();
         inspector.password_has_focus().await;

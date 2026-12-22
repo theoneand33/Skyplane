@@ -11,6 +11,7 @@ use crate::windows::{Desktop, Window, Windows};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
 use cg_core::controls::Controls;
+use cg_core::coordinates::ImageMapping;
 use cg_core::models::{DisplayDescriptor, Point2D, Rect2D, ScreenFrame};
 use cg_core::ports::{CaptureError, ScreenCapture};
 use cg_core::safety::apps::{AppClass, classify};
@@ -45,13 +46,14 @@ pub trait Screen: Send + Sync {
 pub trait Inspector: Send + Sync {
     /// Whether the user's keys go into a password field now.
     async fn password_has_focus(&self) -> bool;
-    async fn outline(&self, window: &Window) -> Outline;
+    /// `picture` is what the model gets to see with it.
+    async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline;
 }
 
 /// What a window consists of.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Outline {
-    /// The controls, one per line, with their place in global screen points.
+    /// The controls, one per line, with their place in the picture.
     pub text: String,
     /// `None` if some may be missing.
     pub controls: Option<Controls>,
@@ -127,9 +129,10 @@ impl Capture {
                     encoded
                 }
             });
+            let mapping = ImageMapping { image_width: picture.width, image_height: picture.height, display: &display };
             let summary = async {
                 let outline = match desktop.front() {
-                    Some(window) => self.inspector.outline(window).await,
+                    Some(window) => self.inspector.outline(window, mapping).await,
                     None => Outline::default(),
                 };
                 trace::mark_since(Stage::AccessibilityRead, taken_at);

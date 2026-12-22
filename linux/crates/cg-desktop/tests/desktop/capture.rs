@@ -1,6 +1,7 @@
 use crate::support::{Desk, window};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
+use cg_core::coordinates::ImageMapping;
 use cg_core::models::Rect2D;
 use cg_core::ports::ScreenCapture;
 use cg_desktop::capture::{Capture, Inspector, Outline, Picture, Pictures, PixelOrder, RawPicture, Screen};
@@ -39,7 +40,7 @@ impl Inspector for Reader {
         self.password.load(Ordering::Relaxed)
     }
 
-    async fn outline(&self, window: &Window) -> Outline {
+    async fn outline(&self, window: &Window, _: ImageMapping<'_>) -> Outline {
         if let Some(meanwhile) = &self.meanwhile {
             meanwhile();
         }

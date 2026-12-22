@@ -1,5 +1,6 @@
 use crate::support::{Desk, Sent, frame};
 use async_trait::async_trait;
+use cg_core::coordinates::ImageMapping;
 use cg_core::models::{DesktopAction, DesktopActionKind, Point2D, Rect2D};
 use cg_core::ports::{DesktopExecutor, ScreenCapture, Sharing, SharingError, SharingEvent};
 use cg_desktop::capture::{Inspector, Outline, Pictures, Screen};
@@ -22,7 +23,7 @@ impl Inspector for Dark {
         false
     }
 
-    async fn outline(&self, _: &Window) -> Outline {
+    async fn outline(&self, _: &Window, _: ImageMapping<'_>) -> Outline {
         Outline::default()
     }
 }

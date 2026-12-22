@@ -15,6 +15,7 @@ use atspi::proxy::component::ComponentProxy;
 use atspi::proxy::text::TextProxy;
 use atspi::{AccessibilityConnection, AtspiError, CoordType, Event, ObjectEvents, Role, State, StateSet};
 use cg_core::controls::Controls;
+use cg_core::coordinates::ImageMapping;
 use cg_core::models::Rect2D;
 use futures_util::StreamExt;
 use futures_util::future::join_all;
@@ -186,13 +187,13 @@ impl Inspector for AtSpi {
         }
     }
 
-    async fn outline(&self, window: &Window) -> Outline {
+    async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline {
         // A part would look like a change of the window at the next frame, so it is all or nothing.
         let Some((elements, is_all)) = timeout(OUTLINE_LIMIT, self.read(window)).await.ok().flatten() else {
             return Outline::default();
         };
         let controls = is_all.then(|| Controls { window: window.content, named: named(&elements) });
-        Outline { text: outline(&elements), controls }
+        Outline { text: outline(&elements, picture), controls }
     }
 }
 

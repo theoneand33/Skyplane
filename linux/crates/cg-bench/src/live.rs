@@ -7,6 +7,7 @@ use cg_bench::picture::Canvas;
 use cg_bench::script::ONE_CLICK;
 use cg_core::capabilities::{ProviderCapabilities, ProviderHealth};
 use cg_core::clock::monotonic_ms;
+use cg_core::coordinates::ImageMapping;
 use cg_core::models::{DisplayDescriptor, Rect2D, ScreenFrame, TurnContext, new_id};
 use cg_core::ports::{ModelProvider, ProviderError};
 use cg_core::trace;
@@ -85,6 +86,9 @@ pub async fn run(questions: usize, model: Option<&str>, show: bool) -> Result<()
 /// The first step of "click Save", with a made-up screen.
 fn context(picture: &Picture, jpeg: Vec<u8>) -> TurnContext {
     let bounds = Rect2D::new(0.0, 0.0, 1920.0, 1080.0);
+    let display = DisplayDescriptor { id: 0, bounds, scale_factor: 1.0, is_primary: true };
+    let mapping = ImageMapping { image_width: picture.width, image_height: picture.height, display: &display };
+    let ax_summary = format!("[Open Apps] KWrite\n{}", outline(mapping));
     TurnContext {
         turn_id: new_id(),
         task_id: 1,
@@ -93,7 +97,7 @@ fn context(picture: &Picture, jpeg: Vec<u8>) -> TurnContext {
         frame: ScreenFrame {
             sequence: 1,
             monotonic_ms: monotonic_ms(),
-            display: DisplayDescriptor { id: 0, bounds, scale_factor: 1.0, is_primary: true },
+            display,
             image_width: picture.width,
             image_height: picture.height,
             jpeg: jpeg.into(),
@@ -101,7 +105,7 @@ fn context(picture: &Picture, jpeg: Vec<u8>) -> TurnContext {
             frontmost_app: "KWrite".into(),
             frontmost_app_id: "org.kde.kwrite".into(),
             window_title: "Draft".into(),
-            ax_summary: format!("[Open Apps] KWrite\n{}", outline()),
+            ax_summary,
             controls: None,
         },
         recent_history: Vec::new(),

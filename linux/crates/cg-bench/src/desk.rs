@@ -6,9 +6,11 @@ use crate::picture::Canvas;
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
 use cg_core::controls::{Control, Controls};
+use cg_core::coordinates::ImageMapping;
 use cg_core::key_chord::KeyChord;
 use cg_core::models::{Point2D, Rect2D};
 use cg_core::ports::SharingError;
+use cg_desktop::accessibility::{self, Element};
 use cg_desktop::apps::{Application, Programs, StartError};
 use cg_desktop::capture::{Inspector, Outline, PICTURES_PER_SECOND, Picture, Pictures, Screen};
 use cg_desktop::input::{Input, InputError};
@@ -20,6 +22,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{Notify, watch};
 
 const SIZE: (u32, u32) = (1920, 1080);
+const WINDOW: Rect2D = Rect2D { x: 96.0, y: 54.0, width: 1728.0, height: 918.0 };
 const TOOLS: [&str; 6] = ["Save", "Bold", "Italic", "Underline", "Undo change", "Print"];
 
 /// Where a tool's button is, in points.
@@ -59,7 +62,7 @@ impl Desk {
     /// Must be called within a Tokio runtime.
     pub fn new() -> Self {
         let bounds = Rect2D::new(0.0, 0.0, f64::from(SIZE.0), f64::from(SIZE.1));
-        let content = Rect2D::new(96.0, 54.0, 1728.0, 918.0);
+        let content = WINDOW;
         let window = Window { id: "editor".into(), app_id: "org.kde.kwrite".into(), title: "Draft".into(), pid: 1, content };
         let desktop =
             Desktop { screens: vec![Monitor { bounds, scale: 1.0 }], windows: vec![window], front: Some("editor".into()) };
@@ -192,33 +195,28 @@ impl Inspector for Desk {
         false
     }
 
-    async fn outline(&self, window: &Window) -> Outline {
+    async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline {
         delays::take(OUTLINE).await;
         let button = |name: &str| Control { role: "push button".into(), label: name.into(), place: Some(tool(name)) };
         let controls = Controls { window: window.content, named: TOOLS.map(button).into() };
-        Outline { text: outline(), controls: Some(controls) }
+        Outline { text: outline(picture), controls: Some(controls) }
     }
 }
 
 /// What the window's controls look like to the model.
-pub fn outline() -> String {
-    let mut lines = vec!["[0] frame \"Draft\" @(96,54 1728x918)".to_owned()];
-    for name in TOOLS {
-        let place = tool(name);
-        lines.push(format!(
-            "  [{}] push button \"{name}\" @({:.0},{:.0} {:.0}x{:.0})",
-            lines.len(),
-            place.x,
-            place.y,
-            place.width,
-            place.height
-        ));
-    }
-    for chapter in 1..=18 {
-        let y = 130 + chapter * 44;
-        lines.push(format!("  [{}] list item \"Chapter {chapter}\" @(100,{y} 330x40)", lines.len()));
-    }
-    lines.join("\n")
+pub fn outline(picture: ImageMapping<'_>) -> String {
+    let element =
+        |role: &str, label: String, place: Rect2D| Element { role: role.into(), label, place: Some(place), ..Element::default() };
+    let tools = TOOLS.iter().map(|name| element("push button", (*name).into(), tool(name)));
+    let chapter = |number: u8| {
+        let place = Rect2D::new(100.0, 130.0 + f64::from(number) * 44.0, 330.0, 40.0);
+        element("list item", format!("Chapter {number}"), place)
+    };
+    let inside: Vec<_> = tools.chain((1..=18).map(chapter)).collect();
+    let mut elements = vec![element("frame", "Draft".into(), WINDOW)];
+    elements[0].children = (1..=inside.len()).collect();
+    elements.extend(inside);
+    accessibility::outline(&elements, picture)
 }
 
 #[async_trait]

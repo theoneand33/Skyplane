@@ -24,8 +24,8 @@ pub fn answer(instruction: &str, step: usize) -> String {
     let actions = Value::from(action.into_iter().collect::<Vec<_>>());
     // Written by hand, since the order of the keys matters.
     format!(
-        "{{\"actions\":{actions},\"annotations\":[],\"statusLabel\":\"{label}\",\"spokenReply\":\"\",\
-         \"taskTitle\":\"Click the buttons\",\"memoryUpdates\":[],\"needsVerification\":{},\"done\":{done}}}",
+        "{{\"actions\":{actions},\"statusLabel\":\"{label}\",\"taskTitle\":\"Click the buttons\",\
+         \"needsVerification\":{},\"done\":{done}}}",
         !done
     )
 }

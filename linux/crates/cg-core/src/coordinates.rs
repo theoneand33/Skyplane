@@ -38,6 +38,14 @@ impl ImageMapping<'_> {
         })
     }
 
+    /// Where the image shows a rectangle of the screen. `None` if the middle of it is not shown.
+    pub fn rect_from_screen(&self, rect: Rect2D) -> Option<Rect2D> {
+        let center = self.from_screen(rect.center())?;
+        let width = rect.width / self.display.bounds.width * f64::from(self.image_width);
+        let height = rect.height / self.display.bounds.height * f64::from(self.image_height);
+        Some(Rect2D::new(center.x - width / 2.0, center.y - height / 2.0, width, height))
+    }
+
     /// Converts an image pixel to a point relative to the display's top left corner, for overlays.
     pub fn to_display(&self, pixel: Point2D) -> Point2D {
         let axis = |value: f64, pixels: u32, length: f64| {

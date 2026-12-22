@@ -1,4 +1,5 @@
 use cg_core::controls::Control;
+use cg_core::coordinates::ImageMapping;
 use cg_core::models::Rect2D;
 
 const MAX_LINES: usize = 65;
@@ -36,11 +37,12 @@ pub struct Element {
 }
 
 /// Lists the controls below the first element, the way the model sees them:
-/// `[3] push button "Save" @(120,45 80x24)`.
-pub fn outline(elements: &[Element]) -> String {
+/// `[3] push button "Save" @(120,45 80x24)`. That is the middle and the size in `picture`, so the
+/// model can click there as it is.
+pub fn outline(elements: &[Element], picture: ImageMapping<'_>) -> String {
     let mut lines = Vec::new();
     if !elements.is_empty() {
-        describe(elements, 0, 0, &mut lines);
+        describe(elements, picture, 0, 0, &mut lines);
     }
     lines.join("\n")
 }
@@ -52,7 +54,7 @@ pub fn named(elements: &[Element]) -> Vec<Control> {
     elements.iter().filter(is_named).map(control).collect()
 }
 
-fn describe(elements: &[Element], index: usize, depth: usize, lines: &mut Vec<String>) {
+fn describe(elements: &[Element], picture: ImageMapping<'_>, index: usize, depth: usize, lines: &mut Vec<String>) {
     let element = &elements[index];
     // A password field is not even mentioned.
     if lines.len() >= MAX_LINES || element.role == "password text" {
@@ -68,13 +70,14 @@ fn describe(elements: &[Element], index: usize, depth: usize, lines: &mut Vec<St
         if !value.is_empty() && value != label {
             line += &format!(" val=\"{value}\"");
         }
-        if let Some(place) = element.place {
-            line += &format!(" @({:.0},{:.0} {:.0}x{:.0})", place.x, place.y, place.width, place.height);
+        if let Some(place) = element.place.and_then(|place| picture.rect_from_screen(place)) {
+            let middle = place.center();
+            line += &format!(" @({:.0},{:.0} {:.0}x{:.0})", middle.x, middle.y, place.width, place.height);
         }
         lines.push(line);
     }
     for child in &element.children {
-        describe(elements, *child, depth + usize::from(is_shown), lines);
+        describe(elements, picture, *child, depth + usize::from(is_shown), lines);
     }
 }
 
