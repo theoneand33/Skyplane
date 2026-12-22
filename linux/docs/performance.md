@@ -105,8 +105,9 @@ All **stand-in**, except the transcript of `dictation`, which is **real**. The s
 | dictation | 8 s of speech without long pauses, with the real speech recognition. Nothing is done on the desktop |
 
 The scripted model takes what Claude Code took above: 1250 ms to its first token, 1700 ms more in a
-new process, 7 ms for three characters. The application's answer to a click (60 ms until it starts,
-150 ms long) and the pointer's report (5 ms) are assumptions.
+new process, 7 ms for three characters. Later calls showed that most of the 1700 ms is the model
+thinking about its first question. The application's answer to a click (60 ms until it starts, 150 ms
+long) and the pointer's report (5 ms) are assumptions.
 
 ### Ranked by time spent
 
@@ -131,6 +132,58 @@ What comes on top in some requests:
 | 4 | Wait for the keyboard's return | 121 ms | every typed request |
 | 5 | Compile the patterns for local commands | 20 ms | first request after the start |
 
+## Before and after
+
+Both versions one after the other for each scenario, 20 runs each, one run at a time, while nothing was
+compiled. Load 2.9 to 7.2 (5.2 or less after the first scenario). Medians in milliseconds, all
+**stand-in** except the transcript of `dictation`, which is **real**. None of the 280 runs did anything
+else than asked.
+
+| | Before | After | Saved |
+|---|---:|---:|---:|
+| typed: request to first action | 1864 | 1772 | 92 |
+| spoken, while a background look is with the model: request to first action | 3986 | 2191 | 1795 |
+| "scroll down": request to first action | 2087 | 359 | 1728 |
+| "click Save": request to first action | 1865 | 367 | 1498 |
+| after a stop: request to first action | 3544 | 1752 | 1792 |
+| 15th question: request to first action | 3565 | 1773 | 1792 |
+| each further step: action to next action | 2144 | 1889 | 255 |
+| of that, Cloudglide's own time | 453 | 218 | 235 |
+| 8 s of speech: until the transcript | 1768 | 1552 | 216 |
+
+The three savings around 1790 ms rest on the scripted 1700 ms for a new process. With live Claude Code
+the first token came after 1517 and 1606 ms in a process that had been stopped and kept, and after 2634
+to 2965 in a new one, so expect about 1000 to 1450 ms there. The new instructions shorten the start of
+a new process as well, which makes keeping it matter less.
+
+"Before" is `linux-rust` at 102a97f with the trace marks. `main` at b59e04a gives the same within
+3 ms: 1863 for typed, 2088 for "scroll down" and 3547 after a stop (10 runs each).
+
+Every part, after:
+
+| Part | typed | spoken | scroll | label | after-stop | long-talk | dictation |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1. until the transcript |  | 541 (542) |  |  |  |  | 1552 (1584) |
+| 1. until the turn starts | 122 (122) | 1 (1) | 122 (123) | 122 (122) | 121 (122) | 122 (123) | 1 (1) |
+| 1. look at the screen | 8 (9) | 8 (9) | 8 (10) | 8 (10) | 8 (9) | 8 (10) | 8 (9) |
+| 1. ask the model | 21 (24) | 21 (23) |  |  | 2 (2) | 22 (24) | 27 (30) |
+| 1. first token | 1250 (1250) | 1250 (1251) |  |  | 1250 (1251) | 1250 (1250) | 1250 (1250) |
+| 1. first action written | 155 (157) | 155 (157) |  |  | 155 (157) | 156 (157) |  |
+| 1. check, aim and act | 213 (215) | 213 (216) | 229 (236) | 236 (240) | 215 (216) | 214 (217) |  |
+| **1. request to first action** | **1772 (1776)** | **2191 (2197)** | **359 (367)** | **367 (372)** | **1752 (1756)** | **1773 (1782)** |  |
+| 2. act, and the rest of the answer | 27 (32) | 27 (29) |  |  | 26 (31) | 26 (28) |  |
+| 2. look at the result | 252 (254) | 251 (255) |  |  | 253 (256) | 253 (257) |  |
+| 2. ask the model | 1 (1) | 0 (1) |  |  | 0 (1) | 1 (1) |  |
+| 2. first token | 1250 (1250) | 1250 (1250) |  |  | 1250 (1250) | 1250 (1250) |  |
+| 2. first action written | 155 (156) | 155 (157) |  |  | 155 (158) | 155 (157) |  |
+| 2. check, aim and act | 203 (210) | 203 (210) |  |  | 205 (211) | 205 (211) |  |
+| **2. action to next action** | **1889 (1895)** | **1889 (1897)** |  |  | **1894 (1898)** | **1892 (1900)** |  |
+| **whole request** | **5433 (5439)** | **5853 (5864)** | **707 (715)** | **647 (653)** | **5415 (5428)** | **5440 (5452)** | **3080 (3113)** |
+| Of the first action, ours | 347 | 426 | 341 | 349 | 328 | 348 |  |
+| Of the next action, ours | 218 | 217 |  |  | 220 | 221 |  |
+
+"Look at the screen" is missing in the second step, because the picture of the result is used again.
+
 ## Changes, one at a time
 
 Median of 20 runs right after each change, in milliseconds, against the baseline above. These are
@@ -144,8 +197,8 @@ The before and after tables are measured one run at a time.
 | | spoken, request to first action | 3985 | 2288 |
 | "Scroll down" needs no model | scroll, request to first action | 2087 | 786 |
 | "Click Save" needs no model if exactly one control has that name | label, request to first action | 1865 | 597 |
-| The controls' places in the picture's own pixels, and answers without empty keys | live Claude Code, first token of the first question in a conversation (two calls before, one after) | 2634, 2965 | 1350 |
-| | live Claude Code, length of an answer with one click | 102 tokens | 64 tokens |
+| The controls' places in the picture's own pixels, and answers without empty keys | live Claude Code, first token of the first question in a conversation (three calls before, four after) | 2634, 2849, 2965 | 1350, 1788, 1797, 2859 |
+| | live Claude Code, length of an answer with one click | 102 tokens | 64 to 76 tokens |
 | | typed, whole request | 6083 | 5957 |
 | The next step starts from the picture that was taken to look at the result, and a picture younger than 250 ms is checked once before a click, not twice | typed, action to next action | 2145 | 2018 |
 | The pointer gets ready for a scroll as for a click, and the 22 ms pause before a press counts from the pointer's arrival | scroll, request to first action (both changes) | 786 | 448 |
@@ -159,6 +212,10 @@ The before and after tables are measured one run at a time.
 Up to 30 pictures a second cost processor time while something moves on the screen: making a picture
 small takes up to 5.6 ms at 4K, so up to 17 % of one core during a video there, and up to 6 % before.
 Nothing is made while nothing changes.
+
+What is left of one typed step, 1889 ms from one action to the next: the model's first token 1250, the
+look at the result 252 (of which 220 are a fixed wait), checking, aiming and pressing 203 (of which
+about 150 are the pointer's way), writing the first action 155, the rest of the action 27.
 
 ## Ideas
 
@@ -174,7 +231,7 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 | Stop a preview that nobody needs any more | own | **build** | Of the 1777 ms after 8 s of speech, one pass over it takes about 1100 |
 | Keep the latest frame ready | open-skydive, cua | **build** | The stream is open already. But each step waits three times for a picture (up to 120 ms each) and throws one away: 129 ms for that one, and up to 75 ms of each other wait |
 | Shorter answers | own | **build** | The 298 ms after the first action are mostly empty keys. Live, an answer without them has 64 tokens instead of 102 |
-| Give the places of the controls in the picture's pixels | own | **build** | They came in screen points, while the model has to answer in pixels. It thought for up to 173 tokens before it answered the first question of a conversation, and its first token came after 2634 and 2965 ms. With pixels it did not think in any of four calls, and that first token came after 1350 ms |
+| Give the places of the controls in the picture's pixels | own | **build** | They came in screen points, while the model has to answer in pixels. It thought before it answered the first question of a conversation, for up to 173 tokens, and its first token came after 2634 to 2965 ms. With pixels and shorter answers it did so in one of four such calls (2859 ms). The others took 1350 to 1797 ms |
 | Turn the model's thinking off | own | **drop** | `MAX_THINKING_TOKENS=0` did not prevent it in 2 of 4 calls, and once the model aimed 10 pixels off |
 | Run each action while the model still writes | open-skydive, freefall | **build** nothing, **propose** for API keys | In the port already for every command-line provider: the 298 ms after the first action overlap with aiming. The API providers do not stream at all |
 | Read the controls first, a picture only if needed | open-skydive-alternative, opendive | **drop** | Reading them costs 6 ms and encoding the picture 6 ms, at the same time. A live question without a picture got its answer started at 1188 ms, three with one at 1255 to 1425. That is too little to have the model act on a screen it cannot see |
