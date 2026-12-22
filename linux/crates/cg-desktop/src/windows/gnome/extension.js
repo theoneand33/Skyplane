@@ -37,6 +37,12 @@ function appId(window) {
     return known ?? window.get_gtk_application_id() ?? window.get_wm_class() ?? "";
 }
 
+function callCloudglide(name, method, report) {
+    Gio.DBus.session.call(
+        name, "/dev/cloudglide/Desktop", "dev.cloudglide.Desktop", method, report,
+        null, Gio.DBusCallFlags.NO_AUTO_START, -1, null, null);
+}
+
 /// Reports to one program until it leaves the bus or says so.
 class Follower {
     constructor(name, process) {
@@ -70,6 +76,7 @@ class Follower {
         this._tracker.connectObject("position-invalidated", reportPointer, this);
         this._tracker.track_position?.();
         global.get_window_actors().forEach((actor) => follow(actor.meta_window));
+        reportDesktop();
         reportPointer();
     }
 
@@ -90,10 +97,7 @@ class Follower {
         }
         this._timers.set(method, GLib.timeout_add(GLib.PRIORITY_DEFAULT, milliseconds, () => {
             this._timers.delete(method);
-            const report = new GLib.Variant("(s)", [JSON.stringify(value())]);
-            Gio.DBus.session.call(
-                this._name, "/dev/cloudglide/Desktop", "dev.cloudglide.Desktop", method, report,
-                null, Gio.DBusCallFlags.NO_AUTO_START, -1, null, null);
+            callCloudglide(this._name, method, new GLib.Variant("(s)", [JSON.stringify(value())]));
             return GLib.SOURCE_REMOVE;
         }));
     }
@@ -135,7 +139,11 @@ export default class Cloudglide extends Extension {
     }
 
     disable() {
-        [...this._followers.keys()].forEach((name) => this._unfollow(name));
+        // Some versions of the shell also do this for a moment when another extension is turned off.
+        for (const name of [...this._followers.keys()]) {
+            this._unfollow(name);
+            callCloudglide(name, "Ended", null);
+        }
         this._object.unexport();
         this._object = null;
         this._followers = null;

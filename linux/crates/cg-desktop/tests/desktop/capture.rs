@@ -6,7 +6,7 @@ use cg_core::coordinates::ImageMapping;
 use cg_core::models::Rect2D;
 use cg_core::ports::ScreenCapture;
 use cg_desktop::capture::{Capture, Inspector, Outline, Picture, Pictures, PixelOrder, RawPicture, Screen};
-use cg_desktop::windows::Window;
+use cg_desktop::windows::{Desktop, Window, Windows};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::watch;
@@ -81,6 +81,41 @@ async fn the_controls_are_only_known_while_nothing_lies_over_the_window() {
     note.content = Some(Rect2D::new(850.0, 50.0, 200.0, 100.0));
     desk.desktop.send_modify(|desktop| desktop.windows.push(note));
     assert!(capture.fresh_frame().await.unwrap().controls.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_window_that_could_lie_over_the_front_one_hides_its_controls() {
+    let desk = Arc::new(Desk::new());
+    let (shared, _, capture) = capture(&desk, Reader::default());
+    shared.show(80);
+    desk.desktop.send_modify(|desktop| desktop.windows.insert(0, window("2", "org.kde.dolphin")));
+    assert!(capture.fresh_frame().await.unwrap().controls.is_some(), "it lies below");
+    desk.desktop.send_modify(|desktop| desktop.hides_stacking = true);
+    assert!(capture.fresh_frame().await.unwrap().controls.is_none());
+}
+
+/// The windows of a compositor whose reports have ended.
+struct Ended(watch::Receiver<Desktop>);
+
+#[async_trait]
+impl Windows for Ended {
+    fn desktop(&self) -> watch::Receiver<Desktop> {
+        self.0.clone()
+    }
+
+    async fn activate(&self, _: &Window) {}
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_is_captured_once_the_desktop_no_longer_reports_its_windows() {
+    let desk = Arc::new(Desk::new());
+    let (reports, desktop) = watch::channel(desk.desktop.borrow().clone());
+    let (shared, windows) = (Arc::new(Shared::default()), Arc::new(Ended(desktop)));
+    let capture = Capture::new(shared.clone(), windows, desk.pointer.subscribe(), Arc::new(Reader::default()), desk.clone());
+    shared.show(80);
+    assert!(capture.latest_frame().await.is_ok());
+    drop(reports);
+    assert!(capture.latest_frame().await.unwrap_err().0.contains("no longer reports"));
 }
 
 #[tokio::test(start_paused = true)]

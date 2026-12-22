@@ -57,6 +57,7 @@ struct Workspace {
 #[serde(rename_all = "camelCase")]
 struct Monitor {
     id: i64,
+    name: String,
     x: f64,
     y: f64,
     width: f64,
@@ -114,7 +115,7 @@ pub fn pointer(folder: PathBuf) -> Result<Option<Pointer>, Error> {
             if sender.receiver_count() == 1 {
                 continue;
             }
-            let Ok(Some(at)) = ask(&folder, "cursorpos").await.map(|answer| place(&answer)) else { return };
+            let Ok(Some(at)) = ask(&folder, "cursorpos").await.map(|answer| place(&answer)) else { continue };
             sender.send_replace(Some(at));
         }
     });
@@ -177,6 +178,7 @@ async fn read(folder: &Path) -> Result<Desktop, Error> {
         screens: monitors.iter().map(Monitor::screen).collect(),
         windows: clients.into_iter().map(describe).collect(),
         front: active.address,
+        hides_stacking: false,
     })
 }
 
@@ -185,7 +187,11 @@ impl Monitor {
         // Odd ones are turned by a quarter.
         let turned = self.transform % 2 == 1;
         let (width, height) = if turned { (self.height, self.width) } else { (self.width, self.height) };
-        Screen { bounds: Rect2D::new(self.x, self.y, width / self.scale, height / self.scale), scale: self.scale }
+        Screen {
+            bounds: Rect2D::new(self.x, self.y, width / self.scale, height / self.scale),
+            scale: self.scale,
+            name: Some(self.name.clone()),
+        }
     }
 }
 

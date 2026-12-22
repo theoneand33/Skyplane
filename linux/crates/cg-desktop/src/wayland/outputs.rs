@@ -89,7 +89,9 @@ impl Outputs {
     }
 
     pub fn screens(&self) -> Vec<Screen> {
-        self.iter().map(|output| Screen { bounds: output.bounds, scale: output.pixels().0 / output.bounds.width }).collect()
+        self.iter()
+            .map(|output| Screen { bounds: output.bounds, scale: output.pixels().0 / output.bounds.width, name: None })
+            .collect()
     }
 
     pub fn output_event(&mut self, name: u32, event: wl_output::Event) {

@@ -49,7 +49,8 @@ async fn play_sway(listener: UnixListener, asked: Asked) {
                     }
                     2 => r#"{"success":true}"#.into(),
                     3 => r#"[{"rect":{"x":0,"y":0,"width":1280,"height":720},"active":true,"scale":1.5},
-                            {"rect":{"x":0,"y":0,"width":0,"height":0},"active":false}]"#
+                            {"rect":{"x":0,"y":0,"width":0,"height":0},"active":false},
+                            {"name":"DP-3","make":"Valve","non_desktop":true}]"#
                         .into(),
                     _ => tree(*focused.borrow()),
                 };
@@ -141,7 +142,7 @@ async fn play_hyprland(folder: &Path, asked: Asked) {
     });
 }
 
-const MONITORS: &str = r#"[{"id":0,"x":0,"y":0,"width":2400,"height":1200,"scale":1.5,"transform":1,
+const MONITORS: &str = r#"[{"id":0,"name":"DP-1","x":0,"y":0,"width":2400,"height":1200,"scale":1.5,"transform":1,
     "activeWorkspace":{"id":1,"name":"1"},"specialWorkspace":{"id":0,"name":""}}]"#;
 
 fn clients(front: &str) -> String {

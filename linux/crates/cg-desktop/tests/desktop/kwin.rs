@@ -76,6 +76,16 @@ async fn kwin_and_nobody_else_reports_the_desktop() {
     assert!(report(&stranger, &own, "Pointer", "[9,9]").await.is_err());
     assert_eq!(*windows.pointer().borrow(), Some(Point2D::new(3.5, 4.0)));
 
+    let reports = windows.desktop();
+    let end = async |from: &Connection| {
+        let name = own.unique_name().unwrap().clone();
+        from.call_method(Some(name), "/dev/cloudglide/Desktop", Some("dev.cloudglide.Desktop"), "Ended", &()).await.map(drop)
+    };
+    assert!(end(&stranger).await.is_err());
+    assert!(reports.has_changed().is_ok());
+    end(&compositor).await.unwrap();
+    assert!(reports.has_changed().is_err(), "an extension of GNOME Shell can be turned off");
+
     windows.activate(desktop.front().unwrap()).await;
     assert!(scripts.sources.lock().unwrap()[1].contains("=== \"{a}\""));
     return_focus(&own).await.unwrap();

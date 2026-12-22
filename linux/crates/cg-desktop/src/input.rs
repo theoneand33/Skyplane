@@ -19,6 +19,18 @@ pub const RIGHT_BUTTON: u32 = 0x111;
 #[error("{0}")]
 pub struct InputError(pub String);
 
+/// Which characters go to the desktop as text and not as keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextUse {
+    /// The desktop takes only keys.
+    #[default]
+    Never,
+    /// Those that the keyboard layout lacks.
+    MissingKeys,
+    /// All of them, which keeps their order and does not depend on Caps Lock.
+    Always,
+}
+
 /// Sends input to the desktop. Each call is one event and returns at once.
 pub trait Input: Send + Sync {
     /// Puts the pointer at a global screen point.
@@ -30,8 +42,8 @@ pub trait Input: Send + Sync {
     /// The keys to hold for a chord on the user's keyboard layout, modifiers first. `None` if the
     /// layout has no such key.
     fn keys(&self, chord: &KeyChord) -> Option<Vec<u32>>;
-    /// Whether [`Input::text`] works here.
-    fn takes_text(&self) -> bool;
+    /// When to use [`Input::text`].
+    fn text_use(&self) -> TextUse;
     /// Types text whatever the keyboard layout.
     fn text(&self, text: &str) -> Result<(), InputError>;
 }

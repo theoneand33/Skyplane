@@ -21,7 +21,7 @@ pub const APP_ID: &str = "dev.cloudglide.Cloudglide";
 pub enum PortalError {
     #[error("Cloudglide was not allowed to see the screen and use the pointer and keyboard.")]
     Refused,
-    #[error("The desktop did not grant everything Cloudglide needs. Allow a screen, the pointer and the keyboard.")]
+    #[error("The desktop did not grant everything Cloudglide needs. Allow a whole screen, the pointer and the keyboard.")]
     Incomplete,
     #[error("The desktop portal failed: {0}")]
     Failed(#[from] ashpd::Error),
@@ -51,13 +51,15 @@ pub struct Consent {
 }
 
 /// Pictures of one screen.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Stream {
     /// Its number in PipeWire.
     pub node: u32,
     /// The screen's first point and size in global screen points, where the portal tells them.
     pub position: Option<Point2D>,
     pub size: Option<(f64, f64)>,
+    /// What the portal calls the screen. Only some use the compositor's name.
+    pub name: Option<String>,
 }
 
 /// Names Cloudglide to the portals. It must run before any other portal call of this process.
@@ -131,8 +133,12 @@ fn streams(granted: &[ashpd::desktop::screencast::Stream]) -> Vec<Stream> {
         node: stream.pipe_wire_node_id(),
         position: stream.position().map(|(x, y)| Point2D::new(x.into(), y.into())),
         size: stream.size().map(|(width, height)| (width.into(), height.into())),
+        name: stream.mapping_id().map(str::to_owned),
     };
-    granted.iter().map(describe).collect()
+    // Hyprland's portal offers windows and regions too, whatever it is asked for.
+    let is_screen =
+        |stream: &&ashpd::desktop::screencast::Stream| stream.source_type().is_none_or(|kind| kind == SourceType::MONITOR);
+    granted.iter().filter(is_screen).map(describe).collect()
 }
 
 /// Screen and input end when it is closed or the user takes the consent back.

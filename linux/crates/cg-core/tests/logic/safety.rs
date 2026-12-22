@@ -43,6 +43,7 @@ fn nothing_at_all_runs_in_password_and_permission_windows() {
         ("Bitwarden", "com.bitwarden.desktop"),
         ("1Password", "com.onepassword.OnePassword"),
         ("Passwords and Keys", "org.gnome.seahorse.Application"),
+        ("Secrets", "org.gnome.World.Secrets"),
         ("", "org.gnome.Shell.SystemPrompt"),
         ("", "hyprpolkitagent"),
         ("", "hyprland-share-picker"),

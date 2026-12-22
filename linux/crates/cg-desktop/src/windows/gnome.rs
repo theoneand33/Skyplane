@@ -16,7 +16,7 @@ const FILES: [(&str, &str); 2] =
     [("metadata.json", include_str!("gnome/metadata.json")), ("extension.js", include_str!("gnome/extension.js"))];
 
 pub const NEEDS_EXTENSION: &str = "GNOME tells only its extensions which windows are open, so Cloudglide has added one. \
-     Log out and in once, then try again.";
+     Log out and in once, then try again. The extension \u{201c}Cloudglide\u{201d} must stay on.";
 
 /// Watches the desktop through an extension that runs inside GNOME Shell and calls back over D-Bus.
 pub struct Gnome {
@@ -67,24 +67,26 @@ where
     bus.call_method(Some(SERVICE), PATH, Some(INTERFACE), method, body).await.map(drop)
 }
 
-/// Writes the extension into the user's own folder and turns it on.
+/// Turns the extension on and writes it into the user's own folder.
 async fn install_extension() -> Result<(), Error> {
     let home = || var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"));
     let data = var_os("XDG_DATA_HOME").filter(|path| !path.is_empty()).map(PathBuf::from).or_else(home);
     let data = data.ok_or_else(|| Error::new(ErrorKind::NotFound, "there is no home folder"))?;
     let folder = data.join("gnome-shell/extensions").join(EXTENSION);
-    let mut is_new = false;
+    // Later the user may have turned it off, which stays so. It comes before the files, so that a failure
+    // is not taken for that at the next try.
+    if FILES.iter().any(|(name, _)| !folder.join(name).exists()) {
+        enable_extension().await?;
+    }
     for (name, text) in FILES {
         let file = folder.join(name);
         if std::fs::read_to_string(&file).is_ok_and(|now| now == text) {
             continue;
         }
-        is_new |= !file.exists();
         std::fs::create_dir_all(&folder)?;
         std::fs::write(file, text)?;
     }
-    // Later the user may have turned it off, which stays so.
-    if is_new { enable_extension().await } else { Ok(()) }
+    Ok(())
 }
 
 /// The shell itself can only turn on what it has found at the start of the session.

@@ -20,10 +20,11 @@
 ## Differences from Swift
 
 - A click needs the compositor's report that the pointer is on the target. Wayfire reports nothing, so there the pointer counts as being where it was sent.
-- Characters are typed with keys of the current layout, or as text where the compositor takes it. The keys come first: COSMIC loses letters that are sent as text. Text that neither can type is refused before the first key.
+- Characters are sent as text where the compositor takes it, and otherwise with keys of the current layout. On COSMIC, which loses letters that are sent as text, only what the layout lacks is. Text that neither can type is refused before the first key.
 - The user takes over by moving the mouse. Wayland does not let Cloudglide see the user's keys, so typing is not noticed. The Stop shortcut always works.
 - Dropping files is not possible yet: on Wayland a drag starts only from a press on the application's own window. The model is told to use the file picker.
-- No picture is taken while a password field has the keyboard, or while a password manager or a system prompt is in front. After one closes, Cloudglide waits for a new picture.
+- No picture is taken while a password field has the keyboard, or while a password manager or a system prompt is in front. After one closes, Cloudglide waits for a new picture. COSMIC shows its own dialog for the administrator's password as no window and does not tell of it, so there only the password field can be noticed.
+- Nothing is captured once the compositor's reports of its windows have ended. Sharing again makes a new link.
 - Pictures use shared memory and come at most 30 times a second. A still screen sends none, so then the last one counts as current.
 - `WindowControl`, `SpotifyController`, `SpeculativePrewarmer` and the menu help of `AccessibilityService` are not ported.
 

@@ -56,9 +56,12 @@ struct Properties {
     class: Option<String>,
 }
 
+/// A headset has neither a place nor `active`.
 #[derive(Deserialize)]
 struct Output {
+    #[serde(default)]
     rect: Rect2D,
+    #[serde(default)]
     active: bool,
     scale: Option<f64>,
 }
@@ -119,7 +122,7 @@ async fn command(socket: &Path, command: &str) -> Result<(), Error> {
 async fn read(answers: &mut UnixStream) -> Result<Desktop, Error> {
     let outputs: Vec<Output> = parse(&ask(answers, GET_OUTPUTS, "").await?)?;
     let tree: Node = parse(&ask(answers, GET_TREE, "").await?)?;
-    let screen = |output: Output| Screen { bounds: output.rect, scale: output.scale.unwrap_or(1.0) };
+    let screen = |output: Output| Screen { bounds: output.rect, scale: output.scale.unwrap_or(1.0), name: None };
     let mut desktop =
         Desktop { screens: outputs.into_iter().filter(|output| output.active).map(screen).collect(), ..Desktop::default() };
     collect(&tree, &mut desktop);

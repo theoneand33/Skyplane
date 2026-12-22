@@ -1,4 +1,4 @@
-use super::{Input, InputError, Keymap};
+use super::{Input, InputError, Keymap, TextUse};
 use crate::wayland::{Outputs, dispatch, follow_outputs, offers};
 use crate::windows::{Pointer, bounds_of};
 use cg_core::clock::monotonic_ms;
@@ -153,8 +153,8 @@ impl Input for VirtualInput {
         self.shared().keymap.keys(chord, 0)
     }
 
-    fn takes_text(&self) -> bool {
-        false
+    fn text_use(&self) -> TextUse {
+        TextUse::Never
     }
 
     fn text(&self, _: &str) -> Result<(), InputError> {

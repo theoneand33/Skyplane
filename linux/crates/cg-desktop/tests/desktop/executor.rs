@@ -2,7 +2,7 @@ use crate::support::{CTRL, Desk, Sent, frame};
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Point2D};
 use cg_core::ports::{DesktopError, DesktopExecutor};
 use cg_desktop::executor::Executor;
-use cg_desktop::input::{LEFT_BUTTON, RIGHT_BUTTON};
+use cg_desktop::input::{LEFT_BUTTON, RIGHT_BUTTON, TextUse};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -194,11 +194,21 @@ async fn text_the_layout_cannot_type_is_refused_as_a_whole() {
 
 #[tokio::test(start_paused = true)]
 async fn only_what_the_layout_lacks_is_sent_as_text() {
-    let (desk, executor) = on(Desk { takes_text: true, ..Desk::new() });
+    let (desk, executor) = on(Desk { text_use: TextUse::MissingKeys, ..Desk::new() });
     let typing = DesktopAction { text: Some("a\u{e9}".into()), ..DesktopAction::new(Kind::TypeText) };
     run(&executor, &typing).await.unwrap();
     let a = 'a' as u32;
     assert_eq!(desk.sent(), [Sent::Key(a, true), Sent::Key(a, false), Sent::Text("\u{e9}".into())]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_desktop_that_takes_text_well_gets_keys_only_for_new_lines() {
+    let (desk, executor) = on(Desk { text_use: TextUse::Always, ..Desk::new() });
+    let typing = DesktopAction { text: Some("a\n\u{e9}".into()), ..DesktopAction::new(Kind::TypeText) };
+    run(&executor, &typing).await.unwrap();
+    let line = '\n' as u32;
+    let text = |text: &str| Sent::Text(text.into());
+    assert_eq!(desk.sent(), [text("a"), Sent::Key(line, true), Sent::Key(line, false), text("\u{e9}")]);
 }
 
 #[tokio::test(start_paused = true)]

@@ -7,7 +7,7 @@ pub use picture::{Picture, PixelOrder, RawPicture};
 pub use pipewire::{PICTURES_PER_SECOND, PipeWire, SharedScreen};
 
 use crate::apps::Programs;
-use crate::windows::{Desktop, Pointer, Window, Windows};
+use crate::windows::{Desktop, Pointer, Window, Windows, still_reports};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
 use cg_core::controls::Controls;
@@ -177,7 +177,11 @@ impl Capture {
 
     /// The desktop, if it shows nothing that must stay private.
     async fn guarded(&self) -> Result<Desktop, CaptureError> {
-        let desktop = self.windows.desktop().borrow().clone();
+        let reports = self.windows.desktop();
+        if !still_reports(&reports) {
+            return Err(CaptureError("The desktop no longer reports its windows. Start sharing again.".into()));
+        }
+        let desktop = reports.borrow().clone();
         lock(&self.front).notice(&desktop);
         let blocked = |reason: &str| {
             lock(&self.last).frame = None;

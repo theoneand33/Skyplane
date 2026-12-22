@@ -13,7 +13,7 @@ use cg_core::ports::SharingError;
 use cg_desktop::accessibility::{self, Element};
 use cg_desktop::apps::{Application, Programs, StartError};
 use cg_desktop::capture::{Inspector, Outline, PICTURES_PER_SECOND, Picture, Pictures, Screen};
-use cg_desktop::input::{Input, InputError};
+use cg_desktop::input::{Input, InputError, TextUse};
 use cg_desktop::session::{Access, Gate, Grant};
 use cg_desktop::windows::{Desktop, Screen as Monitor, Window, Windows};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -65,8 +65,12 @@ impl Desk {
         let content = Some(WINDOW);
         let window =
             Window { id: "editor".into(), app_id: "org.kde.kwrite".into(), title: "Draft".into(), pid: Some(1), content };
-        let desktop =
-            Desktop { screens: vec![Monitor { bounds, scale: 1.0 }], windows: vec![window], front: Some("editor".into()) };
+        let desktop = Desktop {
+            screens: vec![Monitor { bounds, scale: 1.0, name: None }],
+            windows: vec![window],
+            front: Some("editor".into()),
+            ..Desktop::default()
+        };
         let start = Point2D::new(960.0, 700.0);
         let mut canvas = Canvas::screen(SIZE.0, SIZE.1);
         for tool in TOOLS.map(tool) {
@@ -273,8 +277,8 @@ impl Input for Desk {
         Some((0..=chord.modifiers.len() as u32).map(|key| key + 1).collect())
     }
 
-    fn takes_text(&self) -> bool {
-        true
+    fn text_use(&self) -> TextUse {
+        TextUse::Always
     }
 
     fn text(&self, _: &str) -> Result<(), InputError> {

@@ -84,6 +84,7 @@ impl<H: Clone + PartialEq> Tasks<H> {
         let desktop = Desktop {
             screens,
             windows: shown().filter(|task| !task.is_minimized).map(describe).collect(),
+            hides_stacking: true,
             front: shown().find(|task| task.is_active).map(|task| task.id.clone()),
         };
         self.handles.send_replace(shown().map(|task| (task.id.clone(), task.handle.clone())).collect());

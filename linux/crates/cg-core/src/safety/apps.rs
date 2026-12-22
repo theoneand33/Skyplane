@@ -47,6 +47,7 @@ const CREDENTIAL_PARTS: &[&str] = &[
     "secretprompter",
     "gnome keyring",
     "seahorse",
+    "gnome world secrets",
     "gcr prompter",
     // Authentication and permission prompts, and the lock screen
     "polkit",

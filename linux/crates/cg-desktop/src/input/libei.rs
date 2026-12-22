@@ -1,4 +1,4 @@
-use super::{Input, InputError, Keymap};
+use super::{Input, InputError, Keymap, TextUse};
 use cg_core::clock::monotonic_ms;
 use cg_core::key_chord::KeyChord;
 use cg_core::models::Point2D;
@@ -18,6 +18,7 @@ pub struct Libei(Arc<Shared>);
 
 struct Shared {
     connection: Connection,
+    keys_first: bool,
     state: Mutex<State>,
 }
 
@@ -32,8 +33,9 @@ struct State {
 }
 
 impl Libei {
-    /// Returns when a pointer and a keyboard are ready.
-    pub async fn connect(socket: UnixStream) -> Result<Self, InputError> {
+    /// Returns when a pointer and a keyboard are ready. With `keys_first` text is only for what the
+    /// keyboard layout lacks.
+    pub async fn connect(socket: UnixStream, keys_first: bool) -> Result<Self, InputError> {
         let failed = |error: &dyn std::fmt::Display| InputError(format!("Input control could not start: {error}"));
         let (ready, is_ready) = oneshot::channel();
         // The event stream holds callbacks that must stay on one thread.
@@ -52,7 +54,7 @@ impl Libei {
                     };
                     match started.await {
                         Ok((connection, events)) => {
-                            let shared = Arc::new(Shared { connection, state: Mutex::default() });
+                            let shared = Arc::new(Shared { connection, keys_first, state: Mutex::default() });
                             shared.follow(events, ready).await;
                         }
                         Err(error) => drop(ready.send(Err(error))),
@@ -167,8 +169,12 @@ impl Input for Libei {
         state.keymap.keys(chord, state.group)
     }
 
-    fn takes_text(&self) -> bool {
-        self.0.state().device::<ei::Text>().is_some()
+    fn text_use(&self) -> TextUse {
+        match self.0.state().device::<ei::Text>() {
+            None => TextUse::Never,
+            Some(_) if self.0.keys_first => TextUse::MissingKeys,
+            Some(_) => TextUse::Always,
+        }
     }
 
     fn text(&self, text: &str) -> Result<(), InputError> {

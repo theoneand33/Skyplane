@@ -58,6 +58,9 @@ pub struct Desktop {
     pub screens: Vec<Screen>,
     /// The visible windows, the topmost one last.
     pub windows: Vec<Window>,
+    /// Then the last window is the one that was used last, and any other can lie above it.
+    #[serde(default)]
+    pub hides_stacking: bool,
     /// The id of the window that gets the keys.
     pub front: Option<String>,
 }
@@ -66,6 +69,8 @@ pub struct Desktop {
 pub struct Screen {
     pub bounds: Rect2D,
     pub scale: f64,
+    /// Only from Hyprland, whose portal names the shared screen and tells a wrong place of it.
+    pub name: Option<String>,
 }
 
 impl Desktop {
@@ -76,12 +81,15 @@ impl Desktop {
 
     /// Whether another window lies over a part of the front one, or could.
     pub fn front_is_covered(&self) -> bool {
-        let above = self.windows.iter().rev().take_while(|window| Some(&window.id) != self.front.as_ref());
+        let is_front = |window: &&Window| Some(&window.id) == self.front.as_ref();
+        let first_above =
+            if self.hides_stacking { 0 } else { self.windows.iter().position(|window| is_front(&window)).unwrap_or(0) };
+        let above = self.windows[first_above..].iter().filter(|window| !is_front(window));
         let covers = |front: &Window, window: &Window| match (window.content, front.content) {
             (Some(window), Some(front)) => window.overlaps(front),
             _ => true,
         };
-        self.front().is_some_and(|front| above.into_iter().any(|window| covers(front, window)))
+        self.front().is_some_and(|front| above.clone().any(|window| covers(front, window)))
     }
 
     pub fn displays(&self) -> Vec<DisplayDescriptor> {
@@ -123,6 +131,11 @@ pub trait Windows: Send + Sync {
     async fn disconnect(&self) {}
 }
 
+/// Whether the reports go on. The last one says nothing about the desktop any more once they have ended.
+pub(crate) fn still_reports(desktop: &watch::Receiver<Desktop>) -> bool {
+    desktop.has_changed().is_ok()
+}
+
 /// Passes on a desktop that differs from the last one.
 fn publish(reports: &watch::Sender<Desktop>, desktop: Desktop) {
     reports.send_if_modified(|reported| {
@@ -141,6 +154,9 @@ pub struct Link {
     pub windows: Arc<dyn Windows>,
     /// `None` if the compositor does not tell it.
     pub pointer: Option<Pointer>,
+    /// For each piece of text COSMIC changes the keymap of the application, which then loses some of a
+    /// fast row of them.
+    pub keys_first: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -186,23 +202,29 @@ pub async fn connect(bus: Connection) -> Result<Link, LinkError> {
     Ok(match compositor(&bus).await? {
         Compositor::KWin => {
             let kwin = KWin::connect(bus).await?;
-            Link { pointer: Some(kwin.pointer()), windows: Arc::new(kwin) }
+            Link { pointer: Some(kwin.pointer()), windows: Arc::new(kwin), keys_first: false }
         }
         Compositor::Gnome => {
             let gnome = Gnome::connect(bus).await?;
-            Link { pointer: Some(gnome.pointer()), windows: Arc::new(gnome) }
+            Link { pointer: Some(gnome.pointer()), windows: Arc::new(gnome), keys_first: false }
         }
-        Compositor::Hyprland(folder) => {
-            Link { pointer: hyprland::pointer(folder.clone())?, windows: Arc::new(Hyprland::connect(folder).await?) }
-        }
+        Compositor::Hyprland(folder) => Link {
+            pointer: hyprland::pointer(folder.clone())?,
+            windows: Arc::new(Hyprland::connect(folder).await?),
+            keys_first: false,
+        },
         Compositor::Sway(socket) => {
-            Link { pointer: cursor::follow(cursor::UPRIGHT)?, windows: Arc::new(Sway::connect(socket).await?) }
+            Link { pointer: cursor::follow(cursor::UPRIGHT)?, windows: Arc::new(Sway::connect(socket).await?), keys_first: false }
         }
         Compositor::Other => {
             if let Some(cosmic) = Cosmic::connect().await? {
-                Link { pointer: cursor::follow(cosmic::READING)?, windows: Arc::new(cosmic) }
+                Link { pointer: cursor::follow(cosmic::READING)?, windows: Arc::new(cosmic), keys_first: true }
             } else {
-                Link { pointer: cursor::follow(cursor::UPRIGHT)?, windows: Arc::new(Toplevels::connect().await?) }
+                Link {
+                    pointer: cursor::follow(cursor::UPRIGHT)?,
+                    windows: Arc::new(Toplevels::connect().await?),
+                    keys_first: false,
+                }
             }
         }
     })

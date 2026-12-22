@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::models::{DisplayDescriptor, Point2D, Rect2D, ScreenFrame};
 use cg_desktop::apps::{Application, Programs, StartError};
-use cg_desktop::input::{Input, InputError};
+use cg_desktop::input::{Input, InputError, TextUse};
 use cg_desktop::windows::{Desktop, Screen, Window, Windows};
 use std::sync::Mutex;
 use tokio::sync::watch;
@@ -33,16 +33,17 @@ pub struct Desk {
     pub pointer_is_stuck: bool,
     /// Another window comes to the front after this many keys.
     pub interrupt_after_keys: Option<usize>,
-    pub takes_text: bool,
+    pub text_use: TextUse,
 }
 
 impl Desk {
     pub fn new() -> Self {
         let desk = Self { installed: vec![app("org.kde.dolphin", "Dolphin"), app("org.kde.kate", "Kate")], ..Self::default() };
         desk.desktop.send_replace(Desktop {
-            screens: vec![Screen { bounds: Rect2D::new(0.0, 0.0, 1920.0, 1080.0), scale: 1.0 }],
+            screens: vec![Screen { bounds: Rect2D::new(0.0, 0.0, 1920.0, 1080.0), scale: 1.0, name: None }],
             windows: vec![window("1", "org.kde.kate")],
             front: Some("1".into()),
+            hides_stacking: false,
         });
         desk.pointer.send_replace(Some(Point2D::new(10.0, 10.0)));
         desk
@@ -142,8 +143,8 @@ impl Input for Desk {
         Some(modifiers.chain([key.into()]).collect())
     }
 
-    fn takes_text(&self) -> bool {
-        self.takes_text
+    fn text_use(&self) -> TextUse {
+        self.text_use
     }
 
     fn text(&self, text: &str) -> Result<(), InputError> {

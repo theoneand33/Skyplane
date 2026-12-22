@@ -31,9 +31,9 @@ All need a [desktop with Wayland](#desktops) and PipeWire. A tag such as `linux-
 |---|---|---|
 | KDE Plasma 6 | | |
 | GNOME | XWayland, which GNOME brings | Cloudglide adds an extension to GNOME Shell the first time you share the screen. Log out and in once after that. The text field and the settings open in a window of their own |
-| COSMIC | | |
+| COSMIC | | Stop Cloudglide before you type the administrator's password: it may not notice that COSMIC asks for it |
 | Sway | `xdg-desktop-portal-wlr` | |
-| Hyprland | `xdg-desktop-portal-hyprland` | |
+| Hyprland | `xdg-desktop-portal-hyprland` | Share a whole screen. With an old portal, two screens of the same size cannot be told apart |
 | niri | `xdg-desktop-portal-gnome` | The model does not learn where windows are |
 | labwc, Wayfire and others based on wlroots | `xdg-desktop-portal-wlr` | The same. On Wayfire Cloudglide also does not notice when you take the mouse, so use the Stop shortcut |
 

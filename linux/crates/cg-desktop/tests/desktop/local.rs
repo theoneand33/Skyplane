@@ -10,11 +10,18 @@ use tokio::time::{Instant, sleep};
 const LEFT: Rect2D = Rect2D { x: 0.0, y: 0.0, width: 1920.0, height: 1080.0 };
 const RIGHT: Rect2D = Rect2D { x: 1920.0, y: 0.0, width: 1280.0, height: 720.0 };
 
-fn places(screens: &[Rect2D], position: Option<(f64, f64)>, size: Option<(f64, f64)>) -> Option<Vec<Rect2D>> {
-    let screens = screens.iter().map(|bounds| Screen { bounds: *bounds, scale: 1.0 }).collect();
-    let stream = Stream { node: 1, position: position.map(|(x, y)| Point2D::new(x, y)), size };
+fn screen(bounds: Rect2D) -> Screen {
+    Screen { bounds, scale: 1.0, name: None }
+}
+
+fn place(screens: Vec<Screen>, stream: Stream) -> Option<Vec<Rect2D>> {
     let shared = placed(&[stream], &Desktop { screens, ..Desktop::default() })?;
     Some(shared.iter().map(|screen| screen.bounds).collect())
+}
+
+fn places(screens: &[Rect2D], position: Option<(f64, f64)>, size: Option<(f64, f64)>) -> Option<Vec<Rect2D>> {
+    let stream = Stream { node: 1, position: position.map(|(x, y)| Point2D::new(x, y)), size, name: None };
+    place(screens.iter().copied().map(screen).collect(), stream)
 }
 
 #[test]
@@ -38,8 +45,33 @@ fn a_doubt_about_the_screen_is_not_a_guess() {
     assert_eq!(places(&[LEFT, twin], None, Some((1920.0, 1080.0))), None);
 }
 
+#[test]
+fn hyprland_names_the_screen_and_its_place_is_not_believed() {
+    let twin = Rect2D { x: 1920.0, ..LEFT };
+    let named = |bounds: Rect2D, name: &str| Screen { name: Some(name.into()), ..screen(bounds) };
+    // Every screen that its portal shares is at the origin.
+    let shared = |name: Option<&str>| Stream {
+        node: 1,
+        position: Some(Point2D::new(0.0, 0.0)),
+        size: Some((1920.0, 1080.0)),
+        name: name.map(str::to_owned),
+    };
+    let twins = || vec![named(LEFT, "DP-1"), named(twin, "DP-2")];
+    assert_eq!(place(twins(), shared(Some("DP-2"))), Some(vec![twin]));
+    assert_eq!(place(twins(), shared(None)), None, "an older one does not name it");
+    assert_eq!(place(vec![named(twin, "DP-2")], shared(None)), Some(vec![twin]));
+    assert_eq!(place(vec![named(RIGHT, "DP-1"), named(twin, "DP-2")], shared(None)), Some(vec![twin]));
+}
+
+#[test]
+fn a_size_in_pixels_fits_a_scaled_and_turned_screen() {
+    let turned = Screen { scale: 1.5, ..screen(Rect2D::new(1920.0, 0.0, 720.0, 1280.0)) };
+    let stream = Stream { node: 1, position: None, size: Some((1920.0, 1080.0)), name: None };
+    assert_eq!(place(vec![screen(RIGHT), turned.clone()], stream), Some(vec![turned.bounds]));
+}
+
 fn with_front(app_id: &str) -> Desktop {
-    Desktop { windows: vec![window("1", app_id)], front: Some("1".into()), ..Desktop::default() }
+    Desktop { screens: vec![screen(LEFT)], windows: vec![window("1", app_id)], front: Some("1".into()), ..Desktop::default() }
 }
 
 #[tokio::test(start_paused = true)]
