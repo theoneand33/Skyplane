@@ -1,6 +1,6 @@
 use crate::support::{Chunks, decision_json};
 use cg_core::models::{AnnotationKind, DesktopActionKind as Kind, ModelDecision, Point2D};
-use cg_core::ports::ProviderError;
+use cg_core::ports::{DecisionChunk, ProviderError};
 use cg_providers::decision::{self, Answer, DecisionStream};
 use serde_json::json;
 
@@ -77,6 +77,55 @@ fn nothing_after_an_action_that_is_not_understood_counts() {
         let mut stream = DecisionStream::default();
         text.chars().flat_map(|c| stream.feed(&c.to_string())).for_each(|chunk| chunks.add(chunk));
         assert_eq!(chunks.list(), ["click 0"], "{broken}");
+    }
+}
+
+/// The beginnings of the text that are reported while these pieces arrive.
+fn beginnings<'p>(pieces: impl Iterator<Item = &'p str>) -> Vec<String> {
+    let mut stream = DecisionStream::default();
+    let chunks = pieces.flat_map(|piece| stream.feed(piece));
+    let text = |chunk| if let DecisionChunk::Text { text, .. } = chunk { Some(text) } else { None };
+    chunks.filter_map(text).collect()
+}
+
+#[test]
+fn a_text_is_reported_as_it_grows_and_never_wrongly() {
+    let text = "Say \"hi\" \\ to\tAnna\n\u{e9}\u{1f600}\u{20ac} at 5";
+    // Models and servers escape the same characters in different ways.
+    let plain = format!(r#"{{"actions": [{{"kind": "typeText", "text": {}, "reason": "Greet"}}]}}"#, json!(text));
+    let escaped: String = plain
+        .encode_utf16()
+        .map(|unit| char::from_u32(unit.into()).filter(char::is_ascii).map_or_else(|| format!("\\u{unit:04x}"), String::from))
+        .collect();
+    assert!(escaped.contains("\\ud83d\\ude00"), "{escaped}");
+    for answer in [plain, escaped] {
+        let one_by_one = answer.char_indices().map(|(at, c)| &answer[at..at + c.len_utf8()]);
+        let seen = beginnings(one_by_one);
+        assert!(seen.len() > 10);
+        assert!(seen.iter().all(|beginning| text.starts_with(beginning.as_str())), "{seen:?}");
+        assert!(seen.is_sorted_by(|a, b| a.len() < b.len()), "{seen:?}");
+        assert_eq!(seen.last().unwrap(), text);
+    }
+}
+
+#[test]
+fn a_text_is_reported_only_if_it_is_surely_one_to_type() {
+    for answer in [
+        // The kind could still be another one.
+        r#"{"actions": [{"text": "rm", "kind": "typeText""#,
+        r#"{"actions": [{"kind": "pressKey", "text": "rm"#,
+        r#"{"actions": [{"kind": "typeText", "key": "a", "text": "rm"#,
+        r#"{"actions": [{"kind": "typeTextNot", "text": "rm"#,
+        r#"{"actions": [{"kind": "typeText", "text": ["rm"#,
+        r#"{"actions": [{"kind": "typeText", "reason": "text\": \"rm"#,
+        r#"{"actions": [{"kind": "unknown"}, {"kind": "typeText", "text": "rm"#,
+        r#"{"spokenReply": "{\"kind\": \"typeText\", \"text\": \"rm"#,
+        // Half a character, and an escape that does not exist.
+        r#"{"actions": [{"kind": "typeText", "text": "\ude00 rm"#,
+        r#"{"actions": [{"kind": "typeText", "text": "\ud83d rm and more"#,
+        r#"{"actions": [{"kind": "typeText", "text": "\q rm"#,
+    ] {
+        assert_eq!(beginnings([answer].into_iter()), Vec::<String>::new(), "{answer}");
     }
 }
 

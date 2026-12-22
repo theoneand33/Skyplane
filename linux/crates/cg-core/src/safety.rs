@@ -50,6 +50,9 @@ impl Target<'_> {
     }
 }
 
+/// Parts of a text that could be a command which destroys something.
+const DESTRUCTIVE: &[&str] = &["rm -rf", "sudo ", "mkfs", "dd if=", "shutdown", "reboot", "wipefs", "diskutil erase"];
+
 #[derive(Debug, Clone)]
 pub struct SafetyPolicy {
     /// The user's home folder; hidden files in it are treated as private.
@@ -120,8 +123,6 @@ impl SafetyPolicy {
 
             Kind::TypeText => {
                 let text = action.text.as_deref().unwrap_or_default().to_lowercase();
-                const DESTRUCTIVE: &[&str] =
-                    &["rm -rf", "sudo ", "mkfs", "dd if=", "shutdown", "reboot", "wipefs", "diskutil erase"];
                 if let Some(token) = DESTRUCTIVE.iter().find(|t| text.contains(**t)) {
                     return SafetyAssessment::new(
                         Consequential,
@@ -187,6 +188,23 @@ impl SafetyPolicy {
                 SafetyAssessment::new(Reversible, format!("Pointer interaction in {place}."))
             }
         }
+    }
+
+    /// How much of a text may be typed into `target` while the rest is still being written. Whatever comes
+    /// next, [`Self::assess`] objects to nothing in this part: it ends before anything that could become a
+    /// destructive command, and before a new line where that sends a message.
+    pub fn typable<'t>(&self, so_far: &'t str, target: Target<'_>) -> &'t str {
+        let class = target.class();
+        if matches!(class, AppClass::Credentials | AppClass::Terminal | AppClass::SystemSettings)
+            || DESTRUCTIVE.iter().any(|token| so_far.to_lowercase().contains(token))
+        {
+            return "";
+        }
+        // The last characters may be the beginning of such a command.
+        let held_back = DESTRUCTIVE.iter().map(|token| token.chars().count() - 1).max().unwrap_or(0);
+        let end = so_far.char_indices().rev().nth(held_back.saturating_sub(1)).map_or(0, |(at, _)| at);
+        let sends = |c: char| c == '\r' || (c == '\n' && matches!(class, AppClass::Mail | AppClass::Chat));
+        so_far[..end].split(sends).next().unwrap_or_default()
     }
 
     /// Why the files of a drop could expose private data, naming each one.

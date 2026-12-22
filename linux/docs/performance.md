@@ -309,6 +309,10 @@ against 28 of 32 before.
 | | form, whole request | 9394 | 5239 | | |
 | | form, until the last input | 7474 | 3451 | | |
 | The model hears how old the picture is, and what its earlier clicks were for | slow-app, whole request | 7302 | 7428, no change | 6 of 6 with a slow application, before 0 of 6 | **built**, for what it gets right |
+| Typing while the model still writes | long-text, whole request | 9318 | 8238 | see the pointer below | **built** |
+| | long-text, until the last input | 7520 | 6388 | | |
+| | form, whole request (before: joined actions) | 5239 | 4817 | | |
+| | one-screen, whole request (before: joined actions) | 6510 | 6150 | | |
 
 **Several actions in one answer.** Allowed are a click on a text field and then text, Ctrl+A (Cmd+A on
 macOS) between the two, text and then Enter or Tab, and text and then a click on another control that the
@@ -325,6 +329,15 @@ earlier actions as well ("Click Export: Clicked (847, 82)"): then the model wait
 faster when the window opens after 1 s, because refusing the second click took just as long. It counts
 when the window needs longer than two answers of the model, see very-slow-app below. A wait for an effect
 starts with the picture, not with the end of the answer: otherwise slow-app took 8546 ms.
+
+**Typing while the model writes.** The answer's text goes to the keyboard as it is written, from 12
+characters on. Held back are the last 13 characters (one less than the longest destructive command), so that every destructive command is read in full
+before any part of it is typed, and in mail and chat everything from the first line break on. Nothing is
+typed early into a terminal, a password manager or the system settings, nor where nobody can tell which
+field has the keyboard. If the answer breaks off, the model hears what was typed already and goes on from
+there. In long-text the model needs 1.7 s for the text and the keyboard 4.4 s, about 6 ms a character, so
+now typing itself is the longest part. These runs had a load of 24 to 32 from other work on this machine,
+the runs before them 3 to 5.
 
 ## To confirm on a Plasma laptop
 

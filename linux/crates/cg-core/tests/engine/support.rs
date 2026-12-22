@@ -170,6 +170,8 @@ pub struct Desktop {
     glide: Option<Duration>,
     pub log: Mutex<Vec<String>>,
     pub executed: Mutex<Vec<(DesktopAction, ScreenFrame)>>,
+    /// Every character that reached the desktop.
+    pub typed: Mutex<String>,
     pub released: Mutex<usize>,
 }
 
@@ -184,6 +186,10 @@ impl Desktop {
 
     pub fn log(&self) -> Vec<String> {
         self.log.lock().unwrap().clone()
+    }
+
+    pub fn typed(&self) -> String {
+        self.typed.lock().unwrap().clone()
     }
 
     fn note(&self, line: String) {
@@ -201,6 +207,9 @@ impl DesktopExecutor for Desktop {
     ) -> Result<ActionOutcome, DesktopError> {
         self.note(format!("execute:{}", action.kind.as_str()));
         self.executed.lock().unwrap().push((action.clone(), frame.clone()));
+        if action.kind == DesktopActionKind::TypeText {
+            self.typed.lock().unwrap().push_str(action.text.as_deref().unwrap_or_default());
+        }
         if action.kind == DesktopActionKind::Wait {
             let pause = ms(action.duration_ms.unwrap_or(0) as u64);
             if cancel.run_until_cancelled(tokio::time::sleep(pause)).await.is_none() {
@@ -230,6 +239,26 @@ impl DesktopExecutor for Desktop {
         self.note("arrived".into());
         Ok(true)
     }
+
+    async fn type_pieces(&self, mut pieces: Pieces, cancel: &CancellationToken) -> (usize, Result<(), DesktopError>) {
+        let mut all = String::new();
+        let end = loop {
+            match cancel.run_until_cancelled(pieces.recv()).await {
+                Some(Some(piece)) => {
+                    self.typed.lock().unwrap().push_str(&piece);
+                    all.push_str(&piece);
+                }
+                Some(None) => break Ok(()),
+                None => break Err(DesktopError::Cancelled),
+            }
+        };
+        if !all.is_empty() {
+            let action = type_text(&all);
+            self.executed.lock().unwrap().push((action.clone(), self.screen.capture()));
+            self.screen.change(|now| (self.effect)(&action, now));
+        }
+        (all.chars().count(), end)
+    }
 }
 
 // Model
@@ -242,6 +271,8 @@ pub struct Model {
     delay: Duration,
     /// Reports the decision's parts first, then takes `delay` to return it.
     streams: bool,
+    /// What it writes of its first answer, each part after a pause.
+    parts: Mutex<Vec<(Duration, DecisionChunk)>>,
     auth_mode: AuthMode,
     pub contexts: Mutex<Vec<TurnContext>>,
     pub completed: Mutex<usize>,
@@ -253,6 +284,7 @@ impl Model {
             answer: Box::new(answer),
             delay: Duration::ZERO,
             streams: false,
+            parts: Mutex::default(),
             auth_mode: AuthMode::SubscriptionCli,
             contexts: Mutex::default(),
             completed: Mutex::default(),
@@ -276,6 +308,11 @@ impl Model {
 
     pub fn streaming(self) -> Self {
         Self { streams: true, ..self }
+    }
+
+    /// Writes these parts before it gives its first answer.
+    pub fn writing(self, parts: Vec<(Duration, DecisionChunk)>) -> Self {
+        Self { parts: Mutex::new(parts), ..self }
     }
 
     pub fn with_api_key(self) -> Self {
@@ -322,6 +359,13 @@ impl ModelProvider for Model {
             for (index, action) in decision.actions.iter().enumerate() {
                 on_chunk(DecisionChunk::Action { action: action.clone(), index });
             }
+        }
+        let parts = std::mem::take(&mut *self.parts.lock().unwrap());
+        for (pause, part) in parts {
+            if cancel.run_until_cancelled(tokio::time::sleep(pause)).await.is_none() {
+                return Err(ProviderError::Cancelled);
+            }
+            on_chunk(part);
         }
         if cancel.run_until_cancelled(tokio::time::sleep(self.delay)).await.is_none() {
             return Err(ProviderError::Cancelled);
@@ -411,6 +455,7 @@ impl Setup {
             glide: self.glide,
             log: Mutex::default(),
             executed: Mutex::default(),
+            typed: Mutex::default(),
             released: Mutex::default(),
         });
         let model = Arc::new(self.model);

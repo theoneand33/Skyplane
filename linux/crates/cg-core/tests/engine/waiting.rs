@@ -20,7 +20,7 @@ fn exporter(watch: fn() -> ModelDecision) -> Model {
 #[tokio::test]
 async fn waiting_goes_on_until_the_export_is_complete() {
     let waits = std::sync::atomic::AtomicUsize::new(0);
-    let (world, result) = world(exporter(|| check(vec![wait(5)])))
+    let (world, result) = world(exporter(|| check(vec![wait(100)])))
         .max_steps(4)
         .on_action(move |action, screen| {
             let complete = action.kind == Kind::Wait && waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 5;

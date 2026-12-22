@@ -10,8 +10,8 @@
 //! Where that cannot be shown, the model looks again. A password field, a password manager or a system
 //! prompt blocks the look itself.
 
+use super::EngineConfig;
 use super::fence::{difference, same_geometry};
-use super::{EngineConfig, Shared};
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
 use crate::key_chord::{KeyChord, Modifier};
@@ -64,15 +64,8 @@ pub(super) fn objection(
     if !can_follow(last.action, next) {
         return because("it needs a new look");
     }
-    let (Some(was), Some(is)) = (&last.on.ground, &now.ground) else { return because("the front window is not known") };
-    if was.window != is.window || last.on.frontmost_app_id != now.frontmost_app_id {
-        return because("another window came to the front");
-    }
-    if !same_geometry(last.on, now) {
-        return because("the display changed");
-    }
-    if is.popups > was.popups {
-        return because("a dialog or a menu opened");
+    if let Some(reason) = lost_ground(last.on, now) {
+        return because(reason);
     }
     if next.kind == Kind::Click {
         if let Some(reason) = difference(seen, now, 0.0, config) {
@@ -82,12 +75,34 @@ pub(super) fn objection(
         let (was, is) = (target(seen), target(now));
         return (is.is_none() || was != is).then(|| "its target cannot be told for certain".to_owned());
     }
-    let Some(field) = &is.field else { return because("no text field is known to have the keyboard") };
+    let Some(field) = focused(now) else { return because("no text field is known to have the keyboard") };
     let is_meant = match last.action.kind {
         Kind::Click => is_at(field, last.action, now),
-        _ => was.field.as_ref().is_some_and(|was| was.id == field.id),
+        _ => keeps_field(last.on, now),
     };
     (!is_meant).then(|| "another field has the keyboard".to_owned())
+}
+
+/// What shows that the keys and the pointer no longer reach the window of `then`, or may not.
+pub(super) fn lost_ground(then: &ScreenFrame, now: &ScreenFrame) -> Option<&'static str> {
+    let (Some(was), Some(is)) = (&then.ground, &now.ground) else { return Some("the front window is not known") };
+    if was.window != is.window || then.frontmost_app_id != now.frontmost_app_id {
+        return Some("another window came to the front");
+    }
+    if !same_geometry(then, now) {
+        return Some("the display changed");
+    }
+    (is.popups > was.popups).then_some("a dialog or a menu opened")
+}
+
+/// Whether the field that had the keys on `then` still has them.
+pub(super) fn keeps_field(then: &ScreenFrame, now: &ScreenFrame) -> bool {
+    let (was, is) = (focused(then), focused(now));
+    was.is_some() && was.map(|field| &field.id) == is.map(|field| &field.id)
+}
+
+fn focused(frame: &ScreenFrame) -> Option<&Field> {
+    frame.ground.as_ref()?.field.as_ref()
 }
 
 fn control_at<'f>(frame: &'f ScreenFrame, action: &DesktopAction) -> Option<&'f Control> {
@@ -96,12 +111,4 @@ fn control_at<'f>(frame: &'f ScreenFrame, action: &DesktopAction) -> Option<&'f 
 
 fn is_at(field: &Field, click: &DesktopAction, frame: &ScreenFrame) -> bool {
     click.start().is_some_and(|pixel| field.place.contains(ImageMapping::from(frame).to_screen(pixel)))
-}
-
-impl Shared {
-    /// Whether the field that had the keys on `then` still has them.
-    pub(super) fn keeps_field(then: &ScreenFrame, now: &ScreenFrame) -> bool {
-        let field = |frame: &ScreenFrame| frame.ground.as_ref().and_then(|ground| Some(ground.field.as_ref()?.id.clone()));
-        field(then).is_some() && field(then) == field(now)
-    }
 }

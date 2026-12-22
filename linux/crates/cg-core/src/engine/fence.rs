@@ -1,5 +1,6 @@
 //! Checks, right before input is sent, that the screen is still the one the model decided on.
 
+use super::join;
 use super::{EngineConfig, Shared};
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
@@ -26,7 +27,7 @@ impl Shared {
         keeps_field: bool,
     ) -> Result<(), Stale> {
         let lost_field = |now: &ScreenFrame| {
-            (keeps_field && !Self::keeps_field(decided_on, now)).then(|| "Another field has the keyboard".to_owned())
+            (keeps_field && !join::keeps_field(decided_on, now)).then(|| "Another field has the keyboard".to_owned())
         };
         let age_ms = monotonic_ms() - decided_on.monotonic_ms;
         let limit_ms = millis(self.config.max_frame_age.max(self.config.max_revalidated_frame_age));

@@ -1,10 +1,12 @@
 //! One turn: the rounds of looking, deciding and acting that carry out one instruction.
 
+use super::early::{Early, Ran, only_typed};
 use super::fence::{is_unchanged, millis};
+use super::hand::{Cancelled, Hand};
 use super::join;
-use super::perform::{Lead, Performed, needs_same_screen, preview_point};
+use super::perform::{Lead, Performed, needs_same_screen};
 use super::repeats::{Fingerprint, Repeats};
-use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, State, TurnEnd, TurnResult};
+use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult};
 use crate::clock::{monotonic_ms, unix_seconds};
 use crate::controls::Control;
 use crate::memory::{MemoryScope, TaskRecord, TaskState};
@@ -13,12 +15,12 @@ use crate::models::{
     ScreenAnnotation, ScreenFrame, TurnContext, TurnEvent, new_id,
 };
 use crate::ports::{DecisionChunk, ProviderError};
-use crate::safety::{RiskTier, Target};
+use crate::safety::RiskTier;
 use crate::trace::{self, Stage};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 const UNVERIFIED_REPLY: &str = "Could not verify the task in this turn.";
@@ -37,12 +39,9 @@ const DEFAULT_WAIT_MS: i64 = 250;
 const EFFECT_MS: f64 = 2_000.0;
 
 pub(super) struct Turn {
-    shared: Arc<Shared>,
-    cancel: CancellationToken,
+    hand: Hand,
     id: String,
-    instruction: String,
     task: TaskRecord,
-    started_ms: f64,
     outcomes: Vec<ActionOutcome>,
     /// The last thing the assistant said.
     reply: String,
@@ -50,7 +49,6 @@ pub(super) struct Turn {
     rounds: usize,
     steps: usize,
     decisions: usize,
-    first_action_seen: bool,
     display_bounds: Option<Rect2D>,
     /// When the last action ended. Waiting is none.
     last_action_ms: Option<f64>,
@@ -59,6 +57,8 @@ pub(super) struct Turn {
     /// The control this round's click was matched to by its label, without the model.
     target: Option<Control>,
     repeats: Repeats,
+    /// The beginning of a text that was typed without its end, and the screen that it was typed on.
+    typed: Option<(String, ScreenFrame)>,
     duplicate_steps: usize,
     empty_steps: usize,
     last_empty_frame: Option<ScreenFrame>,
@@ -72,10 +72,18 @@ enum Stop {
     Cancelled,
     /// Neither the instruction nor the screen is at fault; shown as an error.
     Error(String),
+    /// The same, but a part of the answer may have been good.
+    Unreadable(String),
     Failed(String),
 }
 
 type Step<T> = Result<T, Stop>;
+
+impl From<Cancelled> for Stop {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
 
 fn failed<T>(reply: impl Into<String>) -> Step<T> {
     Err(Stop::Failed(reply.into()))
@@ -106,24 +114,22 @@ impl Turn {
     pub(super) fn new(shared: Arc<Shared>, cancel: CancellationToken, instruction: &str) -> Self {
         let task = shared.task_for(instruction);
         shared.remember(shared.memory.append_history(task.id, "user", instruction));
+        let has_acted = Arc::default();
         Self {
-            shared,
-            cancel,
+            hand: Hand { shared, cancel, instruction: instruction.to_owned(), started_ms: monotonic_ms(), has_acted },
             id: new_id(),
-            instruction: instruction.to_owned(),
             task,
-            started_ms: monotonic_ms(),
             outcomes: Vec::new(),
             reply: String::new(),
             rounds: 0,
             steps: 0,
             decisions: 0,
-            first_action_seen: false,
             display_bounds: None,
             last_action_ms: None,
             result: None,
             target: None,
             repeats: Repeats::default(),
+            typed: None,
             duplicate_steps: 0,
             empty_steps: 0,
             last_empty_frame: None,
@@ -136,16 +142,16 @@ impl Turn {
         trace::mark(Stage::TurnStarted);
         let end = self.rounds().await;
         trace::mark(Stage::TurnEnded);
-        if end.is_err() && !self.cancel.is_cancelled() {
+        if end.is_err() && !self.hand.cancel.is_cancelled() {
             // After an interruption this is up to `interrupt`: another turn may hold keys by now.
-            self.shared.desktop.release_all_held_inputs().await;
+            self.hand.shared.desktop.release_all_held_inputs().await;
         }
-        let mut state = self.shared.state();
+        let mut state = self.hand.shared.state();
         let mut idle = AssistantState::Idle;
         let (end, reply) = match end {
-            _ if self.cancel.is_cancelled() => (TurnEnd::Cancelled, "Cancelled".to_owned()),
+            _ if self.hand.cancel.is_cancelled() => (TurnEnd::Cancelled, "Cancelled".to_owned()),
             Err(Stop::Cancelled) => (TurnEnd::Cancelled, "Cancelled".to_owned()),
-            Err(Stop::Error(message)) => {
+            Err(Stop::Error(message) | Stop::Unreadable(message)) => {
                 idle = AssistantState::Error(message.clone());
                 (TurnEnd::Failed, message)
             }
@@ -155,12 +161,12 @@ impl Turn {
         match end {
             TurnEnd::Succeeded => {
                 state.samples.succeeded += 1;
-                self.shared.update_task(self.task.id, TaskState::Completed, Some(&reply));
+                self.hand.shared.update_task(self.task.id, TaskState::Completed, Some(&reply));
             }
-            TurnEnd::Failed => self.shared.update_task(self.task.id, TaskState::Active, Some(&reply)),
+            TurnEnd::Failed => self.hand.shared.update_task(self.task.id, TaskState::Active, Some(&reply)),
             TurnEnd::Cancelled => state.samples.cancelled += 1,
         }
-        if !self.cancel.is_cancelled() {
+        if !self.hand.cancel.is_cancelled() {
             state.turn = None;
             state.set_assistant(idle);
         }
@@ -169,7 +175,7 @@ impl Turn {
     }
 
     async fn rounds(&mut self) -> Step<()> {
-        while self.steps < self.shared.config.max_steps {
+        while self.steps < self.hand.shared.config.max_steps {
             let started = monotonic_ms();
             match self.round(started).await? {
                 Round::Done => return Ok(()),
@@ -184,24 +190,41 @@ impl Turn {
     async fn round(&mut self, started_ms: f64) -> Step<Round> {
         self.show(AssistantState::Thinking { label: if self.rounds == 0 { "Observing" } else { "Checking" }.into() })?;
         let frame = self.observe().await?;
-        let early = Early::new(&self.cancel);
-        let (decision, latency_ms) = self.decide(&frame, &early).await?;
-        let decision = &decision;
+        let early = Early::new(&self.hand);
+        let decided = self.decide(&frame, &early).await;
+        let is_waiting = |decision: &ModelDecision| {
+            let planned = || decision.actions.iter().take_while(|a| a.kind != Kind::Finish);
+            planned().next().is_some() && planned().all(|a| a.kind == Kind::Wait)
+        };
+        let (decision, ran, drawn) = match decided {
+            Ok((decision, latency_ms)) => {
+                if is_waiting(&decision) && (self.wait_spent || self.wait_left_ms(started_ms) < MIN_WAIT_MS as f64) {
+                    return failed(STILL_WAITING_REPLY);
+                }
+                self.present(&decision, latency_ms, &frame, &early)?;
+                let (ran, drawn) = early.finish().await;
+                (decision, ran, drawn)
+            }
+            Err(Stop::Unreadable(message)) => {
+                let (ran, drawn) = early.finish().await;
+                if ran.is_empty() {
+                    return Err(Stop::Error(message));
+                }
+                // The beginning of the answer was good and has been acted on, so the model hears about that.
+                // A text that broke off is no action of it.
+                let whole = ran.iter().filter(|ran| ran.part.is_none());
+                let actions = whole.map(|ran| ran.action.clone()).collect();
+                (ModelDecision { actions, is_cut: true, ..ModelDecision::default() }, ran, drawn)
+            }
+            Err(stop) => return Err(stop),
+        };
+        let (decision, waiting) = (&decision, is_waiting(&decision));
 
-        let planned = || decision.actions.iter().take_while(|a| a.kind != Kind::Finish);
-        let waiting = planned().next().is_some() && planned().all(|a| a.kind == Kind::Wait);
-        if waiting && (self.wait_spent || self.wait_left_ms(started_ms) < MIN_WAIT_MS as f64) {
-            return failed(STILL_WAITING_REPLY);
-        }
-        self.present(decision, latency_ms, &frame, &early)?;
-        let (streamed, drawn) = early.finish().await;
-        self.first_action_seen |= streamed.is_some();
-
-        if decision.actions.iter().all(|a| a.kind == Kind::Finish) {
+        if ran.is_empty() && decision.actions.iter().all(|a| a.kind == Kind::Finish) {
             return self.nothing_to_do(decision, &frame, started_ms).await;
         }
-        let acted = self.act(decision, &frame, streamed, drawn, waiting.then_some(started_ms)).await?;
-        self.live()?;
+        let acted = self.act(decision, &frame, ran.into(), drawn, waiting.then_some(started_ms)).await?;
+        self.hand.live()?;
         // An answer that broke off between two actions did so on a new look.
         if acted.used_desktop && self.result.is_none() {
             self.verify(waiting.then_some(started_ms)).await?;
@@ -227,13 +250,13 @@ impl Turn {
         if let Some(result) = self.result.take() {
             return Ok(result);
         }
-        let shared = &self.shared;
+        let shared = &self.hand.shared;
         let mut recent = None;
         if self.rounds == 0 {
             let max_age_ms = millis(shared.config.max_first_frame_age);
             recent = shared.screen.latest_frame().await.ok().filter(|frame| monotonic_ms() - frame.monotonic_ms < max_age_ms);
         }
-        self.live()?;
+        self.hand.live()?;
         let frame = match recent {
             Some(frame) => frame,
             None => match shared.screen.fresh_frame().await {
@@ -241,35 +264,35 @@ impl Turn {
                 Err(error) => return Err(Stop::Error(format!("Screen capture failed: {error}"))),
             },
         };
-        self.live()?;
+        self.hand.live()?;
         Ok(frame)
     }
 
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early) -> Step<(ModelDecision, f64)> {
-        let direct = super::direct::decide(&self.instruction, self.rounds, frame);
+        let direct = super::direct::decide(&self.hand.instruction, self.rounds, frame);
         self.target = direct.as_ref().and_then(|direct| direct.target.clone());
         if let Some(direct) = direct {
             return Ok((direct.decision, 0.0));
         }
         let context = self.context(frame);
-        let provider = self.shared.state().provider.clone();
+        let provider = self.hand.shared.state().provider.clone();
         let started = monotonic_ms();
-        let result = provider.decide(&context, &|chunk| self.receive(chunk, frame, early), &self.cancel).await;
-        self.live()?;
+        let result = provider.decide(&context, &|chunk| self.receive(chunk, frame, early), &self.hand.cancel).await;
+        self.hand.live()?;
         match result {
             Ok(decision) => {
-                self.shared.state().count_usage(decision.usage);
+                self.hand.shared.state().count_usage(decision.usage);
                 Ok((decision, monotonic_ms() - started))
             }
             Err(ProviderError::Cancelled) => Err(Stop::Cancelled),
             Err(ProviderError::UserFacing(message)) => Err(Stop::Error(message)),
-            Err(ProviderError::Other(message)) => Err(Stop::Error(format!("Model error: {message}"))),
+            Err(ProviderError::Other(message)) => Err(Stop::Unreadable(format!("Model error: {message}"))),
         }
     }
 
     fn context(&mut self, frame: &ScreenFrame) -> TurnContext {
-        let (shared, task) = (&self.shared, &self.task);
-        let notes = shared.remember(shared.memory.render_context(task.id, &self.instruction));
+        let (shared, task) = (&self.hand.shared, &self.task);
+        let notes = shared.remember(shared.memory.render_context(task.id, &self.hand.instruction));
         let observed = if self.rounds == 0 { shared.observed_context(frame) } else { None };
         let memory_context = [notes, observed].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
         let previous_bounds = self.display_bounds.replace(frame.display.bounds);
@@ -277,7 +300,7 @@ impl Turn {
             turn_id: self.id.clone(),
             task_id: task.id,
             task_title: task.title.clone(),
-            user_instruction: self.instruction.clone(),
+            user_instruction: self.hand.instruction.clone(),
             frame: frame.clone(),
             recent_history: shared.remember(shared.memory.recent_history(task.id, HISTORY_IN_CONTEXT)).unwrap_or_default(),
             memory_context,
@@ -293,7 +316,7 @@ impl Turn {
     fn receive(&self, chunk: DecisionChunk, frame: &ScreenFrame, early: &Early) {
         let mut slot = early.lock();
         match chunk {
-            DecisionChunk::StatusLabel(label) if slot.action.is_none() && !label.is_empty() => {
+            DecisionChunk::StatusLabel(label) if !slot.has_begun() && !label.is_empty() => {
                 let _ = self.show(AssistantState::Thinking { label });
             }
             DecisionChunk::StatusLabel(_) => {}
@@ -301,48 +324,23 @@ impl Turn {
                 slot.annotations.push(annotation);
                 let _ = self.emit(drawing(&slot.annotations, frame));
             }
-            DecisionChunk::Action { action, index } => {
-                if index == 0 && slot.action.is_none() && self.may_start_early(&action, frame) {
-                    slot.action = self.start_early(action, frame, early.cancel.child_token());
-                }
+            // The beginning of a text is there already, which only the whole action can go on with.
+            _ if self.typed.is_some() => {}
+            part => {
+                drop(slot);
+                early.receive(part, frame, &self.repeats);
             }
         }
-    }
-
-    /// Only a harmless or reversible action may start before the whole decision is known.
-    fn may_start_early(&self, action: &DesktopAction, frame: &ScreenFrame) -> bool {
-        let seen = Fingerprint::new(action, frame, &self.shared.safety.home);
-        !matches!(action.kind, Kind::Finish | Kind::Wait | Kind::Annotate | Kind::ClearAnnotations)
-            && self.repeats.objection(action, &seen, frame, self.shared.config.max_hash_delta).is_none()
-            && matches!(self.assess(action, frame).tier, RiskTier::Safe | RiskTier::Reversible)
-            && self.user_quiet_left().is_zero()
-    }
-
-    fn start_early(
-        &self,
-        action: DesktopAction,
-        frame: &ScreenFrame,
-        cancel: CancellationToken,
-    ) -> Option<JoinHandle<Performed>> {
-        self.announce(&action, frame, action.kind.as_str()).ok()?;
-        let (shared, frame) = (self.shared.clone(), frame.clone());
-        let lead = Lead {
-            approach: action.kind.uses_coordinates() && action.primary_point().is_some(),
-            check_frame: needs_same_screen(action.kind),
-            target: None,
-            keeps_field: false,
-        };
-        Some(tokio::spawn(async move { shared.perform(&action, &frame, lead, &cancel).await }))
     }
 
     /// Shows, says and remembers what the decision holds besides actions.
     fn present(&mut self, decision: &ModelDecision, latency_ms: f64, frame: &ScreenFrame, early: &Early) -> Step<()> {
         self.emit(TurnEvent::ModelDecision { decision: decision.clone(), latency_ms })?;
         self.decisions += 1;
-        let memory = &self.shared.memory;
+        let memory = &self.hand.shared.memory;
         if let Some(title) = decision.task_title.as_deref().filter(|title| !title.is_empty()) {
-            self.shared.remember(memory.update_task(self.task.id, Some(title), None, None));
-            if let Some(task) = &mut self.shared.state().task {
+            self.hand.shared.remember(memory.update_task(self.task.id, Some(title), None, None));
+            if let Some(task) = &mut self.hand.shared.state().task {
                 task.title = title.to_owned();
             }
         }
@@ -352,7 +350,7 @@ impl Turn {
                 "global" | "permanent" => MemoryScope::Global,
                 _ => MemoryScope::Task(self.task.id),
             };
-            self.shared.remember(memory.upsert_note(scope, &update.key, &update.value));
+            self.hand.shared.remember(memory.upsert_note(scope, &update.key, &update.value));
         }
         {
             // Drawings already shown keep their ids, so the overlay adds the rest to them.
@@ -365,7 +363,7 @@ impl Turn {
         }
         if !decision.spoken_reply.is_empty() {
             self.reply.clone_from(&decision.spoken_reply);
-            self.shared.remember(memory.append_history(self.task.id, "assistant", &self.reply));
+            self.hand.shared.remember(memory.append_history(self.task.id, "assistant", &self.reply));
             trace::mark(Stage::ReplyShown);
             self.emit(TurnEvent::SpokenOutput(self.reply.clone()))?;
         }
@@ -382,7 +380,7 @@ impl Turn {
         if !decision.needs_verification {
             return failed(reply_or(UNVERIFIED_REPLY));
         }
-        let config = &self.shared.config;
+        let config = &self.hand.shared.config;
         // Something moves on screen, such as a progress bar: watching it is waiting.
         let progress =
             self.last_empty_frame.replace(frame.clone()).is_some_and(|last| !is_unchanged(frame, &last, config.max_hash_delta));
@@ -402,7 +400,7 @@ impl Turn {
         let pause =
             if progress { config.settle.max(config.progress_poll).min(self.wait_left(started_ms)) } else { config.settle };
         self.show(AssistantState::Verifying)?;
-        self.sleep(pause).await?;
+        self.hand.sleep(pause).await?;
         Ok(if progress { Round::Waited } else { Round::Step })
     }
 
@@ -414,7 +412,7 @@ impl Turn {
         &mut self,
         decision: &ModelDecision,
         frame: &ScreenFrame,
-        mut streamed: Option<Performed>,
+        mut ran: VecDeque<Ran>,
         mut drawn: Vec<ScreenAnnotation>,
         waiting_since: Option<f64>,
     ) -> Step<Acted> {
@@ -424,11 +422,14 @@ impl Turn {
         let (seen, mut frame) = (frame, frame.clone());
         let mut footing = Footing::Seen;
         for (index, action) in decision.actions.iter().enumerate() {
-            self.live()?;
+            self.hand.live()?;
             if action.kind == Kind::Finish {
                 break;
             }
             let mut action = action.clone();
+            if let Some(text) = action.text.as_mut().filter(|text| text.contains("\r\n")) {
+                *text = text.replace("\r\n", "\n");
+            }
             if let (Kind::Wait, Some(since)) = (action.kind, waiting_since) {
                 if self.awaits_effect(seen) {
                     // The application went on while the model was thinking about the picture.
@@ -451,12 +452,27 @@ impl Turn {
                     self.wait_spent = true;
                 }
             }
-            let fingerprint = Fingerprint::new(&action, &frame, &self.shared.safety.home);
-            let performed = match streamed.take() {
+            let begun = ran.pop_front();
+            let mut done_early = None;
+            if let Some(Ran { on, performed, part, .. }) = begun {
+                frame = on;
+                match part {
+                    Some(part) if performed.outcome.skipped_due_to_stale_frame => {
+                        self.typed = Some((part, frame.clone()));
+                        match self.look_at_typed(&action).await? {
+                            Some(now) => (frame, footing) = (now, Footing::Joined),
+                            None => done_early = Some(performed),
+                        }
+                    }
+                    _ => done_early = Some(performed),
+                }
+            }
+            let fingerprint = Fingerprint::new(&action, &frame, &self.hand.shared.safety.home);
+            let performed = match done_early {
                 Some(performed) => performed,
                 None => {
                     if let Some(objection) =
-                        self.repeats.objection(&action, &fingerprint, &frame, self.shared.config.max_hash_delta)
+                        self.repeats.objection(&action, &fingerprint, &frame, self.hand.shared.config.max_hash_delta)
                     {
                         self.outcomes.push(ActionOutcome::failure(&action, objection));
                         acted.duplicate = true;
@@ -471,15 +487,28 @@ impl Turn {
                     if action.kind == Kind::DrawPath && last_kind == Some(Kind::DrawPath) {
                         footing = Footing::Drawing;
                     }
-                    self.dispatch(&action, &frame, &decision.status_label, footing).await?
+                    let typed = self.typed.take();
+                    if let Some((typed, on)) = &typed
+                        && action.text.as_deref().is_some_and(|text| text.starts_with(typed))
+                        && !join::keeps_field(&frame, &frame)
+                    {
+                        // It would be typed twice if this is the same field.
+                        let detail = only_typed(typed, "it is not certain which field has the keyboard now");
+                        self.outcomes.push(ActionOutcome::stale(&action, detail));
+                        self.typed = Some((typed.clone(), on.clone()));
+                        return Ok(acted);
+                    }
+                    let typed = typed.filter(|typed| goes_on(typed, &action, &frame));
+                    let typed = typed.map(|(typed, _)| typed).unwrap_or_default();
+                    self.dispatch(&action, &typed, &frame, &decision.status_label, footing).await?
                 }
             };
-            self.live()?;
+            self.hand.live()?;
             if !self.accept(performed)? {
                 return Ok(acted);
             }
             self.repeats.record(&action, fingerprint, &frame);
-            self.shared.state().observer.screen_changed();
+            self.hand.shared.state().observer.screen_changed();
             acted.did_something = true;
             acted.used_desktop = true;
             if action.kind != Kind::Wait {
@@ -487,11 +516,14 @@ impl Turn {
             }
             last_kind = Some(action.kind);
             let rest = &decision.actions[index + 1..];
+            if !ran.is_empty() {
+                continue;
+            }
             if rest.first().is_some_and(|next| join::can_follow(&action, next)) {
-                let now = self.look_between().await?;
+                let now = self.hand.look_between().await?;
                 let step = join::Step { action: &action, on: &frame };
                 let objection = match &now {
-                    Ok(now) => join::objection(seen, step, &rest[0], now, &self.shared.config),
+                    Ok(now) => join::objection(seen, step, &rest[0], now, &self.hand.shared.config),
                     Err(reason) => Some(reason.clone()),
                 };
                 match (objection, now) {
@@ -507,6 +539,13 @@ impl Turn {
             } else {
                 footing = Footing::Seen;
             }
+        }
+        if let Some(Ran { on, performed, part, .. }) = ran.pop_front() {
+            // The finished answer does not hold it, but it was done.
+            self.typed = part.map(|part| (part, on));
+            self.accept(performed)?;
+            (acted.did_something, acted.used_desktop) = (true, true);
+            return Ok(acted);
         }
         if decision.is_cut {
             // Kept for the model, which cannot know that a part of its answer was not carried out.
@@ -541,18 +580,33 @@ impl Turn {
         Ok(Some(ActionOutcome::success(action, detail)))
     }
 
-    /// Checks one action against the screen, the safety rules and the user, then runs it.
-    async fn dispatch(&mut self, action: &DesktopAction, frame: &ScreenFrame, status: &str, footing: Footing) -> Step<Performed> {
+    /// The screen as it is now, if the text whose beginning was typed can go on there with `action`.
+    async fn look_at_typed(&self, action: &DesktopAction) -> Step<Option<ScreenFrame>> {
+        let now = self.hand.shared.screen.fresh_frame().await.ok();
+        self.hand.live()?;
+        Ok(now.filter(|now| self.typed.as_ref().is_some_and(|typed| goes_on(typed, action, now))))
+    }
+
+    /// Checks one action against the screen, the safety rules and the user, then runs it. `typed` is the
+    /// beginning of its text that is there already.
+    async fn dispatch(
+        &mut self,
+        action: &DesktopAction,
+        typed: &str,
+        frame: &ScreenFrame,
+        status: &str,
+        footing: Footing,
+    ) -> Step<Performed> {
         if action.kind != Kind::Wait {
-            self.sleep(self.user_quiet_left()).await?;
+            self.hand.sleep(self.hand.user_quiet_left()).await?;
         }
         let age_ms = monotonic_ms() - frame.monotonic_ms;
         if footing == Footing::Drawing {
             // The strokes before this one changed the picture, so only the window is compared.
-            if let Ok(now) = self.shared.screen.latest_frame().await {
+            if let Ok(now) = self.hand.shared.screen.latest_frame().await {
                 let (was, is) = (&frame.frontmost_app_id, &now.frontmost_app_id);
                 if !was.is_empty() && !is.is_empty() && was != is {
-                    self.shared.count_stale(frame.sequence, now.sequence, "Frontmost app changed during drawing");
+                    self.hand.shared.count_stale(frame.sequence, now.sequence, "Frontmost app changed during drawing");
                     return Ok(ActionOutcome::stale(action, "Skipped stale stroke: frontmost app changed").into());
                 }
             }
@@ -560,33 +614,49 @@ impl Turn {
             && needs_same_screen(action.kind)
             // A frame this young was taken for this very action, and there is another check after the
             // pointer's way.
-            && !(action.kind.uses_coordinates() && age_ms < millis(self.shared.config.max_first_frame_age))
-            && let Err(stale) = self.shared.check_frame(frame, self.target.as_ref(), false).await
+            && !(action.kind.uses_coordinates() && age_ms < millis(self.hand.shared.config.max_first_frame_age))
+            && let Err(stale) = self.hand.shared.check_frame(frame, self.target.as_ref(), false).await
         {
             return Ok(Performed::stale(action, stale));
         }
-        self.live()?;
+        self.hand.live()?;
 
-        let assessment = self.assess(action, frame);
+        let assessment = self.hand.assess(action, frame);
         let risky = assessment.tier == RiskTier::Consequential;
-        let refused = |detail: String| ActionOutcome::failure(action, detail);
+        let refused = |detail: String| {
+            let so_far =
+                if typed.is_empty() { String::new() } else { format!(". {}", only_typed(typed, "nothing more was allowed")) };
+            ActionOutcome::failure(action, detail + &so_far)
+        };
         if assessment.tier == RiskTier::Forbidden {
             self.record_outcome(refused(format!("Blocked: {}", assessment.reason)))?;
             return failed("Controlling this app is not allowed.");
         }
-        if risky && self.shared.safety.confirm_consequential && !self.confirm(action, frame, assessment.reason).await? {
+        if risky && self.hand.shared.safety.confirm_consequential && !self.confirm(action, frame, assessment.reason).await? {
             self.record_outcome(refused("Denied by user".into()))?;
             return failed("Action denied.");
         }
 
-        self.announce(action, frame, status)?;
-        self.first_action_seen = true;
+        self.hand.announce(action, frame, status)?;
         let aims = action.kind.uses_coordinates() && footing != Footing::Drawing;
         // The pointer's way there and the user's answer take time, so the screen is checked again.
         let approach = aims && action.primary_point().is_some();
         let keeps_field = footing == Footing::Joined && !aims;
         let lead = Lead { approach, check_frame: aims || risky, target: self.target.clone(), keeps_field };
-        Ok(self.shared.perform(action, frame, lead, &self.cancel).await)
+        if typed.is_empty() {
+            return Ok(self.hand.shared.perform(action, frame, lead, &self.hand.cancel).await);
+        }
+        // The whole text was judged. What is left of it goes on where the beginning ends.
+        let text = action.text.as_deref().and_then(|text| text.strip_prefix(typed)).map(str::to_owned);
+        let rest = DesktopAction { text, ..action.clone() };
+        let mut performed = self.hand.shared.perform(&rest, frame, lead, &self.hand.cancel).await;
+        if performed.outcome.succeeded {
+            performed.outcome.detail = format!("Typed {} chars", action.text.as_deref().unwrap_or_default().chars().count());
+        } else if performed.outcome.skipped_due_to_stale_frame {
+            performed.outcome.detail = only_typed(typed, &performed.outcome.detail);
+            self.typed = Some((typed.to_owned(), frame.clone()));
+        }
+        Ok(performed)
     }
 
     /// Records what an action did. `false` means the model has to look again before anything else.
@@ -633,99 +703,45 @@ impl Turn {
         let pending =
             PendingConfirmation { id: new_id(), action: action.clone(), risk_reason, target_app: frame.frontmost_app.clone() };
         let (sender, answer) = oneshot::channel();
-        self.with_state(|state| {
+        self.hand.with_state(|state| {
             state.confirmation = Some((pending.clone(), sender));
             state.set_assistant(AssistantState::AwaitingConfirmation(pending.clone()));
             state.emit(TurnEvent::ConfirmationRequired(pending));
         })?;
-        match self.cancel.run_until_cancelled(answer).await {
-            Some(Ok(approved)) => self.live().map(|()| approved),
+        match self.hand.cancel.run_until_cancelled(answer).await {
+            Some(Ok(approved)) => Ok(self.hand.live().map(|()| approved)?),
             _ => Err(Stop::Cancelled),
         }
-    }
-
-    /// The screen after an action, for the next one of the same answer. The application gets as much time
-    /// to answer as before every look at a result.
-    async fn look_between(&self) -> Step<Result<ScreenFrame, String>> {
-        self.sleep(self.shared.config.settle).await?;
-        let now = self.shared.screen.fresh_frame().await;
-        self.live()?;
-        Ok(now.map_err(|error| error.to_string()))
     }
 
     /// Captures the result, so that a turn cannot succeed when nobody can see what happened.
     async fn verify(&mut self, waiting_since: Option<f64>) -> Step<()> {
         self.show(AssistantState::Verifying)?;
         let started = monotonic_ms();
-        let settle = self.shared.config.settle;
-        self.sleep(waiting_since.map_or(settle, |since| settle.min(self.wait_left(since)))).await?;
-        let seen = self.shared.screen.fresh_frame().await;
-        self.live()?;
+        let settle = self.hand.shared.config.settle;
+        self.hand.sleep(waiting_since.map_or(settle, |since| settle.min(self.wait_left(since)))).await?;
+        let seen = self.hand.shared.screen.fresh_frame().await;
+        self.hand.live()?;
         let Ok(seen) = seen else { return failed("Could not verify the result.") };
         self.result = Some(seen);
         trace::mark_since(Stage::ScreenSettled, started);
-        self.shared.state().samples.action_to_verification.push(monotonic_ms() - started);
+        self.hand.shared.state().samples.action_to_verification.push(monotonic_ms() - started);
         Ok(())
     }
 
     // Helpers
 
-    fn live(&self) -> Step<()> {
-        if self.cancel.is_cancelled() { Err(Stop::Cancelled) } else { Ok(()) }
-    }
-
-    /// Changes the shared state, unless the turn was cancelled. Cancelling takes the same lock, so
-    /// listeners never hear from a turn after its interruption.
-    fn with_state(&self, change: impl FnOnce(&mut State)) -> Step<()> {
-        let mut state = self.shared.state();
-        self.live()?;
-        change(&mut state);
-        Ok(())
-    }
-
     fn emit(&self, event: TurnEvent) -> Step<()> {
-        self.with_state(|state| state.emit(event))
+        Ok(self.hand.with_state(|state| state.emit(event))?)
     }
 
     fn show(&self, assistant: AssistantState) -> Step<()> {
-        self.with_state(|state| state.set_assistant(assistant))
-    }
-
-    fn announce(&self, action: &DesktopAction, frame: &ScreenFrame, status: &str) -> Step<()> {
-        let label = if action.reason.is_empty() { status } else { &action.reason }.to_owned();
-        self.with_state(|state| {
-            if !self.first_action_seen {
-                state.samples.intent_to_first_action.push(monotonic_ms() - self.started_ms);
-            }
-            state.set_assistant(AssistantState::Acting { label });
-            state.emit(TurnEvent::ActionStarted { action: action.clone(), screen_point: preview_point(action, frame) });
-        })
+        Ok(self.hand.with_state(|state| state.set_assistant(assistant))?)
     }
 
     fn record_outcome(&mut self, outcome: ActionOutcome) -> Step<()> {
         self.outcomes.push(outcome.clone());
         self.emit(TurnEvent::ActionCompleted(outcome))
-    }
-
-    async fn sleep(&self, duration: Duration) -> Step<()> {
-        if !duration.is_zero() {
-            let _ = self.cancel.run_until_cancelled(tokio::time::sleep(duration)).await;
-        }
-        self.live()
-    }
-
-    fn assess(&self, action: &DesktopAction, frame: &ScreenFrame) -> crate::safety::SafetyAssessment {
-        let target =
-            Target { app_name: &frame.frontmost_app, app_id: &frame.frontmost_app_id, window_title: &frame.window_title };
-        let started = monotonic_ms();
-        let assessment = self.shared.safety.assess(action, target, &self.instruction);
-        trace::mark_since(Stage::SafetyChecked, started);
-        assessment
-    }
-
-    fn user_quiet_left(&self) -> Duration {
-        let Some(last) = self.shared.state().last_user_input_ms else { return Duration::ZERO };
-        from_millis(millis(self.shared.config.user_quiet) - (monotonic_ms() - last))
     }
 
     /// Whether this picture was taken so soon after the last action that its effect may be missing.
@@ -735,7 +751,7 @@ impl Turn {
 
     /// What is left of the time for waiting, in a round that began at `started_ms`.
     fn wait_left_ms(&self, started_ms: f64) -> f64 {
-        millis(self.shared.config.max_wait) - self.waited_ms - (monotonic_ms() - started_ms)
+        millis(self.hand.shared.config.max_wait) - self.waited_ms - (monotonic_ms() - started_ms)
     }
 
     fn wait_left(&self, started_ms: f64) -> Duration {
@@ -743,8 +759,17 @@ impl Turn {
     }
 
     fn is_last_step(&self) -> bool {
-        self.steps + 1 >= self.shared.config.max_steps
+        self.steps + 1 >= self.hand.shared.config.max_steps
     }
+}
+
+/// Whether `action` holds a text whose beginning is typed already, and the same field still has the keys.
+fn goes_on((typed, on): &(String, ScreenFrame), action: &DesktopAction, now: &ScreenFrame) -> bool {
+    let continues = |text: &str| text.len() > typed.len() && text.starts_with(typed.as_str());
+    action.kind == Kind::TypeText
+        && action.text.as_deref().is_some_and(continues)
+        && join::lost_ground(on, now).is_none()
+        && join::keeps_field(on, now)
 }
 
 fn from_millis(ms: f64) -> Duration {
@@ -769,48 +794,6 @@ struct Acted {
     duplicate: bool,
     /// Every action ran, none of them on doubtful grounds.
     complete: bool,
-}
-
-/// What already happened while the model was still writing its decision: drawings shown and at most
-/// one action started. Dropping it stops that action.
-struct Early {
-    cancel: CancellationToken,
-    slot: Mutex<Slot>,
-}
-
-#[derive(Default)]
-struct Slot {
-    annotations: Vec<ScreenAnnotation>,
-    action: Option<JoinHandle<Performed>>,
-}
-
-impl Early {
-    fn new(turn: &CancellationToken) -> Self {
-        Self { cancel: turn.child_token(), slot: Mutex::default() }
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Slot> {
-        self.slot.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The result of the started action, once it has one, and everything drawn.
-    async fn finish(self) -> (Option<Performed>, Vec<ScreenAnnotation>) {
-        let Slot { annotations, action } = std::mem::take(&mut *self.lock());
-        let performed = match action {
-            Some(action) => match action.await {
-                Ok(performed) => Some(performed),
-                Err(failure) => std::panic::resume_unwind(failure.into_panic()),
-            },
-            None => None,
-        };
-        (performed, annotations)
-    }
-}
-
-impl Drop for Early {
-    fn drop(&mut self) {
-        self.cancel.cancel();
-    }
 }
 
 impl Shared {

@@ -56,7 +56,7 @@ impl Fingerprint {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Repeats {
     /// Actions that change something; each runs once per turn.
     done: HashSet<Fingerprint>,
@@ -99,6 +99,12 @@ impl Repeats {
             }
             kind => self.done.contains(seen).then(|| format!("Skipped already-completed action: {}", kind.as_str())),
         }
+    }
+
+    /// Whether this beginning of a text could become one that was typed already.
+    pub(super) fn may_be_typed_again(&self, beginning: &str, frame: &ScreenFrame) -> bool {
+        let app = app_key(frame);
+        self.done.iter().any(|done| done.kind == Kind::TypeText && done.app == app && done.detail.starts_with(beginning))
     }
 
     pub(super) fn record(&mut self, action: &DesktopAction, seen: Fingerprint, frame: &ScreenFrame) {

@@ -13,6 +13,8 @@ pub struct DecisionStream {
     actions: List,
     annotations: List,
     status_label: Option<Key>,
+    /// How much of the unfinished action's text was reported.
+    typed: usize,
 }
 
 impl Default for DecisionStream {
@@ -22,6 +24,7 @@ impl Default for DecisionStream {
             actions: List::named("actions"),
             annotations: List::named("annotations"),
             status_label: Some(Key::named("statusLabel")),
+            typed: 0,
         }
     }
 }
@@ -45,6 +48,13 @@ impl DecisionStream {
             }
             chunks.push(DecisionChunk::Action { action, index: self.actions.used });
             self.actions.used += 1;
+            self.typed = 0;
+        }
+        if let Some(text) = self.actions.unfinished(&self.text).and_then(text_so_far)
+            && text.len() > self.typed
+        {
+            self.typed = text.len();
+            chunks.push(DecisionChunk::Text { text, index: self.actions.used });
         }
         while let Some(item) = self.annotations.next(&self.text) {
             chunks.extend(annotation(&item).map(DecisionChunk::Annotation));
@@ -105,6 +115,12 @@ impl List {
         Self { key: Key::named(name), at: None, ended: false, used: 0 }
     }
 
+    /// The item that is still being written.
+    fn unfinished<'t>(&self, text: &'t str) -> Option<&'t str> {
+        let at = self.at.filter(|_| !self.ended)?;
+        Some(text[at..].trim_start_matches(is_between_items))
+    }
+
     fn next(&mut self, text: &str) -> Option<Fields> {
         if self.ended {
             return None;
@@ -121,7 +137,7 @@ impl List {
             return None;
         }
         self.at = Some(at);
-        let item = text[at..].trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+        let item = text[at..].trim_start_matches(is_between_items);
         match read(item) {
             Read::Complete(fields, length) => {
                 self.at = Some(text.len() - item.len() + length);
@@ -134,6 +150,44 @@ impl List {
             }
         }
     }
+}
+
+fn is_between_items(c: char) -> bool {
+    c.is_whitespace() || c == ','
+}
+
+/// The text of a `typeText` action that is still being written, as far as it can be read for certain.
+/// `None` unless the action begins with its kind and its text, in this order.
+fn text_so_far(item: &str) -> Option<String> {
+    let mut rest = item.strip_prefix('{')?;
+    for expected in ["\"kind\"", ":", "\"typeText\"", ",", "\"text\"", ":", "\""] {
+        rest = rest.trim_start().strip_prefix(expected)?;
+    }
+    serde_json::from_str(&format!("\"{}\"", &rest[..whole_characters(rest)])).ok()
+}
+
+/// How many bytes of the inside of a JSON string hold only whole characters. Ends at its closing quote.
+fn whole_characters(inside: &str) -> usize {
+    let bytes = inside.as_bytes();
+    let hex = |at: usize| u32::from_str_radix(inside.get(at..at + 4)?, 16).ok();
+    let mut at = 0;
+    while let Some(byte) = bytes.get(at) {
+        let length = match (byte, bytes.get(at + 1)) {
+            (b'"', _) => break,
+            (b'\\', None) => break,
+            (b'\\', Some(b'u')) => match hex(at + 2) {
+                None => break,
+                // The first half of a character, which only counts with the second one.
+                Some(0xD800..=0xDBFF) if bytes.len() < at + 12 => break,
+                Some(0xD800..=0xDBFF) => 12,
+                Some(_) => 6,
+            },
+            (b'\\', Some(_)) => 2,
+            _ => 1,
+        };
+        at += length;
+    }
+    at
 }
 
 enum Read<T> {
