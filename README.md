@@ -109,7 +109,7 @@ cargo test
 
 ## Origin
 
-Cloudglide is by [zqkra](https://github.com/zqkra/cloudglide), who wrote it in Swift for macOS. This fork rewrote it in Rust, first for Linux. The Swift sources are in the history up to commit `6feb752`.
+Cloudglide is by [zqkra](https://github.com/zqkra/cloudglide), who wrote it in Swift for macOS. This fork rewrote it in Rust, first for Linux.
 
 ## License
 
