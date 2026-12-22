@@ -147,10 +147,17 @@ The before and after tables are measured one run at a time.
 | The controls' places in the picture's own pixels, and answers without empty keys | live Claude Code, first token of the first question in a conversation (two calls before, one after) | 2634, 2965 | 1350 |
 | | live Claude Code, length of an answer with one click | 102 tokens | 64 tokens |
 | | typed, whole request | 6083 | 5957 |
-| The next step starts from the picture that was taken to look at the result, and a picture younger than 300 ms is checked once before a click, not twice | typed, action to next action | 2145 | 2018 |
+| The next step starts from the picture that was taken to look at the result, and a picture younger than 250 ms is checked once before a click, not twice | typed, action to next action | 2145 | 2018 |
 | The pointer gets ready for a scroll as for a click, and the 22 ms pause before a press counts from the pointer's arrival | scroll, request to first action (both changes) | 786 | 448 |
 | | typed, action to next action | 2018 | 1993 |
 | | label, request to first action (both changes) | 597 | 444 |
+| Up to 30 pictures a second instead of 10, and 50 ms of waiting for one instead of 120 | typed, action to next action | 1993 | 1897 |
+| | scroll, request to first action (after: one run at a time) | 448 | 360 |
+| | label, request to first action (after: one run at a time) | 444 | 367 |
+
+Up to 30 pictures a second cost processor time while something moves on the screen: making a picture
+small takes up to 5.6 ms at 4K, so up to 17 % of one core during a video there, and up to 6 % before.
+Nothing is made while nothing changes.
 
 ## Ideas
 

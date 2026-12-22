@@ -39,7 +39,7 @@ pub struct PipeWire {
 type Sender = watch::Sender<Option<Arc<Picture>>>;
 
 /// The most pictures a second that are asked for. A still screen sends none.
-pub const PICTURES_PER_SECOND: u32 = 10;
+pub const PICTURES_PER_SECOND: u32 = 30;
 
 impl PipeWire {
     /// `remote` is the connection the ScreenCast portal gives, which reaches only the shared screens.

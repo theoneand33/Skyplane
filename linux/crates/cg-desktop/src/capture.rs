@@ -23,9 +23,9 @@ use tokio::task::JoinHandle;
 
 /// A frame younger than this is served again if nothing has changed.
 const REUSE_MS: f64 = 250.0;
-/// Pictures come only when something on the screen changes, at most every 100 ms. When none comes in
-/// this time, the last one still shows the screen.
-const NEXT_PICTURE: Duration = Duration::from_millis(120);
+/// Pictures come only when something on the screen changes. When none comes in the time between two of
+/// them, and a little for its way here, the last one still shows the screen.
+const NEXT_PICTURE: Duration = Duration::from_millis(1_000 / PICTURES_PER_SECOND as u64 + 17);
 /// How long to wait for a picture without the secrets that were on the screen.
 const CLEAN_PICTURE: Duration = Duration::from_secs(1);
 const FIRST_PICTURE: Duration = Duration::from_secs(3);
