@@ -1,12 +1,12 @@
 # Swift desktop layer to Rust modules
 
-`crates/cg-desktop` ports `Sources/CloudglideMacOS`. Each part reaches the desktop through a small trait, so its rules are tested without a desktop.
+`crates/cg-desktop` ports `Sources/CloudglideMacOS`, which is in the history up to commit `6feb752`. Each part reaches the desktop through a small trait, so its rules are tested without a desktop.
 
 | Swift | Rust module | On Linux |
 |---|---|---|
 | `InputController`: actions | `executor`, `executor/{pointer,gestures,keyboard}` | |
 | `InputController`: events | `input`, `input/{libei,virtual_input,keymap}` | libei through the RemoteDesktop portal, or the virtual devices of wlroots |
-| `InstalledApplicationIndex`, `BrowserLauncher` | `apps`, `apps/{entry,system}` | `.desktop` files; web addresses go to the default browser |
+| `InstalledApplicationIndex`, `BrowserLauncher` | `apps`, `apps/{desktop_entry,system}` | `.desktop` files; web addresses go to the default browser |
 | `ScreenCaptureService` | `capture`, `capture/{picture,pipewire}` | ScreenCast portal and PipeWire |
 | `AccessibilityService` | `accessibility`, `accessibility/outline` | AT-SPI2 |
 | `NSWorkspace` and the window list | `windows`, and one module there for each kind of compositor | See the table in `windows.rs` |
@@ -17,7 +17,26 @@
 | `PhysicalInputMonitor` | `executor`: `user_takes_over` | Pointer only, see below |
 | `AudioServices` | `cg-speech` | [speech-map.md](speech-map.md) |
 
+## On macOS
+
+The rules and traits are the same. These modules reach the system:
+
+| Module | Through |
+|---|---|
+| `input/{layout,events,user}` | CGEvent. `user` notices the user's own keys, clicks and pointer, and stops the turn |
+| `capture/screen_capture_kit` | ScreenCaptureKit, without Cloudglide's own windows |
+| `accessibility/ax` | The Accessibility API |
+| `windows/{window_server,pointer}` | The window list and NSWorkspace |
+| `apps/{bundle,system/macos}` | Application bundles and `open` |
+| `local/mac` | Asks for both permissions and opens everything |
+| `sounds/audio_queue` | Audio queues |
+
+`tests/macos.rs` tries them on a real desktop.
+
 ## Differences from Swift
+
+What follows about compositors is for Linux.
+
 
 - A click needs the compositor's report that the pointer is on the target. Wayfire reports nothing, so there the pointer counts as being where it was sent.
 - Characters are sent as text where the compositor takes it, and otherwise with keys of the current layout. On COSMIC, which loses letters that are sent as text, only what the layout lacks is. Text that neither can type is refused before the first key.

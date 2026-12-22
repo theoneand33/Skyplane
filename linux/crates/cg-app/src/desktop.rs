@@ -1,23 +1,29 @@
 //! `cloudglide` without a command: the assistant on the desktop.
 
-mod entry;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
 
 use crate::settings::SettingsFile;
-use crate::setup::{Parts, Setup, ShortcutsSender};
+use crate::setup::{Parts, Setup};
 use crate::{Failure, folders, registry};
 use cg_core::assistant::{self, Assistant, Order, Page, View};
 use cg_core::engine::{EngineConfig, TurnEngine};
 use cg_core::memory::MemoryStore;
 use cg_core::safety::SafetyPolicy;
-use cg_desktop::hotkeys::{self, Hotkey, Hotkeys};
-use cg_desktop::local::{LocalDesktop, return_focus};
-use cg_desktop::portal::{self, APP_ID};
+use cg_desktop::hotkeys::Hotkey;
 use cg_desktop::session::SharedDesktop;
 use cg_desktop::sounds::Sounds;
 use cg_providers::cli::SUBSCRIPTIONS;
 use cg_speech::models::VoiceModel;
 use cg_speech::voice::LocalVoice;
-use cg_ui::setup::{SetupOrder, Shortcut};
+use cg_ui::setup::SetupOrder;
 use cg_ui::shell::{self, Links};
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,13 +40,13 @@ const CLOSE_LIMIT: Duration = Duration::from_secs(5);
 pub fn run(runtime: &Runtime) -> Result<(), Failure> {
     let _guard = runtime.enter();
     shell::check()?;
-    if !shell::claim(APP_ID) {
+    if !shell::claim(system::APP_ID) {
         // The one that is running shows its bar.
         return Ok(());
     }
     let (links, ended) = runtime.block_on(start())?;
     let quit = links.setup_orders.clone();
-    let shown = shell::run(APP_ID, links);
+    let shown = shell::run(system::APP_ID, links);
     // The desktop can end the interface too.
     let _ = quit.send(SetupOrder::Quit);
     runtime.block_on(ended)?;
@@ -49,24 +55,14 @@ pub fn run(runtime: &Runtime) -> Result<(), Failure> {
 
 /// Starts everything but the interface. The task ends once nothing is held or shared any more.
 async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
-    // Without a name the desktop grants no shortcuts. The rest works.
-    if let Err(error) = entry::program().and_then(|program| entry::install(&folders::data(), APP_ID, &program)) {
-        eprintln!("The entry in the application menu cannot be written: {error}");
-    }
-    if let Err(error) = portal::register().await {
-        eprintln!("{error}");
-    }
+    system::prepare().await;
 
     let settings = Arc::new(SettingsFile::open(folders::settings()));
     let chosen = settings.get();
     let registry = Arc::new(registry(&chosen)?);
     let memory = Arc::new(MemoryStore::open(&folders::memory())?);
     let voice = Arc::new(LocalVoice::new(folders::models(), VoiceModel::find(chosen.voice.as_deref())));
-    let kept = settings.clone();
-    let local = LocalDesktop::new(chosen.restore_token, move |token| {
-        kept.change(|settings| settings.restore_token = Some(token.to_owned()));
-    });
-    let close_desktop = local.closer();
+    let (local, close_desktop) = system::desktop(&settings);
     let desktop = Arc::new(SharedDesktop::new(local));
 
     // The setup puts the user's own in its place before anything is asked of it.
@@ -93,13 +89,12 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
         current_task: Box::new(move || engine.current_task().map(|task| task.id)),
         assistant: assistant.view(),
         assistant_orders: assistant.orders(),
-        return_focus: Box::new(|| {
-            // If the desktop refuses, the user clicks on their window.
-            tokio::spawn(return_focus());
-        }),
+        return_focus: Box::new(system::return_focus),
         play: Box::new(move |cue| setup_sounds.play(cue)),
     });
     let (setup_orders, mut inbox) = mpsc::unbounded_channel();
+    let (pressed, presses) = mpsc::unbounded_channel();
+    let (global_keys, asked) = system::hotkeys(pressed, setup.shortcuts());
     let links = Links {
         assistant: assistant.view(),
         level: assistant.level(),
@@ -108,8 +103,11 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
         orders: assistant.orders(),
         setup: setup_view,
         setup_orders,
+        global_keys,
     };
-    let hotkeys = tokio::spawn(follow_hotkeys(assistant.orders(), assistant.view(), setup.shortcuts()));
+    let hotkeys = pass_on(presses, assistant.orders(), assistant.view());
+    // The system can wait for the user's answer. Other shortcuts work in the meantime.
+    let hotkeys = tokio::spawn(async { tokio::join!(asked, hotkeys) });
     let (mut terminate, mut interrupt) = (signal(SignalKind::terminate())?, signal(SignalKind::interrupt())?);
     let ended = tokio::spawn(async move {
         tokio::select! {
@@ -131,45 +129,17 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     Ok((links, ended))
 }
 
-/// Follows the shortcuts of the desktop's portal and those of `cloudglide press`. The portal can wait for
-/// the user's answer, and the others work in the meantime.
-async fn follow_hotkeys(orders: mpsc::UnboundedSender<Order>, view: watch::Receiver<View>, shortcuts: ShortcutsSender) {
-    let (pressed, mut presses) = mpsc::unbounded_channel();
-    let from_commands = async {
-        let bus = zbus::Connection::session().await?;
-        hotkeys::receive(&bus, pressed.clone()).await?;
-        // It answers for as long as the connection is there.
-        std::future::pending::<zbus::Result<()>>().await
-    };
-    let from_commands = async {
-        if let Err(error) = from_commands.await {
-            eprintln!("`cloudglide press` will not work: {error}");
-        }
-    };
-    let pass_on = async {
-        while let Some(key) = presses.recv().await {
-            let page = view.borrow().page;
-            if orders.send(order(key, page)).is_err() {
-                return;
-            }
-        }
-    };
-    tokio::join!(follow_portal(pressed.clone(), shortcuts), from_commands, pass_on);
-}
-
-async fn follow_portal(pressed: mpsc::UnboundedSender<Hotkey>, shortcuts: ShortcutsSender) {
-    let mut hotkeys = match Hotkeys::bind().await {
-        Ok(hotkeys) => hotkeys,
-        Err(error) => return eprintln!("The desktop grants no global shortcuts: {error}"),
-    };
-    let shown = hotkeys.triggers.iter().map(|(key, keys)| Shortcut { name: name(*key), keys: keys.clone() });
-    shortcuts.send(shown.collect());
-    while let Some(key) = hotkeys.next().await {
-        if pressed.send(key).is_err() {
+async fn pass_on(
+    mut presses: mpsc::UnboundedReceiver<Hotkey>,
+    orders: mpsc::UnboundedSender<Order>,
+    view: watch::Receiver<View>,
+) {
+    while let Some(key) = presses.recv().await {
+        let page = view.borrow().page;
+        if orders.send(order(key, page)).is_err() {
             return;
         }
     }
-    shortcuts.send(Vec::new());
 }
 
 fn name(key: Hotkey) -> &'static str {

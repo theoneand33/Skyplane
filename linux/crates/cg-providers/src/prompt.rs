@@ -1,10 +1,23 @@
 //! What the model is told: standing instructions, and one message per step.
 
+use cg_core::key_chord::Modifier;
 use cg_core::models::{ActionOutcome, TurnContext};
+use cg_core::system;
 use std::fmt::Write;
+use std::sync::LazyLock;
 
-/// The answer format and the rules for using the desktop.
-pub const INSTRUCTIONS: &str = include_str!("prompt/instructions.md");
+/// The answer format and the rules for using the desktop of this system.
+pub static INSTRUCTIONS: LazyLock<String> = LazyLock::new(|| {
+    let controls = if cfg!(target_os = "macos") {
+        include_str!("prompt/controls/macos.md")
+    } else {
+        include_str!("prompt/controls/linux.md")
+    };
+    include_str!("prompt/instructions.md")
+        .replace("{controls}", controls.trim_end())
+        .replace("{system}", system::NAME)
+        .replace("{modifier}", Modifier::MAIN_NAME)
+});
 
 const MAX_HISTORY: usize = 4;
 const MAX_OUTCOMES: usize = 8;

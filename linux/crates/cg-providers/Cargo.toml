@@ -27,7 +27,6 @@ cg-core.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 reqwest.workspace = true
 rustix = { version = "1", features = ["process"] }
-secret-service = { version = "6", default-features = false, features = ["crypto-rust", "rt-tokio"] }
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
@@ -35,3 +34,9 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "process"] }
 tokio-util.workspace = true
 uuid.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "6", default-features = false, features = ["crypto-rust", "rt-tokio"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"

@@ -1,3 +1,4 @@
+use cg_core::key_chord::Modifier;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind};
 use cg_core::safety::apps::{AppClass, classify};
 use cg_core::safety::{RiskTier, SafetyAssessment, SafetyPolicy, Target, fields};
@@ -26,7 +27,6 @@ fn type_text(text: &str) -> DesktopAction {
 
 const FIREFOX: (&str, &str) = ("Firefox", "org.mozilla.firefox");
 const KATE: (&str, &str) = ("Kate", "org.kde.kate");
-const DOLPHIN: (&str, &str) = ("Dolphin", "org.kde.dolphin");
 const SLACK: (&str, &str) = ("Slack", "com.slack.Slack");
 
 #[test]
@@ -47,6 +47,11 @@ fn nothing_at_all_runs_in_password_and_permission_windows() {
         ("", "org.gnome.Shell.SystemPrompt"),
         ("", "hyprpolkitagent"),
         ("", "hyprland-share-picker"),
+        ("SecurityAgent", "com.apple.SecurityAgent"),
+        ("loginwindow", "com.apple.loginwindow"),
+        ("Passwords", "com.apple.Passwords"),
+        ("Keychain Access", "com.apple.keychainaccess"),
+        ("1Password", "com.1password.1password"),
     ] {
         for kind in Kind::ALL {
             assert_eq!(tier(&DesktopAction::new(kind), app), RiskTier::Forbidden, "{} in {app:?}", kind.as_str());
@@ -82,6 +87,9 @@ fn terminals_and_system_settings_take_no_input() {
         ("", "com.system76.CosmicSettings"),
         ("Settings Manager", "xfce4-settings-manager"),
         ("System Settings", "cinnamon-settings"),
+        ("System Settings", "com.apple.systempreferences"),
+        ("Terminal", "com.apple.Terminal"),
+        ("iTerm2", "com.googlecode.iterm2"),
     ] {
         for kind in Kind::ALL {
             let forbidden = tier(&DesktopAction::new(kind), app) == RiskTier::Forbidden;
@@ -101,6 +109,9 @@ fn ordinary_apps_are_not_mistaken_for_protected_ones() {
         ("org.kde.kdenlive", "Kdenlive"),
         ("com.spotify.Client", "Spotify"),
         ("org.libreoffice.LibreOffice.writer", "Writer"),
+        ("com.apple.TextEdit", "TextEdit"),
+        ("com.apple.Safari", "Safari"),
+        ("com.apple.dt.Xcode", "Xcode"),
     ] {
         assert_eq!(classify(id, name), AppClass::Ordinary, "{id}");
     }
@@ -118,24 +129,27 @@ fn looking_and_ordinary_input_need_no_question() {
     assert_eq!(tier(&DesktopAction::new(Kind::Move), KATE), RiskTier::Safe);
     assert_eq!(tier(&type_text("Hello Cloudglide"), KATE), RiskTier::Reversible);
     assert_eq!(tier(&click("Open the menu"), FIREFOX), RiskTier::Reversible);
-    for harmless in [press("c", &["ctrl"]), press("backspace", &[]), press("delete", &[]), press("return", &[])] {
+    for harmless in [press("c", &[Modifier::MAIN_NAME]), press("backspace", &[]), press("delete", &[]), press("return", &[])] {
         assert_eq!(tier(&harmless, KATE), RiskTier::Reversible, "{harmless:?}");
     }
 }
 
 #[test]
 fn keys_that_delete_or_close_need_a_yes() {
-    for risky in [
-        press("backspace", &["cmd"]),
-        press("cmd+backspace", &[]),
-        press("delete", &["shift"]),
-        press("q", &["ctrl"]),
-        press("F4", &["alt"]),
-        press("delete", &["ctrl", "alt"]),
-    ] {
+    for risky in [press("backspace", &["cmd"]), press("cmd+backspace", &[]), press("q", &[Modifier::MAIN_NAME])] {
         assert_eq!(tier(&risky, KATE), RiskTier::Consequential, "{risky:?}");
     }
-    assert_eq!(tier(&press("delete", &[]), DOLPHIN), RiskTier::Consequential, "here it deletes files");
+}
+
+/// None of these does the same on a Mac.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn keys_that_delete_or_close_only_here_need_a_yes_too() {
+    for risky in [press("delete", &["shift"]), press("F4", &["alt"]), press("delete", &["ctrl", "alt"])] {
+        assert_eq!(tier(&risky, KATE), RiskTier::Consequential, "{risky:?}");
+    }
+    let files = ("Dolphin", "org.kde.dolphin");
+    assert_eq!(tier(&press("delete", &[]), files), RiskTier::Consequential, "here it deletes files");
 }
 
 #[test]
@@ -153,7 +167,9 @@ fn consequential_words_need_a_yes() {
         assert_eq!(tier(&click(reason), FIREFOX), RiskTier::Consequential, "{reason}");
     }
     assert_eq!(tier(&click("Open payment history"), FIREFOX), RiskTier::Reversible, "only whole words count");
-    assert_eq!(tier(&type_text("sudo rm -rf /"), KATE), RiskTier::Consequential);
+    for text in ["sudo rm -rf /", "diskutil eraseDisk APFS Empty disk4"] {
+        assert_eq!(tier(&type_text(text), KATE), RiskTier::Consequential, "{text}");
+    }
 }
 
 #[test]

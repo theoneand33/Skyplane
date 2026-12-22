@@ -168,6 +168,7 @@ impl Gate for Desk {
     async fn open(&self) -> Result<Access, SharingError> {
         self.redraw();
         Ok(Access {
+            user_input: None,
             windows: Arc::new(self.clone()),
             pointer: self.0.pointer.subscribe(),
             input: Arc::new(self.clone()),

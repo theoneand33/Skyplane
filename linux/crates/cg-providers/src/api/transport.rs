@@ -37,7 +37,7 @@ impl Http {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
-            .user_agent(format!("Cloudglide/{} (Linux)", crate::VERSION))
+            .user_agent(format!("Cloudglide/{} ({})", crate::VERSION, cg_core::system::NAME))
             .build()?;
         Ok(Self(client))
     }

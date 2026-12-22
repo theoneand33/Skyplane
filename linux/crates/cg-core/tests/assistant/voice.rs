@@ -3,6 +3,7 @@
 use crate::support::*;
 use crate::world::*;
 use cg_core::assistant::{Cue, Microphone, Order, Page, SharingState, Signal};
+use cg_core::key_chord::Modifier;
 use cg_core::models::{AssistantState, DesktopActionKind as Kind};
 use cg_core::ports::VoiceEvent;
 use cg_core::vad::VadEvent;
@@ -156,14 +157,17 @@ async fn a_subscription_model_looks_at_the_screen_only_while_listening() {
 // Confirmations
 
 fn quitting_twice() -> Setup {
-    world(Model::script(vec![check(vec![press("q", &["ctrl"])]), done(vec![press("q", &["ctrl", "shift"])])]))
-        .on_action(|_, screen| screen.window_title = "Another window".into())
+    world(Model::script(vec![
+        check(vec![press("q", &[Modifier::MAIN_NAME])]),
+        done(vec![press("q", &[Modifier::MAIN_NAME, "shift"])]),
+    ]))
+    .on_action(|_, screen| screen.window_title = "Another window".into())
 }
 
 #[tokio::test]
 async fn yes_and_no_answer_the_question() {
     for (answer, pressed) in [("Yes, go ahead", 1), ("No", 0)] {
-        let user = user(world(Model::script(vec![done(vec![press("q", &["ctrl"])])])));
+        let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
         user.starts_listening().await;
         user.says("Quit");
         let view = user.view_until(|view| view.confirmation.is_some()).await;
@@ -176,7 +180,7 @@ async fn yes_and_no_answer_the_question() {
 
 #[tokio::test]
 async fn an_unclear_answer_is_asked_again_in_the_language_of_the_user() {
-    let user = user(world(Model::script(vec![done(vec![press("q", &["ctrl"])])])));
+    let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
     user.starts_listening().await;
     user.says("Cierra el programa por favor");
     let view = user.view_until(|view| view.confirmation.is_some()).await;
@@ -191,7 +195,7 @@ async fn an_unclear_answer_is_asked_again_in_the_language_of_the_user() {
 async fn another_instruction_drops_the_question() {
     let model = Model::answering(|context| {
         let quit = context.user_instruction == "Quit";
-        Ok(if quit { done(vec![press("q", &["ctrl"])]) } else { say("Opened.", done(vec![])) })
+        Ok(if quit { done(vec![press("q", &[Modifier::MAIN_NAME])]) } else { say("Opened.", done(vec![])) })
     });
     let mut user = user(world(model));
     user.starts_listening().await;

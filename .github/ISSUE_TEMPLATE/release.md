@@ -33,9 +33,9 @@ List each independent outcome with its PR and a reproducible check. Add rows as 
 
 ## Before publication
 
-- [ ] Confirm the candidate SHA passed Apple Silicon CI, the full release test suite and the relaunch probe. Record results and links.
-- [ ] Install the final DMG on a clean Mac or VM. Eject it and launch from Applications. Check Dock visibility, settings, permission denial, retry and restart.
-- [ ] Upgrade from the previous stable build in an isolated environment. Check settings and memory preservation, one running copy, one island and working shortcuts. Test manual checks and idle installation. Confirm an active session prevents automatic replacement.
+- [ ] Confirm the candidate SHA passed Apple Silicon CI, the full test suite and `scripts/check-app.sh`. Record results and links.
+- [ ] Install the final DMG on a clean Mac or VM. Eject it and launch from Applications. Check settings, permission denial, retry and restart.
+- [ ] Upgrade from the previous stable build in an isolated environment. Check settings and memory preservation, one running copy, one bar and working shortcuts.
 - [ ] Test a reversible task by voice and text. Verify the cursor target, actual result and a screen annotation. Interrupt mid-action and confirm no late input or held keys.
 - [ ] Verify changed providers with authorized test accounts. Check connection, a real visual decision, cancellation and disconnect. Distinguish live checks from fixtures. Mark unchanged integrations as out of scope.
 - [ ] Check sensitive-screen handling and confirm removed keys cannot be used. Inspect release files and diagnostics for secrets.
@@ -47,5 +47,4 @@ List each independent outcome with its PR and a reproducible check. Add rows as 
 
 - [ ] Confirm the tag resolves to the approved commit and GitHub reports the intended stable release as Latest.
 - [ ] Download both assets without authentication. Compare the digest with the approved value and rerun the verifier on the downloaded files.
-- [ ] Confirm the previous version sees the update, the installed version receives no repeat prompt and a real upgrade leaves one working process.
 - [ ] Link the public release, record the result and close this issue. If any check fails, follow the recovery procedure immediately.

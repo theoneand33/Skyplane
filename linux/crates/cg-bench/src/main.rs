@@ -45,6 +45,7 @@ enum Task {
         #[arg(long, default_value_t = 20)]
         runs: usize,
     },
+    #[cfg(target_os = "linux")]
     /// Reads the controls of an open window. Needs a session with accessibility.
     Outline {
         #[arg(long)]
@@ -75,6 +76,7 @@ fn main() -> ExitCode {
         }
         Task::Run { scenario } => runtime().and_then(|runtime| runtime.block_on(one(&scenario))),
         Task::Stages { runs } => runtime().and_then(|runtime| runtime.block_on(stages::run(runs))),
+        #[cfg(target_os = "linux")]
         Task::Outline { pid, title, runs, show } => {
             runtime().and_then(|runtime| runtime.block_on(stages::outline(pid, title, runs, show)))
         }
@@ -95,6 +97,17 @@ fn runtime() -> Result<tokio::runtime::Runtime, Failure> {
     Ok(tokio::runtime::Runtime::new()?)
 }
 
+/// How busy the machine is.
+fn load() -> std::io::Result<String> {
+    let load = if cfg!(target_os = "macos") {
+        let output = std::process::Command::new("sysctl").args(["-n", "vm.loadavg"]).output()?;
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    } else {
+        std::fs::read_to_string("/proc/loadavg")?
+    };
+    Ok(load.trim().to_owned())
+}
+
 /// Every run in a process of its own: they mostly wait, and a trace belongs to one request.
 async fn all(runs: usize, only: Option<&str>, at_once: usize) -> Result<(), Failure> {
     let wanted = SCENARIOS.iter().filter(|scenario| only.is_none_or(|name| name == scenario.name));
@@ -105,7 +118,6 @@ async fn all(runs: usize, only: Option<&str>, at_once: usize) -> Result<(), Fail
     if scenarios.is_empty() {
         return Err(format!("There is nothing to run for {}.", only.unwrap_or("this machine")).into());
     }
-    let load = || std::fs::read_to_string("/proc/loadavg").map(|load| load.trim().to_owned());
     let how = if at_once == 1 { "one at a time".into() } else { format!("QUICK CHECK, {at_once} at once") };
     println!("{runs} runs each, {how}, load before {}", load()?);
     let program = std::env::current_exe()?;

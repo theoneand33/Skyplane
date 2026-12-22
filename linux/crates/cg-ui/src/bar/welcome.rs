@@ -144,8 +144,7 @@ fn access(bar: &Bar) -> Vec<El> {
             .child(col().grow(1.0).min_w(0.0).gap(2.0).child(strong(title, 13.0)).child(quiet(detail, 12.0).wrap()))
     };
     let shortcuts = if bar.setup.shortcuts.is_empty() {
-        "The desktop granted none. Its own settings can bind a key to “cloudglide press voice”, “press composer” or “press stop”."
-            .into()
+        crate::words::NO_SHORTCUTS.into()
     } else {
         let entry = |shortcut: &crate::setup::Shortcut| format!("{}: {}", shortcut.name, shortcut.keys);
         bar.setup.shortcuts.iter().map(entry).collect::<Vec<_>>().join("   ")
@@ -161,7 +160,11 @@ fn access(bar: &Bar) -> Vec<El> {
         item(
             &icons::SCREEN,
             "Screen and input",
-            format!("The desktop asks before {} can see the screen or use the mouse and keyboard.", bar.setup.model()),
+            format!(
+                "{} asks before {} can see the screen or use the mouse and keyboard.",
+                crate::words::ASKER,
+                bar.setup.model()
+            ),
         ),
         item(&icons::MIC, "Microphone", "It is on only while you talk. Speech is recognized on this computer.".into()),
         item(&icons::KEYBOARD, "Shortcuts", shortcuts),

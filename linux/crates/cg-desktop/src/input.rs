@@ -1,17 +1,33 @@
 //! Pointer and keyboard events.
 
+#[cfg(target_os = "macos")]
+mod events;
+#[cfg(target_os = "linux")]
 mod keymap;
+#[cfg(target_os = "macos")]
+mod layout;
+#[cfg(target_os = "linux")]
 mod libei;
+#[cfg(target_os = "macos")]
+mod user;
+#[cfg(target_os = "linux")]
 mod virtual_input;
 
+#[cfg(target_os = "macos")]
+pub use events::Events;
+#[cfg(target_os = "linux")]
 pub use keymap::Keymap;
+#[cfg(target_os = "linux")]
 pub use libei::Libei;
+#[cfg(target_os = "macos")]
+pub use user::UserInput;
+#[cfg(target_os = "linux")]
 pub use virtual_input::VirtualInput;
 
 use cg_core::key_chord::KeyChord;
 use cg_core::models::Point2D;
 
-/// Linux input event codes.
+/// Linux input event codes, on every system.
 pub const LEFT_BUTTON: u32 = 0x110;
 pub const RIGHT_BUTTON: u32 = 0x111;
 

@@ -3,6 +3,7 @@
 use crate::support::*;
 use cg_core::controls::{Control, Controls};
 use cg_core::engine::TurnEnd;
+use cg_core::key_chord::Modifier;
 use cg_core::models::{DesktopActionKind as Kind, Rect2D, ScreenFrame};
 use std::sync::Arc;
 
@@ -16,7 +17,7 @@ async fn a_spoken_shortcut_is_pressed_without_the_model() {
         world(silent()).showing(in_app("Firefox", "org.mozilla.firefox")).run("Oye, nueva pestaña por favor").await;
     assert_eq!(result.end, TurnEnd::Succeeded);
     let pressed = &world.desktop.executed.lock().unwrap()[0].0;
-    assert_eq!((pressed.key.as_deref(), pressed.modifiers.as_slice()), (Some("t"), &["ctrl".to_owned()][..]));
+    assert_eq!((pressed.key.as_deref(), pressed.modifiers.as_slice()), (Some("t"), &[Modifier::MAIN_NAME.to_owned()][..]));
 }
 
 #[tokio::test]

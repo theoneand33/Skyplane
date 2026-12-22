@@ -5,6 +5,9 @@ use cg_providers::api::{Service, verify_key};
 use cg_providers::registry::Registry;
 use std::io::{IsTerminal, Read};
 
+/// What prints the clipboard.
+const PASTE: &str = if cfg!(target_os = "macos") { "pbpaste" } else { "wl-paste" };
+
 #[derive(clap::Subcommand)]
 pub enum Command {
     /// Read a key from standard input, check it with the service, and store it.
@@ -19,7 +22,7 @@ pub async fn run(registry: &Registry, command: Command) -> Result<(), Failure> {
             let service = service(&provider)?;
             if std::io::stdin().is_terminal() {
                 // A key typed here would stay visible, and as an argument it would be in the shell's history.
-                return Err(format!("Send the key through a pipe, for example: wl-paste | cloudglide key set {provider}").into());
+                return Err(format!("Send the key through a pipe, for example: {PASTE} | cloudglide key set {provider}").into());
             }
             let mut key = String::new();
             std::io::stdin().read_to_string(&mut key)?;

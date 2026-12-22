@@ -139,7 +139,7 @@ impl Input for Desk {
             "space" => ' ',
             key => key.chars().next().filter(char::is_ascii)?,
         };
-        let modifiers = chord.modifiers.iter().map(|modifier| if *modifier == Modifier::Ctrl { CTRL } else { SHIFT });
+        let modifiers = chord.modifiers.iter().map(|modifier| if *modifier == Modifier::MAIN { CTRL } else { SHIFT });
         Some(modifiers.chain([key.into()]).collect())
     }
 

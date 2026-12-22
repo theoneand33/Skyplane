@@ -70,7 +70,8 @@ fn key_names_are_read_the_way_models_write_them() {
     ] {
         assert_eq!(chord(written, &[]), plain(key), "{written}");
     }
-    assert_eq!(chord("cmd+shift+g", &[]), Some(("g".into(), vec![Modifier::Ctrl, Modifier::Shift])));
+    let main_shift_g = KeyChord { key: "g".into(), modifiers: [Modifier::MAIN, Modifier::Shift].into() };
+    assert_eq!(KeyChord::parse("cmd+shift+g", &[]), Some(main_shift_g));
     assert_eq!(chord("ctrl++", &["alt"]), Some(("+".into(), vec![Modifier::Ctrl, Modifier::Alt])));
     for unknown in ["f13", "hyperspace", ""] {
         assert_eq!(chord(unknown, &[]), None, "{unknown}");

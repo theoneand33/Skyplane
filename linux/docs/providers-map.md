@@ -4,14 +4,14 @@
 
 | Swift | Rust module | Notes |
 |---|---|---|
-| `DecisionPrompt`: the prompt | `prompt`, `prompt/instructions.md` | The instructions name Linux, Wayland and Ctrl instead of macOS and Cmd |
+| `DecisionPrompt`: the prompt | `prompt`, `prompt/instructions.md` | `prompt/controls` has what differs between macOS and Linux |
 | `DecisionPrompt`: decisions, `StreamingDecisionParser` | `decision`, `decision/stream` | |
 | `DecisionPrompt`: `CancellableProcess` | `cli/process` | |
 | `ClaudeSubscriptionProvider` | `cli`, `cli/claude`, `cli/json_lines` | |
 | `CodexAppServerProvider`, `CodexSubscriptionProvider` | `cli`, `cli/codex`, `cli/rpc` | |
 | `ACPProvider` | `cli`, `cli/acp`, `cli/rpc` | |
 | `DirectAPIProviders`, `OpenAICompatibleProvider`, `OpenCodeGoProvider` | `api`, `api/service`, `api/transport` | One provider with a `Service` for each company |
-| `APIKeyKeychainStore` | `keys` | Secret Service (KWallet, GNOME Keyring) instead of the Keychain |
+| `APIKeyKeychainStore` | `keys` | The Keychain on macOS, Secret Service (KWallet, GNOME Keyring) on Linux |
 | Choosing a provider, in `AppViewModel` | `registry` | |
 | Signing in, in `AppViewModel` | `cli/subscription` | OpenCode asks in a terminal, the others open the browser |
 | `STTProviders`, `VoiceModelDownloader` | `cg-speech` | |

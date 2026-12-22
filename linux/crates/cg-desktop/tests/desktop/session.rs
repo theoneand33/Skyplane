@@ -7,6 +7,7 @@ use cg_desktop::capture::{Inspector, Outline, Pictures, Screen};
 use cg_desktop::session::{Access, Gate, Grant, SharedDesktop};
 use cg_desktop::windows::Window;
 use std::sync::Arc;
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 struct Dark;
@@ -32,6 +33,7 @@ impl Inspector for Dark {
 struct Consent {
     taken_back: CancellationToken,
     closed: CancellationToken,
+    typed: Arc<Notify>,
 }
 
 #[async_trait]
@@ -64,6 +66,7 @@ impl Gate for User {
             screen: Arc::new(Dark),
             inspector: Arc::new(Dark),
             programs: self.desk.clone(),
+            user_input: Some(self.consent.typed.clone()),
             grant: Box::new(self.consent.clone()),
         })
     }
@@ -104,7 +107,7 @@ async fn a_refusal_shares_nothing() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn it_reports_when_the_user_takes_the_pointer_or_the_consent() {
+async fn it_reports_when_the_user_takes_the_pointer_the_keyboard_or_the_consent() {
     let (desk, consent, desktop) = desktop(true);
     desktop.start().await.unwrap();
     assert!(click(&desktop).await);
@@ -112,6 +115,8 @@ async fn it_reports_when_the_user_takes_the_pointer_or_the_consent() {
         tokio::task::yield_now().await;
         desk.pointer.send_replace(Some(Point2D::new(900.0, 900.0)));
     });
+    assert_eq!(event, SharingEvent::UserTookOver);
+    let (event, ()) = tokio::join!(desktop.event(), async { consent.typed.notify_one() });
     assert_eq!(event, SharingEvent::UserTookOver);
     consent.taken_back.cancel();
     assert_eq!(desktop.event().await, SharingEvent::Ended);

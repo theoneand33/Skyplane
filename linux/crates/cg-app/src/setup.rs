@@ -282,7 +282,7 @@ impl Setup {
                 }
             }
             Message::KeyRemoved(id, Ok(())) => {
-                self.view.message = Some(format!("Removed the {} key from the keyring.", self.name(&id)));
+                self.view.message = Some(format!("Removed the {} key from the {}.", self.name(&id), cg_core::system::KEYRING));
                 if let Some(choice) = self.choice().filter(|choice| choice.id == id) {
                     self.order(Order::Stop);
                     self.use_agent(choice);

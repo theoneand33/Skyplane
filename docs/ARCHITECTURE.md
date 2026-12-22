@@ -1,5 +1,7 @@
 # Cloudglide on macOS
 
+> This is about the Swift app that the Rust program replaced. Its sources are in the history up to commit `6feb752`.
+
 ## Execution paths
 
 Swift 6 keeps the device-facing layers close to AppKit, SwiftUI, AVFoundation, ScreenCaptureKit and Accessibility. The recognizer is native C/C++ via CTranscribe and uses the available backend. A Rust port would still need these Apple APIs and a UI bridge. There is no measured reason to replace the Swift control loop.

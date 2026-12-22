@@ -12,14 +12,19 @@ import { join } from "node:path";
 
 const VERSION = "0.6.0";
 const NAMES: Record<string, { name: string; sha256: string }> = {
-  x64: {
+  "darwin-arm64": {
+    name: "macos-arm64-metal",
+    sha256: "fd0449374270bf29e38669dbb503d9ab646b0ee6f04a6fff208f2e76c41bde2a",
+  },
+  "linux-x64": {
     name: "linux-x86_64-cpu-vulkan",
     sha256: "6c5825c73f98f7413c66450fabb31e9c3213434f9491356aa78e09ea8964da6d",
   },
 };
 
-const build = NAMES[process.arch];
-if (!build) throw new Error(`No ready-made library is pinned for ${process.arch}. Install CMake and build from source.`);
+const machine = `${process.platform}-${process.arch}`;
+const build = NAMES[machine];
+if (!build) throw new Error(`No ready-made library is pinned for ${machine}. Install CMake and build from source.`);
 
 const cache = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "cloudglide", "native");
 const prefix = join(cache, `transcribe-${VERSION}`);

@@ -1,5 +1,7 @@
 # Isolated macOS verification
 
+> This is about the Swift app that the Rust program replaced. Its sources are in the history up to commit `6feb752`.
+
 ## Which model ran where?
 
 The two end-to-end visual trials below requested `gpt-6.2-sol` through the signed-in host's Codex CLI. The disposable guest ran the Cloudglide engine, ScreenCaptureKit, native input and Calculator. It had no Codex login. No credentials went to Revyl. Only the empty test desktop and its bounded context went to the host adapter. The recorded model identifier is the one supplied to the CLI. The provider's internal routing is opaque.

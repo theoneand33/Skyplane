@@ -61,7 +61,8 @@ fn search_dirs() -> Vec<PathBuf> {
         node_versions.sort_by_key(|version| std::cmp::Reverse(version.file_name()));
         dirs.extend(node_versions.into_iter().map(|version| version.path().join("bin")));
     }
-    dirs.extend(["/usr/local/bin", "/usr/bin"].map(PathBuf::from));
+    // Homebrew's folder on a Mac is not known to programs that the Finder starts.
+    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from));
     let mut seen = std::collections::HashSet::new();
     dirs.retain(|dir| dir.is_absolute() && seen.insert(dir.clone()));
     dirs

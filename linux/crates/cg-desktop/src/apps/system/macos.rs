@@ -1,0 +1,41 @@
+use super::StartError;
+use crate::apps::AppIndex;
+use objc2_foundation::NSProcessInfo;
+use std::env::home_dir;
+use std::path::PathBuf;
+use std::process::Stdio;
+use tokio::process::Command;
+
+/// Opens an address with the application for it.
+pub const OPENER: &str = "/usr/bin/open";
+
+const FOLDERS: &[&str] = &[
+    "/Applications",
+    "/System/Applications",
+    // Safari
+    "/System/Cryptexes/App/System/Applications",
+    "/System/Library/CoreServices/Finder.app",
+    "/System/Library/CoreServices/Applications",
+];
+
+pub fn installed() -> AppIndex {
+    let own = home_dir().map(|home| home.join("Applications"));
+    AppIndex::read(&own.into_iter().chain(FOLDERS.iter().map(PathBuf::from)).collect::<Vec<_>>())
+}
+
+pub fn desktop() -> Option<String> {
+    let version = NSProcessInfo::processInfo().operatingSystemVersion();
+    Some(format!("macOS {}.{}", version.majorVersion, version.minorVersion))
+}
+
+pub async fn notify(title: &str, message: &str) -> Result<(), StartError> {
+    // The texts come from the model, so they are arguments and not a part of the script.
+    let script = "on run texts\ndisplay notification (item 2 of texts) with title (item 1 of texts)\nend run";
+    let mut command = Command::new("/usr/bin/osascript");
+    command.args(["-e", script, "--", title, message]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    match command.status().await {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(StartError(format!("The notification was not shown: {status}"))),
+        Err(error) => Err(StartError(format!("The notification was not shown: {error}"))),
+    }
+}

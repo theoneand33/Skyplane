@@ -176,14 +176,14 @@ impl Service {
                     |data| json!({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}});
                 let content: Vec<_> = picture.map(source).into_iter().chain([json!({"type": "text", "text": text})]).collect();
                 let messages = json!([{"role": "user", "content": content}]);
-                let body = json!({"model": model, "max_tokens": 2048, "system": prompt::INSTRUCTIONS, "messages": messages});
+                let body = json!({"model": model, "max_tokens": 2048, "system": *prompt::INSTRUCTIONS, "messages": messages});
                 ("https://api.anthropic.com/v1/messages".into(), body)
             }
             Self::Gemini => {
                 let inline = |data| json!({"inlineData": {"mimeType": "image/jpeg", "data": data}});
                 let parts: Vec<_> = [json!({"text": text})].into_iter().chain(picture.map(inline)).collect();
                 let body = json!({
-                    "systemInstruction": {"parts": [{"text": prompt::INSTRUCTIONS}]},
+                    "systemInstruction": {"parts": [{"text": *prompt::INSTRUCTIONS}]},
                     "contents": [{"role": "user", "parts": parts}],
                     "generationConfig": {"responseMimeType": "application/json"},
                 });
@@ -263,7 +263,7 @@ fn chat(model: &str, text: &str, picture: Option<String>, extra: Value) -> Value
     let content: Vec<_> = [json!({"type": "text", "text": text})].into_iter().chain(picture.map(image)).collect();
     let mut body = extra;
     body["model"] = json!(model);
-    body["messages"] = json!([{"role": "system", "content": prompt::INSTRUCTIONS}, {"role": "user", "content": content}]);
+    body["messages"] = json!([{"role": "system", "content": *prompt::INSTRUCTIONS}, {"role": "user", "content": content}]);
     body
 }
 

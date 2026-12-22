@@ -114,7 +114,7 @@ fn general(bar: &Bar, menus: &mut Vec<El>) -> El {
         .child(quiet("You can also drag the bar anywhere. It moves out of the way at the edges.", 12.0).wrap())
         .children(screen(bar, menus))
         .child(space())
-        .child(quiet(concat!("Cloudglide ", env!("CARGO_PKG_VERSION"), " for Linux"), 11.5))
+        .child(quiet(format!("Cloudglide {} for {}", env!("CARGO_PKG_VERSION"), cg_core::system::NAME), 11.5))
 }
 
 fn access(bar: &Bar, menus: &mut Vec<El>) -> El {
@@ -156,10 +156,8 @@ fn access(bar: &Bar, menus: &mut Vec<El>) -> El {
             }
         }))
     };
-    let explanation = format!(
-        "While sharing, {} receives screenshots and visible context. The desktop asks what you want to share.",
-        bar.setup.model()
-    );
+    let explanation =
+        format!("While sharing, {} receives screenshots and visible context. {}", bar.setup.model(), crate::words::HOW_IT_ASKS);
     let explanation = bar.problem().map_or_else(|| quiet(explanation, 12.0).wrap(), voice::problem);
     let content = col()
         .w_full()

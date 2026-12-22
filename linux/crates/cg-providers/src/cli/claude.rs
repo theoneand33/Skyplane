@@ -46,7 +46,7 @@ impl Claude {
             "--no-session-persistence",
             "--disable-slash-commands",
             "--system-prompt",
-            prompt::INSTRUCTIONS,
+            prompt::INSTRUCTIONS.as_str(),
             "--model",
             &self.model,
         ]

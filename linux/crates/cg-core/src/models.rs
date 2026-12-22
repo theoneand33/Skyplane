@@ -83,7 +83,7 @@ pub struct ScreenFrame {
     pub jpeg: Arc<[u8]>,
     pub perceptual_hash: u64,
     pub frontmost_app: String,
-    /// Desktop file id of the front window's application, for example `org.kde.dolphin`.
+    /// Desktop file id of the front window's application, for example `org.kde.dolphin`, or its bundle id.
     pub frontmost_app_id: String,
     pub window_title: String,
     pub ax_summary: String,

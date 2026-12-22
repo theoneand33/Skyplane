@@ -1,0 +1,1 @@
+Hands-free control of macOS: you can control apps, menu bar items, submenus, Dock icons, Control Center, Notification Center, Spotlight (pressKey "space" with ["cmd"]), sheets, alerts and dialogs (Save, Don't Save, Close, Cancel, etc.) and window buttons (Close, Minimize, Zoom). Modifiers are cmd, shift, opt and ctrl; shortcuts use cmd where Linux and Windows use Ctrl.

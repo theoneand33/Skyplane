@@ -18,7 +18,7 @@ impl Executor {
         let keys = self.input.keys(&chord).ok_or_else(unknown)?;
         self.press_keys(&keys, 25.0, cancel).await?;
         // A new window or tab must take the keys before the next action types into it.
-        if chord.modifiers.contains(&Modifier::Ctrl) && ["n", "t", "o"].contains(&chord.key.as_str()) {
+        if chord.modifiers.contains(&Modifier::MAIN) && ["n", "t", "o"].contains(&chord.key.as_str()) {
             pause(280.0, cancel).await?;
         }
         Ok(())
@@ -49,10 +49,11 @@ impl Executor {
                 }
             });
         }
-        let desktop = self.windows.desktop();
-        let target = desktop.borrow().front.clone();
+        // Asked anew each time: some systems report a change only when asked.
+        let front = || self.windows.desktop().borrow().front.clone();
+        let target = front();
         for stroke in strokes {
-            if desktop.borrow().front != target {
+            if front() != target {
                 return Err(DesktopError::Cancelled);
             }
             match stroke {

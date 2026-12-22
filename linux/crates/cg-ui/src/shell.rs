@@ -6,6 +6,22 @@
 //!
 //! GNOME has no layer-shell. There the bar and the ink are on XWayland, where nothing can take the keys,
 //! so the bar's pages open in a window of their own.
+//!
+//! On macOS they are panels above all other windows, which can do the same as layer-shell surfaces.
+
+#[cfg(target_os = "macos")]
+mod panels;
+#[cfg(target_os = "linux")]
+mod wayland;
+
+#[cfg(target_os = "macos")]
+pub use panels::check;
+#[cfg(target_os = "macos")]
+use panels::{bar_area, give_back_keys, has_layers};
+#[cfg(target_os = "linux")]
+pub use wayland::check;
+#[cfg(target_os = "linux")]
+use wayland::{bar_area, give_back_keys, has_layers};
 
 use crate::bar::{self, Bar, Part};
 use crate::ink::{self, Ink};
@@ -22,9 +38,6 @@ use rune::{
 };
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{mpsc, watch};
-use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::wl_registry::{self, WlRegistry};
-use wayland_client::{Connection, Dispatch, QueueHandle};
 
 /// What the interface shows, and where it sends what the user wants.
 pub struct Links {
@@ -37,6 +50,20 @@ pub struct Links {
     /// The interface ends when the sender is dropped.
     pub setup: watch::Receiver<SetupView>,
     pub setup_orders: mpsc::UnboundedSender<SetupOrder>,
+    /// Global shortcuts, where it is a window that has to ask for them.
+    pub global_keys: Option<GlobalKeys>,
+}
+
+pub struct GlobalKeys {
+    pub wanted: Vec<GlobalKey>,
+    /// Told once which of the wanted keys, by their place in the list, the system gave.
+    pub granted: Box<dyn FnOnce(Vec<usize>) + Send>,
+}
+
+pub struct GlobalKey {
+    /// As Rune writes them, such as "ctrl+space".
+    pub keys: &'static str,
+    pub pressed: Box<dyn Fn() + Send + Sync>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -52,32 +79,6 @@ pub enum ShellError {
 /// Makes this the only running Cloudglide. False if there is one already; its bar shows itself then.
 pub fn claim(app_id: &str) -> bool {
     rune::single_instance(app_id)
-}
-
-/// Whether the desktop can show the windows.
-pub fn check() -> Result<(), ShellError> {
-    if has_layers()? || std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty()) {
-        return Ok(());
-    }
-    Err(ShellError::NoBar)
-}
-
-fn has_layers() -> Result<bool, ShellError> {
-    struct Probe;
-    impl Dispatch<WlRegistry, GlobalListContents> for Probe {
-        fn event(
-            _: &mut Self,
-            _: &WlRegistry,
-            _: wl_registry::Event,
-            _: &GlobalListContents,
-            _: &Connection,
-            _: &QueueHandle<Self>,
-        ) {
-        }
-    }
-    let connection = Connection::connect_to_env().map_err(|_| ShellError::NoWayland)?;
-    let (globals, _) = registry_queue_init::<Probe>(&connection).map_err(|_| ShellError::NoWayland)?;
-    Ok(globals.contents().with_list(|list| list.iter().any(|global| global.interface == "zwlr_layer_shell_v1")))
 }
 
 /// Shows the interface until [`Links::setup`] ends. Runs on the main thread, inside a Tokio runtime.
@@ -150,7 +151,11 @@ fn start(app_id: &str, displays: &[Display], links: Links, has_layers: bool) -> 
 
 /// Passes on what the assistant and the setup report.
 fn follow(links: Links, bar: Bars, stage: Stage, host: AppHandle<Option<Bars>>) {
-    let Links { mut assistant, mut level, mut signals, play, mut setup, .. } = links;
+    let Links { mut assistant, mut level, mut signals, play, mut setup, global_keys, .. } = links;
+    if let Some(keys) = global_keys {
+        let own = host.clone();
+        host.update(move |_, _| ask_for(keys, &own));
+    }
     let window = bar.clone();
     tokio::spawn(async move {
         while assistant.changed().await.is_ok() {
@@ -169,7 +174,9 @@ fn follow(links: Links, bar: Bars, stage: Stage, host: AppHandle<Option<Bars>>) 
     tokio::spawn(async move {
         while setup.changed().await.is_ok() {
             let view = setup.borrow_and_update().clone();
-            screens.use_screen(view.screen.as_ref());
+            let (screens, screen) = (screens.clone(), view.screen.clone());
+            // Only the interface's own thread knows how much of a screen is free.
+            host.update(move |_, _| screens.use_screen(screen.as_ref()));
             window.update(move |bar, tx| bar.show_setup(view.clone(), tx));
         }
         host.quit();
@@ -185,10 +192,20 @@ fn follow(links: Links, bar: Bars, stage: Stage, host: AppHandle<Option<Bars>>) 
     });
 }
 
-// The bar
+/// Runs on the interface's own thread once it is going.
+fn ask_for(keys: GlobalKeys, host: &AppHandle<Option<Bars>>) {
+    let mut given = Vec::new();
+    for (place, GlobalKey { keys, pressed }) in keys.wanted.into_iter().enumerate() {
+        let registered = keys.parse().and_then(|shortcut| host.register_shortcut(shortcut, move |_, _| pressed()));
+        match registered {
+            Ok(_) => given.push(place),
+            Err(error) => eprintln!("The system does not give the shortcut {keys}: {error}"),
+        }
+    }
+    (keys.granted)(given);
+}
 
-/// The height of GNOME's panel, which a window on XWayland cannot ask for.
-const GNOME_PANEL: f32 = 32.0;
+// The bar
 
 /// The windows of the bar. Every one of them is told everything.
 #[derive(Clone)]
@@ -266,7 +283,7 @@ struct BarWindow {
 
 impl bar::Window for BarWindow {
     fn take_keys(&self, take: bool) {
-        if take { self.handle.request_keys() } else { self.handle.release_keys() }
+        if take { self.handle.request_keys() } else { give_back_keys(&self.handle) }
     }
 
     fn show(&self) {
@@ -426,7 +443,7 @@ impl Screens {
         self.current = self.bar_on;
         let display = self.displays.get(self.bar_on);
         self.bar.bar.set_display(target(display));
-        self.bar.bar.set_placement(Some(covering(display, GNOME_PANEL, self.bar.has_layers())));
+        self.bar.bar.set_placement(Some(bar_area(display, self.bar.has_layers())));
         // A window on a screen that is gone has to be made again.
         self.bar.update(|bar, _| bar.restore());
     }

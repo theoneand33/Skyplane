@@ -75,7 +75,7 @@ impl Codex {
             "sandbox": "read-only",
             "approvalPolicy": "never",
             "ephemeral": true,
-            "baseInstructions": prompt::INSTRUCTIONS,
+            "baseInstructions": *prompt::INSTRUCTIONS,
             "developerInstructions": "",
             "serviceTier": self.tier(),
             "cwd": rpc.folder(),

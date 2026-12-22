@@ -1,4 +1,5 @@
 //! `cloudglide voice listen` with a private PipeWire whose only microphone plays a recording.
+#![cfg(target_os = "linux")]
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;

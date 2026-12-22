@@ -1,8 +1,8 @@
-//! Cloudglide's assistant logic, ported from the Swift `CloudglideCore` module.
+//! Cloudglide's assistant logic.
 //!
 //! Nothing here touches a desktop, a network or a microphone. The turn engine reaches those through
 //! the traits in [`ports`], so this crate builds and tests on a machine without a display.
-//! `linux/docs/core-map.md` lists which module holds each Swift file.
+//! `linux/docs/core-map.md` lists which module holds each file of the former Swift app.
 
 pub mod assistant;
 pub mod capabilities;
@@ -25,6 +25,7 @@ pub mod pointer_trajectory;
 pub mod ports;
 pub mod safety;
 pub mod stroke;
+pub mod system;
 pub mod text;
 pub mod trace;
 pub mod vad;

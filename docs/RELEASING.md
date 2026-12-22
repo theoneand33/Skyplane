@@ -31,15 +31,15 @@ Only the 72-hour interval, three-improvement threshold and 24-hour observation p
 - A failed or missing required check, unresolved high-impact regression, or missing evidence for a claimed fix.
 - A reproducible crash, hang, data loss or duplicate process in the installation, upgrade, launch or restart paths.
 - A privacy or control failure, including an action after interruption, a wrong-target click, unintended sharing or use of a removed key.
-- An inconsistent tag, version, signature, ticket, checksum or update feed.
+- An inconsistent tag, version, signature, ticket or checksum.
 
 Record lesser known issues and workarounds in the release notes. For a changed integration, test with an authorized account before claiming live compatibility. If access is unavailable, defer the change or keep it disabled. A simulated response alone cannot establish account access.
 
 ## Prepare a candidate
 
 1. [Open a release issue](https://github.com/zqkra/cloudglide/issues/new?template=release.md) from the [checklist](../.github/ISSUE_TEMPLATE/release.md). Assign an owner. Link the previous release, the proposed changes and evidence. Anyone can propose a release. A maintainer must approve publication for the exact candidate.
-2. Use `vMAJOR.MINOR.PATCH` for the tag. Increment PATCH for compatible fixes, MINOR for new capabilities and MAJOR for incompatible changes. Reset lower components to zero. Keep internal candidates in drafts. Only a stable release should become GitHub's latest release. [Versions and release channels](VERSIONING.md) covers build numbers, release candidates and how the updater reads the feed.
-3. Prepare one release PR. Update `CFBundleShortVersionString` and increase `CFBundleVersion` in [build-app.sh](../scripts/build-app.sh). Match the default version in [build-dmg.sh](../scripts/build-dmg.sh) and the build examples in the [README](../README.md). Move only included entries to the dated section in the changelog. Leave a fresh Unreleased section.
+2. Use `vMAJOR.MINOR.PATCH` for the tag. Increment PATCH for compatible fixes, MINOR for new capabilities and MAJOR for incompatible changes. Reset lower components to zero. Keep internal candidates in drafts. Only a stable release should become GitHub's latest release. [Versions and release channels](VERSIONING.md) covers build numbers and release candidates.
+3. Prepare one release PR. Update the version in [Cargo.toml](../linux/Cargo.toml) and increase the build number in [build-app.sh](../scripts/build-app.sh). Move only included entries to the dated section in the changelog. Leave a fresh Unreleased section.
 4. After review and CI, record the exact commit and build from a clean checkout. If the candidate changes, repeat the affected checks. Any new DMG needs a new digest, approval and observation period.
 
 ## Build and verify on Apple Silicon
@@ -51,7 +51,8 @@ set -eu
 test -z "$(git status --porcelain)"
 git rev-parse HEAD
 ./scripts/build-app.sh release
-.build/release/cloudglide-tests
+(cd linux && TRANSCRIBE_DIR="$(bun scripts/fetch-transcribe.ts)" cargo test --workspace --locked)
+./scripts/check-app.sh dist/Cloudglide.app
 version=$(plutil -extract CFBundleShortVersionString raw dist/Cloudglide.app/Contents/Info.plist)
 : "${CLOUDGLIDE_NOTARY_PROFILE:?Select an existing authorized notary profile}"
 export CLOUDGLIDE_NOTARY_PROFILE
@@ -67,4 +68,4 @@ Upload `Cloudglide-X.Y.Z-macos-arm64.dmg` and `Cloudglide-X.Y.Z-macos-arm64.dmg.
 
 For the public check, download both files into an empty `dist/` directory in a separate clean checkout of the tag. Run `./scripts/verify-release.sh X.Y.Z` there. This avoids accidentally checking the local build twice.
 
-If verification fails after publication, stop recommending the broken build, restore the last known good release as Latest and check the public feed. Post affected versions and recovery steps. Cloudglide ignores older versions, so users who already updated need a higher fixed version or documented manual recovery. Never replace a published binary silently.
+If verification fails after publication, stop recommending the broken build, and restore the last known good release as Latest. Post affected versions and recovery steps. Never replace a published binary silently.

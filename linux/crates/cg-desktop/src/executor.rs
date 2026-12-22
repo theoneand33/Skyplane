@@ -56,7 +56,7 @@ impl Executor {
     }
 
     /// Returns when the user moves the pointer away from where Cloudglide put it. Wayland does not
-    /// let an application see the user's keys or tell real from synthetic events, so this is the
+    /// let an application see the user's keys or tell real from synthetic events, so there this is the
     /// one sign of a takeover.
     pub async fn user_takes_over(&self) {
         let mut pointer = self.pointer.clone();
@@ -121,8 +121,8 @@ impl Executor {
                 done(format!("{verb} {}", show(at)))
             }
             Kind::Drag if action.is_file_drop() => {
-                // Wayland starts a drag only from a press on the application's own surface.
-                let detail = "Cloudglide cannot drop files itself on Linux yet. Nothing was changed. \
+                // A drag starts only from a press on a window of the application's own.
+                let detail = "Cloudglide cannot drop files itself yet. Nothing was changed. \
                               Use the application's file picker, or drag the file from a file manager window.";
                 Ok(ActionOutcome { safe_to_replan: true, ..ActionOutcome::failure(action, detail) })
             }

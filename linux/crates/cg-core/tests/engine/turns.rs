@@ -1,5 +1,6 @@
 use crate::support::*;
 use cg_core::engine::{STEP_LIMIT_REPLY, TurnEnd};
+use cg_core::key_chord::Modifier;
 use cg_core::memory::{MemoryScope, TaskState};
 use cg_core::models::{
     ActionOutcome, AnnotationKind, DesktopAction, DesktopActionKind as Kind, MemoryUpdate, ModelDecision, Point2D,
@@ -80,7 +81,7 @@ fn dependent_pairs() -> Vec<(DesktopAction, DesktopAction)> {
     vec![
         (click(240.0, 180.0), type_text("quarterly report")),
         (open_app("Notes"), type_text("Buy groceries")),
-        (press("l", &["ctrl"]), type_text("https://example.com")),
+        (press("l", &[Modifier::MAIN_NAME]), type_text("https://example.com")),
         (scroll(), click(500.0, 520.0)),
         (drag, click(400.0, 400.0)),
         (wait(10), click(300.0, 300.0)),
@@ -354,7 +355,7 @@ async fn a_streamed_action_starts_before_the_decision_is_complete_and_runs_once(
 
 #[tokio::test]
 async fn risky_actions_do_not_start_while_the_decision_streams() {
-    let world = world(Model::script(vec![done(vec![press("q", &["ctrl"])])]).streaming()).start();
+    let world = world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]).streaming()).start();
     let turn = world.submit("Quit");
     let pending = world.confirmation().await;
     assert!(world.desktop.kinds().is_empty());

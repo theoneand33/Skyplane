@@ -17,7 +17,7 @@ pub enum AppClass {
     Ordinary,
 }
 
-/// Classifies an application by desktop file id or window class, and by its display name.
+/// Classifies an application by desktop file id, window class or bundle id, and by its display name.
 pub fn classify(app_id: &str, app_name: &str) -> AppClass {
     let words = fold_words(&format!("{app_id} {app_name}"));
     // Ids join words differently ("org.kde.kwalletd6", "KWalletManager"), so names long enough to
@@ -60,6 +60,13 @@ const CREDENTIAL_PARTS: &[&str] = &[
     "share picker",
     // The name that Cloudglide's extension gives to the prompts and the lock screen of GNOME Shell
     "systemprompt",
+    // The same of macOS
+    "securityagent",
+    "loginwindow",
+    "usernotificationcenter",
+    "coreauthui",
+    "localauthentication",
+    "authorizationhost",
     // Password managers
     "keepass",
     "1password",
@@ -95,11 +102,15 @@ const TERMINAL_PARTS: &[&str] = &[
     "cosmicterm",
     "terminology",
     "blackbox",
+    "iterm",
 ];
 const TERMINAL_WORDS: &[&str] = &["foot", "footclient", "kitty", "kgx", "warp", "hyper", "tabby", "rio", "st 256color", "guake"];
 const SETTINGS_PARTS: &[&str] = &[
     "systemsettings",
     "system settings",
+    // System Settings of macOS has kept this id
+    "systempreferences",
+    "system preferences",
     "kcmshell",
     "gnome control center",
     "mate control center",
@@ -116,11 +127,22 @@ const SETTINGS_PARTS: &[&str] = &[
     "preferencias del sistema",
 ];
 const MAIL_PARTS: &[&str] =
-    &["thunderbird", "betterbird", "kmail", "mailspring", "claws mail", "protonmail", "proton mail", "tutanota"];
+    &["thunderbird", "betterbird", "kmail", "mailspring", "claws mail", "protonmail", "proton mail", "tutanota", "outlook"];
 const MAIL_WORDS: &[&str] = &["mail", "email", "evolution", "geary", "correo", "tuta"];
-const CHAT_PARTS: &[&str] =
-    &["slack", "discord", "vesktop", "telegram", "whatsapp", "zapzap", "neochat", "konversation", "mattermost", "signal desktop"];
+const CHAT_PARTS: &[&str] = &[
+    "slack",
+    "discord",
+    "vesktop",
+    "telegram",
+    "whatsapp",
+    "zapzap",
+    "neochat",
+    "konversation",
+    "mattermost",
+    "signal desktop",
+    "mobilesms",
+];
 const CHAT_WORDS: &[&str] = &["signal", "element", "teams", "messages"];
 const FILE_PARTS: &[&str] =
     &["dolphin", "nautilus", "org gnome files", "thunar", "pcmanfm", "krusader", "plasmashell", "cosmicfiles", "xfdesktop"];
-const FILE_WORDS: &[&str] = &["nemo", "caja", "files"];
+const FILE_WORDS: &[&str] = &["nemo", "caja", "files", "finder"];

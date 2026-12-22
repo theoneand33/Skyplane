@@ -20,7 +20,6 @@ path = "tests/speech/main.rs"
 async-trait.workspace = true
 cg-core.workspace = true
 hound = "3"
-pipewire = "0.10"
 reqwest.workspace = true
 sha2 = "0.10"
 thiserror.workspace = true
@@ -28,6 +27,17 @@ tokio.workspace = true
 tokio-util.workspace = true
 # Built from source with CMake, or taken ready-made from TRANSCRIBE_DIR (see linux/README.md).
 transcribe-cpp = { version = "0.6", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+pipewire = "0.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-audio-toolbox = "0.3"
+objc2-av-foundation = "0.3"
+objc2-core-audio-types = "0.3"
+objc2-core-foundation = "0.3"
 
 [dev-dependencies]
 tempfile.workspace = true

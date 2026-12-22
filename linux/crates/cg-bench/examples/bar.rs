@@ -67,6 +67,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         orders: assistant.orders(),
         setup: setup_view,
         setup_orders,
+        global_keys: None,
     };
     runtime.spawn(async move {
         let mut seen = assistant.view();

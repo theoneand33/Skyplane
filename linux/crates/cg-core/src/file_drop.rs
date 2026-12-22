@@ -87,6 +87,9 @@ fn sensitivity(path: &Path, home: &Path) -> Option<&'static str> {
         if inside.components().any(|c| c.as_os_str().as_encoded_bytes().starts_with(b".")) {
             return Some("it is a hidden file or inside a hidden folder in your home folder");
         }
+        if cfg!(target_os = "macos") && inside.starts_with("Library") {
+            return Some("it is inside ~/Library, which holds app data and keychains");
+        }
     } else if SYSTEM_FOLDERS.iter().any(|folder| path.starts_with(folder)) && !path.starts_with("/run/media") {
         return Some("it is a system file");
     }
@@ -98,7 +101,21 @@ fn sensitivity(path: &Path, home: &Path) -> Option<&'static str> {
     SECRET_EXTENSIONS.contains(&extension.as_str()).then_some("its file type usually holds keys or credentials")
 }
 
-const SYSTEM_FOLDERS: &[&str] = &["/etc", "/var", "/usr", "/root", "/boot", "/proc", "/sys", "/dev", "/run"];
+const SYSTEM_FOLDERS: &[&str] = &[
+    "/etc",
+    "/var",
+    "/usr",
+    "/root",
+    "/boot",
+    "/proc",
+    "/sys",
+    "/dev",
+    "/run",
+    // macOS
+    "/private",
+    "/System",
+    "/Library/Keychains",
+];
 const SECRET_NAMES: &[&str] = &[
     "id_rsa",
     "id_dsa",
