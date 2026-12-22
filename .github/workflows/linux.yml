@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: [linux/**, assets/icon.svg, .github/workflows/linux.yml]
   push:
-    branches: [main, linux-rust]
+    branches: [main]
     tags: [linux-v*]
     paths: [linux/**, assets/icon.svg, .github/workflows/linux.yml]
   workflow_dispatch:
