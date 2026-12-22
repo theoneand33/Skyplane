@@ -1,6 +1,7 @@
 //! The links to sway and Hyprland, with a program that plays the compositor's part.
 
-use cg_core::models::Rect2D;
+use cg_core::models::{Point2D, Rect2D};
+use cg_core::pointer_glide::PointerGlide;
 use cg_desktop::windows::{Desktop, Hyprland, Sway, Windows};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -179,4 +180,16 @@ async fn hyprland_reports_the_open_workspace_and_brings_a_window_to_the_front() 
     hyprland.activate(&desktop.windows[0]).await;
     assert_eq!(*asked.lock().unwrap(), ["dispatch focuswindow address:0xb", "dispatch hl.dsp.focus({ window = 'address:0xb' })"]);
     assert_eq!(next(&mut reports).await.front.as_deref(), Some("0xb"));
+}
+
+#[test]
+fn hyprland_rounding_the_pointer_down_does_not_hide_that_it_arrived() {
+    for (x, y) in [(400.0, 200.0), (400.5, 200.5), (400.99, 200.99), (400.0, 200.99), (-399.01, -199.01)] {
+        let target = Point2D::new(x, y);
+        let answer = format!("{}, {}", x.floor(), y.floor());
+        let place = Hyprland::place(&answer).unwrap();
+        assert!(PointerGlide::has_arrived(place, target), "{answer} for {target:?}");
+    }
+    assert!(!PointerGlide::has_arrived(Hyprland::place("402, 200").unwrap(), Point2D::new(400.5, 200.5)));
+    assert_eq!(Hyprland::place("Invalid"), None);
 }
