@@ -63,7 +63,11 @@ pub async fn run(command: Command) -> Result<(), Failure> {
                 };
                 match event {
                     Some(VoiceEvent::Speech(VadEvent::UtteranceCompleted { samples, .. })) => {
-                        println!("{}", transcriber.transcribe(samples.into(), &cancel).await?);
+                        let text = transcriber.transcribe(samples.into(), &cancel).await?;
+                        // A cough or a click has no words.
+                        if !text.is_empty() {
+                            println!("{text}");
+                        }
                     }
                     Some(VoiceEvent::Speech(_) | VoiceEvent::Level(_)) => {}
                     Some(VoiceEvent::Lost) | None => return Err("The microphone was lost.".into()),

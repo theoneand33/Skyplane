@@ -4,9 +4,13 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 const RECORDING: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../cg-speech/tests/speech/jfk.wav");
+
+/// 16-bit samples at 16 kHz.
+const BYTES_PER_SECOND: usize = 32_000;
 
 const PIPEWIRE: &str = r#"
 context.properties = { core.daemon = true, core.name = pipewire-0 }
@@ -84,14 +88,23 @@ fn what_is_said_into_the_microphone_is_printed() {
 
     let microphone = folder.path().join("microphone");
     std::thread::spawn(move || {
-        let mut sound = std::fs::read(RECORDING).unwrap().split_off(44);
-        sound.extend(vec![0; 16_000 * 2 * 3]);
-        std::fs::OpenOptions::new().write(true).open(microphone).unwrap().write_all(&sound).unwrap();
+        let silence = |seconds: usize| vec![0; BYTES_PER_SECOND * seconds];
+        let recording = std::fs::read(RECORDING).unwrap().split_off(44);
+        let sound = [silence(1), recording, silence(2)].concat();
+        let mut microphone = std::fs::OpenOptions::new().write(true).open(microphone).unwrap();
+        // As fast as it was spoken: the pipe throws away what does not fit its buffer.
+        let start = Instant::now();
+        for (index, piece) in (0..).zip(sound.chunks(BYTES_PER_SECOND / 50)) {
+            std::thread::sleep((start + Duration::from_millis(20) * index).saturating_duration_since(Instant::now()));
+            microphone.write_all(piece).unwrap();
+        }
     });
+    let (lines, printed) = mpsc::channel();
+    let output = BufReader::new(listening.0.stdout.take().unwrap());
+    std::thread::spawn(move || output.lines().map_while(Result::ok).try_for_each(|line| lines.send(line)));
     let mut heard = String::new();
-    for line in BufReader::new(listening.0.stdout.take().unwrap()).lines() {
-        heard += &(line.unwrap().to_lowercase() + " ");
-        println!("{heard}");
+    while let Ok(line) = printed.recv_timeout(Duration::from_secs(20)) {
+        heard += &(line.to_lowercase() + " ");
         if heard.contains("for your country") {
             break;
         }
