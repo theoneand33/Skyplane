@@ -16,6 +16,7 @@ use cg_core::coordinates::ImageMapping;
 use cg_core::held_input::{HeldInput, HeldInputs};
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Point2D, ScreenFrame};
 use cg_core::ports::{DesktopError, DesktopExecutor};
+use cg_core::trace::{self, Stage};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -86,6 +87,7 @@ impl Executor {
             }
             Kind::OpenApp => {
                 let name = named(action)?;
+                trace::mark(Stage::InputDispatched);
                 if name.starts_with("https://") || name.starts_with("http://") {
                     self.programs.open_url(name).await.map_err(|error| DesktopError::Failed(error.0))?;
                     pause(350.0, cancel).await?;
@@ -96,6 +98,7 @@ impl Executor {
             }
             Kind::FocusApp => {
                 let name = named(action)?;
+                trace::mark(Stage::InputDispatched);
                 self.open(name, cancel).await?;
                 done(format!("Focused {name}"))
             }
@@ -226,6 +229,7 @@ impl Executor {
     }
 
     fn send(&self, input: HeldInput, pressed: bool) -> Result<(), DesktopError> {
+        trace::mark(Stage::InputDispatched);
         match input {
             HeldInput::Key(key) => self.input.key(key, pressed),
             HeldInput::Button(button) => self.input.button(button, pressed),

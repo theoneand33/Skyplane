@@ -5,6 +5,7 @@ use crate::clock::monotonic_ms;
 use crate::confirmation::{ConfirmationReply, classify, looks_spanish};
 use crate::engine::{TurnEnd, TurnResult};
 use crate::models::{DesktopActionKind as Kind, TurnEvent};
+use crate::trace::{self, Stage};
 use std::time::Duration;
 use tokio::sync::oneshot;
 
@@ -28,6 +29,7 @@ impl Actor {
         if text.is_empty() {
             return;
         }
+        trace::mark(Stage::Submitted);
         if !self.answered(text) {
             self.instruct(Instruction { text: text.to_owned(), spoken_ms: None });
         }

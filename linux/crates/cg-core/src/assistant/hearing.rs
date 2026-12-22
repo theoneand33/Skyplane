@@ -4,6 +4,7 @@ use super::spoken::{self, Command};
 use super::{Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
 use crate::confirmation::{ConfirmationReply, classify};
 use crate::ports::{Voice, VoiceError, VoiceEvent};
+use crate::trace::{self, Stage};
 use crate::vad::VadEvent;
 use crate::voice_sleep::should_stop_voice;
 use std::sync::Arc;
@@ -185,6 +186,7 @@ impl Actor {
                 }
             }
             VoiceEvent::Speech(VadEvent::UtteranceCompleted { samples, voice_end_ms }) => {
+                trace::mark_at(Stage::SpeechEnded, voice_end_ms);
                 self.transcribe(samples.into(), voice_end_ms);
             }
         }
@@ -253,6 +255,7 @@ impl Actor {
         if self.hearing.current(id).is_none() {
             return;
         }
+        trace::mark(Stage::TranscriptReady);
         self.hearing.forget_speech();
         let asked = self.view.confirmation.is_some();
         let text = match heard.text {

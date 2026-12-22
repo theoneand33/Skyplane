@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::models::{ModelDecision, TurnContext};
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError};
+use cg_core::trace::{self, Stage};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
@@ -94,9 +95,11 @@ impl ModelProvider for ApiProvider {
         let question = Question { text: prompt::for_step(context), jpeg: context.frame.jpeg.clone() };
         let conversation = format!("{}-{}", self.id, context.task_id);
         let request = self.service.question(key, &self.model, &question, &conversation);
+        trace::mark(Stage::RequestSent);
         let send = send(&self.service, self.transport.as_ref(), request, self.limit);
         let reply =
             cancel.run_until_cancelled(send).await.ok_or(ProviderError::Cancelled)?.map_err(|failure| self.error(failure))?;
+        trace::mark(Stage::AnswerComplete);
         let answer = self.service.answer(&reply).ok_or_else(|| self.error(Failure::Unreadable))?;
         decision::parse(answer).map_err(|_| self.error(Failure::Unreadable))
     }

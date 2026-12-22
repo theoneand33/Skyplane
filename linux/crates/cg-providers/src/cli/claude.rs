@@ -10,6 +10,7 @@ use base64::prelude::{BASE64_STANDARD, Engine};
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::models::TokenUsage;
 use cg_core::ports::ProviderError;
+use cg_core::trace::{self, Stage};
 use serde_json::{Value, json};
 
 pub const ID: &str = "claude-subscription";
@@ -104,6 +105,7 @@ impl Agent for Claude {
             content.push(json!({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}}));
         }
         session.0.send(&json!({"type": "user", "message": {"role": "user", "content": content}})).await?;
+        trace::mark(Stage::RequestSent);
         loop {
             let message = session.0.receive().await?;
             if message["type"] == "stream_event" {

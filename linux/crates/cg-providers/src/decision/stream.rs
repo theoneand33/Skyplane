@@ -2,6 +2,7 @@
 
 use super::{Fields, action, annotation};
 use cg_core::ports::DecisionChunk;
+use cg_core::trace::{self, Stage};
 use serde::de::DeserializeOwned;
 
 /// Collects an answer as it streams in. The pointer can start to move as soon as the first action
@@ -28,10 +29,16 @@ impl Default for DecisionStream {
 impl DecisionStream {
     /// Adds the next piece of the answer and returns the parts that it completes.
     pub fn feed(&mut self, delta: &str) -> Vec<DecisionChunk> {
+        if self.text.is_empty() && !delta.is_empty() {
+            trace::mark(Stage::FirstToken);
+        }
         self.text.push_str(delta);
         let mut chunks = Vec::new();
         while let Some(item) = self.actions.next(&self.text) {
             if let Some(action) = action(&item) {
+                if self.actions.used == 0 {
+                    trace::mark(Stage::FirstActionParsed);
+                }
                 chunks.push(DecisionChunk::Action { action, index: self.actions.used });
                 self.actions.used += 1;
             }

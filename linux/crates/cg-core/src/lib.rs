@@ -25,5 +25,6 @@ pub mod ports;
 pub mod safety;
 pub mod stroke;
 pub mod text;
+pub mod trace;
 pub mod vad;
 pub mod voice_sleep;

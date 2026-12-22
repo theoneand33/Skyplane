@@ -4,7 +4,7 @@ mod picture;
 mod pipewire;
 
 pub use picture::{Picture, PixelOrder, RawPicture};
-pub use pipewire::{PipeWire, SharedScreen};
+pub use pipewire::{PICTURES_PER_SECOND, PipeWire, SharedScreen};
 
 use crate::apps::Programs;
 use crate::windows::{Desktop, Window, Windows};
@@ -13,6 +13,7 @@ use cg_core::clock::monotonic_ms;
 use cg_core::models::{DisplayDescriptor, Point2D, Rect2D, ScreenFrame};
 use cg_core::ports::{CaptureError, ScreenCapture};
 use cg_core::safety::apps::{AppClass, classify};
+use cg_core::trace::{self, Stage};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -102,20 +103,28 @@ impl Capture {
             let closed =
                 || CaptureError("This screen is not shared with Cloudglide. Share it in the screen sharing request.".into());
             let mut pictures = self.screen.pictures(display.bounds).ok_or_else(closed)?;
+            let asked_at = monotonic_ms();
             let picture = self.current_picture(&mut pictures, fresh).await?;
+            trace::mark_since(Stage::ScreenCaptured, asked_at);
             if !fresh && let Some(frame) = self.reusable(&picture, &desktop, &display) {
                 return Ok(frame);
             }
             let taken_at = monotonic_ms();
             let encoding = tokio::task::spawn_blocking({
                 let picture = picture.clone();
-                move || (picture.jpeg(), picture.hash())
+                move || {
+                    let encoded = (picture.jpeg(), picture.hash());
+                    trace::mark_since(Stage::PictureEncoded, taken_at);
+                    encoded
+                }
             });
             let summary = async {
-                match desktop.front() {
+                let outline = match desktop.front() {
                     Some(window) => self.inspector.outline(window).await,
                     None => String::new(),
-                }
+                };
+                trace::mark_since(Stage::AccessibilityRead, taken_at);
+                outline
             };
             let (encoded, summary, names) = tokio::join!(encoding, summary, self.open_apps(&desktop));
             let (jpeg, hash) = encoded.map_err(|_| CaptureError("The picture could not be encoded.".into()))?;

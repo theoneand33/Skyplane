@@ -12,6 +12,7 @@ use crate::models::{
 };
 use crate::ports::{DecisionChunk, ProviderError};
 use crate::safety::{RiskTier, Target};
+use crate::trace::{self, Stage};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -107,7 +108,9 @@ impl Turn {
     }
 
     pub(super) async fn run(mut self) -> TurnResult {
+        trace::mark(Stage::TurnStarted);
         let end = self.rounds().await;
+        trace::mark(Stage::TurnEnded);
         if end.is_err() && !self.cancel.is_cancelled() {
             // After an interruption this is up to `interrupt`: another turn may hold keys by now.
             self.shared.desktop.release_all_held_inputs().await;
@@ -329,6 +332,7 @@ impl Turn {
         if !decision.spoken_reply.is_empty() {
             self.reply.clone_from(&decision.spoken_reply);
             self.shared.remember(memory.append_history(self.task.id, "assistant", &self.reply));
+            trace::mark(Stage::ReplyShown);
             self.emit(TurnEvent::SpokenOutput(self.reply.clone()))?;
         }
         Ok(())
@@ -569,6 +573,7 @@ impl Turn {
         if seen.is_err() {
             return failed("Could not verify the result.");
         }
+        trace::mark_since(Stage::ScreenSettled, started);
         self.shared.state().samples.action_to_verification.push(monotonic_ms() - started);
         Ok(())
     }
@@ -622,7 +627,10 @@ impl Turn {
     fn assess(&self, action: &DesktopAction, frame: &ScreenFrame) -> crate::safety::SafetyAssessment {
         let target =
             Target { app_name: &frame.frontmost_app, app_id: &frame.frontmost_app_id, window_title: &frame.window_title };
-        self.shared.safety.assess(action, target, &self.instruction)
+        let started = monotonic_ms();
+        let assessment = self.shared.safety.assess(action, target, &self.instruction);
+        trace::mark_since(Stage::SafetyChecked, started);
+        assessment
     }
 
     fn user_quiet_left(&self) -> Duration {

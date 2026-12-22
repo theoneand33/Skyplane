@@ -5,6 +5,7 @@ use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::models::{DesktopActionKind, Point2D, Rect2D};
 use cg_core::pointer_glide::PointerGlide;
 use cg_core::ports::DesktopError;
+use cg_core::trace::{self, Stage};
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -114,6 +115,7 @@ impl Executor {
             if step > 0 {
                 pause(16.0, cancel).await?;
             }
+            trace::mark(Stage::InputDispatched);
             self.input.scroll(x / steps, y / steps).map_err(failed)?;
         }
         for key in held.iter().rev() {

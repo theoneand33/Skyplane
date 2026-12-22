@@ -20,6 +20,7 @@ use async_trait::async_trait;
 use cg_core::capabilities::{ProviderCapabilities, ProviderHealth};
 use cg_core::models::{ModelDecision, TurnContext};
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError};
+use cg_core::trace::{self, Stage};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -163,6 +164,7 @@ impl<A: Agent> ModelProvider for CliProvider<A> {
             };
             match self.ask(&mut warm, &question, &mut on_text, cancel).await {
                 Ok(answer) => {
+                    trace::mark(Stage::AnswerComplete);
                     let text = answer.text.clone();
                     let decision = decision::parse(answer)?;
                     self.agent.check(&text, &decision, context)?;
