@@ -210,10 +210,13 @@ async fn an_acp_agent_is_set_up_to_plan_with_the_chosen_model() {
 async fn long_conversations_start_anew() {
     let mock = Mock::new(json!({}));
     let (claude, acp) = (mock.claude(), mock.acp(Profile::devin()));
-    for _ in 0..15 {
+    for _ in 0..14 {
         ask(&claude).await.unwrap();
         ask(&acp).await.unwrap();
     }
+    mock.logged(|mock| mock.starts().len() == 3).await;
+    ask(&claude).await.unwrap();
+    ask(&acp).await.unwrap();
     let starts = mock.starts();
     let count = |command: &str| starts.iter().filter(|start| start["args"][0] == command).count();
     assert_eq!((count("-p"), count("acp")), (2, 1), "Claude Code can only do that with a new process");
@@ -237,13 +240,26 @@ async fn a_cancelled_question_leaves_nothing_for_the_next_one() {
     ask_and_cancel(&acp, &mock, |mock| !mock.requests("session/prompt").is_empty()).await;
     assert_eq!(ask(&acp).await.unwrap(), "Turn 2");
     assert_eq!((mock.starts().len(), mock.requests("session/cancel").len()), (1, 1));
-}
 
-#[tokio::test]
-async fn cancelling_claude_ends_its_process() {
     let mock = Mock::new(json!({"hangs_at": 1}));
     let claude = mock.claude();
     ask_and_cancel(&claude, &mock, |mock| mock.log().len() == 2).await;
+    assert_eq!(ask(&claude).await.unwrap(), "Turn 2");
+    assert_eq!(mock.starts().len(), 1);
+}
+
+#[tokio::test]
+async fn a_claude_that_does_not_stop_is_replaced() {
+    let mock = Mock::new(json!({"hangs_at": 1, "ignores_interrupts": true}));
+    let claude = mock.claude();
+    let cancel = CancellationToken::new();
+    let context = context();
+    let stop = async {
+        mock.logged(|mock| mock.log().len() == 2).await;
+        cancel.cancel();
+    };
+    let (result, ()) = tokio::join!(claude.decide(&context, &|_| {}, &cancel), stop);
+    assert!(matches!(result, Err(ProviderError::Cancelled)), "{result:?}");
     mock.logged(|mock| running(mock).is_empty()).await;
     mock.change(json!({}));
     assert_eq!(ask(&claude).await.unwrap(), "Turn 1");

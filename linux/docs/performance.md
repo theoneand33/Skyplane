@@ -131,6 +131,18 @@ What comes on top in some requests:
 | 4 | Wait for the keyboard's return | 121 ms | every typed request |
 | 5 | Compile the patterns for local commands | 20 ms | first request after the start |
 
+## Changes, one at a time
+
+Median of 20 runs right after each change, in milliseconds, against the baseline above. These are
+quick checks with 6 runs at once, to see whether a change is worth keeping: that adds up to 20 ms.
+The before and after tables are measured one run at a time.
+
+| Change | Measured | Before | After |
+|---|---|---:|---:|
+| Claude's process stays when a request is stopped, and is renewed in the background after 14 questions | after-stop, request to first action | 3545 | 1844 |
+| | long-talk, request to first action | 3566 | 1870 |
+| | spoken, request to first action | 3985 | 2288 |
+
 ## Ideas
 
 Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0. No code was copied.

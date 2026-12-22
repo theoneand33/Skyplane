@@ -71,7 +71,9 @@ pub trait Agent: Send + Sync + 'static {
     }
 }
 
-pub struct CliProvider<A: Agent> {
+pub struct CliProvider<A: Agent>(Arc<Inner<A>>);
+
+struct Inner<A: Agent> {
     agent: A,
     warm: Mutex<Option<Warm<A::Session>>>,
 }
@@ -83,7 +85,18 @@ struct Warm<S> {
 
 impl<A: Agent> CliProvider<A> {
     pub fn new(agent: A) -> Self {
-        Self { agent, warm: Mutex::new(None) }
+        Self(Arc::new(Inner { agent, warm: Mutex::new(None) }))
+    }
+}
+
+impl<A: Agent> Inner<A> {
+    /// Replaces a conversation that has become too long, before the next question needs it.
+    async fn renew_if_long(&self) {
+        let mut warm = self.warm.lock().await;
+        if warm.as_ref().is_some_and(|kept| kept.turns >= MAX_TURNS) {
+            // If it fails, the next question tries again and reports it.
+            let _ = self.ready(&mut warm).await;
+        }
     }
 
     /// Makes sure that a session is ready, reusing the running one if it still works.
@@ -138,11 +151,11 @@ impl<A: Agent> CliProvider<A> {
 #[async_trait]
 impl<A: Agent> ModelProvider for CliProvider<A> {
     fn capabilities(&self) -> ProviderCapabilities {
-        self.agent.capabilities()
+        self.0.agent.capabilities()
     }
 
     async fn health_check(&self) -> ProviderHealth {
-        self.agent.health().await
+        self.0.agent.health().await
     }
 
     async fn decide(
@@ -153,7 +166,7 @@ impl<A: Agent> ModelProvider for CliProvider<A> {
     ) -> Result<ModelDecision, ProviderError> {
         let question = Question { text: prompt::for_step(context), jpeg: context.frame.jpeg.clone() };
         // A cancelled turn lets go of the session within moments.
-        let mut warm = cancel.run_until_cancelled(self.warm.lock()).await.ok_or(ProviderError::Cancelled)?;
+        let mut warm = cancel.run_until_cancelled(self.0.warm.lock()).await.ok_or(ProviderError::Cancelled)?;
         loop {
             let was_warm = warm.is_some();
             let mut stream = DecisionStream::default();
@@ -162,12 +175,16 @@ impl<A: Agent> ModelProvider for CliProvider<A> {
                 heard = true;
                 stream.feed(text).into_iter().for_each(on_chunk);
             };
-            match self.ask(&mut warm, &question, &mut on_text, cancel).await {
+            match self.0.ask(&mut warm, &question, &mut on_text, cancel).await {
                 Ok(answer) => {
                     trace::mark(Stage::AnswerComplete);
                     let text = answer.text.clone();
                     let decision = decision::parse(answer)?;
-                    self.agent.check(&text, &decision, context)?;
+                    self.0.agent.check(&text, &decision, context)?;
+                    if warm.as_ref().is_some_and(|kept| kept.turns >= MAX_TURNS) {
+                        let inner = self.0.clone();
+                        tokio::spawn(async move { inner.renew_if_long().await });
+                    }
                     return Ok(decision);
                 }
                 // A process that waited since the last turn can have lost its connection or its
@@ -180,11 +197,11 @@ impl<A: Agent> ModelProvider for CliProvider<A> {
 
     async fn warm_up(&self) {
         // A failure shows up again, with someone to tell it to, at the first question.
-        let _ = self.ready(&mut *self.warm.lock().await).await;
+        let _ = self.0.ready(&mut *self.0.warm.lock().await).await;
     }
 
     async fn shutdown(&self) {
-        *self.warm.lock().await = None;
+        *self.0.warm.lock().await = None;
     }
 }
 
