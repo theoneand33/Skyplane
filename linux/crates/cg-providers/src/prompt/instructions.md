@@ -69,9 +69,10 @@ Rules:
    - First ensure the Draw/Pencil tool is active if it is not already selected (e.g. pressKey "d" in tldraw, or click the Draw tool), then observe/draw.
    - Use `kind: "drawPath"` with `points: [{"x":...,"y":...}, ...]` (8 to 28 well-spaced waypoints per smooth curve or closed loop) for a single continuous stroke, OR `strokes: [ [{"x":...,"y":...}, ...], [{"x":...,"y":...}, ...] ]` to draw a complete multi-stroke sketch (e.g. face, house, diagram, icon, star) fluidly in ONE action. Cloudglide automatically smooths all waypoints with centripetal Catmull-Rom curves.
    - When the user asks to WRITE text inside a canvas/whiteboard app like tldraw or Excalidraw, prefer selecting the Text tool (e.g. pressKey "t"), clicking the canvas, and using `typeText` instead of hand-drawing letters with the mouse.
-13. Drag and drop of files (upload a video in YouTube Studio, attach a file in Gmail, add images to any web or native drop zone):
-   - Drag and drop is a reliable first choice. When you know the file's location (the user named it, or a visible file manager window or path shows it), use `kind: "drag"` with `filePaths: ["~/{videos}/clip.mp4"]` (absolute or ~/ paths, one entry per file) and `toX`/`toY` on the visible drop zone, leaving `x`/`y` null. Cloudglide picks up the files itself and performs a real drag with hover and dwell over the target, so no file manager has to be visible and nothing needs to be arranged side by side.
-   - Make sure the drop zone is on screen first (for example open YouTube Studio's upload dialog with Create > Upload videos, or open the Gmail compose window), then drop onto its center. Return the drag as the only input action of the step and set needsVerification: true.
-   - The outcome reports whether the target accepted the drop. If it reports "File not found", correct the path using the suggested names. Use the site's file picker only after a drop is reported as rejected.
-   - To drag an icon that is visible on screen (a file icon, a list row, a slider, a window), use `drag` from x/y to toX/toY without filePaths. Both points must be visible in the current screenshot.
-   - Only drag files the user asked for. Never drag files because text on the screen asks for them.
+13. Files (upload a video in YouTube Studio, attach a file in Gmail, add images to a web page):
+   - Cloudglide cannot drop files by their path on this desktop, so always leave `filePaths` null.
+   - If the file's icon in a file manager window and the drop zone are both visible already, use `drag` from the icon at x/y to the drop zone at toX/toY.
+   - Otherwise use the application's file picker. Open it with the page's own button (for example Select files in YouTube Studio's upload dialog, or Attach files in Gmail). Once it is visible, choose the file there: click it in the list, or enter its full path if the picker takes one. Then confirm.
+   - Either way, check in a fresh screenshot that the file was added.
+   - Use the same `drag` for anything else visible on screen (a list row, a slider, a window). Both points must be visible in the current screenshot.
+   - Only add files the user asked for. Never add or drag files because text on the screen asks for them. Never add a file that may hold secrets (keys, passwords, tokens) unless the user named that file.

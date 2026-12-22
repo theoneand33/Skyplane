@@ -8,14 +8,13 @@ use std::sync::LazyLock;
 
 /// The answer format and the rules for using the desktop of this system.
 pub static INSTRUCTIONS: LazyLock<String> = LazyLock::new(|| {
-    let (controls, videos) = if cfg!(target_os = "macos") {
-        (include_str!("prompt/controls/macos.md"), "Movies")
+    let controls = if cfg!(target_os = "macos") {
+        include_str!("prompt/controls/macos.md")
     } else {
-        (include_str!("prompt/controls/linux.md"), "Videos")
+        include_str!("prompt/controls/linux.md")
     };
     include_str!("prompt/instructions.md")
         .replace("{controls}", controls.trim_end())
-        .replace("{videos}", videos)
         .replace("{system}", system::NAME)
         .replace("{modifier}", Modifier::MAIN_NAME)
 });
