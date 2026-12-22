@@ -41,6 +41,7 @@ use tokio::sync::{mpsc, watch};
 
 /// What the interface shows, and where it sends what the user wants.
 pub struct Links {
+    pub reduced_motion: watch::Sender<bool>,
     pub assistant: watch::Receiver<View>,
     pub level: watch::Receiver<f32>,
     pub signals: mpsc::UnboundedReceiver<Signal>,
@@ -106,6 +107,7 @@ fn start(app_id: &str, displays: &[Display], links: Links, has_layers: bool) -> 
     let new = |part| {
         let (assistant, setup) = (links.assistant.borrow().clone(), links.setup.borrow().clone());
         Bar::new(part, assistant, setup, links.orders.clone(), links.setup_orders.clone())
+            .with_reduced_motion(links.reduced_motion.clone())
     };
     let screen = links.setup.borrow().screen.clone();
     let display = target(displays.get(bar_screen(displays, screen.as_deref())));
@@ -142,7 +144,7 @@ fn start(app_id: &str, displays: &[Display], links: Links, has_layers: bool) -> 
     host.with_state(Some(bar))
         .on_reopen(|bar, _, _| {
             if let Some(bar) = bar {
-                bar.update(|bar, _| bar.reveal());
+                bar.update(Bar::reveal);
             }
             true
         })
@@ -525,12 +527,12 @@ fn tray(app_id: &str, bar: &Bars, links: &Links) -> Result<Tray, rune::TrayError
                 "settings" => orders.send(Order::Open(Page::Agent)).is_ok(),
                 "quit" => setup_orders.send(SetupOrder::Quit).is_ok(),
                 _ => {
-                    bar.update(|bar, _| bar.reveal());
+                    bar.update(Bar::reveal);
                     true
                 }
             },
             TrayEvent::Activate { .. } => {
-                bar.update(|bar, _| bar.reveal());
+                bar.update(Bar::reveal);
                 true
             }
             _ => true,

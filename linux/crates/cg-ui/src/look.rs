@@ -20,7 +20,14 @@ static FOCUS: LazyLock<Color> = LazyLock::new(|| kit().c.border_focus);
 /// How far the focus ring reaches beyond a control.
 pub const RING: f32 = 4.0;
 
+pub const EASE_OUT: rune::Easing = rune::Easing::cubic(0.23, 1.0, 0.32, 1.0);
+const PRESS_SCALE: f32 = 0.97;
+pub const FRAME: std::time::Duration = std::time::Duration::from_nanos(16_666_667);
 pub const RESIZE: Spring = Spring::new(0.32, 0.0);
+
+pub fn entrance(seconds: f32) -> rune::Anim {
+    rune::Anim::new(rune::Curve::tween(seconds, EASE_OUT))
+}
 
 /// White that covers what is under it to this share.
 pub fn white(alpha: f32) -> Color {
@@ -65,7 +72,7 @@ pub fn reachable(element: El) -> El {
 }
 
 fn pressable(element: El, label: &str) -> El {
-    reachable(element).role("button").label(label.to_owned()).press_scale(0.93)
+    reachable(element).role("button").label(label.to_owned()).press_scale(PRESS_SCALE)
 }
 
 /// A round button. The caller adds what it does.

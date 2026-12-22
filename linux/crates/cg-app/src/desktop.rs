@@ -63,7 +63,9 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     let memory = Arc::new(MemoryStore::open(&folders::memory())?);
     let voice = Arc::new(LocalVoice::new(folders::models(), VoiceModel::find(chosen.voice.as_deref())));
     let (local, close_desktop) = system::desktop(&settings);
-    let desktop = Arc::new(SharedDesktop::new(local));
+    // Jump until the first window reports the system preference.
+    let (reduced_motion, reduced) = watch::channel(true);
+    let desktop = Arc::new(SharedDesktop::new(local).with_reduced_motion(reduced));
 
     // The setup puts the user's own in its place before anything is asked of it.
     let any_provider = registry.provider(SUBSCRIPTIONS[0].id, None).await.ok_or("There is no model provider.")?;
@@ -96,6 +98,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     let (pressed, presses) = mpsc::unbounded_channel();
     let (global_keys, asked) = system::hotkeys(pressed, setup.shortcuts());
     let links = Links {
+        reduced_motion,
         assistant: assistant.view(),
         level: assistant.level(),
         signals,
@@ -153,8 +156,14 @@ fn name(key: Hotkey) -> &'static str {
 fn order(key: Hotkey, page: Option<Page>) -> Order {
     match key {
         Hotkey::Voice => Order::ToggleVoice,
-        Hotkey::Composer if page == Some(Page::Composer) => Order::Close,
+        Hotkey::Composer if page == Some(Page::Composer) => Order::CloseFromKeyboard,
         Hotkey::Composer => Order::Open(Page::Composer),
         Hotkey::Stop => Order::Stop,
     }
+}
+
+#[test]
+fn composer_shortcut_dismisses_only_the_composer() {
+    assert!(matches!(order(Hotkey::Composer, Some(Page::Composer)), Order::CloseFromKeyboard));
+    assert!(matches!(order(Hotkey::Composer, Some(Page::Memory)), Order::Open(Page::Composer)));
 }

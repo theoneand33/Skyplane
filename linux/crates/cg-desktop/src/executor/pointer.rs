@@ -70,7 +70,7 @@ impl Executor {
         self.resting.send_replace(None);
         let from = self.pointer.borrow().unwrap_or(to);
         let screens: Vec<Rect2D> = self.windows.desktop().borrow().screens.iter().map(|screen| screen.bounds).collect();
-        let glide = PointerGlide::new(from, to, &screens, false);
+        let glide = PointerGlide::new(from, to, &screens, *self.reduced_motion.borrow());
         let start = Instant::now();
         loop {
             if cancel.is_cancelled() {

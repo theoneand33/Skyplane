@@ -21,7 +21,6 @@ use tokio::sync::mpsc::UnboundedSender;
 
 /// How far the pointer may move in a click.
 const CLICK: f32 = 5.0;
-const FRAME: Duration = Duration::from_millis(16);
 pub const PAGE_WIDTH: f32 = 544.0;
 /// The space between the edges of a page and what is on it.
 const PAGE_PADDING: f32 = 20.0;
@@ -59,6 +58,7 @@ pub trait Window: Send {
 }
 
 pub struct Bar {
+    reduced_motion: Option<tokio::sync::watch::Sender<bool>>,
     part: Part,
     assistant: View,
     setup: SetupView,
@@ -82,6 +82,9 @@ pub struct Bar {
     hovered: bool,
     menu: bool,
     mark: Mark,
+    progress: voice::Progress,
+    voice_ready: bool,
+    ready_pending: bool,
     /// When the mark last moved. `None` while it is still.
     moved_at: Option<f64>,
     fields: Fields,
@@ -136,6 +139,7 @@ impl Bar {
         orders: UnboundedSender<Order>,
         setup_orders: UnboundedSender<SetupOrder>,
     ) -> Self {
+        let progress = voice::Progress::new(&setup);
         Self {
             part,
             assistant,
@@ -153,11 +157,20 @@ impl Bar {
             hovered: false,
             menu: false,
             mark: Mark::default(),
+            progress,
+            voice_ready: false,
+            ready_pending: false,
+            reduced_motion: None,
             moved_at: None,
             fields: Fields::default(),
             welcome: welcome::Step::default(),
             manual: false,
         }
+    }
+
+    pub fn with_reduced_motion(mut self, motion: tokio::sync::watch::Sender<bool>) -> Self {
+        self.reduced_motion = Some(motion);
+        self
     }
 
     pub fn attach(&mut self, window: impl Window + 'static) {
@@ -211,7 +224,7 @@ impl Bar {
         // On two windows a page also changes which of them is seen.
         let turns = self.part != Part::Whole && page.is_some() != before.is_some();
         if was_resting && !matches!(self.face(), Face::Launcher) {
-            self.reveal();
+            self.reveal(tx);
         } else if turns {
             self.update_window();
         }
@@ -250,8 +263,11 @@ impl Bar {
             Mood::Resting
         });
         tx.animated();
-        if page == Some(Page::Composer) && before.is_none() {
-            // The user is about to type.
+        if (page == Some(Page::Composer) && before.is_none())
+            || (before == Some(Page::Composer)
+                && page.is_none()
+                && previous.keyboard_composer_closes != self.assistant.keyboard_composer_closes)
+        {
             tx.instant();
         }
         self.move_mark(tx);
@@ -296,6 +312,25 @@ impl Bar {
 
     pub fn show_setup(&mut self, setup: SetupView, tx: &mut Tx) {
         let before = std::mem::replace(&mut self.setup, setup);
+        let continuing =
+            matches!(before.download, Download::Running(_)) && before.voice().map(|v| v.id) == self.setup.voice().map(|v| v.id);
+        if !self.voice_ready
+            && continuing
+            && self.is_visible()
+            && self.assistant.page == Some(Page::Welcome)
+            && self.welcome == welcome::Step::Voice
+            && welcome::has_picture(self.area)
+            && self.setup.active().is_some()
+            && !before.has_voice()
+            && self.setup.has_voice()
+            && matches!(self.setup.download, Download::None)
+        {
+            self.voice_ready = true;
+            self.ready_pending = true;
+        }
+        if let Download::Running(value) = self.setup.download {
+            self.progress.update(value, continuing && self.shows_progress(), tx);
+        }
         // A provider that has just been connected answers the first step.
         let connected = before.connecting.is_some()
             && self.setup.connecting.is_none()
@@ -358,21 +393,43 @@ impl Bar {
         self.move_mark(tx);
     }
 
+    fn shows_progress(&self) -> bool {
+        self.is_visible()
+            && matches!(self.setup.download, Download::Running(_))
+            && match self.assistant.page {
+                Some(Page::Access) => self.assistant.confirmation.is_none(),
+                Some(Page::Welcome) => self.welcome == welcome::Step::Voice,
+                _ => false,
+            }
+    }
+
+    fn shows_mark(&self) -> bool {
+        self.is_visible() && matches!(self.face(), Face::Session)
+    }
+
     fn move_mark(&mut self, tx: &mut Tx) {
+        if !self.shows_mark() {
+            self.moved_at = None;
+            return;
+        }
         if self.moved_at.is_none() {
             self.moved_at = Some(tx.clock());
-            tx.wake_after(FRAME);
+            tx.wake_after(look::FRAME);
         }
     }
 
     /// Moves what moves by itself. Returns whether anything did.
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         self.check_keys(now, tx);
-        let Some(before) = self.moved_at else { return false };
+        let progress = self.progress.poll(now, self.shows_progress(), tx);
+        if !self.shows_mark() {
+            self.moved_at = None;
+        }
+        let Some(before) = self.moved_at else { return progress };
         let is_moving = self.mark.step((now - before).clamp(0.0, 0.1) as f32);
         self.moved_at = is_moving.then_some(now);
         if is_moving {
-            tx.wake_after(FRAME);
+            tx.wake_after(look::FRAME);
         }
         true
     }
@@ -396,6 +453,10 @@ impl Bar {
         }
         if self.menu {
             self.close_menu();
+            return true;
+        }
+        if self.assistant.page == Some(Page::Composer) {
+            self.order(Order::CloseFromKeyboard);
             return true;
         }
         self.close_page()
@@ -434,6 +495,7 @@ impl Bar {
             return self.close_menu();
         }
         self.menu = true;
+        tx.animated();
         self.take_keys(true);
         tx.focus_when_shown(compact::FIRST_ITEM, false);
     }
@@ -446,6 +508,7 @@ impl Bar {
 
     fn hide(&mut self) {
         self.is_hidden = true;
+        self.moved_at = None;
         if !matches!(self.face(), Face::Launcher) {
             self.order(Order::Stop);
         }
@@ -453,15 +516,16 @@ impl Bar {
     }
 
     /// Shows the bar after the user hid it.
-    pub fn reveal(&mut self) {
+    pub fn reveal(&mut self, tx: &mut Tx) {
         self.is_hidden = false;
+        self.move_mark(tx);
         self.update_window();
     }
 
     /// The window is gone, for example with its screen. Showing it makes a new one.
     pub fn restore(&mut self) {
         if !self.is_hidden {
-            self.reveal();
+            self.update_window();
         }
     }
 
@@ -619,10 +683,13 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     cx.press_on_return();
     let area = cx.window_size();
     let is_still = cx.is_reduced_motion();
+    if let Some(motion) = &bar.reduced_motion {
+        motion.send_if_modified(|last| std::mem::replace(last, is_still) != is_still);
+    }
     let place = bar.frame(area);
     let mut menus = Vec::new();
     let (content, radius) = match bar.face() {
-        Face::Page(page) => (page_view(bar, page, area, &mut menus), 30.0),
+        Face::Page(page) => (page_view(bar, page, area, &mut menus, is_still), 30.0),
         Face::Launcher | Face::Session => (compact::view(bar, area, is_still), place.h / 2.0),
         _ => (compact::view(bar, area, is_still), 26.0),
     };
@@ -650,14 +717,14 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
             tx.live_only();
         })
         .child(island);
-    if matches!(bar.face(), Face::Session) && bar.is_busy() {
-        root = root.child(working_mark(bar, place, area, is_still));
+    if bar.shows_mark() {
+        root = root.child(session_mark(bar, place, area, is_still));
     }
     if matches!(bar.face(), Face::Launcher) && bar.hovered && bar.dragged.is_none() && !bar.menu {
         root = root.child(compact::hide_button(place));
     }
     if bar.menu {
-        root = root.hit().child(compact::menu(bar, place, area));
+        root = root.hit().child(compact::menu(bar, place, area, is_still));
     }
     // An open menu takes clicks everywhere: one beside it closes it.
     if bar.fields.open_select.is_some() {
@@ -666,23 +733,41 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     rune_kit::root(root, menus).on_window_focus(|bar: &mut Bar, focused, _| bar.has_keys = focused)
 }
 
-fn page_view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>) -> El {
+fn page_view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) -> El {
     match page {
-        Page::Welcome => welcome::view(bar, area, menus),
+        Page::Welcome => welcome::view(bar, area, menus, is_still),
         _ if bar.assistant.confirmation.is_some() => compact::confirmation_page(bar),
         Page::Composer => composer::view(bar, area),
-        Page::Agent | Page::General | Page::Access | Page::Memory => settings::view(bar, page, area, menus),
+        Page::Agent | Page::General | Page::Access | Page::Memory => settings::view(bar, page, area, menus, is_still),
     }
 }
 
-/// The turning ring beside the bar, on the side where there is room.
-fn working_mark(bar: &Bar, place: Rect, area: (f32, f32), is_still: bool) -> El {
-    let y = if placement::opens_down(bar.corner(area), area) { place.bottom() + 8.0 } else { place.y - SIZE - 8.0 };
-    look::card(SIZE / 2.0)
-        .key("working")
-        .absolute(place.middle()[0] - SIZE / 2.0, y)
+/// Keep one glyph outside the island clip as it rises or returns.
+fn session_mark(bar: &Bar, place: Rect, area: (f32, f32), is_still: bool) -> El {
+    let busy = bar.is_busy();
+    let [x, y] = place.middle();
+    let top = if !busy {
+        y - SIZE / 2.0
+    } else if placement::opens_down(bar.corner(area), area) {
+        place.bottom() + 8.0
+    } else {
+        place.y - SIZE - 8.0
+    };
+    let disc = busy.then(|| {
+        look::card(SIZE / 2.0)
+            .key("working")
+            .absolute(0.0, 0.0)
+            .size(SIZE, SIZE)
+            .transition(rune::Transition::opacity())
+            .transition_motion(look::entrance(0.15), look::entrance(0.15))
+    });
+    el().key("session-mark")
+        .absolute(x - SIZE / 2.0, top)
         .size(SIZE, SIZE)
         .a11y_hidden()
+        .transition(rune::Transition::none())
+        .motion(if is_still { Spring::NONE } else { look::RESIZE })
+        .children(disc)
         .child(moving_mark(bar, is_still))
 }
 

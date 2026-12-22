@@ -31,7 +31,7 @@ impl Bar {
     }
 }
 
-pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>) -> El {
+pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) -> El {
     let steps = STEPS.map(|(step, name)| {
         let is_shown = bar.welcome == step;
         // The steps after the first need an agent.
@@ -71,7 +71,7 @@ pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>) -> El {
     match bar.welcome {
         Step::Agent => page.children(agent(bar, menus)),
         Step::Access => page.children(access(bar)),
-        Step::Voice => page.child(voice_step(bar, area, menus)),
+        Step::Voice => page.child(voice_step(bar, area, menus, is_still)),
     }
 }
 
@@ -178,11 +178,37 @@ fn access(bar: &Bar) -> Vec<El> {
     ]
 }
 
-fn voice_step(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>) -> El {
+pub(super) fn has_picture(area: (f32, f32)) -> bool {
+    area.1 > 330.0
+}
+
+fn picture(bar: &Bar, is_still: bool) -> El {
+    let picture =
+        canvas(mark::still(74.0, white(1.0))).size(74.0, 74.0).key(if bar.voice_ready { "voice-ready" } else { "voice-picture" });
+    if !bar.ready_pending {
+        return picture.transition(rune::Transition::none());
+    }
+    let fade = rune::Effect::opacity(0.8);
+    let insertion = if is_still { fade } else { rune::Effect::scale(0.95).combined(fade) };
+    picture
+        .origin(0.5, 0.5)
+        .transition(rune::Transition { insertion, ..rune::Transition::identity() })
+        .transition_motion(look::entrance(0.2), rune::Spring::NONE)
+        .on_mount(|bar: &mut Bar, tx| {
+            bar.ready_pending = false;
+            tx.live_only();
+        })
+}
+
+fn voice_step(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) -> El {
     let Some(chosen) = bar.setup.voice() else { return el() };
     let is_ready = chosen.installed;
     let detail = match &bar.setup.download {
-        Download::Running(share) => quiet(format!("Downloading {} · {}", chosen.short_name, voice::percent(*share)), 13.0),
+        Download::Running(share) => col()
+            .items_center()
+            .gap(4.0)
+            .child(quiet(format!("Downloading {} · {}", chosen.short_name, voice::percent(*share)), 13.0))
+            .child(voice::track(bar, 160.0, is_still)),
         _ if is_ready => quiet(format!("{} is ready on this computer.", chosen.short_name), 13.0),
         Download::Failed(message) => voice::problem(message),
         Download::None => col()
@@ -197,7 +223,7 @@ fn voice_step(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>) -> El {
         _ => voice::download(),
     };
     // Without room for it the mark is what can go.
-    let picture = (area.1 > 330.0).then(|| canvas(mark::still(74.0, white(1.0))).size(74.0, 74.0));
+    let picture = has_picture(area).then(|| picture(bar, is_still));
     col()
         .w_full()
         .grow(1.0)

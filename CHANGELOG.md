@@ -12,9 +12,12 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - The text field keeps the last answer, and a long answer stays on the screen for up to a minute.
 - The bar follows the system's text size, up to twice as large.
 - The bar's body and its menu work with the keyboard and with screen readers, which now also hear confirmations, notices and problems as they appear.
+- Voice model downloads show a progress bar in setup and settings.
 
 ### Fixed
 
+- With reduced motion, the pointer goes straight to its target and drawings appear with their labels.
+- Closing the text field with Escape or its shortcut is immediate. The working mark no longer spins backwards after a long task.
 - Confirmations show all of their text. Before, a long one was cut off after two or three lines, above the button that allows it.
 - “Live screen context” now says that it shares the screen whenever you talk or send an instruction, without asking in Cloudglide.
 - Pages fit small screens, where buttons used to lie outside the bar.

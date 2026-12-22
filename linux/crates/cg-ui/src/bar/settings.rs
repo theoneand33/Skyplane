@@ -13,10 +13,10 @@ use rune_kit::{SegmentedControl, Switch, TextInput};
 const PAGES: [(Page, &str); 4] =
     [(Page::Agent, "Agent"), (Page::General, "General"), (Page::Access, "Access"), (Page::Memory, "Memory")];
 
-pub(super) fn view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>) -> El {
+pub(super) fn view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) -> El {
     let content = match page {
         Page::General => general(bar, menus),
-        Page::Access => access(bar, menus),
+        Page::Access => access(bar, menus, is_still),
         Page::Memory => memory(bar, menus),
         _ => return frame(bar, page, area).child(scroll("agents", agents::list(bar, menus))).child(agents::footer(bar)),
     };
@@ -124,7 +124,7 @@ fn general(bar: &Bar, menus: &mut Vec<El>) -> El {
     col().w_full().grow(1.0).min_h(0.0).gap(12.0).child(scroll("general", content)).child(version)
 }
 
-fn access(bar: &Bar, menus: &mut Vec<El>) -> El {
+fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
     let shortcuts = if bar.setup.shortcuts.is_empty() {
         row().child(quiet("No global shortcuts. Use the buttons of the bar.", 12.0))
     } else {
@@ -170,7 +170,7 @@ fn access(bar: &Bar, menus: &mut Vec<El>) -> El {
     let content = col()
         .w_full()
         .gap(13.0)
-        .child(voice::setting(bar, menus))
+        .child(voice::setting(bar, menus, is_still))
         .child(look::line())
         .child(shortcuts)
         .child(context)

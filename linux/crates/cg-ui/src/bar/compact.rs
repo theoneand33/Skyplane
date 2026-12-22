@@ -1,6 +1,6 @@
 //! The small forms of the bar.
 
-use super::{Bar, Face, PAGE_PADDING, grip, moving_mark};
+use super::{Bar, Face, PAGE_PADDING, grip};
 use crate::look::{MIC, Passage, SCREEN, primary, quiet, reachable, round, secondary, space, strong, white};
 use crate::placement::{EDGE, Rect, opens_down};
 use crate::{icons, look, mark};
@@ -57,9 +57,15 @@ fn launcher(area: (f32, f32)) -> El {
 
 fn session(bar: &Bar, area: (f32, f32), is_still: bool) -> El {
     let middle = if bar.is_busy() {
-        text("Working").font(look::style(12.0, 500.0)).color(white(0.8))
+        text("Working")
+            .key("working-label")
+            .transition(rune::Transition::asymmetric(rune::Transition::opacity(), rune::Transition::none()))
+            .transition_motion(look::entrance(0.15), rune::Spring::NONE)
+            .enter_delay(if is_still { 0.0 } else { 0.1 })
+            .font(look::style(12.0, 500.0))
+            .color(white(0.8))
     } else {
-        el().size(mark::SIZE, 44.0).center().child(moving_mark(bar, is_still))
+        el().size(mark::SIZE, 44.0)
     };
     let middle = body(reachable(el().key("session")).radius(15.0), area, |bar| bar.order(Order::Open(Page::Composer)))
         .role("button")
@@ -306,7 +312,7 @@ pub(super) fn hide_button(place: Rect) -> El {
 
 pub(super) const FIRST_ITEM: &str = "menu-talk";
 
-pub(super) fn menu(bar: &Bar, place: Rect, area: (f32, f32)) -> El {
+pub(super) fn menu(bar: &Bar, place: Rect, area: (f32, f32), is_still: bool) -> El {
     const ROW: f32 = 30.0;
     const SIZE: (f32, f32) = (190.0, 5.0 * ROW + 12.0);
     let entry = |key: &'static str, symbol, label: &'static str| {
@@ -343,9 +349,16 @@ pub(super) fn menu(bar: &Bar, place: Rect, area: (f32, f32)) -> El {
     } else {
         item(FIRST_ITEM, &icons::MIC_OFF, "Stop listening", |bar| bar.order(Order::Stop))
     };
-    let y = if opens_down(bar.corner(area), area) { place.bottom() + 6.0 } else { place.y - SIZE.1 - 6.0 };
+    let down = opens_down(bar.corner(area), area);
+    let insertion =
+        if is_still { rune::Transition::opacity() } else { rune::Transition::scale(0.97).combined(rune::Transition::opacity()) };
+    let y = if down { place.bottom() + 6.0 } else { place.y - SIZE.1 - 6.0 };
     let menu = look::card(12.0).key("menu").role("menu").label("Cloudglide").hit().focus_group();
-    let menu = menu.modal(true, Bar::close_menu);
+    let menu = menu
+        .origin(0.5, if down { 0.0 } else { 1.0 })
+        .transition(rune::Transition::asymmetric(insertion, rune::Transition::none()))
+        .transition_motion(look::entrance(0.15), rune::Spring::NONE)
+        .modal(true, Bar::close_menu);
     menu.absolute(place.middle()[0] - SIZE.0 / 2.0, y.max(EDGE)).size(SIZE.0, SIZE.1).child(
         col()
             .w_full()

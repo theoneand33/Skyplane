@@ -31,6 +31,7 @@ const FOCUS_LIMIT: Duration = Duration::from_millis(1500);
 const TAKEOVER_DISTANCE: f64 = 24.0;
 
 pub struct Executor {
+    reduced_motion: tokio::sync::watch::Receiver<bool>,
     input: Arc<dyn Input>,
     windows: Arc<dyn Windows>,
     pointer: Pointer,
@@ -43,8 +44,14 @@ pub struct Executor {
 }
 
 impl Executor {
+    pub fn with_reduced_motion(mut self, reduced: tokio::sync::watch::Receiver<bool>) -> Self {
+        self.reduced_motion = reduced;
+        self
+    }
+
     pub fn new(input: Arc<dyn Input>, windows: Arc<dyn Windows>, pointer: Pointer, programs: Arc<dyn Programs>) -> Self {
         Self {
+            reduced_motion: tokio::sync::watch::channel(false).1,
             input,
             windows,
             pointer,

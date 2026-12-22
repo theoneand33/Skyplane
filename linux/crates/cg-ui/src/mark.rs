@@ -58,7 +58,7 @@ pub enum Mood {
 }
 
 /// The moving mark.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Mark {
     mood: Mood,
     /// How far the strokes stand upright, and how far they have closed into the ring, from 0 to 1.
@@ -67,14 +67,26 @@ pub struct Mark {
     /// How loud each stroke shows. Sound enters in the middle and runs outwards.
     levels: [f32; 7],
     heard: [f32; 7],
-    time: f32,
+    phase: f32,
+    angles: [f32; 7],
+}
+
+impl Default for Mark {
+    fn default() -> Self {
+        Self { mood: Mood::Resting, upright: 0.0, ring: 0.0, levels: [0.0; 7], heard: [0.0; 7], phase: 0.0, angles: [TILT; 7] }
+    }
 }
 
 impl Mark {
+    fn turn(&self, index: usize) -> f32 {
+        (index as f32 - 3.0) * 2.0 * PI / 7.0 + self.phase
+    }
+
+    fn targets(&self) -> [f32; 7] {
+        if self.mood == Mood::Working { std::array::from_fn(|i| self.turn(i)) } else { [TILT * (1.0 - self.upright); 7] }
+    }
+
     pub fn set_mood(&mut self, mood: Mood) {
-        if mood == Mood::Working && self.ring == 0.0 {
-            self.time = 0.0;
-        }
         if mood == Mood::Resting {
             self.heard = [0.0; 7];
         }
@@ -91,7 +103,8 @@ impl Mark {
 
     /// Moves on by `seconds`. False once there is nothing left to move.
     pub fn step(&mut self, seconds: f32) -> bool {
-        self.time += seconds;
+        let advance = if self.mood == Mood::Working { 0.7 * seconds } else { 0.0 };
+        self.phase = (self.phase + advance).rem_euclid(std::f32::consts::TAU);
         let toward = |value: &mut f32, target: f32, speed: f32| {
             *value += (target - *value) * (1.0 - (-seconds * speed).exp());
             if (*value - target).abs() < 0.002 {
@@ -104,6 +117,17 @@ impl Mark {
         for (level, heard) in self.levels.iter_mut().zip(self.heard) {
             moves |= toward(level, heard, 30.0);
         }
+        if self.ring == 0.0 {
+            self.phase = 0.0;
+        }
+        // A capsule is unchanged by half a turn. Follow the shortest arc to its new pose.
+        let targets = self.targets();
+        for (angle, target) in self.angles.iter_mut().zip(targets) {
+            let current = *angle + advance;
+            let mut error = (target - current + PI / 2.0).rem_euclid(PI) - PI / 2.0;
+            moves |= toward(&mut error, 0.0, 9.0);
+            *angle = (target - error).rem_euclid(PI);
+        }
         moves || self.ring > 0.0
     }
 
@@ -111,12 +135,14 @@ impl Mark {
     /// only the ring turns, which is what says that work goes on.
     pub fn settled(&self) -> Self {
         let pose = |is_there| if is_there { 1.0 } else { 0.0 };
-        Self {
+        let mut settled = Self {
             upright: pose(self.mood != Mood::Resting),
             ring: pose(self.mood == Mood::Working),
             levels: [0.0; 7],
             ..self.clone()
-        }
+        };
+        settled.angles = settled.targets();
+        settled
     }
 
     /// How loud the user is, from 0 to 1.
@@ -134,7 +160,7 @@ impl Mark {
         let mix = |from: f32, to: f32, t: f32| from + (to - from) * t;
         let spread = self.upright * (2.0 - self.upright);
         let align = ease(((self.upright - 0.32) / 0.68).max(0.0));
-        let (tilt, scale, spin) = (TILT * (1.0 - self.upright), 0.29, 0.7 * self.time * self.ring);
+        let (tilt, scale) = (TILT * (1.0 - self.upright), 0.29);
         let capsules = STROKES.iter().enumerate().map(|(index, &(x, y, height))| {
             let column = index as f32 - 3.0;
             let (dx, dy) = ((x + 7.5 - 50.0) * scale, (y + height / 2.0 - 50.0) * scale);
@@ -143,14 +169,14 @@ impl Mark {
             let loud = mix(QUIET[index], 28.0 - column.abs() * 5.5, self.levels[index]);
             let half = mix(height * scale, loud, align) / 2.0;
             // The row bends into an arc whose ends meet; the ring leans towards the viewer below.
-            let turn = column * 2.0 * PI / 7.0 + spin;
+            let turn = self.turn(index);
             let depth = (1.0 + (turn - PI / 2.0).sin()) / 2.0;
             let place = [mix(start[0], 20.0 * turn.sin(), self.ring), mix(start[1], -17.0 * turn.cos(), self.ring)];
             (
                 [SIZE / 2.0 + place[0], SIZE / 2.0 + place[1]],
                 mix(half, 5.0 + 3.0 * depth, self.ring),
                 mix(radius, 2.2 + depth, self.ring),
-                mix(tilt, turn, self.ring),
+                self.angles[index],
             )
         });
         draw(capsules, color)
