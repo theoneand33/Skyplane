@@ -8,7 +8,8 @@ A native port of Cloudglide to KDE Plasma 6 on Wayland, in Rust. The original ma
 | `cg-providers` | The model providers. [Map](docs/providers-map.md) |
 | `cg-speech` | Microphone and speech recognition. [Map](docs/speech-map.md) |
 | `cg-desktop` | Screen, input, windows and applications on Plasma. [Map](docs/desktop-map.md) |
-| `cg-app` | The `cloudglide` command |
+| `cg-ui` | The bar, its settings and the drawings on the screen, in [Rune](https://github.com/anomalyco/rune). [Map](docs/ui-map.md) |
+| `cg-app` | The `cloudglide` command: it puts the parts together, and keeps the settings |
 
 ## Build
 
@@ -24,6 +25,20 @@ cargo build
 Without `TRANSCRIBE_DIR` Cargo compiles transcribe.cpp itself, which also needs `cmake`.
 
 ## Use
+
+```sh
+cloudglide
+```
+
+This shows the bar, and the setup the first time. A second start brings a hidden bar back. The tray icon has the same menu and **Quit**.
+
+Cloudglide writes:
+
+- `~/.config/cloudglide/settings.json`: the settings, readable by you only
+- `~/.local/share/cloudglide`: the memory and the voice models
+- `~/.local/share/applications/dev.cloudglide.Cloudglide.desktop`: its menu entry, unless a package brought one. Plasma grants the global shortcuts only to a program that has one
+
+API keys are in KWallet. Without the bar:
 
 ```sh
 cloudglide ask "What is the capital of New Zealand?"

@@ -132,6 +132,7 @@ fn access(bar: &Bar, menus: &mut Vec<El>) -> El {
         "While sharing, {} receives screenshots and visible context. Plasma asks what you want to share.",
         bar.setup.model()
     );
+    let explanation = bar.problem().map_or_else(|| quiet(explanation, 12.0).wrap(), voice::problem);
     let content = col()
         .w_full()
         .gap(13.0)
@@ -140,7 +141,7 @@ fn access(bar: &Bar, menus: &mut Vec<El>) -> El {
         .child(shortcuts)
         .child(context)
         .child(look::line())
-        .child(quiet(explanation, 12.0).wrap())
+        .child(explanation)
         .child(sharing);
     scroll("access", content)
 }

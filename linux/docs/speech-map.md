@@ -9,6 +9,7 @@
 | `STTProviders`: `CohereSTTProvider` | `transcriber` | The same engine, transcribe.cpp, and the same GGUF files |
 | `STTProviders`: `ProviderRegistry` | `cg-providers`, `registry` | |
 | `VoiceModelDownloader` | `download` | |
+| Choosing a model, in `AppViewModel` | `voice` | What the assistant listens with. A new model counts from the next sentence |
 
 ## Differences from Swift
 

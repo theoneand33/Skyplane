@@ -13,6 +13,7 @@
 | `DirectAPIProviders`, `OpenAICompatibleProvider`, `OpenCodeGoProvider` | `api`, `api/service`, `api/transport` | One provider with a `Service` for each company |
 | `APIKeyKeychainStore` | `keys` | Secret Service (KWallet) instead of the Keychain |
 | Choosing a provider, in `AppViewModel` | `registry` | |
+| Signing in, in `AppViewModel` | `cli/subscription` | OpenCode asks in a terminal, the others open the browser |
 | `STTProviders`, `VoiceModelDownloader` | `cg-speech` | |
 
 ## Differences from Swift

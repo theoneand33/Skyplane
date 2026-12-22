@@ -32,7 +32,7 @@ pub(super) fn percent(share: f32) -> String {
 }
 
 pub(super) fn problem(message: &str) -> El {
-    quiet(message, 11.5).color(look::WARNING).wrap().max_lines(2)
+    quiet(message, 11.5).key("problem").color(look::WARNING).wrap().max_lines(2)
 }
 
 /// The voice model in the settings.

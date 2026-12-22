@@ -11,7 +11,7 @@ use crate::look;
 use crate::mark::{Mark, Mood, SIZE};
 use crate::placement::{self, Position, RESTING, Rect};
 use crate::setup::{NoteKind, SetupOrder, SetupView};
-use cg_core::assistant::{Microphone, Order, Page, SharingState, View};
+use cg_core::assistant::{ActivityKind, Microphone, Order, Page, SharingState, View};
 use cg_core::models::AssistantState;
 use rune::{Cx, Drag, El, Key, KeyEvent, Phase, TextEdit, Tx, canvas, el};
 use std::collections::HashMap;
@@ -279,6 +279,12 @@ impl Bar {
         self.assistant.sharing == SharingState::On
     }
 
+    /// What went wrong last, until something else happens. An open page shows it in place of the notice.
+    fn problem(&self) -> Option<&str> {
+        let last = self.assistant.activity.last().filter(|activity| activity.kind == ActivityKind::Problem);
+        last.filter(|_| !self.is_active() && self.assistant.sharing == SharingState::Off).map(|activity| activity.text.as_str())
+    }
+
     fn needs_consent(&self) -> bool {
         self.assistant.request.is_some() && !self.is_sharing()
     }
@@ -393,7 +399,7 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
         root = root.child(compact::hide_button(place));
     }
     if bar.menu {
-        root = root.child(compact::menu(bar, place, area));
+        root = root.hit().on_press(|bar: &mut Bar| bar.menu = false).child(compact::menu(bar, place, area));
     }
     // An open menu takes clicks everywhere: one beside it closes it.
     if bar.fields.open_select.is_some() {

@@ -1,6 +1,6 @@
 //! Typing an instruction.
 
-use super::{Bar, compact, grip};
+use super::{Bar, compact, grip, voice};
 use crate::look::{MIC, SCREEN, primary, quiet, round, space, white};
 use crate::{icons, look};
 use cg_core::assistant::{ActivityKind, Microphone, Order, Page};
@@ -67,16 +67,20 @@ pub(super) fn view(bar: &Bar, area: (f32, f32)) -> El {
 fn progress(bar: &Bar) -> El {
     let is_asked = |activity: &&cg_core::assistant::Activity| activity.kind == ActivityKind::Instruction;
     let last = || bar.assistant.activity.iter().rev().find(is_asked).map(|activity| activity.text.clone());
-    let (symbol, content) =
-        if bar.is_busy() { (&icons::POINTER, compact::status(bar)) } else { (&icons::CLOCK, last().unwrap_or_default()) };
+    let (symbol, content) = match bar.problem() {
+        Some(problem) => (&icons::CLOSE, voice::problem(problem)),
+        None if bar.is_busy() => (&icons::POINTER, quiet(compact::status(bar), 13.0).wrap().max_lines(2)),
+        None => (&icons::CLOCK, quiet(last().unwrap_or_default(), 13.0).wrap().max_lines(2)),
+    };
     row()
+        .key("progress")
         .w_full()
         .h(48.0)
         .pb(10.0)
         .gap(8.0)
         .items_center()
         .child(icon(symbol, 14.0).color(white(0.55)))
-        .child(quiet(content, 13.0).wrap().max_lines(2))
+        .child(content.grow(1.0).min_w(0.0))
 }
 
 fn consent(bar: &Bar) -> El {
@@ -84,19 +88,18 @@ fn consent(bar: &Bar) -> El {
         "Share screenshots and visible context with {} for this session. Say “share screen” to continue.",
         bar.setup.model()
     );
-    row()
-        .w_full()
-        .h(84.0)
-        .pb(12.0)
-        .gap(14.0)
-        .items_center()
-        .child(text(explanation).font(look::style(13.0, 400.0)).color(white(0.9)).wrap().grow(1.0).min_w(0.0))
-        .child(primary("share", "Share & send").on_press(|bar: &mut Bar| {
+    let explanation = match bar.problem() {
+        Some(problem) => voice::problem(problem),
+        None => text(explanation).font(look::style(13.0, 400.0)).color(white(0.9)).wrap(),
+    };
+    row().key("consent").w_full().h(84.0).pb(12.0).gap(14.0).items_center().child(explanation.grow(1.0).min_w(0.0)).child(
+        primary("share", "Share & send").on_press(|bar: &mut Bar| {
             // What is in the field now counts, not what the request was when it came.
             let text = bar.fields.draft.text.trim().to_owned();
             bar.fields.draft.replace_text("");
             bar.order(Order::ShareScreen((!text.is_empty()).then_some(text)));
-        }))
+        }),
+    )
 }
 
 fn controls(bar: &Bar) -> El {

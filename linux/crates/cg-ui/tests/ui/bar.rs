@@ -1,5 +1,5 @@
 use crate::fixtures;
-use cg_core::assistant::{Microphone, Order, Page, View};
+use cg_core::assistant::{Activity, ActivityKind, Microphone, Order, Page, SharingState, View};
 use cg_ui::bar::{self, Bar, Window};
 use cg_ui::placement::Position;
 use cg_ui::setup::{AgentStatus, NoteKind, SetupOrder, SetupView};
@@ -165,6 +165,20 @@ fn the_other_button_opens_a_menu() {
 }
 
 #[test]
+fn a_click_beside_the_menu_closes_it() {
+    let mut screen = resting();
+    let (x, y) = screen.runtime.find("write").unwrap();
+    screen.runtime.secondary_down(x, y);
+    screen.runtime.secondary_up(x, y);
+    screen.settle();
+    assert!(screen.has("menu"));
+    screen.runtime.pointer_down(20.0, 20.0);
+    screen.runtime.pointer_up(20.0, 20.0);
+    screen.settle();
+    assert!(!screen.has("menu") && screen.has("write"));
+}
+
+#[test]
 fn a_hidden_bar_comes_back_when_there_is_something_to_show() {
     let mut screen = Screen::new(fixtures::listening(), fixtures::setup());
     let (x, y) = screen.runtime.find("session").unwrap();
@@ -228,6 +242,23 @@ fn sharing_sends_the_instruction_that_waits() {
     let mut screen = Screen::new(fixtures::asking_for_the_screen(Some(Page::Composer)), fixtures::setup());
     screen.click("share");
     assert!(matches!(screen.order(), Order::ShareScreen(None)));
+}
+
+#[test]
+fn an_open_page_says_what_went_wrong() {
+    let refused = Activity { kind: ActivityKind::Problem, text: "Cloudglide was not allowed to see the screen.".into() };
+    for page in [Page::Composer, Page::Access] {
+        let view = fixtures::asking_for_the_screen(Some(page));
+        let mut screen = Screen::new(view.clone(), fixtures::setup());
+        assert!(!screen.has("problem"));
+        let failed = View { activity: vec![refused.clone()], ..view.clone() };
+        screen.show(failed.clone());
+        assert!(screen.has("problem"), "{page:?}");
+        screen.show(View { request: None, ..failed.clone() });
+        assert!(screen.has("problem"), "{page:?}");
+        screen.show(View { sharing: SharingState::Asking, ..failed });
+        assert!(!screen.has("problem"), "{page:?}");
+    }
 }
 
 #[test]

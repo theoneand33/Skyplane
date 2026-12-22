@@ -18,7 +18,8 @@ The Swift files in `Sources/CloudglideCore` are the spec. Modules below are in `
 | `SafetyPolicy` | `safety`, `safety/apps`, `safety/fields`, `confirmation`, `voice_sleep` | App lists are the Linux ones: KWallet, polkit, Konsole, System Settings, password managers |
 | `SpeechVAD` | `vad` | |
 | `StrokeTrajectory` | `stroke`, `key_chord` | |
-| `TurnEngine` | `engine` and `engine/{turn,perform,fence,repeats,observer}`, `ports`, `clock` | |
+| `TurnEngine` | `engine` and `engine/{turn,direct,perform,fence,repeats,observer}`, `ports`, `clock` | `direct` does a single shortcut or find-in-page without the model |
+| `AppViewModel` in `CloudglideUI`: listening, sharing, consent, turns | `assistant`, `assistant/{hearing,sharing,spoken,turns}` | One task owns the state. The interface sends orders and reads a view. What it shows in the settings is in `cg-app`, `setup` |
 
 ## Dropped
 
@@ -34,4 +35,5 @@ The Swift files in `Sources/CloudglideCore` are the spec. Modules below are in `
 - `cmd` in a model's key chord means Ctrl.
 - There is no speech output interface. Replies are events, as the Mac app also only shows them as text.
 - An expired frame ends the turn for a streamed action too.
+- Another model needs consent of its own to see the screen, unless the user chose to share always. Listening goes on.
 - Interrupting while nothing runs leaves the task as it is.

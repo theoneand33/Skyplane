@@ -1,6 +1,6 @@
 # `cg-ui`: from Swift to Rust
 
-Status: **in progress.** The bar, its pages and the ink overlay are built and tested. The windows, the tray and the wiring in `cg-app` do not exist yet.
+Status: **done, not yet tried on Plasma.** `cloudglide` runs in a headless `sway`: setup, settings, typing, dragging, a second start and quitting. What only Plasma can show is at the end.
 
 | Swift | Rust | State |
 |---|---|---|
@@ -10,13 +10,15 @@ Status: **in progress.** The bar, its pages and the ink overlay are built and te
 | `FloatingIslandView` (first run) | `src/bar/welcome.rs` | Tested |
 | `FloatingIslandWindowController` (snapping, frames) | `src/placement.rs` | Tested |
 | `ListeningForm`, `GlideMark` | `src/mark.rs` | Tested through the bar |
-| `AppViewModel` (what the settings show and order) | `src/setup.rs` | Types only; the service is missing |
+| `AppViewModel` (what the settings show and order) | `src/setup.rs`, and `cg-app`: `setup`, `settings` | Tested with fake providers and downloads |
+| Panels, menu bar item | `src/shell.rs` | Run in `sway` |
 | `SpatialInk`, `AnnotationOverlayController` | `src/ink.rs`, `src/ink/{pen,place}.rs` | Tested |
 
 ## Seams
 
 - `Bar` gets `cg_core::assistant::View` and `SetupView`, and sends `Order` and `SetupOrder`. It performs nothing itself.
-- `bar::Window` is what the bar needs from its window: take the keys, and hide.
+- `bar::Window` is what the bar needs from its window: take the keys, show, and hide.
+- `shell::run` shows it all on the main thread until the sender of the `SetupView` is dropped. `cg-app` does that after the desktop, the microphone and the agents are let go.
 - `SetupOrder` has no `Debug`, so that a key cannot end up in a log.
 
 ## Pictures
@@ -32,20 +34,23 @@ cargo run -p cg-ui --example scenes -- --scene composer --snap composer.png --sc
 ## Decisions for the windows
 
 - **Bar window:** `OverlayPlacement::FullScreen` with `ExclusiveZone::None`, so the window is the area that Plasma's panels leave free, and `OverlayInput::Regions`, so clicks beside the bar go through. The bar moves inside the window. Dragging never moves or resizes the surface, which avoids the `set_placement` workaround in [rune-check.md](rune-check.md).
-- **Keys:** `KeyPolicy::Exclusive`, requested when a page opens and released when it closes. `SetupOrder::ReturnFocus` then activates the topmost normal window that is not ours, by a one-shot KWin script. That function is still missing in `cg-desktop/src/windows`.
+- **Keys:** `KeyPolicy::OnDemand`, requested when a page opens and released when it closes. `Exclusive` would keep the user from typing in the browser while they sign in to an agent. KWin gives the keys to a surface that starts to ask for them; `sway` waits for a click. `SetupOrder::ReturnFocus` then activates the topmost normal window that is not ours, unless the user has already gone to another one.
 - **Ink windows:** one per display, `FullScreen`, `OverlayInput::None`, hidden while `Ink::is_empty()`. Cards avoid the bar: pass the size of the bar's window and `Bar::frame` to `Ink::keep_clear`. This takes panels to be at the bottom or right.
 - **Pointer:** Wayland does not let us hide or replace the system pointer. It moves itself through libei, so the overlay only adds a ring, a click ripple and a label.
 - Show the bar again on `on_availability(Unavailable)`, and place it again when the displays change. Without layer-shell, say so at the start.
-- **Quit** from the tray: `Order::Stop`, wait until idle and not sharing, then quit. `Assistant::close()` and `Plasma::closer()` must still run, so check that `run_windows_with` returns.
+- **Quit** from the tray, and SIGTERM: `Assistant::close()`, the provider's process, `Plasma::closer()`, then the windows. After five seconds it ends anyway.
+- A problem shows in the bar as a notice, and on an open page in the page.
 
 ## Left out
 
 Dock icon, updates, "Open folder" for voice models, and permission buttons: Plasma asks by itself. The pearl gradient and the shimmer are flat white, as the project allows no coloured gradients.
 
-## Remaining work
+The sounds of `SoundFeedback`: `Signal::Cue` arrives in `shell` and nothing plays it.
 
-1. Done: `ink`.
-2. The windows (`src/shell.rs`): bar, ink per display, tray, layer-shell probe.
-3. `cg-desktop`: give the focus back.
-4. `cg-app`: settings file (mode 0600), the service behind `SetupOrder`, hotkeys to orders, signals to ink, and `cloudglide` without a subcommand starts the interface. Rune needs the main thread, so `#[tokio::main]` has to go.
-5. Start it in a private headless `sway`, take pictures, and update the README and the other maps.
+## Only on a real Plasma session
+
+1. The text field has the keyboard as soon as it opens, and the user's window has it again afterwards.
+2. The bar stays clear of the panels, on the primary screen, also after a monitor is plugged in or out.
+3. The drawings cover the whole screen at 125% and 150%, and clicks go through them.
+4. The tray icon and its menu.
+5. A sign-in in the browser and, for OpenCode, in Konsole.

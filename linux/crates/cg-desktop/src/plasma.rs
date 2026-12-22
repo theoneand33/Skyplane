@@ -50,10 +50,15 @@ impl Plasma {
 #[async_trait]
 impl Gate for Plasma {
     async fn open(&self) -> Result<Access, SharingError> {
-        let failed = |what: &str, error: &dyn std::fmt::Display| SharingError(format!("{what}: {error}"));
+        let failed = |what: &str, error: &dyn std::fmt::Display| {
+            // The user can do nothing with the desktop's own words.
+            eprintln!("{what} {error}");
+            SharingError(what.to_owned())
+        };
         // First what needs no answer from the user.
-        let windows = self.windows().await.map_err(|error| failed("Cloudglide needs KDE Plasma 6 to use the desktop", &error))?;
-        let inspector = AtSpi::connect().await.map_err(|error| failed("Accessibility is not available", &error))?;
+        let windows =
+            self.windows().await.map_err(|error| failed("Cloudglide needs KDE Plasma 6 to use the desktop.", &error))?;
+        let inspector = AtSpi::connect().await.map_err(|error| failed("Accessibility is not available.", &error))?;
         let token = self.restore_token.lock().unwrap_or_else(PoisonError::into_inner).take();
         let session = RemoteSession::request(token.as_deref()).await.map_err(|error| SharingError(error.to_string()))?;
         if let Some(token) = session.restore_token {
@@ -62,7 +67,7 @@ impl Gate for Plasma {
         }
         let opened = async {
             let screen =
-                PipeWire::open(session.screen, &session.screens).map_err(|error| failed("No picture of the screen", &error))?;
+                PipeWire::open(session.screen, &session.screens).map_err(|error| failed("No picture of the screen.", &error))?;
             let input = Libei::connect(session.input).await.map_err(|error| SharingError(error.0))?;
             Ok((screen, input))
         };

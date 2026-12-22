@@ -12,6 +12,8 @@
 | `NSWorkspace` and the window list | `windows`, `windows/kwin`, `windows/*.js` | A script inside KWin that calls back over D-Bus |
 | `PermissionsManager` | `portal` | One consent for screen, pointer and keyboard, remembered until revoked |
 | `GlobalHotkeyManager` | `hotkeys` | GlobalShortcuts portal |
+| Giving the focus back after the bar | `windows/return-focus.js` | A script that KWin runs once |
+| Putting it together, in `AppViewModel` | `session`, `plasma` | `plasma` opens everything at once; `session` is what the engine gets, and refuses when nothing is shared |
 | `PhysicalInputMonitor` | `executor`: `user_takes_over` | Pointer only, see below |
 | `AudioServices` | `cg-speech` | [speech-map.md](speech-map.md) |
 
@@ -40,3 +42,4 @@ Tried by hand in a private session without Plasma: pictures through the ScreenCa
 5. Cloudglide's own windows stay out of the pictures (`excludeFromCapture`, Plasma 6.6 and later).
 6. The outline has the right places in Qt, GTK, Firefox and Chromium windows, and a password field in each blocks the picture.
 7. The three shortcuts work and can be changed in System Settings.
+8. After the text field closes, the keyboard goes back to the window the user was in.

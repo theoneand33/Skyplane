@@ -69,7 +69,8 @@ pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>) -> El {
         .child(space())
         .child(row().gap(2.0).children(steps))
         .children(leave);
-    let page = col().w_full().h_full().padding(20.0).gap(14.0).child(header);
+    // Each step is a page of its own, so nothing of one lives on in another.
+    let page = col().key(format!("{:?}", bar.welcome)).w_full().h_full().padding(20.0).gap(14.0).child(header);
     match bar.welcome {
         Step::Agent => page.children(agent(bar, menus)),
         Step::Access => page.children(access(bar)),
