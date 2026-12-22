@@ -144,9 +144,10 @@ The before and after tables are measured one run at a time.
 | | spoken, request to first action | 3985 | 2288 |
 | "Scroll down" needs no model | scroll, request to first action | 2087 | 786 |
 | "Click Save" needs no model if exactly one control has that name | label, request to first action | 1865 | 597 |
-| The controls' places in the picture's own pixels, and answers without empty keys | live Claude Code, first question of a conversation: first token (4 calls each) | 2634 to 2965 | 967 to 1350 |
+| The controls' places in the picture's own pixels, and answers without empty keys | live Claude Code, first token of the first question in a conversation (two calls before, one after) | 2634, 2965 | 1350 |
 | | live Claude Code, length of an answer with one click | 102 tokens | 64 tokens |
 | | typed, whole request | 6083 | 5957 |
+| The next step starts from the picture that was taken to look at the result, and a picture younger than 300 ms is checked once before a click, not twice | typed, action to next action | 2145 | 2018 |
 
 ## Ideas
 
@@ -161,7 +162,7 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 | Cut speech into phrases at pauses | open-skydive-alternative, freefall | **build**, for long speech | 1777 ms after 8 s of speech, 541 after 2 s. Short requests keep one piece, since a command cut in two reads worse |
 | Keep the latest frame ready | open-skydive, cua | **build** | The stream is open already. But each step waits three times for a picture (up to 120 ms each) and throws one away: 129 + up to 75 for each wait |
 | Shorter answers | own | **build** | The 298 ms after the first action are mostly empty keys. Live, an answer without them has 64 tokens instead of 102 |
-| Give the places of the controls in the picture's pixels | own | **build** | They came in screen points, while the model has to answer in pixels. It spent up to 173 tokens of thinking on that before its first question of a conversation: 2634 to 2965 ms to the first token, against 967 to 1350 without the conversion |
+| Give the places of the controls in the picture's pixels | own | **build** | They came in screen points, while the model has to answer in pixels. It thought for up to 173 tokens before it answered the first question of a conversation, and its first token came after 2634 and 2965 ms. With pixels it did not think in any of four calls, and that first token came after 1350 ms |
 | Turn the model's thinking off | own | **drop** | `MAX_THINKING_TOKENS=0` did not prevent it in 2 of 4 calls, and once the model aimed 10 pixels off |
 | Run each action while the model still writes | open-skydive, freefall | **build** nothing, **propose** for API keys | In the port already for every command-line provider: the 298 ms after the first action overlap with aiming. The API providers do not stream at all |
 | Read the controls first, a picture only if needed | open-skydive-alternative, opendive | **drop** | Reading them costs 6 ms and encoding the picture 6 ms, at the same time. A live question without a picture got its answer started at 1188 ms, three with one at 1255 to 1425. That is too little to have the model act on a screen it cannot see |

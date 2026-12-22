@@ -48,6 +48,8 @@ pub(super) struct Turn {
     decisions: usize,
     first_action_seen: bool,
     display_bounds: Option<Rect2D>,
+    /// The screen after the last action, which the next round starts from.
+    result: Option<ScreenFrame>,
     /// The control this round's click was matched to by its label, without the model.
     target: Option<Control>,
     repeats: Repeats,
@@ -101,6 +103,7 @@ impl Turn {
             decisions: 0,
             first_action_seen: false,
             display_bounds: None,
+            result: None,
             target: None,
             repeats: Repeats::default(),
             duplicate_steps: 0,
@@ -202,6 +205,9 @@ impl Turn {
     // Looking and deciding
 
     async fn observe(&mut self) -> Step<ScreenFrame> {
+        if let Some(result) = self.result.take() {
+            return Ok(result);
+        }
         let shared = &self.shared;
         let mut recent = None;
         if self.rounds == 0 {
@@ -480,6 +486,7 @@ impl Turn {
         if action.kind != Kind::Wait {
             self.sleep(self.user_quiet_left()).await?;
         }
+        let age_ms = monotonic_ms() - frame.monotonic_ms;
         if continues_drawing {
             // The strokes before this one changed the picture, so only the window is compared.
             if let Ok(now) = self.shared.screen.latest_frame().await {
@@ -490,6 +497,9 @@ impl Turn {
                 }
             }
         } else if needs_same_screen(action.kind)
+            // A frame this young was taken for this very action, and there is another check after the
+            // pointer's way.
+            && !(action.kind.uses_coordinates() && age_ms < millis(self.shared.config.max_first_frame_age))
             && let Err(stale) = self.shared.check_frame(frame, self.target.as_ref()).await
         {
             return Ok(Performed::stale(action, stale));
@@ -571,16 +581,15 @@ impl Turn {
     }
 
     /// Captures the result, so that a turn cannot succeed when nobody can see what happened.
-    async fn verify(&self, waiting_since: Option<f64>) -> Step<()> {
+    async fn verify(&mut self, waiting_since: Option<f64>) -> Step<()> {
         self.show(AssistantState::Verifying)?;
         let started = monotonic_ms();
         let settle = self.shared.config.settle;
         self.sleep(waiting_since.map_or(settle, |since| settle.min(self.wait_left(since)))).await?;
         let seen = self.shared.screen.fresh_frame().await;
         self.live()?;
-        if seen.is_err() {
-            return failed("Could not verify the result.");
-        }
+        let Ok(seen) = seen else { return failed("Could not verify the result.") };
+        self.result = Some(seen);
         trace::mark_since(Stage::ScreenSettled, started);
         self.shared.state().samples.action_to_verification.push(monotonic_ms() - started);
         Ok(())
