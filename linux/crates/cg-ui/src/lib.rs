@@ -2,6 +2,7 @@
 
 pub mod bar;
 mod icons;
+pub mod ink;
 mod look;
 pub mod mark;
 pub mod placement;

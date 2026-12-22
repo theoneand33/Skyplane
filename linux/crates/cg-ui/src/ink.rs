@@ -293,7 +293,8 @@ fn reading_time(text: &str) -> f64 {
 
 impl CardLook {
     fn style(self) -> TextStyle {
-        look::style(if self == Self::Answer { 13.0 } else { 12.0 }, 500.0)
+        let size = if self == Self::Answer { 13.0 } else { 12.0 };
+        TextStyle { line_height: (size * 1.25_f32).ceil(), ..look::style(size, 500.0) }
     }
 
     /// On the left, on the right, and above and below the text.
@@ -406,7 +407,7 @@ impl Card {
             CardLook::Caption(ink) => el().absolute(11.0, first_line - 4.0).size(2.5, 8.0).radius(1.25).fill(ink),
             _ => canvas(mark::still(14.0, white(0.8))).absolute(11.0, first_line - 7.0).size(14.0, 14.0),
         };
-        let lines = ((self.place.h - 2.0 * y) / style.line_height).round().max(1.0) as usize;
+        let lines = ((self.place.h - 2.0 * y) / style.line_height).floor().max(1.0) as usize;
         let content = text(self.text.clone()).font(style).color(white(0.97)).wrap().max_lines(lines);
         let radius: f32 = if self.look == CardLook::Answer { 15.0 } else { 12.0 };
         look::card(radius.min(self.place.h / 2.0))

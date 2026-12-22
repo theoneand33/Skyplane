@@ -1,6 +1,6 @@
 # `cg-ui`: from Swift to Rust
 
-Status: **in progress.** The bar and its pages are built and tested. The ink overlay is written but has never been compiled. The windows, the tray and the wiring in `cg-app` do not exist yet.
+Status: **in progress.** The bar, its pages and the ink overlay are built and tested. The windows, the tray and the wiring in `cg-app` do not exist yet.
 
 | Swift | Rust | State |
 |---|---|---|
@@ -11,7 +11,7 @@ Status: **in progress.** The bar and its pages are built and tested. The ink ove
 | `FloatingIslandWindowController` (snapping, frames) | `src/placement.rs` | Tested |
 | `ListeningForm`, `GlideMark` | `src/mark.rs` | Tested through the bar |
 | `AppViewModel` (what the settings show and order) | `src/setup.rs` | Types only; the service is missing |
-| `SpatialInk`, `AnnotationOverlayController` | `src/ink.rs`, `src/ink/{pen,place}.rs` | **Not compiled, not in `lib.rs`** |
+| `SpatialInk`, `AnnotationOverlayController` | `src/ink.rs`, `src/ink/{pen,place}.rs` | Tested |
 
 ## Seams
 
@@ -44,7 +44,7 @@ Dock icon, updates, "Open folder" for voice models, and permission buttons: Plas
 
 ## Remaining work
 
-1. Compile `ink`: add `pub mod ink;` to `src/lib.rs`, test it (placement, pen, times, appending) and add scenes.
+1. Done: `ink`.
 2. The windows (`src/shell.rs`): bar, ink per display, tray, layer-shell probe.
 3. `cg-desktop`: give the focus back.
 4. `cg-app`: settings file (mode 0600), the service behind `SetupOrder`, hotkeys to orders, signals to ink, and `cloudglide` without a subcommand starts the interface. Rune needs the main thread, so `#[tokio::main]` has to go.
