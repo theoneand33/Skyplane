@@ -6,7 +6,7 @@ use rune_kit::{Kit, PaletteSeed};
 
 pub const SURFACE: Color = Color { r: 0.0056, g: 0.0056, b: 0.0056, a: 0.94 };
 /// Menus and fields that open over a page.
-const PANEL: Color = Color { r: 0.008, g: 0.008, b: 0.008, a: 1.0 };
+pub const PANEL: Color = Color { r: 0.008, g: 0.008, b: 0.008, a: 1.0 };
 pub const BLACK: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
 /// The microphone and the shared screen are lit in their own warm tones.
 pub const MIC: Color = Color { r: 1.0, g: 0.672, b: 0.342, a: 1.0 };
