@@ -217,7 +217,7 @@ impl Actor {
             let text = voice.transcribe(samples, &cancel).await.unwrap_or_default();
             // A cancelled one has nothing to say, and another may have taken its place.
             if !cancel.is_cancelled() {
-                messages.send(Message::Previewed(id, text));
+                let _ = messages.send(Message::Previewed(id, text));
             }
         });
     }

@@ -18,6 +18,8 @@
 
 ## Differences from Swift
 
+- Claude's process stays when a question is stopped. A long conversation gets its new process after an answer, not before the next question.
+- The places of the controls are given in the picture's own pixels, and the model leaves out unused keys.
 - Codex runs only as `codex app-server`. The `codex exec` fallback is dropped.
 - Codex gets its settings with each thread instead of on the command line. A flag its version does not know makes it quit, and `mcp_servers={}` leaves the user's own servers running. Each server is now switched off by name. Codex still adds the user's global `AGENTS.md`; it has no setting against that.
 - A Codex notice with `willRetry` does not end the turn, and a turn with the status `failed` is an error.

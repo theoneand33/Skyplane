@@ -63,6 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assistant: assistant.view(),
         level: assistant.level(),
         signals,
+        play: Box::new(|_| ()),
         orders: assistant.orders(),
         setup: setup_view,
         setup_orders,
