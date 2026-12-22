@@ -120,7 +120,8 @@ impl SafetyPolicy {
 
             Kind::TypeText => {
                 let text = action.text.as_deref().unwrap_or_default().to_lowercase();
-                const DESTRUCTIVE: &[&str] = &["rm -rf", "sudo ", "mkfs", "dd if=", "shutdown", "reboot", "wipefs"];
+                const DESTRUCTIVE: &[&str] =
+                    &["rm -rf", "sudo ", "mkfs", "dd if=", "shutdown", "reboot", "wipefs", "diskutil erase"];
                 if let Some(token) = DESTRUCTIVE.iter().find(|t| text.contains(**t)) {
                     return SafetyAssessment::new(
                         Consequential,

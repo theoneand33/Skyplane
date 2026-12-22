@@ -70,7 +70,7 @@ Routine prompts sent to the active chat execute directly. Sensitive or destructi
 
 ## On-Device Speech Recognition
 
-Speech recognition runs locally, on Metal on a Mac, through [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0). Audio is never uploaded to the cloud. Models are saved in `~/Library/Application Support/Cloudglide/models/` and verified by SHA-256 on download.
+Speech recognition runs locally, on Metal on a Mac, through [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0). Audio is never uploaded to the cloud. Models are saved in `~/Library/Application Support/Cloudglide/Models/` and verified by SHA-256 on download.
 
 | Model | Notes | Size | Languages |
 |---|---|---|---|

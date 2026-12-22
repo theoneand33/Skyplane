@@ -1,7 +1,8 @@
 //! What the compositor offers to the bar.
 
 use super::{ShellError, covering};
-use rune::{Display, OverlayPlacement};
+use crate::bar::Bar;
+use rune::{Display, OverlayHandle, OverlayPlacement};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::{Connection, Dispatch, QueueHandle};
@@ -12,6 +13,10 @@ const GNOME_PANEL: f32 = 32.0;
 /// The part of a screen in which the bar can be.
 pub fn bar_area(display: Option<&Display>, has_layers: bool) -> OverlayPlacement {
     covering(display, GNOME_PANEL, has_layers)
+}
+
+pub fn give_back_keys(bar: &OverlayHandle<Bar>) {
+    bar.release_keys();
 }
 
 /// Whether the desktop can show the windows.

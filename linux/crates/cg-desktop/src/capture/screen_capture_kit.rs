@@ -38,9 +38,11 @@ struct Shared {
     bounds: Rect2D,
     pictures: Pictures,
     stream: Retained<SCStream>,
+    /// The stream does not own it.
+    _receiver: Retained<Receiver>,
 }
 
-// SAFETY: a stream takes its calls on any thread.
+// SAFETY: a stream takes its calls on any thread, and what the receiver has is `Send` and `Sync`.
 unsafe impl Send for Shared {}
 // SAFETY: as above; the only shared use of it is to stop it.
 unsafe impl Sync for Shared {}
@@ -101,9 +103,12 @@ fn find_screens(ended: CancellationToken, answer: Answer) {
             let _ = answer.send(screens);
         }
     });
+    // Hidden windows count too: Cloudglide's own may show itself later and is to be left out then.
     // SAFETY: the handler has the arguments that the system passes.
     unsafe {
-        SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(false, true, &found);
+        SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
+            false, false, &found,
+        );
     }
 }
 
@@ -148,7 +153,7 @@ fn shared(display: &SCDisplay, own: &NSArray<SCRunningApplication>, ended: Cance
                 Some(&queue),
             )
             .map_err(|error| error.localizedDescription().to_string())?;
-        Ok(Shared { bounds: rect(display.frame()), pictures, stream })
+        Ok(Shared { bounds: rect(display.frame()), pictures, stream, _receiver: receiver })
     }
 }
 

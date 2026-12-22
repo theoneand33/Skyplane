@@ -1,5 +1,6 @@
 use super::ShellError;
-use rune::{Display, OverlayPlacement};
+use crate::bar::Bar;
+use rune::{Display, OverlayHandle, OverlayPlacement};
 
 /// macOS can always show the windows.
 pub fn check() -> Result<(), ShellError> {
@@ -9,6 +10,13 @@ pub fn check() -> Result<(), ShellError> {
 /// Panels take the keys and stay on top as layers do.
 pub fn has_layers() -> Result<bool, ShellError> {
     Ok(true)
+}
+
+/// macOS gives the keys back to the window that had them only when a panel leaves the screen, so the bar does
+/// that for a moment.
+pub fn give_back_keys(bar: &OverlayHandle<Bar>) {
+    bar.hide();
+    bar.after_hidden(|bar, _| bar.restore());
 }
 
 /// The part of a screen that the menu bar and the Dock leave free. Needs the main thread.

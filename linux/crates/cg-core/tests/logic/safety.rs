@@ -167,7 +167,9 @@ fn consequential_words_need_a_yes() {
         assert_eq!(tier(&click(reason), FIREFOX), RiskTier::Consequential, "{reason}");
     }
     assert_eq!(tier(&click("Open payment history"), FIREFOX), RiskTier::Reversible, "only whole words count");
-    assert_eq!(tier(&type_text("sudo rm -rf /"), KATE), RiskTier::Consequential);
+    for text in ["sudo rm -rf /", "diskutil eraseDisk APFS Empty disk4"] {
+        assert_eq!(tier(&type_text(text), KATE), RiskTier::Consequential, "{text}");
+    }
 }
 
 #[test]

@@ -92,6 +92,9 @@ mod desktop {
         assert!(written.ax_summary.contains(TEXT), "the text is in the window");
         assert_ne!(written.perceptual_hash, start.perceptual_hash, "the picture shows it");
 
+        // On many layouts a plus needs Shift, which Command switches off. In TextEdit this makes text larger.
+        test.press("plus", &["cmd"], &written).await;
+
         // Shortcuts select and replace it, which also shows that Command is held and released.
         test.press("a", &["cmd"], &written).await;
         test.write("b", &written).await;

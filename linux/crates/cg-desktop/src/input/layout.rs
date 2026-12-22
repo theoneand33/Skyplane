@@ -107,8 +107,9 @@ impl Layout {
         let key = if let Some((_, code)) = NAMED.iter().find(|(name, _)| *name == chord.key) {
             *code
         } else {
-            let typed = if held.contains(&Modifier::Meta) { &self.with_command } else { &self.plain };
-            let (code, needed) = typed.get(&chord.key)?;
+            let with_command = held.contains(&Modifier::Meta).then(|| self.with_command.get(&chord.key)).flatten();
+            // Command can switch Shift off, and then nothing types a plus with both.
+            let (code, needed) = with_command.or_else(|| self.plain.get(&chord.key))?;
             held.extend(*needed);
             *code
         };

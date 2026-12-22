@@ -49,6 +49,7 @@ jobs:
           CLOUDGLIDE_TEST_DESKTOP="$RUNNER_TEMP/pictures" cargo test --locked -p cg-desktop --test macos
       - run: ./scripts/build-app.sh release
       - run: ./scripts/check-app.sh dist/Cloudglide.app "$RUNNER_TEMP/pictures/bar.png"
+      - run: ./scripts/check-keys.sh dist/Cloudglide.app "$RUNNER_TEMP/pictures"
       - run: ./scripts/build-dmg.sh
       - uses: actions/upload-artifact@v7
         if: always()

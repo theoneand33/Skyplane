@@ -3,9 +3,12 @@
 use std::env::var_os;
 use std::path::PathBuf;
 
+/// As earlier versions for macOS wrote it, which matters on some disks.
+const MODELS: &str = if cfg!(target_os = "macos") { "Models" } else { "models" };
+
 /// The voice models: `CLOUDGLIDE_MODELS_DIR`, or a folder in the user's data.
 pub fn models() -> PathBuf {
-    from_environment("CLOUDGLIDE_MODELS_DIR").unwrap_or_else(|| own_data().join("models"))
+    from_environment("CLOUDGLIDE_MODELS_DIR").unwrap_or_else(|| own_data().join(MODELS))
 }
 
 pub fn memory() -> PathBuf {

@@ -44,9 +44,15 @@ impl Ax {
 
 #[async_trait]
 impl Inspector for Ax {
-    /// Every password field, on web pages too, keeps the keys from other programs while it has them.
+    /// Most password fields, on web pages too, keep the keys from other programs while they have them. The
+    /// others say what they are.
     async fn password_has_focus(&self) -> bool {
-        IsSecureEventInputEnabled() != 0
+        let is_password = || {
+            let focused = AxElement::focused().and_then(|focused| focused.values(&["AXRole", "AXSubrole"]));
+            let text = |index| focused.as_ref().and_then(|values| values.string(index)).unwrap_or_default();
+            AxElement::is_password(&text(0), &text(1))
+        };
+        IsSecureEventInputEnabled() != 0 || tokio::task::spawn_blocking(is_password).await.unwrap_or(true)
     }
 
     async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline {
@@ -162,7 +168,7 @@ fn describe(object: &AxElement) -> Option<(Element, Vec<AxElement>)> {
     ])?;
     let (own_role, subrole) = (values.string(0).unwrap_or_default(), values.string(1).unwrap_or_default());
     let place = values.place(5, 6);
-    if own_role == "AXSecureTextField" || subrole == "AXSecureTextField" {
+    if AxElement::is_password(&own_role, &subrole) {
         let has_password_focus = values.flag(8) == Some(true);
         let element = Element { role: "password text".into(), place, has_password_focus, ..Element::default() };
         return Some((element, Vec::new()));

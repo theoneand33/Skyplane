@@ -49,10 +49,11 @@ impl Executor {
                 }
             });
         }
-        let desktop = self.windows.desktop();
-        let target = desktop.borrow().front.clone();
+        // Asked anew each time: some systems report a change only when asked.
+        let front = || self.windows.desktop().borrow().front.clone();
+        let target = front();
         for stroke in strokes {
-            if desktop.borrow().front != target {
+            if front() != target {
                 return Err(DesktopError::Cancelled);
             }
             match stroke {

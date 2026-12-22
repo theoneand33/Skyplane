@@ -17,11 +17,11 @@ mod wayland;
 #[cfg(target_os = "macos")]
 pub use panels::check;
 #[cfg(target_os = "macos")]
-use panels::{bar_area, has_layers};
+use panels::{bar_area, give_back_keys, has_layers};
 #[cfg(target_os = "linux")]
 pub use wayland::check;
 #[cfg(target_os = "linux")]
-use wayland::{bar_area, has_layers};
+use wayland::{bar_area, give_back_keys, has_layers};
 
 use crate::bar::{self, Bar, Part};
 use crate::ink::{self, Ink};
@@ -283,7 +283,7 @@ struct BarWindow {
 
 impl bar::Window for BarWindow {
     fn take_keys(&self, take: bool) {
-        if take { self.handle.request_keys() } else { self.handle.release_keys() }
+        if take { self.handle.request_keys() } else { give_back_keys(&self.handle) }
     }
 
     fn show(&self) {

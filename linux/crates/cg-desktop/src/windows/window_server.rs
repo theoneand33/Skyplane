@@ -4,6 +4,7 @@ use super::{Desktop, Screen, Window, Windows, publish};
 use crate::accessibility::{AxElement, window_at};
 use async_trait::async_trait;
 use cg_core::models::Rect2D;
+use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect, ConcreteType};
 use objc2_core_graphics::{
@@ -33,11 +34,13 @@ struct Reports {
     desktop: watch::Sender<Desktop>,
     /// The application ids of processes, which need a question to another program.
     ids: Mutex<HashMap<i32, String>>,
+    /// Held from reading to publishing, so that nothing old follows something newer.
+    turn: Mutex<()>,
 }
 
 impl WindowServer {
     pub fn connect() -> std::io::Result<Self> {
-        let reports = Arc::new(Reports { desktop: watch::Sender::default(), ids: Mutex::default() });
+        let reports = Arc::new(Reports { desktop: watch::Sender::default(), ids: Mutex::default(), turn: Mutex::default() });
         reports.refresh();
         let weak = Arc::downgrade(&reports);
         std::thread::Builder::new().name("windows".into()).spawn(move || {
@@ -97,7 +100,9 @@ fn bring_forward(pid: u32, element: &AxElement) {
 
 impl Reports {
     fn refresh(&self) {
-        publish(&self.desktop, self.read());
+        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        // Threads that are not the system's own never free what it lends them otherwise.
+        publish(&self.desktop, autoreleasepool(|_| self.read()));
     }
 
     fn read(&self) -> Desktop {

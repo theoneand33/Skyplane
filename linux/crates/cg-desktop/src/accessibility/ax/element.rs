@@ -29,6 +29,17 @@ impl AxElement {
         }
     }
 
+    /// What has the keys, in any application.
+    pub fn focused() -> Option<Self> {
+        // SAFETY: this takes nothing.
+        Self(unsafe { AXUIElement::new_system_wide() }).element("AXFocusedUIElement")
+    }
+
+    /// Whether what is typed into it is hidden. The values are the role and the subrole.
+    pub fn is_password(role: &str, subrole: &str) -> bool {
+        [role, subrole].contains(&"AXSecureTextField")
+    }
+
     /// `None` if the application did not answer.
     pub fn values(&self, names: &[&'static str]) -> Option<Values> {
         let names: Vec<_> = names.iter().map(|name| CFString::from_static_str(name)).collect();
