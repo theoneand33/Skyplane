@@ -291,3 +291,20 @@ async fn the_user_takes_over_by_moving_the_mouse_after_a_click() {
     desk.pointer.send_replace(Some(Point2D::new(500.0, 200.0)));
     tokio::time::timeout(Duration::from_secs(1), takeover).await.expect("a takeover").unwrap();
 }
+
+#[tokio::test(start_paused = true)]
+async fn cursor_travel_samples_the_preference_for_each_click() {
+    let desk = Arc::new(Desk::new());
+    let (motion, reduced) = tokio::sync::watch::channel(false);
+    let executor = Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk.clone()).with_reduced_motion(reduced);
+    for (still, x) in [(false, 400.0), (true, 100.0), (false, 400.0)] {
+        motion.send_replace(still);
+        desk.moves.lock().unwrap().clear();
+        run(&executor, &at(Kind::Click, x, 100.0)).await.unwrap();
+        let target = Point2D::new(2.0 * x, 200.0);
+        let moves = desk.moves.lock().unwrap();
+        assert_eq!(moves.last(), Some(&target));
+        assert_eq!(moves.iter().all(|p| *p == target), still);
+        assert_eq!(desk.sent.lock().unwrap().iter().rev().nth(1), Some(&(Sent::Button(LEFT_BUTTON, true), Some(target))));
+    }
+}

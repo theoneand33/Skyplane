@@ -51,6 +51,8 @@ pub enum Order {
     Open(Page),
     /// Closes the open page.
     Close,
+    /// Dismisses the composer immediately if closing is allowed.
+    CloseFromKeyboard,
     /// Uses another model. `None` while the user is still connecting one.
     UseProvider(Option<Arc<dyn ModelProvider>>),
 }
@@ -107,6 +109,8 @@ pub enum ActivityKind {
 /// Everything the interface shows, apart from the microphone's level.
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
+    /// Counts accepted keyboard dismissals across coalesced view updates.
+    pub keyboard_composer_closes: u64,
     pub state: AssistantState,
     pub page: Option<Page>,
     pub microphone: Microphone,
@@ -123,6 +127,7 @@ pub struct View {
 impl Default for View {
     fn default() -> Self {
         Self {
+            keyboard_composer_closes: 0,
             state: AssistantState::Idle,
             page: None,
             microphone: Microphone::Off,
@@ -353,8 +358,11 @@ impl Actor {
                     self.view.page = Some(page);
                 }
             }
-            Order::Close => {
+            Order::Close | Order::CloseFromKeyboard => {
                 if self.may_leave_page() {
+                    if matches!(order, Order::CloseFromKeyboard) && self.view.page == Some(Page::Composer) {
+                        self.view.keyboard_composer_closes = self.view.keyboard_composer_closes.wrapping_add(1);
+                    }
                     self.view.page = None;
                     self.forget_request();
                 }

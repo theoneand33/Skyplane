@@ -530,6 +530,9 @@ fn the_mark_moves_only_while_something_is_going_on() {
     };
     assert!(!moves(View::default()));
     assert!(moves(fixtures::working()));
+    assert!(!moves(View { page: Some(Page::Access), ..fixtures::working() }));
+    assert!(!moves(fixtures::confirming()));
+    assert!(moves(fixtures::working()));
     assert!(!moves(View { microphone: Microphone::Off, ..View::default() }));
 }
 
@@ -770,4 +773,247 @@ fn the_text_field_opens_at_once() {
     screen.runtime.update(|bar, tx| bar.show(fixtures::on(Page::Composer), tx));
     screen.runtime.frame(1.0 / 60.0);
     assert_eq!(screen.place()[2], bar::PAGE_WIDTH);
+}
+
+#[test]
+fn matching_ring_phases_exit_and_reverse_the_same_way() {
+    use cg_ui::mark::{Mark, Mood};
+    let poses = |turns: f32| {
+        let mut mark = Mark::default();
+        mark.set_mood(Mood::Working);
+        mark.step((turns * std::f32::consts::TAU + 1.0) / 0.7);
+        let mut result = vec![];
+        for mood in [Mood::Listening, Mood::Working, Mood::Resting] {
+            mark.set_mood(mood);
+            mark.step(0.05);
+            for op in mark.shape(rune::Color::WHITE).ops {
+                let rune::shape::Op::Stroke { points, .. } = op else { panic!("expected a stroke") };
+                result.extend(points.into_iter().flatten());
+            }
+        }
+        assert!(!mark.step(2.0));
+        result
+    };
+    let a = poses(1.0);
+    let b = poses(5.0);
+    assert_eq!(a.len(), 84);
+    for (x, y) in a.iter().zip(b) {
+        assert!((*x - y).abs() < 0.001);
+    }
+}
+
+#[test]
+fn only_the_compact_window_ticks_for_a_visible_session() {
+    for part in [Part::Compact, Part::Page] {
+        let mut screen = Screen::of(part, false, View::default(), fixtures::setup());
+        for page in [Some(Page::Agent), None] {
+            screen.show(View { page, ..fixtures::working() });
+            screen
+                .runtime
+                .update(|bar, tx| assert_eq!(bar.poll(tx.clock() + 1.0 / 60.0, tx), part == Part::Compact && page.is_none()));
+        }
+    }
+}
+
+#[test]
+fn escape_snaps_the_composer_closed_but_collapse_resizes() {
+    let final_place = resting().place();
+    for keyboard in [true, false] {
+        let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+        if keyboard {
+            screen.runtime.update(|bar, tx| assert!(bar.key(&KeyEvent { key: Key::Escape, mods: Default::default() }, tx)));
+            assert!(matches!(screen.order(), Order::CloseFromKeyboard));
+        } else {
+            screen.click("collapse");
+            assert!(matches!(screen.order(), Order::Close));
+        }
+        screen.runtime.update(|bar, tx| bar.show(View { keyboard_composer_closes: keyboard as u64, ..View::default() }, tx));
+        screen.runtime.frame(1.0 / 60.0);
+        assert_eq!(screen.place() == final_place, keyboard);
+    }
+}
+
+#[test]
+fn the_session_mark_travels_only_with_motion() {
+    for reduced in [false, true] {
+        let mut screen = Screen::new(fixtures::listening(), fixtures::setup());
+        screen.runtime.set_system_reduced_motion(reduced);
+        screen.settle();
+        let y = |s: &Screen| s.runtime.presented("session-mark").unwrap().0[1];
+        let start = y(&screen);
+        screen.runtime.update(|bar, tx| bar.show(fixtures::working(), tx));
+        for _ in 0..4 {
+            screen.runtime.frame(1.0 / 60.0);
+        }
+        let middle = y(&screen);
+        screen.settle();
+        let end = y(&screen);
+        assert!(end < start);
+        if reduced {
+            assert_eq!(middle, end)
+        } else {
+            assert!(end < middle && middle < start, "{start} {middle} {end}")
+        }
+        screen.show(fixtures::listening());
+        assert_eq!(y(&screen), start);
+        screen.click("session");
+        assert!(matches!(screen.order(), Order::Open(Page::Composer)));
+    }
+}
+
+#[test]
+fn buttons_cancel_on_drag_out_and_activate_once_on_click() {
+    for (view, key) in [(View::default(), "talk"), (fixtures::confirming(), "allow")] {
+        let mut screen = Screen::new(view, fixtures::setup());
+        screen.drag(key, (150.0, -120.0));
+        assert!(screen.orders.try_recv().is_err());
+        screen.click(key);
+        screen.order();
+        assert!(screen.orders.try_recv().is_err());
+    }
+}
+
+#[test]
+fn menu_opens_from_either_edge_and_accepts_input_immediately() {
+    for position in [Position::BottomCenter, Position::TopCenter] {
+        let mut screen = Screen::new(View::default(), SetupView { position, ..fixtures::setup() });
+        let (x, y) = screen.runtime.find("write").unwrap();
+        screen.runtime.secondary_down(x, y);
+        screen.runtime.secondary_up(x, y);
+        screen.runtime.frame(1.0 / 60.0);
+        let ([_, top, _, _], alpha) = screen.runtime.presented("menu").unwrap();
+        assert_eq!(top > y, position == Position::TopCenter);
+        assert!(alpha < 1.0);
+        let (x, y) = screen.runtime.find("menu-talk").unwrap();
+        screen.runtime.pointer_down(x, y);
+        screen.runtime.pointer_up(x, y);
+        screen.runtime.frame(0.0);
+        assert!(matches!(screen.order(), Order::ToggleVoice));
+    }
+}
+
+fn downloading(value: f32) -> SetupView {
+    let mut setup = fixtures::setup();
+    setup.voices[0].installed = false;
+    setup.download = cg_ui::setup::Download::Running(value);
+    setup
+}
+
+#[test]
+fn progress_is_present_only_during_a_download() {
+    for page in [Page::Welcome, Page::Access] {
+        let mut screen = Screen::new(fixtures::on(page), downloading(0.0));
+        if page == Page::Welcome {
+            screen.click("Voice");
+        }
+        assert!(screen.has("voice-progress"));
+        assert!(!screen.has("voice-fill-small"));
+        screen.runtime.update(|bar, tx| bar.show_setup(downloading(0.25), tx));
+        screen.runtime.update(|bar, tx| assert!(bar.poll(tx.clock() + 0.05, tx)));
+        screen.runtime.frame(1.0 / 60.0);
+        assert!(screen.has("voice-fill-small"));
+        screen.runtime.update(|bar, tx| bar.show_setup(downloading(0.8), tx));
+        screen.click("cancel-download");
+        assert!(matches!(screen.setup_order(), SetupOrder::CancelDownload));
+        for download in [cg_ui::setup::Download::None, cg_ui::setup::Download::Failed("Offline".into())] {
+            screen.set_up(SetupView { download, ..downloading(0.0) });
+            assert!(!screen.has("voice-progress"));
+        }
+    }
+}
+
+#[test]
+fn only_a_completed_first_run_download_acknowledges_readiness() {
+    let mut screen = Screen::new(fixtures::on(Page::Welcome), downloading(0.8));
+    screen.click("Voice");
+    assert!(screen.has("voice-picture"));
+    screen.runtime.update(|bar, tx| bar.show_setup(fixtures::setup(), tx));
+    screen.runtime.frame(1.0 / 60.0);
+    assert!(screen.has("voice-ready") && !screen.has("voice-progress"));
+    screen.click("start");
+    assert!(matches!(screen.setup_order(), SetupOrder::Finish));
+    assert!(matches!(screen.order(), Order::Close));
+    let mut installed = Screen::new(fixtures::on(Page::Welcome), fixtures::setup());
+    installed.click("Voice");
+    assert!(!installed.has("voice-ready"));
+}
+
+#[test]
+fn progress_limits_invalid_reports_and_skips_motion_when_requested() {
+    let mut screen = Screen::new(fixtures::on(Page::Access), downloading(0.0));
+    screen.runtime.set_system_reduced_motion(true);
+    for (share, text, fill) in [(0.8, "80%", true), (1.2, "100%", true), (-0.5, "0%", false), (f32::NAN, "0%", false)] {
+        screen.runtime.update(|bar, tx| bar.show_setup(downloading(share), tx));
+        screen.runtime.frame(1.0 / 60.0);
+        assert_eq!(screen.has("voice-fill-small"), fill);
+        assert!(screen.runtime.elements().iter().any(|el| !el.exiting && el.text.as_deref() == Some(text)));
+    }
+}
+
+#[test]
+fn readiness_is_not_replayed_on_return_or_model_change() {
+    let mut screen = Screen::new(fixtures::on(Page::Welcome), downloading(0.8));
+    screen.click("Voice");
+    screen.set_up(fixtures::setup());
+    screen.click("Access");
+    screen.click("Voice");
+    assert!(screen.has("voice-ready"));
+    screen.runtime.update(|bar, tx| bar.show_setup(fixtures::setup(), tx));
+    screen.runtime.frame(1.0 / 60.0);
+    assert_eq!(screen.runtime.presented("voice-ready").unwrap().1, 1.0);
+    let mut screen = Screen::new(fixtures::on(Page::Welcome), downloading(0.8));
+    screen.click("Voice");
+    let mut other = fixtures::setup();
+    other.voices[0].chosen = false;
+    other.voices[1].chosen = true;
+    other.voices[1].installed = true;
+    screen.set_up(other);
+    assert!(!screen.has("voice-ready"));
+}
+
+#[test]
+fn the_bar_publishes_motion_changes_once() {
+    let (sender, mut latest) = tokio::sync::watch::channel(true);
+    let bar = Bar::new(Part::Whole, View::default(), fixtures::setup(), mpsc::unbounded_channel().0, mpsc::unbounded_channel().0)
+        .with_reduced_motion(sender);
+    let mut runtime = Runtime::new(bar, bar::view, AREA, Env { system_dark: true, scale: 1.0 });
+    for reduced in [false, true, false] {
+        runtime.set_system_reduced_motion(reduced);
+        runtime.frame(1.0 / 60.0);
+        assert!(latest.has_changed().unwrap());
+        assert_eq!(*latest.borrow_and_update(), reduced);
+        runtime.frame(1.0 / 60.0);
+        assert!(!latest.has_changed().unwrap());
+    }
+}
+
+#[test]
+fn a_short_window_never_arms_the_ready_picture() {
+    let mut screen = Screen::new(fixtures::on(Page::Welcome), downloading(0.8));
+    screen.runtime.set_viewport((480.0, 320.0), 1.0);
+    screen.settle();
+    screen.click("Voice");
+    assert!(screen.is_in_sight("cancel-download"));
+    assert!(!screen.has("voice-picture"));
+    screen.set_up(fixtures::setup());
+    screen.runtime.set_viewport(AREA, 1.0);
+    screen.settle();
+    assert!(screen.has("voice-picture") && !screen.has("voice-ready"));
+}
+
+#[test]
+fn press_feedback_keeps_the_original_hit_area() {
+    for reduced in [false, true] {
+        let mut screen = resting();
+        screen.runtime.set_system_reduced_motion(reduced);
+        screen.settle();
+        let [x, y, w, h] = screen.element("talk").rect;
+        screen.runtime.pointer_down(x + w / 2.0, y + h / 2.0);
+        screen.settle();
+        let held = screen.element("talk").scale;
+        assert_eq!(held, if reduced { 1.0 } else { 0.97 });
+        screen.runtime.pointer_up(x + 0.2, y + h / 2.0);
+        screen.runtime.frame(0.0);
+        assert!(matches!(screen.order(), Order::ToggleVoice));
+    }
 }
