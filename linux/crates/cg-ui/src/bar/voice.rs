@@ -1,0 +1,66 @@
+//! Choosing and downloading a voice model.
+
+use super::Bar;
+use super::agents::select;
+use crate::look::{self, kit, primary, quiet, secondary, strong};
+use crate::setup::{Download, SetupOrder};
+use rune::{El, col, row};
+
+pub(super) fn menu(bar: &Bar, menus: &mut Vec<El>) -> El {
+    let names: Vec<_> = bar.setup.voices.iter().map(|voice| voice.name).collect();
+    let chosen = bar.setup.voice();
+    let menu = select(bar, "voice".into(), "Voice model", &names, chosen.map(|voice| voice.name), |bar, name| {
+        let id = bar.setup.voices.iter().find(|voice| voice.name == name).map(|voice| voice.id);
+        if let Some(id) = id {
+            bar.set_up(SetupOrder::UseVoice(id));
+        }
+    });
+    let details: Vec<_> = bar.setup.voices.iter().map(|voice| Some(format!("{} · {}", voice.badge, voice.size))).collect();
+    menu.details(&details).width(250.0).build(&kit(), menus)
+}
+
+pub(super) fn download() -> El {
+    primary("download", "Download").on_press(|bar: &mut Bar| bar.set_up(SetupOrder::Download))
+}
+
+pub(super) fn cancel() -> El {
+    secondary("cancel-download", "Cancel").on_press(|bar: &mut Bar| bar.set_up(SetupOrder::CancelDownload))
+}
+
+pub(super) fn percent(share: f32) -> String {
+    format!("{} %", (share * 100.0) as u32)
+}
+
+pub(super) fn problem(message: &str) -> El {
+    quiet(message, 11.5).color(look::WARNING).wrap().max_lines(2)
+}
+
+/// The voice model in the settings.
+pub(super) fn setting(bar: &Bar, menus: &mut Vec<El>) -> El {
+    let is_ready = bar.setup.has_voice();
+    let mut entry = row()
+        .w_full()
+        .h(38.0)
+        .gap(10.0)
+        .items_center()
+        .child(
+            col()
+                .w(96.0)
+                .gap(1.0)
+                .child(strong("Voice", 12.5))
+                .child(quiet(if is_ready { "On this computer" } else { "Not installed" }, 11.0)),
+        )
+        .child(menu(bar, menus))
+        .child(look::space());
+    let mut error = None;
+    match &bar.setup.download {
+        Download::Running(share) => entry = entry.child(quiet(percent(*share), 12.0)).child(cancel()),
+        _ if is_ready => entry = entry.child(quiet("Ready", 12.0)),
+        Download::Failed(message) => {
+            error = Some(problem(message));
+            entry = entry.child(download());
+        }
+        Download::None => entry = entry.child(download()),
+    }
+    col().w_full().gap(4.0).child(entry).children(error)
+}

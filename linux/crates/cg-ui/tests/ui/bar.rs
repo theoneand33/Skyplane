@@ -1,0 +1,344 @@
+use crate::fixtures;
+use cg_core::assistant::{Microphone, Order, Page, View};
+use cg_ui::bar::{self, Bar, Window};
+use cg_ui::placement::Position;
+use cg_ui::setup::{AgentStatus, NoteKind, SetupOrder, SetupView};
+use rune::{Env, Key, KeyEvent, Runtime};
+use std::sync::{Arc, Mutex};
+use tokio::sync::mpsc::{self, UnboundedReceiver};
+
+const AREA: (f32, f32) = (1200.0, 800.0);
+
+struct Screen {
+    runtime: Runtime<Bar>,
+    orders: UnboundedReceiver<Order>,
+    setup_orders: UnboundedReceiver<SetupOrder>,
+    window: Arc<Mutex<Vec<&'static str>>>,
+}
+
+struct Recorder(Arc<Mutex<Vec<&'static str>>>);
+
+impl Window for Recorder {
+    fn take_keys(&self, take: bool) {
+        self.0.lock().unwrap().push(if take { "take keys" } else { "give keys back" });
+    }
+
+    fn hide(&self) {
+        self.0.lock().unwrap().push("hide");
+    }
+}
+
+impl Screen {
+    fn new(view: View, setup: SetupView) -> Self {
+        let (orders, inbox) = mpsc::unbounded_channel();
+        let (setup_orders, setup_inbox) = mpsc::unbounded_channel();
+        let window = Arc::default();
+        let mut bar = Bar::new(view, setup, orders, setup_orders);
+        bar.attach(Recorder(Arc::clone(&window)));
+        let runtime = Runtime::new(bar, bar::view, AREA, Env { system_dark: true, scale: 1.0 });
+        let mut screen = Self { runtime, orders: inbox, setup_orders: setup_inbox, window };
+        screen.settle();
+        screen
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..90 {
+            self.runtime.frame(1.0 / 60.0);
+        }
+    }
+
+    fn show(&mut self, view: View) {
+        self.runtime.update(|bar, tx| bar.show(view, tx));
+        self.settle();
+    }
+
+    fn has(&self, key: &str) -> bool {
+        self.runtime.find(key).is_some()
+    }
+
+    fn drag(&mut self, key: &str, by: (f32, f32)) {
+        let (x, y) = self.runtime.find(key).unwrap_or_else(|| panic!("no {key}"));
+        self.runtime.pointer_down(x, y);
+        for step in 1..=10 {
+            let share = step as f32 / 10.0;
+            self.runtime.pointer_move(x + by.0 * share, y + by.1 * share);
+            self.runtime.frame(1.0 / 60.0);
+        }
+        self.runtime.pointer_up(x + by.0, y + by.1);
+        self.settle();
+    }
+
+    fn click(&mut self, key: &str) {
+        self.drag(key, (0.0, 0.0));
+    }
+
+    fn press(&mut self, key: Key) {
+        self.runtime.key(KeyEvent { key, mods: Default::default() });
+        self.settle();
+    }
+
+    fn write(&mut self, field: &str, text: &str) {
+        self.click(field);
+        text.chars().for_each(|c| {
+            self.runtime.key(KeyEvent { key: Key::Text(c.to_string()), mods: Default::default() });
+        });
+        self.settle();
+    }
+
+    /// The only order since the last call.
+    fn order(&mut self) -> Order {
+        let order = self.orders.try_recv().expect("an order");
+        assert!(self.orders.try_recv().is_err(), "more than one order");
+        order
+    }
+
+    fn setup_order(&mut self) -> SetupOrder {
+        self.setup_orders.try_recv().expect("a setup order")
+    }
+
+    fn place(&self) -> [f32; 4] {
+        self.runtime.presented("bar").expect("the bar").0
+    }
+}
+
+fn resting() -> Screen {
+    Screen::new(View::default(), fixtures::setup())
+}
+
+#[test]
+fn the_resting_bar_talks_or_opens_the_text_field() {
+    let mut screen = resting();
+    screen.click("talk");
+    assert!(matches!(screen.order(), Order::ToggleVoice));
+    screen.click("talk-mark");
+    assert!(matches!(screen.order(), Order::ToggleVoice));
+    screen.click("write");
+    assert!(matches!(screen.order(), Order::Open(Page::Composer)));
+}
+
+#[test]
+fn a_drag_moves_the_bar_and_is_not_a_click() {
+    let mut screen = resting();
+    let before = screen.place();
+    screen.drag("write", (-200.0, -300.0));
+    assert!(screen.orders.try_recv().is_err());
+    let SetupOrder::MoveBar(Position::Custom { .. }) = screen.setup_order() else { panic!("the bar has moved") };
+    let after = screen.place();
+    assert!((after[0] - before[0] + 200.0).abs() < 1.0 && (after[1] - before[1] + 300.0).abs() < 1.0, "{after:?}");
+}
+
+#[test]
+fn a_drag_into_a_corner_takes_that_position() {
+    let mut screen = resting();
+    let left = screen.place()[0];
+    screen.drag("write", (-left, -5.0));
+    assert!(matches!(screen.setup_order(), SetupOrder::MoveBar(Position::BottomLeft)));
+}
+
+#[test]
+fn the_bar_stays_on_the_screen_while_a_page_is_open() {
+    let mut setup = fixtures::setup();
+    setup.position = Position::BottomRight;
+    let screen = Screen::new(fixtures::on(Page::Agent), setup);
+    let [x, y, w, h] = screen.place();
+    assert!(x >= 0.0 && y >= 0.0 && x + w <= AREA.0 && y + h <= AREA.1);
+    assert!(w > 500.0);
+}
+
+#[test]
+fn the_other_button_opens_a_menu() {
+    let mut screen = resting();
+    assert!(!screen.has("menu"));
+    let (x, y) = screen.runtime.find("write").unwrap();
+    screen.runtime.secondary_down(x, y);
+    screen.runtime.secondary_up(x, y);
+    screen.settle();
+    screen.click("menu-hide");
+    assert_eq!(*screen.window.lock().unwrap(), ["hide"]);
+    assert!(!screen.has("menu"));
+}
+
+#[test]
+fn keys_go_to_the_bar_only_while_a_page_is_open() {
+    let mut screen = resting();
+    screen.show(fixtures::on(Page::Composer));
+    assert_eq!(*screen.window.lock().unwrap(), ["take keys"]);
+    screen.show(fixtures::on(Page::Agent));
+    assert_eq!(screen.window.lock().unwrap().len(), 1);
+    screen.show(View::default());
+    assert_eq!(*screen.window.lock().unwrap(), ["take keys", "give keys back"]);
+    assert!(matches!(screen.setup_order(), SetupOrder::ReturnFocus));
+}
+
+#[test]
+fn the_text_field_is_ready_to_type_in_and_sends_on_return() {
+    let mut screen = resting();
+    screen.show(fixtures::on(Page::Composer));
+    "Hi".chars().for_each(|c| screen.press(Key::Text(c.to_string())));
+    screen.press(Key::Enter);
+    assert!(matches!(screen.order(), Order::Submit(text) if text == "Hi"));
+    assert!(!screen.has("send"), "the field is empty again");
+}
+
+#[test]
+fn the_field_grows_with_its_text() {
+    let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+    let before = screen.place()[3];
+    screen.write("draft", &"a long instruction ".repeat(12));
+    let after = screen.place()[3];
+    assert!(after > before + 20.0, "{before} -> {after}");
+}
+
+#[test]
+fn a_failed_instruction_comes_back_unless_there_is_a_new_one() {
+    let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+    screen.runtime.update(|bar, _| bar.draft("first".into()));
+    screen.runtime.update(|bar, _| bar.draft("second".into()));
+    screen.settle();
+    screen.click("send");
+    assert!(matches!(screen.order(), Order::Submit(text) if text == "first"));
+}
+
+#[test]
+fn sharing_sends_the_instruction_that_waits() {
+    let mut screen = Screen::new(fixtures::asking_for_the_screen(Some(Page::Composer)), fixtures::setup());
+    screen.click("share");
+    assert!(matches!(screen.order(), Order::ShareScreen(None)));
+}
+
+#[test]
+fn a_confirmation_is_answered_with_its_id() {
+    for page in [None, Some(Page::Composer)] {
+        for (button, answer) in [("allow", true), ("cancel", false)] {
+            let mut screen = Screen::new(View { page, ..fixtures::confirming() }, fixtures::setup());
+            screen.click(button);
+            let Order::Answer { id, approved } = screen.order() else { panic!("an answer") };
+            assert_eq!((id.as_str(), approved), ("send", answer));
+        }
+    }
+}
+
+#[test]
+fn a_reply_is_dismissed_by_a_click() {
+    let mut screen = Screen::new(fixtures::replying(), fixtures::setup());
+    screen.click("notice");
+    assert!(matches!(screen.order(), Order::DismissNotice));
+}
+
+#[test]
+fn a_session_can_be_stopped_and_leads_to_its_settings() {
+    let mut screen = Screen::new(fixtures::working(), fixtures::setup());
+    screen.click("stop");
+    assert!(matches!(screen.order(), Order::Stop));
+    screen.click("access");
+    assert!(matches!(screen.order(), Order::Open(Page::Access)));
+}
+
+#[test]
+fn escape_closes_a_page() {
+    let mut screen = Screen::new(fixtures::on(Page::Memory), fixtures::setup());
+    let event = KeyEvent { key: Key::Escape, mods: Default::default() };
+    let handled = Arc::new(Mutex::new(false));
+    let seen = Arc::clone(&handled);
+    screen.runtime.update(move |bar, tx| *seen.lock().unwrap() = bar.key(&event, tx));
+    assert!(*handled.lock().unwrap());
+    assert!(matches!(screen.order(), Order::Close));
+}
+
+#[test]
+fn a_model_is_chosen_from_its_menu() {
+    let mut screen = Screen::new(fixtures::on(Page::Agent), fixtures::setup());
+    let (x, y) = screen.runtime.find("claude-subscription-action").unwrap();
+    // The menu lies left of the button.
+    for at in [(x - 150.0, y), (x - 150.0, y + 64.0)] {
+        screen.runtime.pointer_down(at.0, at.1);
+        screen.runtime.pointer_up(at.0, at.1);
+        screen.settle();
+    }
+    let SetupOrder::UseAgent { id, model } = screen.setup_order() else { panic!("a choice") };
+    assert_eq!((id.as_str(), model.as_str()), ("claude-subscription", "haiku"));
+}
+
+#[test]
+fn a_key_is_sent_once_and_forgotten() {
+    let mut setup = fixtures::setup();
+    setup.agents.retain(|agent| agent.id == "openai-api");
+    let mut screen = Screen::new(fixtures::on(Page::Agent), setup);
+    screen.click("openai-api-action");
+    assert!(screen.setup_orders.try_recv().is_err(), "there is no key yet");
+    screen.write("openai-api-key", " sk-made-up ");
+    screen.click("openai-api-action");
+    let SetupOrder::SaveKey { id, key } = screen.setup_order() else { panic!("the key") };
+    assert_eq!((id.as_str(), key.as_str()), ("openai-api", "sk-made-up"));
+    screen.click("openai-api-action");
+    assert!(screen.setup_orders.try_recv().is_err(), "the field is empty again");
+}
+
+#[test]
+fn a_key_from_the_environment_cannot_be_removed() {
+    let mut setup = fixtures::setup();
+    setup.agents.retain(|agent| agent.id == "openai-api");
+    setup.agents[0].status = AgentStatus::FromEnvironment;
+    let screen = Screen::new(fixtures::on(Page::Agent), setup);
+    assert!(!screen.has("openai-api-action"));
+}
+
+#[test]
+fn notes_are_added_and_forgotten() {
+    let mut screen = Screen::new(fixtures::on(Page::Memory), fixtures::setup());
+    screen.write("note-name", "Tone");
+    screen.write("note-text", "Be brief");
+    screen.click("add-note");
+    let SetupOrder::Remember { kind, name, text } = screen.setup_order() else { panic!("a note") };
+    assert_eq!((kind, name.as_str(), text.as_str()), (NoteKind::Preference, "Tone", "Be brief"));
+    screen.click("forget-2");
+    assert!(matches!(screen.setup_order(), SetupOrder::Forget(id) if id == "2"));
+}
+
+#[test]
+fn the_first_run_goes_from_agent_to_voice() {
+    let mut screen = Screen::new(fixtures::on(Page::Welcome), fixtures::fresh());
+    assert!(!screen.has("collapse"), "there is nothing to use yet");
+    screen.click("use-claude-subscription");
+    assert!(matches!(screen.setup_order(), SetupOrder::UseAgent { id, .. } if id == "claude-subscription"));
+    screen.click("continue");
+    screen.click("download");
+    assert!(matches!(screen.setup_order(), SetupOrder::Download));
+    screen.runtime.update(|bar, tx| bar.show_setup(fixtures::setup(), tx));
+    screen.settle();
+    screen.click("start");
+    assert!(matches!(screen.setup_order(), SetupOrder::Finish));
+    assert!(matches!(screen.order(), Order::Close));
+}
+
+#[test]
+fn connecting_an_agent_by_hand_leads_on() {
+    let mut connecting = fixtures::fresh();
+    connecting.detected = Some(Vec::new());
+    connecting.connecting = Some("claude-subscription".into());
+    let mut screen = Screen::new(fixtures::on(Page::Welcome), connecting);
+    assert!(!screen.has("continue"));
+    screen.runtime.update(|bar, tx| bar.show_setup(fixtures::setup(), tx));
+    screen.settle();
+    assert!(screen.has("continue"));
+}
+
+#[test]
+fn the_mark_moves_only_while_something_is_going_on() {
+    let mut screen = resting();
+    let mut moves = |view: View| {
+        screen.show(view);
+        // Long enough for the mark to come to rest.
+        let mut moved = false;
+        for step in 1..=200 {
+            let moved_now = Arc::new(Mutex::new(false));
+            let seen = Arc::clone(&moved_now);
+            screen.runtime.update(move |bar, tx| *seen.lock().unwrap() = bar.poll(tx.clock() + f64::from(step) * 0.05, tx));
+            moved = *moved_now.lock().unwrap();
+        }
+        moved
+    };
+    assert!(!moves(View::default()));
+    assert!(moves(fixtures::working()));
+    assert!(!moves(View { microphone: Microphone::Off, ..View::default() }));
+}

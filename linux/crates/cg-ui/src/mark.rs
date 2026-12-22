@@ -1,0 +1,139 @@
+//! Cloudglide's mark. Its seven strokes stand up into a level meter while the user speaks and
+//! form a turning ring while the assistant works.
+
+use rune::{Color, Path, Shape};
+use std::f32::consts::PI;
+
+/// The mark's strokes in a square of 100: left, top and height. Each is 15 wide.
+const STROKES: [(f32, f32, f32); 7] = [
+    (5.0, 29.0, 42.0),
+    (24.0, 11.0, 78.0),
+    (43.0, 3.0, 94.0),
+    (62.0, 9.0, 30.0),
+    (62.0, 61.0, 30.0),
+    (81.0, 23.0, 16.0),
+    (81.0, 61.0, 16.0),
+];
+const TILT: f32 = 22.0 * PI / 180.0;
+/// The meter's bars in silence.
+const QUIET: [f32; 7] = [5.0, 7.5, 11.0, 14.0, 11.0, 7.5, 5.0];
+
+/// The side of the square the moving mark is drawn in.
+pub const SIZE: f32 = 64.0;
+
+/// The still mark, filling a square of `side`.
+pub fn still(side: f32, color: Color) -> Shape {
+    let scale = side / 100.0;
+    let capsules = STROKES.iter().map(|&(x, y, height)| {
+        let [x, y] = turned([x + 7.5 - 50.0, y + height / 2.0 - 50.0], TILT);
+        let middle = [side / 2.0 + x * scale, side / 2.0 + y * scale];
+        (middle, height * scale / 2.0, 7.5 * scale, TILT)
+    });
+    draw(capsules, color)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mood {
+    #[default]
+    Resting,
+    Listening,
+    Working,
+}
+
+/// The moving mark.
+#[derive(Debug, Clone, Default)]
+pub struct Mark {
+    mood: Mood,
+    /// How far the strokes stand upright, and how far they have closed into the ring, from 0 to 1.
+    upright: f32,
+    ring: f32,
+    /// How loud each stroke shows. Sound enters in the middle and runs outwards.
+    levels: [f32; 7],
+    heard: [f32; 7],
+    time: f32,
+}
+
+impl Mark {
+    pub fn set_mood(&mut self, mood: Mood) {
+        if mood == Mood::Working && self.ring == 0.0 {
+            self.time = 0.0;
+        }
+        if mood == Mood::Resting {
+            self.heard = [0.0; 7];
+        }
+        self.mood = mood;
+    }
+
+    /// Takes in how loud the user is, from 0 to 1.
+    pub fn hear(&mut self, level: f32) {
+        let old = self.heard;
+        let energy = ((level - 0.045) * 1.45).clamp(0.0, 1.0).sqrt();
+        let peak = energy.max(old[3] * 0.75);
+        self.heard = [old[1], old[2], old[3], peak, (peak + old[3]) / 2.0, old[4], old[5]];
+    }
+
+    /// Moves on by `seconds`. False once there is nothing left to move.
+    pub fn step(&mut self, seconds: f32) -> bool {
+        self.time += seconds;
+        let toward = |value: &mut f32, target: f32, speed: f32| {
+            *value += (target - *value) * (1.0 - (-seconds * speed).exp());
+            if (*value - target).abs() < 0.002 {
+                *value = target;
+            }
+            *value != target
+        };
+        let mut moves = toward(&mut self.upright, if self.mood == Mood::Resting { 0.0 } else { 1.0 }, 10.0);
+        moves |= toward(&mut self.ring, if self.mood == Mood::Working { 1.0 } else { 0.0 }, 9.0);
+        for (level, heard) in self.levels.iter_mut().zip(self.heard) {
+            moves |= toward(level, heard, 30.0);
+        }
+        moves || self.ring > 0.0
+    }
+
+    /// In a square of [`SIZE`].
+    pub fn shape(&self, color: Color) -> Shape {
+        let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+        let mix = |from: f32, to: f32, t: f32| from + (to - from) * t;
+        let spread = self.upright * (2.0 - self.upright);
+        let align = ease(((self.upright - 0.32) / 0.68).max(0.0));
+        let (tilt, scale, spin) = (TILT * (1.0 - self.upright), 0.29, 0.7 * self.time * self.ring);
+        let capsules = STROKES.iter().enumerate().map(|(index, &(x, y, height))| {
+            let column = index as f32 - 3.0;
+            let (dx, dy) = ((x + 7.5 - 50.0) * scale, (y + height / 2.0 - 50.0) * scale);
+            let start = turned([mix(dx, column * 7.5, spread), dy * (1.0 - align)], tilt);
+            let radius = mix(15.0 * scale, 5.0, self.upright) / 2.0;
+            let loud = mix(QUIET[index], 28.0 - column.abs() * 5.5, self.levels[index]);
+            let half = mix(height * scale, loud, align) / 2.0;
+            // The row bends into an arc whose ends meet; the ring leans towards the viewer below.
+            let turn = column * 2.0 * PI / 7.0 + spin;
+            let depth = (1.0 + (turn - PI / 2.0).sin()) / 2.0;
+            let place = [mix(start[0], 20.0 * turn.sin(), self.ring), mix(start[1], -17.0 * turn.cos(), self.ring)];
+            (
+                [SIZE / 2.0 + place[0], SIZE / 2.0 + place[1]],
+                mix(half, 5.0 + 3.0 * depth, self.ring),
+                mix(radius, 2.2 + depth, self.ring),
+                mix(tilt, turn, self.ring),
+            )
+        });
+        draw(capsules, color)
+    }
+}
+
+/// Fills capsules given as middle, half length, radius and angle.
+fn draw(capsules: impl Iterator<Item = ([f32; 2], f32, f32, f32)>, color: Color) -> Shape {
+    capsules.fold(Shape::new(), |shape, ([x, y], half, radius, angle)| {
+        let reach = (half - radius).max(0.01);
+        let [ax, ay] = turned([0.0, -reach], angle);
+        shape.stroke_path(
+            &Path::new().move_to([x + ax, y + ay]).line_to([x - ax, y - ay]),
+            2.0 * radius,
+            rune::LineCap::Round,
+            color,
+        )
+    })
+}
+
+fn turned([x, y]: [f32; 2], angle: f32) -> [f32; 2] {
+    let (sin, cos) = angle.sin_cos();
+    [x * cos - y * sin, x * sin + y * cos]
+}

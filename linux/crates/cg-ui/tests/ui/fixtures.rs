@@ -1,0 +1,132 @@
+//! A made-up user, for the tests and the example.
+
+use cg_core::assistant::{Activity, ActivityKind, Confirmation, Microphone, Page, SharingState, View};
+use cg_core::memory::{MemoryScope, Note};
+use cg_core::models::{AssistantState, DesktopAction, DesktopActionKind, PendingConfirmation};
+use cg_core::onboarding::DetectedAgent;
+use cg_ui::placement::Position;
+use cg_ui::setup::{Agent, AgentKind, AgentStatus, Download, SetupView, Shortcut, VoiceChoice};
+
+pub fn setup() -> SetupView {
+    use AgentKind::{Key, Subscription};
+    use AgentStatus::{NotInstalled, Ready, SignedOut};
+    let agent = |id: &str, name: &str, kind, status, models: &[&str]| Agent {
+        id: id.into(),
+        name: name.into(),
+        kind,
+        status,
+        models: models.iter().map(ToString::to_string).collect(),
+        model: models[0].into(),
+        active: id == "claude-subscription",
+    };
+    let voice =
+        |id, name, short_name, badge, size, chosen| VoiceChoice { id, name, short_name, badge, size, installed: chosen, chosen };
+    let note = |id: &str, scope, key: &str, content: &str| Note {
+        id: id.into(),
+        scope,
+        key: key.into(),
+        content: content.into(),
+        updated_at: 0.0,
+    };
+    SetupView {
+        agents: vec![
+            agent("codex-subscription", "ChatGPT", Subscription, Ready, &["gpt-6.2-sol", "gpt-6-luna"]),
+            agent("claude-subscription", "Claude", Subscription, Ready, &["sonnet", "haiku", "opus"]),
+            agent("acp-opencode", "OpenCode", Subscription, SignedOut, &["opencode/nemotron-3.5-super-vl-free"]),
+            agent("acp-cursor", "Cursor", Subscription, NotInstalled, &["auto"]),
+            agent("openrouter-api", "OpenRouter", Key, Ready, &["qwen/qwen3-vl-235b"]),
+            agent("openai-api", "OpenAI API", Key, SignedOut, &["gpt-6.2-sol"]),
+        ],
+        detected: Some(vec![
+            detected("codex-subscription", "ChatGPT", "gpt-6.2-sol"),
+            detected("claude-subscription", "Claude", "sonnet"),
+        ]),
+        connecting: None,
+        message: None,
+        voices: vec![
+            voice("small", "Moonshine Streaming Small", "Moonshine Small", "Default local voice", "142 MB", true),
+            voice("medium", "Moonshine Streaming Medium", "Moonshine Medium", "More accurate", "290 MB", false),
+        ],
+        download: Download::None,
+        notes: vec![
+            note("1", MemoryScope::Preference, "Browser", "Use Firefox for links."),
+            note("2", MemoryScope::Global, "Invoices", "They are in the folder Documents/Invoices, one per month."),
+        ],
+        shortcuts: vec![
+            Shortcut { name: "Voice", keys: "Ctrl+Space".into() },
+            Shortcut { name: "Type", keys: "Ctrl+Shift+J".into() },
+            Shortcut { name: "Stop", keys: "Ctrl+Alt+Space".into() },
+        ],
+        position: Position::BottomCenter,
+    }
+}
+
+/// The setup before anything has been chosen.
+pub fn fresh() -> SetupView {
+    let mut setup = setup();
+    setup.agents.iter_mut().for_each(|agent| agent.active = false);
+    setup.voices.iter_mut().for_each(|voice| voice.installed = false);
+    setup.notes.clear();
+    setup
+}
+
+fn detected(id: &str, title: &str, model: &str) -> DetectedAgent {
+    DetectedAgent { id: id.into(), title: title.into(), default_model: model.into(), models: vec![model.into()] }
+}
+
+pub fn on(page: Page) -> View {
+    View { page: Some(page), ..View::default() }
+}
+
+pub fn listening() -> View {
+    View {
+        state: AssistantState::Listening { partial_transcript: String::new() },
+        microphone: Microphone::On,
+        sharing: SharingState::On,
+        ..View::default()
+    }
+}
+
+pub fn working() -> View {
+    let asked = Activity { kind: ActivityKind::Instruction, text: "Archive last month's invoices".into() };
+    View {
+        state: AssistantState::Acting { label: "Opening the file manager".into() },
+        sharing: SharingState::On,
+        activity: vec![asked],
+        ..View::default()
+    }
+}
+
+pub fn confirming() -> View {
+    let action = DesktopAction {
+        reason: "Send the message “See you at eight” to Sam in the open conversation.".into(),
+        ..DesktopAction::new(DesktopActionKind::Click)
+    };
+    let request = PendingConfirmation {
+        id: "send".into(),
+        action,
+        risk_reason: "This sends a message.".into(),
+        target_app: "Kontact".into(),
+    };
+    View {
+        state: AssistantState::AwaitingConfirmation(request.clone()),
+        confirmation: Some(Confirmation { request, question: "Say yes or no." }),
+        ..listening()
+    }
+}
+
+pub fn replying() -> View {
+    View {
+        notice: Some("The meeting with Robin is at 14:30 in room 4. You have an hour before it starts.".into()),
+        ..View::default()
+    }
+}
+
+pub fn asking_for_the_screen(page: Option<Page>) -> View {
+    View {
+        page,
+        request: Some("What does this chart show?".into()),
+        notice: Some("Share your screen with sonnet?".into()),
+        ..View::default()
+    }
+}

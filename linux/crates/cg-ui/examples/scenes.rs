@@ -1,0 +1,52 @@
+//! The bar in every state, with made-up data. For one picture:
+//! `cargo run -p cg-ui --example scenes -- --scene composer --snap composer.png --scale 2`
+
+#[path = "../tests/ui/fixtures.rs"]
+mod fixtures;
+
+use cg_core::assistant::{Page, View};
+use cg_ui::bar::{self, Bar};
+use cg_ui::setup::SetupView;
+use rune::{AppSpec, Color, Cx, El, col, el};
+use tokio::sync::mpsc;
+
+/// Orders go nowhere: a scene only changes by what the bar does itself.
+fn scene(view: View, setup: SetupView) -> Bar {
+    Bar::new(view, setup, mpsc::unbounded_channel().0, mpsc::unbounded_channel().0)
+}
+
+/// The bar above something like a desktop: half dark, half light.
+fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
+    let half = |light: f32| el().w_full().grow(1.0).fill(Color { r: light, g: light, b: light * 1.1, a: 1.0 });
+    let desktop = col().absolute(0.0, 0.0).w_full().h_full().child(half(0.55)).child(half(0.03));
+    el().w_full().h_full().child(desktop).child(bar::view(bar, cx))
+}
+
+fn main() {
+    rune::run(AppSpec::<Bar> {
+        scenes: &[
+            ("launcher", |bar| *bar = scene(View::default(), fixtures::setup())),
+            ("listening", |bar| *bar = scene(fixtures::listening(), fixtures::setup())),
+            ("working", |bar| *bar = scene(fixtures::working(), fixtures::setup())),
+            ("confirming", |bar| *bar = scene(fixtures::confirming(), fixtures::setup())),
+            ("replying", |bar| *bar = scene(fixtures::replying(), fixtures::setup())),
+            ("asking", |bar| *bar = scene(fixtures::asking_for_the_screen(None), fixtures::setup())),
+            ("composer", |bar| *bar = scene(fixtures::on(Page::Composer), fixtures::setup())),
+            ("consent", |bar| {
+                *bar = scene(fixtures::asking_for_the_screen(Some(Page::Composer)), fixtures::setup());
+            }),
+            ("composer-working", |bar| {
+                *bar = scene(View { page: Some(Page::Composer), ..fixtures::working() }, fixtures::setup());
+            }),
+            ("page-confirming", |bar| {
+                *bar = scene(View { page: Some(Page::Composer), ..fixtures::confirming() }, fixtures::setup());
+            }),
+            ("agent", |bar| *bar = scene(fixtures::on(Page::Agent), fixtures::setup())),
+            ("general", |bar| *bar = scene(fixtures::on(Page::General), fixtures::setup())),
+            ("access", |bar| *bar = scene(fixtures::on(Page::Access), fixtures::setup())),
+            ("memory", |bar| *bar = scene(fixtures::on(Page::Memory), fixtures::setup())),
+            ("welcome", |bar| *bar = scene(fixtures::on(Page::Welcome), fixtures::fresh())),
+        ],
+        ..AppSpec::new("Cloudglide", (760.0, 460.0), || scene(View::default(), fixtures::setup()), view)
+    });
+}

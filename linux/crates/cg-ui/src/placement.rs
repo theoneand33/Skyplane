@@ -74,9 +74,7 @@ impl Position {
             Self::BottomCenter => [middle, rail],
             Self::BottomRight => [right, rail],
             Self::TopCenter => [middle, top],
-            Self::Custom { x, y } => {
-                [left + (right - left) * x.clamp(0.0, 1.0), top + (bottom - top) * y.clamp(0.0, 1.0)]
-            }
+            Self::Custom { x, y } => [left + (right - left) * x.clamp(0.0, 1.0), top + (bottom - top) * y.clamp(0.0, 1.0)],
         };
         clamp(corner, area)
     }

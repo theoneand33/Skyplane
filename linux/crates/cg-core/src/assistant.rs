@@ -119,6 +119,23 @@ pub struct View {
     pub activity: Vec<Activity>,
 }
 
+/// Nothing is going on.
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            state: AssistantState::Idle,
+            page: None,
+            microphone: Microphone::Off,
+            sharing: SharingState::Off,
+            remembers_sharing: false,
+            confirmation: None,
+            request: None,
+            notice: None,
+            activity: Vec::new(),
+        }
+    }
+}
+
 /// Something that happens once.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Signal {
@@ -175,17 +192,7 @@ impl Assistant {
         let (orders, inbox) = mpsc::unbounded_channel();
         let (messages, mail) = mpsc::unbounded_channel();
         let (signals, shown) = mpsc::unbounded_channel();
-        let view = watch::Sender::new(View {
-            state: AssistantState::Idle,
-            page: setup.page,
-            microphone: Microphone::Off,
-            sharing: SharingState::Off,
-            remembers_sharing: setup.remembers_sharing,
-            confirmation: None,
-            request: None,
-            notice: None,
-            activity: Vec::new(),
-        });
+        let view = watch::Sender::new(View { page: setup.page, remembers_sharing: setup.remembers_sharing, ..View::default() });
         let level = watch::Sender::new(0.0);
         let (seen, heard) = (view.subscribe(), level.subscribe());
         let settled = CancellationToken::new();
