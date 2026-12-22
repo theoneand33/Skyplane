@@ -13,6 +13,7 @@ async-trait = "0.1"
 cg-core = { path = "crates/cg-core" }
 cg-providers = { path = "crates/cg-providers" }
 cg-speech = { path = "crates/cg-speech" }
+cg-ui = { path = "crates/cg-ui" }
 reqwest = { version = "0.13", default-features = false, features = ["http2", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -31,3 +32,15 @@ large_enum_variant = "allow"
 
 [profile.dev]
 debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+
+# Cargo does not take over the patches of a dependency. These are Rune's own.
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "56ea30042d14bbae74c1b26ec46d9841d2e0e045" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "56ea30042d14bbae74c1b26ec46d9841d2e0e045" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "56ea30042d14bbae74c1b26ec46d9841d2e0e045" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "56ea30042d14bbae74c1b26ec46d9841d2e0e045" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "56ea30042d14bbae74c1b26ec46d9841d2e0e045" }

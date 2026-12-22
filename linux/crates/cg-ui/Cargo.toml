@@ -1,0 +1,25 @@
+[package]
+name = "cg-ui"
+description = "Cloudglide's bar, overlay, setup and settings, drawn with Rune"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+autotests = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "ui"
+path = "tests/ui/main.rs"
+
+[dependencies]
+cg-core.workspace = true
+lucide-static-svg = "1.80"
+# Rune is pre-release: one commit, here and in the workspace's [patch.crates-io].
+rune = { git = "https://github.com/anomalyco/rune", rev = "56ea30042d14bbae74c1b26ec46d9841d2e0e045" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "56ea30042d14bbae74c1b26ec46d9841d2e0e045" }
+serde.workspace = true
+tokio.workspace = true
+wayland-client = "0.31"
