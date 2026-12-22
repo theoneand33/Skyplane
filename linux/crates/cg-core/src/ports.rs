@@ -1,4 +1,5 @@
-//! The interfaces through which the turn engine reaches the model, the screen and the desktop.
+//! The interfaces through which the assistant reaches the model, the screen, the desktop and the
+//! microphone.
 //!
 //! Every call that can take long receives a [`CancellationToken`]. An implementation must return
 //! promptly once it is cancelled, and must first undo any input state it created (a pressed button,
@@ -6,7 +7,10 @@
 
 use crate::capabilities::{ProviderCapabilities, ProviderHealth};
 use crate::models::{ActionOutcome, DesktopAction, ModelDecision, ScreenAnnotation, ScreenFrame, TurnContext};
+use crate::vad::VadEvent;
 use async_trait::async_trait;
+use std::sync::Arc;
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 /// A part of a decision that is already complete while the rest still streams in.
@@ -89,4 +93,55 @@ pub trait DesktopExecutor: Send + Sync {
     ) -> Result<bool, DesktopError> {
         Ok(false)
     }
+}
+
+/// What the microphone reports.
+#[derive(Debug, Clone, PartialEq)]
+pub enum VoiceEvent {
+    /// The loudness, from 0 to 1.
+    Level(f32),
+    Speech(VadEvent),
+    /// The sound system went away. Nothing more will be heard.
+    Lost,
+}
+
+/// A failure of the microphone or of speech recognition, in words for the user.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{0}")]
+pub struct VoiceError(pub String);
+
+#[async_trait]
+pub trait Voice: Send + Sync {
+    /// Whether there is a model that turns speech into text.
+    fn is_ready(&self) -> bool;
+    async fn listen(&self) -> Result<mpsc::UnboundedReceiver<VoiceEvent>, VoiceError>;
+    fn stop_listening(&self);
+    /// Ends the current utterance without waiting for silence. False if nothing was being said.
+    async fn finish_utterance(&self) -> bool;
+    /// While the assistant is busy only clear speech counts, so noise does not interrupt it.
+    fn set_assistant_busy(&self, busy: bool);
+    async fn transcribe(&self, samples: Arc<[f32]>, cancel: &CancellationToken) -> Result<String, VoiceError>;
+}
+
+/// The desktop did not share the screen, in words for the user.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{0}")]
+pub struct SharingError(pub String);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SharingEvent {
+    /// The user moved the pointer while Cloudglide was using it.
+    UserTookOver,
+    /// The user ended sharing in the desktop's own controls, or the desktop did.
+    Ended,
+}
+
+/// Access to the screen, the pointer and the keyboard. The desktop grants all three together.
+#[async_trait]
+pub trait Sharing: Send + Sync {
+    /// Returns once the user has agreed, which may take as long as they like.
+    async fn start(&self) -> Result<(), SharingError>;
+    async fn stop(&self);
+    /// The next thing that happens while sharing.
+    async fn event(&self) -> SharingEvent;
 }

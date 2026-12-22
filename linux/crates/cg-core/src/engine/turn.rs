@@ -214,6 +214,9 @@ impl Turn {
     }
 
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early) -> Step<(ModelDecision, f64)> {
+        if let Some(decision) = super::direct::decide(&self.instruction, self.rounds) {
+            return Ok((decision, 0.0));
+        }
         let context = self.context(frame);
         let provider = self.shared.state().provider.clone();
         let started = monotonic_ms();

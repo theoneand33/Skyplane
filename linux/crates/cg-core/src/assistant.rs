@@ -1,0 +1,481 @@
+//! What stands between the user and the turn engine: listening, sharing the screen, asking for
+//! consent and for confirmation, and everything the interface shows about it.
+//!
+//! One task owns the state. The interface sends [`Order`]s, reads the [`View`] and follows the
+//! [`Signal`]s; results of slower work come back as messages that carry the number of the speech or
+//! turn they belong to, so late ones are dropped.
+
+mod hearing;
+mod sharing;
+mod spoken;
+mod turns;
+
+use crate::confirmation::prompt_hint;
+use crate::engine::{TurnEngine, TurnResult};
+use crate::models::{AssistantState, DisplayDescriptor, PendingConfirmation, Point2D, ScreenAnnotation, TurnEvent};
+use crate::ports::{ModelProvider, Sharing, SharingError, SharingEvent, Voice, VoiceError, VoiceEvent};
+use hearing::Hearing;
+use std::future::pending;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep_until};
+use tokio_util::sync::{CancellationToken, DropGuard};
+use turns::Running;
+
+const NOTICE: Duration = Duration::from_millis(5_500);
+/// How long an instruction waits for the user to share the screen.
+const REQUEST: Duration = Duration::from_secs(15);
+const MAX_NOTICE_LENGTH: usize = 180;
+const MAX_ACTIVITY: usize = 40;
+
+/// What the user can ask of the assistant.
+pub enum Order {
+    /// Starts listening, ends the current sentence, or stops.
+    ToggleVoice,
+    /// Ends everything: the turn, listening and sharing.
+    Stop,
+    Submit(String),
+    /// Answers the confirmation with this id.
+    Answer {
+        id: String,
+        approved: bool,
+    },
+    /// Shares the screen for this session, and goes on with this instruction or the waiting one.
+    ShareScreen(Option<String>),
+    StopSharing,
+    /// Whether to share the screen from now on without asking inside Cloudglide.
+    RememberSharing(bool),
+    DismissNotice,
+    Open(Page),
+    /// Closes the open page.
+    Close,
+    /// Uses another model. `None` while the user is still connecting one.
+    UseProvider(Option<Arc<dyn ModelProvider>>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    /// First-run setup. It stays open until there is a voice model.
+    Welcome,
+    Composer,
+    Agent,
+    General,
+    Access,
+    Memory,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Microphone {
+    #[default]
+    Off,
+    Starting,
+    On,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SharingState {
+    #[default]
+    Off,
+    /// The desktop is asking the user.
+    Asking,
+    On,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Confirmation {
+    pub request: PendingConfirmation,
+    /// The question to say yes or no to, in the user's language.
+    pub question: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Activity {
+    pub kind: ActivityKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivityKind {
+    Instruction,
+    Reply,
+    Action,
+    Problem,
+}
+
+/// Everything the interface shows, apart from the microphone's level.
+#[derive(Debug, Clone, PartialEq)]
+pub struct View {
+    pub state: AssistantState,
+    pub page: Option<Page>,
+    pub microphone: Microphone,
+    pub sharing: SharingState,
+    pub remembers_sharing: bool,
+    pub confirmation: Option<Confirmation>,
+    /// The instruction that waits for the user to share the screen.
+    pub request: Option<String>,
+    pub notice: Option<String>,
+    pub activity: Vec<Activity>,
+}
+
+/// Something that happens once.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Signal {
+    /// Puts an instruction that did not work out back into the text field.
+    Draft(String),
+    /// Something happens at this place on the desktop.
+    Point {
+        at: Point2D,
+        label: String,
+    },
+    /// The mouse was clicked where the last `Point` was.
+    Clicked,
+    Drawings {
+        drawings: Vec<ScreenAnnotation>,
+        display: DisplayDescriptor,
+        image_size: (u32, u32),
+    },
+    /// An answer to show next to what it is about.
+    Say(String),
+    /// Removes everything from the screen.
+    Clear,
+    Cue(Cue),
+}
+
+/// Short sounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cue {
+    ListeningStarted,
+    ListeningStopped,
+    Clicked,
+    Drawing,
+    Done,
+}
+
+/// The assistant's task. Dropping it ends what is going on; [`Assistant::close`] also waits for it.
+pub struct Assistant {
+    orders: mpsc::UnboundedSender<Order>,
+    view: watch::Receiver<View>,
+    level: watch::Receiver<f32>,
+    task: JoinHandle<()>,
+}
+
+pub struct Setup {
+    pub engine: Arc<TurnEngine>,
+    pub voice: Arc<dyn Voice>,
+    pub sharing: Arc<dyn Sharing>,
+    pub remembers_sharing: bool,
+    pub page: Option<Page>,
+}
+
+impl Assistant {
+    /// Runs on the current Tokio runtime.
+    pub fn start(setup: Setup) -> (Self, mpsc::UnboundedReceiver<Signal>) {
+        let (orders, inbox) = mpsc::unbounded_channel();
+        let (messages, mail) = mpsc::unbounded_channel();
+        let (signals, shown) = mpsc::unbounded_channel();
+        let view = watch::Sender::new(View {
+            state: AssistantState::Idle,
+            page: setup.page,
+            microphone: Microphone::Off,
+            sharing: SharingState::Off,
+            remembers_sharing: setup.remembers_sharing,
+            confirmation: None,
+            request: None,
+            notice: None,
+            activity: Vec::new(),
+        });
+        let level = watch::Sender::new(0.0);
+        let (seen, heard) = (view.subscribe(), level.subscribe());
+        let settled = CancellationToken::new();
+        settled.cancel();
+        let state = view.borrow().clone();
+        let actor = Actor {
+            view: state,
+            shown: view,
+            engine: setup.engine,
+            voice: setup.voice,
+            desktop: setup.sharing,
+            level,
+            signals,
+            messages,
+            hearing: Hearing::default(),
+            request: None,
+            expiry: None,
+            turn: None,
+            settled,
+            attempts: 0,
+            session: None,
+            has_provider: true,
+            spanish: false,
+            unclear: false,
+        };
+        let task = tokio::spawn(actor.run(inbox, mail));
+        (Self { orders, view: seen, level: heard, task }, shown)
+    }
+
+    pub fn orders(&self) -> mpsc::UnboundedSender<Order> {
+        self.orders.clone()
+    }
+
+    pub fn view(&self) -> watch::Receiver<View> {
+        self.view.clone()
+    }
+
+    /// How loud the user is, from 0 to 1.
+    pub fn level(&self) -> watch::Receiver<f32> {
+        self.level.clone()
+    }
+
+    /// Ends everything and returns once no key is held and nothing is shared any more. Senders from
+    /// [`Assistant::orders`] must be gone by then.
+    pub async fn close(self) {
+        drop(self.orders);
+        let _ = self.task.await;
+    }
+}
+
+/// An instruction and how it was given.
+#[derive(Clone)]
+struct Instruction {
+    text: String,
+    /// When the user stopped speaking. `None` for typed text.
+    spoken_ms: Option<f64>,
+}
+
+enum Message {
+    /// The numbers tell which attempt, speech or turn the message belongs to.
+    Listening(u64, Result<mpsc::UnboundedReceiver<VoiceEvent>, VoiceError>),
+    /// Whether there was something to finish when the user asked to send it off.
+    Finished(u64, bool),
+    Previewed(u64, String),
+    Heard(u64, hearing::Heard),
+    Shared(u64, Result<(), SharingError>),
+    Sharing(u64, SharingEvent),
+    Turn(u64, TurnEvent),
+    TurnOver(u64, TurnResult),
+}
+
+struct Actor {
+    engine: Arc<TurnEngine>,
+    voice: Arc<dyn Voice>,
+    desktop: Arc<dyn Sharing>,
+    /// The state, and where it is published after every change.
+    view: View,
+    shown: watch::Sender<View>,
+    level: watch::Sender<f32>,
+    signals: mpsc::UnboundedSender<Signal>,
+    messages: mpsc::UnboundedSender<Message>,
+    hearing: Hearing,
+    /// What waits for the screen to be shared.
+    request: Option<Instruction>,
+    /// When the notice, and a request that waits with it, goes away.
+    expiry: Option<Instant>,
+    turn: Option<Running>,
+    /// Cancelled once everything that used the desktop so far has let go of it.
+    settled: CancellationToken,
+    /// Numbers speeches, turns and attempts to listen or share.
+    attempts: u64,
+    session: Option<sharing::Session>,
+    has_provider: bool,
+    /// Whether the user speaks Spanish, and whether their last answer was unclear.
+    spanish: bool,
+    unclear: bool,
+}
+
+impl Actor {
+    async fn run(mut self, mut orders: mpsc::UnboundedReceiver<Order>, mut mail: mpsc::UnboundedReceiver<Message>) {
+        loop {
+            let expiry = async {
+                match self.expiry {
+                    Some(at) => sleep_until(at).await,
+                    None => pending().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                order = orders.recv() => match order {
+                    Some(order) => self.obey(order),
+                    None => break,
+                },
+                Some(message) = mail.recv() => self.receive(message),
+                Some(event) = self.hearing.next() => self.hear(event),
+                () = expiry => self.expire(),
+            }
+            self.publish();
+        }
+        self.stop();
+        self.publish();
+        self.settled.cancelled().await;
+    }
+
+    fn obey(&mut self, order: Order) {
+        match order {
+            Order::ToggleVoice => self.toggle_voice(),
+            Order::Stop => self.stop(),
+            Order::Submit(text) => self.submit(text.trim()),
+            Order::Answer { id, approved } => self.answer(&id, approved),
+            Order::ShareScreen(text) => {
+                if let Some(text) = text {
+                    self.request = Some(Instruction { text, spoken_ms: None });
+                }
+                self.share();
+            }
+            Order::StopSharing => {
+                self.view.remembers_sharing = false;
+                self.stop_sharing();
+            }
+            Order::RememberSharing(on) => {
+                self.view.remembers_sharing = on;
+                if !on {
+                    self.unshare("Screen sharing stopped");
+                } else if self.view.microphone == Microphone::On || self.request.is_some() {
+                    self.share();
+                }
+            }
+            Order::DismissNotice => self.dismiss_notice(),
+            Order::Open(page) => {
+                if self.may_leave_page() {
+                    self.view.page = Some(page);
+                }
+            }
+            Order::Close => {
+                if self.may_leave_page() {
+                    self.view.page = None;
+                    self.forget_request();
+                }
+            }
+            Order::UseProvider(provider) => {
+                self.has_provider = provider.is_some();
+                if let Some(provider) = provider {
+                    if self.stop_turn("Model changed") {
+                        self.rest();
+                    }
+                    self.engine.set_provider(provider);
+                    self.observe();
+                }
+            }
+        }
+    }
+
+    fn receive(&mut self, message: Message) {
+        match message {
+            Message::Listening(attempt, result) => self.listening(attempt, result),
+            Message::Finished(attempt, was_speaking) => self.finished(attempt, was_speaking),
+            Message::Previewed(speech, text) => self.previewed(speech, text),
+            Message::Heard(speech, heard) => self.heard(speech, heard),
+            Message::Shared(attempt, result) => self.shared(attempt, result),
+            Message::Sharing(attempt, event) => self.sharing_event(attempt, event),
+            Message::Turn(turn, event) => self.turn_event(turn, event),
+            Message::TurnOver(turn, result) => self.turn_over(turn, result),
+        }
+    }
+
+    /// Setup cannot be left without a voice model.
+    fn may_leave_page(&self) -> bool {
+        self.view.page != Some(Page::Welcome) || self.voice.is_ready()
+    }
+
+    fn publish(&mut self) {
+        self.view.request = self.request.as_ref().map(|request| request.text.clone());
+        self.shown.send_if_modified(|shown| {
+            let changed = *shown != self.view;
+            if changed {
+                shown.clone_from(&self.view);
+            }
+            changed
+        });
+    }
+
+    fn signal(&self, signal: Signal) {
+        // Without an interface there is nobody to tell.
+        let _ = self.signals.send(signal);
+    }
+
+    /// For work that uses the desktop: what to wait for before it, and what to drop after it.
+    fn take_turns(&mut self) -> (CancellationToken, DropGuard) {
+        let done = CancellationToken::new();
+        (std::mem::replace(&mut self.settled, done.clone()), done.drop_guard())
+    }
+
+    fn next_attempt(&mut self) -> u64 {
+        self.attempts += 1;
+        self.attempts
+    }
+
+    fn set_state(&mut self, state: AssistantState) {
+        use AssistantState as State;
+        let is_busy = |state: &State| matches!(state, State::Thinking { .. } | State::Acting { .. } | State::Verifying);
+        if is_busy(&state) != is_busy(&self.view.state) {
+            self.voice.set_assistant_busy(is_busy(&state));
+        }
+        self.view.state = state;
+    }
+
+    /// Nothing is going on, except perhaps listening.
+    fn rest(&mut self) {
+        self.set_state(match self.view.microphone {
+            Microphone::On => AssistantState::Listening { partial_transcript: String::new() },
+            Microphone::Off | Microphone::Starting => AssistantState::Idle,
+        });
+    }
+
+    fn stop(&mut self) {
+        self.unshare("Stopped");
+        self.stop_turn("Stopped");
+        self.stop_listening();
+        self.dismiss_notice();
+        self.set_state(AssistantState::Idle);
+    }
+
+    fn fail(&mut self, message: &str) {
+        self.rest();
+        self.log(ActivityKind::Problem, message);
+        self.notify(message);
+    }
+
+    // What is shown for a while
+
+    fn notify(&mut self, text: &str) {
+        self.view.notice = Some(text.chars().take(MAX_NOTICE_LENGTH).collect());
+        self.expiry = Some(Instant::now() + NOTICE);
+    }
+
+    fn dismiss_notice(&mut self) {
+        self.view.notice = None;
+        self.expiry = None;
+        self.request = None;
+    }
+
+    fn expire(&mut self) {
+        // The open text field shows what it needs for as long as the user likes.
+        if self.request.is_some() && self.view.page == Some(Page::Composer) {
+            self.expiry = None;
+        } else {
+            self.dismiss_notice();
+        }
+    }
+
+    fn log(&mut self, kind: ActivityKind, text: &str) {
+        let activity = &mut self.view.activity;
+        activity.push(Activity { kind, text: text.to_owned() });
+        let surplus = activity.len().saturating_sub(MAX_ACTIVITY);
+        activity.drain(..surplus);
+    }
+
+    fn set_confirmation(&mut self, request: Option<PendingConfirmation>) {
+        self.unclear = false;
+        let question = prompt_hint(self.spanish, false);
+        self.view.confirmation = request.map(|request| Confirmation { request, question });
+    }
+
+    /// Asks again, in the language of the unclear answer.
+    fn ask_again(&mut self) {
+        self.unclear = true;
+        let question = prompt_hint(self.spanish, true);
+        if let Some(confirmation) = &mut self.view.confirmation {
+            confirmation.question = question;
+        }
+    }
+}

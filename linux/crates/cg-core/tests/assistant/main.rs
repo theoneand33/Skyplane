@@ -1,0 +1,139 @@
+//! The assistant with the real turn engine, a scripted model and a user made of code.
+
+mod consent;
+mod support;
+mod voice;
+#[path = "../engine/support.rs"]
+#[allow(dead_code)]
+mod world;
+
+use crate::support::*;
+use crate::world::*;
+use cg_core::assistant::{ActivityKind, Cue, Microphone, Order, Page, SharingState, Signal};
+use cg_core::models::{AssistantState, DesktopActionKind as Kind};
+use cg_core::ports::SharingEvent;
+
+#[tokio::test]
+async fn a_typed_instruction_is_carried_out() {
+    let mut user = user(world(Model::script(vec![say("Opened.", done(vec![click(10.0, 20.0)]))])));
+    user.order(Order::Open(Page::Composer));
+    user.order(Order::Submit("  Open the draft  ".into()));
+    user.signal(|signal| *signal == Signal::Cue(Cue::Done)).await;
+    let view = user.view();
+    assert_eq!((view.state, view.page, view.sharing), (AssistantState::Idle, None, SharingState::On));
+    let activity: Vec<_> = view.activity.iter().map(|entry| (entry.kind, entry.text.as_str())).collect();
+    use ActivityKind::*;
+    assert_eq!(activity, [(Instruction, "Open the draft"), (Reply, "Opened."), (Action, "click")]);
+    let shown = user.signals();
+    assert!(shown.iter().any(|signal| matches!(signal, Signal::Point { label, .. } if label == "click")));
+    assert!(shown.contains(&Signal::Clicked) && shown.contains(&Signal::Say("Opened.".into())));
+    assert_eq!(view.notice, None, "the reply is already on the screen");
+}
+
+#[tokio::test]
+async fn typed_text_comes_back_when_the_turn_fails() {
+    let mut user = user(world(Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())))));
+    user.order(Order::Submit("Open the draft".into()));
+    user.signal(|signal| *signal == Signal::Draft("Open the draft".into())).await;
+    user.view_until(|view| view.notice.is_some()).await;
+    assert_eq!(user.view().notice.unwrap(), "Couldn't connect to Test. Check Settings → Agent.");
+    assert_eq!(user.view().state, AssistantState::Idle);
+}
+
+#[tokio::test]
+async fn a_question_about_a_typed_instruction_opens_the_composer() {
+    let user = user(world(Model::script(vec![done(vec![press("q", &["ctrl"])])])));
+    user.order(Order::Submit("Quit".into()));
+    let view = user.view_until(|view| view.confirmation.is_some()).await;
+    assert_eq!(view.page, Some(Page::Composer));
+    let id = view.confirmation.unwrap().request.id;
+    user.order(Order::Answer { id: "another".into(), approved: true });
+    user.order(Order::Submit("not sure".into()));
+    let view = user.view_until(|view| view.confirmation.as_ref().is_some_and(|c| c.question.starts_with("Not clear"))).await;
+    assert_eq!(view.confirmation.unwrap().request.id, id);
+    assert!(user.world.desktop.kinds().is_empty());
+    user.order(Order::Submit("yes".into()));
+    until(|| user.world.desktop.kinds() == [Kind::PressKey]).await;
+    assert_eq!(user.view().page, None);
+}
+
+#[tokio::test]
+async fn a_new_instruction_replaces_the_turn_and_its_reports() {
+    let model = Model::answering(|context| {
+        let first = context.user_instruction == "First";
+        Ok(if first { check(vec![wait(5_000)]) } else { say("Second done.", done(vec![])) })
+    });
+    let mut user = user(world(model));
+    user.order(Order::Submit("First".into()));
+    until(|| user.world.desktop.count(Kind::Wait) == 1).await;
+    user.order(Order::Submit("Second".into()));
+    user.signal(|signal| *signal == Signal::Cue(Cue::Done)).await;
+    assert_eq!(user.signals().iter().filter(|signal| matches!(signal, Signal::Say(_))).count(), 1);
+    assert_eq!(user.world.model.calls(), 2);
+}
+
+#[tokio::test]
+async fn moving_the_mouse_takes_over() {
+    let mut user = user(world(Model::script(vec![check(vec![wait(5_000)])])));
+    user.order(Order::Submit("Wait".into()));
+    until(|| user.world.desktop.count(Kind::Wait) == 1).await;
+    user.desktop.happens(SharingEvent::UserTookOver);
+    user.signal(|signal| *signal == Signal::Clear).await;
+    let view = user.view_until(|view| view.state == AssistantState::Idle).await;
+    assert_eq!(view.sharing, SharingState::On, "the next instruction can start at once");
+}
+
+#[tokio::test]
+async fn stopping_lets_go_of_the_keys_before_sharing_ends() {
+    let user = user(world(Model::script(vec![check(vec![wait(5_000)])])));
+    user.order(Order::Submit("Wait".into()));
+    until(|| user.world.desktop.count(Kind::Wait) == 1).await;
+    let released = user.world.desktop.clone();
+    user.desktop.on_stop(move || *released.released.lock().unwrap());
+    user.order(Order::Stop);
+    let view = user.view_until(|view| view.sharing == SharingState::Off).await;
+    assert_eq!((view.state, view.microphone), (AssistantState::Idle, Microphone::Off));
+    until(|| user.desktop.stops() == 1).await;
+    assert!(user.desktop.seen_at_stop() > 0);
+    // Sharing again waits for the old session to be gone.
+    user.order(Order::ShareScreen(None));
+    user.view_until(|view| view.sharing == SharingState::On).await;
+    assert_eq!(user.desktop.log(), ["start", "stop", "start"]);
+}
+
+#[tokio::test]
+async fn closing_ends_everything() {
+    let user = user(world(Model::script(vec![check(vec![wait(5_000)])])));
+    user.order(Order::Submit("Wait".into()));
+    until(|| user.world.desktop.count(Kind::Wait) == 1).await;
+    let (desktop, world) = user.close().await;
+    assert_eq!(desktop.log(), ["start", "stop"]);
+    assert_eq!(world.engine.state(), AssistantState::Idle);
+}
+
+#[tokio::test]
+async fn an_instruction_needs_a_connected_model() {
+    let mut user = user(world(Model::script(vec![say("Hi", done(vec![]))])));
+    user.order(Order::UseProvider(None));
+    user.order(Order::Submit("Hello".into()));
+    user.signal(|signal| *signal == Signal::Draft("Hello".into())).await;
+    assert_eq!(user.view().notice.unwrap(), "Finish connecting your model first.");
+    user.order(Order::UseProvider(Some(user.world.model.clone())));
+    user.order(Order::Submit("Hello".into()));
+    user.signal(|signal| *signal == Signal::Say("Hi".into())).await;
+}
+
+#[tokio::test]
+async fn setup_stays_open_until_there_is_a_voice_model() {
+    let user = user(world(Model::script(vec![done(vec![])])));
+    user.order(Order::Open(Page::Welcome));
+    user.voice.set_ready(false);
+    user.order(Order::Close);
+    user.order(Order::Open(Page::Memory));
+    user.order(Order::ToggleVoice);
+    let view = user.view_until(|view| view.notice.is_some()).await;
+    assert_eq!((view.page, view.microphone), (Some(Page::Welcome), Microphone::Off));
+    user.voice.set_ready(true);
+    user.order(Order::Close);
+    user.view_until(|view| view.page.is_none()).await;
+}

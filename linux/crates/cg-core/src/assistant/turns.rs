@@ -1,0 +1,218 @@
+//! Instructions, the turns that carry them out, and the user's answers to them.
+
+use super::{ActivityKind, Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
+use crate::clock::monotonic_ms;
+use crate::confirmation::{ConfirmationReply, classify, looks_spanish};
+use crate::engine::{TurnEnd, TurnResult};
+use crate::models::{DesktopActionKind as Kind, TurnEvent};
+use std::time::Duration;
+use tokio::sync::oneshot;
+
+/// Time for the window the user came from to get the keyboard back.
+const FOCUS_RETURN: Duration = Duration::from_millis(120);
+const MAX_LABEL_LENGTH: usize = 34;
+
+/// The current turn. Dropping it interrupts the engine.
+pub(super) struct Running {
+    id: u64,
+    instruction: Instruction,
+    /// Takes the reason for an interruption.
+    stop: oneshot::Sender<&'static str>,
+    /// The answer that is already on the screen.
+    said: Option<String>,
+}
+
+impl Actor {
+    /// Text from the composer: an answer to a pending confirmation, or an instruction.
+    pub(super) fn submit(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        if !self.answered(text) {
+            self.instruct(Instruction { text: text.to_owned(), spoken_ms: None });
+        }
+    }
+
+    /// Takes `text` as an answer to the pending confirmation. False if it is something else.
+    pub(super) fn answered(&mut self, text: &str) -> bool {
+        let Some(confirmation) = &self.view.confirmation else { return false };
+        let id = confirmation.request.id.clone();
+        match classify(text, Some(&confirmation.request)) {
+            ConfirmationReply::Approve => self.answer(&id, true),
+            ConfirmationReply::Deny => self.answer(&id, false),
+            ConfirmationReply::Ambiguous => {
+                self.spanish = looks_spanish(text, self.spanish);
+                self.ask_again();
+            }
+            ConfirmationReply::NewInstruction => return false,
+        }
+        true
+    }
+
+    pub(super) fn answer(&mut self, id: &str, approved: bool) {
+        if self.view.confirmation.as_ref().is_none_or(|confirmation| confirmation.request.id != id) {
+            return;
+        }
+        self.set_confirmation(None);
+        self.view.page = None;
+        let (engine, id) = (self.engine.clone(), id.to_owned());
+        tokio::spawn(async move {
+            if approved {
+                tokio::time::sleep(FOCUS_RETURN).await;
+            }
+            engine.respond_to_confirmation(&id, approved);
+        });
+    }
+
+    /// Carries out an instruction, now or once the screen is shared.
+    pub(super) fn instruct(&mut self, instruction: Instruction) {
+        self.spanish = looks_spanish(&instruction.text, self.spanish);
+        self.stop_turn("New instruction");
+        self.hearing.forget_speech();
+        self.dismiss_notice();
+        self.view.page = None;
+        if !self.has_provider {
+            self.put_back(&instruction);
+            return self.fail("Finish connecting your model first.");
+        }
+        if !self.is_sharing() {
+            return self.wait_for_screen(instruction);
+        }
+        self.log(ActivityKind::Instruction, &instruction.text);
+        self.set_state(AssistantState::Thinking { label: "Understanding".into() });
+        let id = self.next_attempt();
+        let (stop, stopped) = oneshot::channel();
+        let (engine, messages) = (self.engine.clone(), self.messages.clone());
+        let ((settled, done), work) = (self.take_turns(), instruction.clone());
+        tokio::spawn(async move {
+            let _done = done;
+            // The engine reports without saying for which turn, so the last one has to be over.
+            settled.cancelled().await;
+            if work.spoken_ms.is_none() {
+                tokio::time::sleep(FOCUS_RETURN).await;
+            }
+            let mut events = engine.subscribe();
+            let latency_ms = work.spoken_ms.map(|end| monotonic_ms() - end);
+            let turn = engine.submit(&work.text, latency_ms);
+            tokio::pin!(turn, stopped);
+            let result = loop {
+                tokio::select! {
+                    biased;
+                    reason = &mut stopped => {
+                        engine.interrupt(reason.unwrap_or("Stopped")).await;
+                        return;
+                    }
+                    Some(event) = events.recv() => {
+                        let _ = messages.send(Message::Turn(id, event));
+                    }
+                    result = &mut turn => break result,
+                }
+            };
+            while let Ok(event) = events.try_recv() {
+                let _ = messages.send(Message::Turn(id, event));
+            }
+            let _ = messages.send(Message::TurnOver(id, result));
+        });
+        self.turn = Some(Running { id, instruction, stop, said: None });
+    }
+
+    /// Ends the turn, if there is one, and clears what it showed.
+    pub(super) fn stop_turn(&mut self, reason: &'static str) -> bool {
+        self.set_confirmation(None);
+        let Some(turn) = self.turn.take() else { return false };
+        // It may have ended by itself.
+        let _ = turn.stop.send(reason);
+        self.signal(Signal::Clear);
+        true
+    }
+
+    /// Typed text that led nowhere is not lost.
+    pub(super) fn put_back(&self, instruction: &Instruction) {
+        if instruction.spoken_ms.is_none() {
+            self.signal(Signal::Draft(instruction.text.clone()));
+        }
+    }
+
+    pub(super) fn turn_event(&mut self, id: u64, event: TurnEvent) {
+        let Some(turn) = self.turn.as_mut().filter(|turn| turn.id == id) else { return };
+        match event {
+            TurnEvent::StateChanged(AssistantState::Idle) => self.rest(),
+            TurnEvent::StateChanged(state) => {
+                if !matches!(state, AssistantState::AwaitingConfirmation(_)) {
+                    self.set_confirmation(None);
+                }
+                self.set_state(state);
+            }
+            TurnEvent::ConfirmationRequired(request) => {
+                let typed = turn.instruction.spoken_ms.is_none() && self.view.microphone == Microphone::Off;
+                self.set_state(AssistantState::AwaitingConfirmation(request.clone()));
+                self.set_confirmation(Some(request));
+                if typed {
+                    self.view.page = Some(Page::Composer);
+                }
+            }
+            TurnEvent::ModelDecision { decision, .. } => {
+                let reply = decision.spoken_reply.trim();
+                if !reply.is_empty() {
+                    self.log(ActivityKind::Reply, reply);
+                }
+            }
+            TurnEvent::ActionStarted { action, screen_point } => {
+                let what = if action.reason.is_empty() { action.kind.as_str() } else { &action.reason };
+                if let Some(at) = screen_point {
+                    self.signal(Signal::Point { at, label: what.chars().take(MAX_LABEL_LENGTH).collect() });
+                }
+                self.log(ActivityKind::Action, what);
+            }
+            TurnEvent::ActionCompleted(outcome) => {
+                if !outcome.succeeded {
+                    self.signal(Signal::Clear);
+                } else if matches!(outcome.kind, Kind::Click | Kind::RightClick | Kind::DoubleClick) {
+                    self.signal(Signal::Clicked);
+                    self.signal(Signal::Cue(Cue::Clicked));
+                }
+            }
+            TurnEvent::AnnotationsUpdated { annotations, display, image_size } => {
+                if !annotations.is_empty() {
+                    self.signal(Signal::Cue(Cue::Drawing));
+                }
+                self.signal(Signal::Drawings { drawings: annotations, display, image_size });
+            }
+            TurnEvent::SpokenOutput(text) => {
+                let text = text.trim();
+                if !text.is_empty() && turn.said.as_deref() != Some(text) {
+                    turn.said = Some(text.to_owned());
+                    self.signal(Signal::Say(text.to_owned()));
+                }
+            }
+            TurnEvent::StaleFrameDetected { .. } | TurnEvent::Interrupted { .. } => self.signal(Signal::Clear),
+            TurnEvent::FinalTranscript { .. } => {}
+        }
+    }
+
+    pub(super) fn turn_over(&mut self, id: u64, result: TurnResult) {
+        let Some(turn) = self.turn.take_if(|turn| turn.id == id) else { return };
+        self.set_confirmation(None);
+        let reply = result.reply.trim();
+        match result.end {
+            TurnEnd::Succeeded => {
+                self.signal(Signal::Cue(Cue::Done));
+                self.rest();
+            }
+            TurnEnd::Cancelled => self.rest(),
+            // The answer on the screen already says it.
+            TurnEnd::Failed if turn.said.as_deref() == Some(reply) => self.rest(),
+            TurnEnd::Failed => {
+                self.put_back(&turn.instruction);
+                if reply.contains("Model error") {
+                    let model = self.engine.provider_capabilities().display_name;
+                    self.fail(&format!("Couldn't connect to {model}. Check Settings → Agent."));
+                } else if reply.contains("Screen capture") {
+                    self.fail("Screen unavailable. Check Settings → Access.");
+                } else {
+                    self.fail(reply);
+                }
+            }
+        }
+    }
+}

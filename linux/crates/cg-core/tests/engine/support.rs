@@ -354,6 +354,11 @@ impl Setup {
         Self { glide, ..self }
     }
 
+    /// A model that is billed for each request, so it is not shown the screen between turns.
+    pub fn with_api_key(self) -> Self {
+        Self { model: self.model.with_api_key(), ..self }
+    }
+
     pub fn max_steps(mut self, max_steps: usize) -> Self {
         self.config.max_steps = max_steps;
         self

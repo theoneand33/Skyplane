@@ -4,6 +4,7 @@ use crate::support::*;
 use cg_core::engine::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, TurnEnd};
 use cg_core::memory::TaskState;
 use cg_core::models::{DesktopActionKind as Kind, ModelDecision};
+use std::sync::{Arc, OnceLock};
 
 /// Clicks Export, then does `watch` until the screen says it is complete.
 fn exporter(watch: fn() -> ModelDecision) -> Model {
@@ -33,19 +34,23 @@ async fn waiting_goes_on_until_the_export_is_complete() {
 
 #[tokio::test]
 async fn visible_progress_keeps_the_turn_looking() {
-    let model = exporter(|| check(vec![]));
+    // The export moves on between one look and the next.
+    let screen = Arc::new(OnceLock::<Arc<Screen>>::new());
+    let shown = screen.clone();
+    let model = Model::answering(move |context| {
+        let summary = &context.frame.ax_summary;
+        let Some(percent) = summary.strip_prefix("Exporting ").map(|percent| percent.parse::<u32>().unwrap()) else {
+            let complete = summary == "Export complete";
+            return Ok(if complete { say("Export finished.", done(vec![])) } else { check(vec![click(600.0, 400.0)]) });
+        };
+        let next = if percent == 7 { "Export complete".into() } else { format!("Exporting {}", percent + 1) };
+        shown.get().unwrap().change(|now| now.ax_summary = next);
+        Ok(check(vec![]))
+    });
     let world = world(model).max_steps(4).on_action(|_, screen| screen.ax_summary = "Exporting 0".into()).start();
-    let turn = world.submit("Export the video");
-    for percent in 1..=8 {
-        let looks = world.model.calls();
-        until(|| world.model.calls() > looks || turn.is_finished()).await;
-        world
-            .screen
-            .change(|now| now.ax_summary = if percent == 8 { "Export complete".into() } else { format!("Exporting {percent}") });
-    }
-    let result = turn.await.unwrap();
-    assert_eq!((result.end, result.reply.as_str()), (TurnEnd::Succeeded, "Export finished."));
-    assert!(result.steps > 4, "{}", result.steps);
+    assert!(screen.set(world.screen.clone()).is_ok());
+    let result = world.submit("Export the video").await.unwrap();
+    assert_eq!((result.end, result.reply.as_str(), result.steps), (TurnEnd::Succeeded, "Export finished.", 10));
 }
 
 #[tokio::test]

@@ -1,6 +1,7 @@
 //! The turn engine against a scripted model, screen and desktop.
 
 mod confirmation;
+mod direct;
 mod fence;
 mod interruption;
 mod observation;

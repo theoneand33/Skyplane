@@ -7,6 +7,7 @@
 //! - Held keys and buttons are released whenever a turn is interrupted or fails.
 //! - Risky actions wait for the user's answer, and forbidden ones never run.
 
+mod direct;
 mod fence;
 mod observer;
 mod perform;

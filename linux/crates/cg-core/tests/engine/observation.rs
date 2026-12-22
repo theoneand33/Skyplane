@@ -95,7 +95,7 @@ async fn private_screens_and_paid_models_are_never_observed() {
     let vault = in_app("KeePassXC", "org.keepassxc.KeePassXC");
     let login = cg_core::models::ScreenFrame { window_title: "Sign in - Bank".into(), ..frame(1) };
     let private = |screen| world(Model::script(vec![summary()])).showing(screen);
-    for setup in [private(vault), private(login), world(Model::script(vec![summary()]).with_api_key())] {
+    for setup in [private(vault), private(login), world(Model::script(vec![summary()])).with_api_key()] {
         let world = setup.config(quick).start();
         world.engine.start_observing();
         tokio::time::sleep(ms(50)).await;

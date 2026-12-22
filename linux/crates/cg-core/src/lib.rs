@@ -4,6 +4,7 @@
 //! the traits in [`ports`], so this crate builds and tests on a machine without a display.
 //! `linux/docs/core-map.md` lists which module holds each Swift file.
 
+pub mod assistant;
 pub mod capabilities;
 pub mod clock;
 pub mod confirmation;
