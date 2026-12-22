@@ -27,6 +27,8 @@ pub trait Programs: Send + Sync {
     /// Opens a web address in the default browser.
     async fn open_url(&self, url: &str) -> Result<(), StartError>;
     async fn notify(&self, title: &str, message: &str) -> Result<(), StartError>;
+    /// What the desktop calls itself, such as `KDE` or `ubuntu:GNOME`.
+    fn desktop(&self) -> Option<String>;
 }
 
 /// The programs on this computer.
@@ -41,7 +43,7 @@ impl System {
         match &*index {
             Some((read_at, apps)) if read_at.elapsed() < INDEX_LIFETIME => apps.clone(),
             _ => {
-                let apps = std::sync::Arc::new(AppIndex::read(&application_folders(), &locale()));
+                let apps = std::sync::Arc::new(AppIndex::read(&application_folders(), &locale(), &desktops()));
                 *index = Some((Instant::now(), apps.clone()));
                 apps
             }
@@ -80,6 +82,10 @@ impl Programs for System {
             .map(|_| ())
             .map_err(failed)
     }
+
+    fn desktop(&self) -> Option<String> {
+        var("XDG_CURRENT_DESKTOP").ok().filter(|name| !name.is_empty())
+    }
 }
 
 /// Starts a program that lives on after Cloudglide. The command never goes through a shell.
@@ -100,6 +106,11 @@ fn application_folders() -> Vec<PathBuf> {
     let shared =
         var_os("XDG_DATA_DIRS").filter(|paths| !paths.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     std::iter::once(own).chain(split_paths(&shared)).map(|folder| folder.join("applications")).collect()
+}
+
+/// What this desktop calls itself in `.desktop` files, such as `ubuntu` and then `GNOME`.
+fn desktops() -> Vec<String> {
+    System::default().desktop().unwrap_or_default().split(':').map(str::to_owned).collect()
 }
 
 /// The language for names, such as `es_ES`.

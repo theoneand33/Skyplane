@@ -33,6 +33,7 @@ pub struct Desk {
     pub pointer_is_stuck: bool,
     /// Another window comes to the front after this many keys.
     pub interrupt_after_keys: Option<usize>,
+    pub takes_text: bool,
 }
 
 impl Desk {
@@ -71,7 +72,7 @@ pub fn app(id: &str, name: &str) -> Application {
 
 pub fn window(id: &str, app_id: &str) -> Window {
     let content = Rect2D::new(100.0, 100.0, 800.0, 600.0);
-    Window { id: id.into(), app_id: app_id.into(), title: format!("Window {id}"), pid: 1, content }
+    Window { id: id.into(), app_id: app_id.into(), title: format!("Window {id}"), pid: Some(1), content: Some(content) }
 }
 
 /// A frame half as large as the screen it shows.
@@ -96,10 +97,6 @@ pub fn frame() -> ScreenFrame {
 impl Windows for Desk {
     fn desktop(&self) -> watch::Receiver<Desktop> {
         self.desktop.subscribe()
-    }
-
-    fn pointer(&self) -> watch::Receiver<Option<Point2D>> {
-        self.pointer.subscribe()
     }
 
     async fn activate(&self, window: &Window) {
@@ -146,7 +143,7 @@ impl Input for Desk {
     }
 
     fn takes_text(&self) -> bool {
-        false
+        self.takes_text
     }
 
     fn text(&self, text: &str) -> Result<(), InputError> {
@@ -178,5 +175,9 @@ impl Programs for Desk {
     async fn notify(&self, _: &str, message: &str) -> Result<(), StartError> {
         self.opened.lock().unwrap().push(message.into());
         Ok(())
+    }
+
+    fn desktop(&self) -> Option<String> {
+        Some("KDE".into())
     }
 }

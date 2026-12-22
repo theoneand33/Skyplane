@@ -8,7 +8,21 @@ use std::time::Duration;
 /// How long the user may take in the browser.
 const BROWSER_LIMIT: Duration = Duration::from_secs(240);
 /// Terminals, and what stands before the command they should run. The desktop's own choice is first.
-const TERMINALS: [(&str, &[&str]); 3] = [("xdg-terminal-exec", &[]), ("konsole", &["-e"]), ("xterm", &["-e"])];
+const TERMINALS: [(&str, &[&str]); 13] = [
+    ("xdg-terminal-exec", &[]),
+    ("konsole", &["-e"]),
+    ("ptyxis", &["--"]),
+    ("kgx", &["--"]),
+    ("gnome-terminal", &["--"]),
+    ("cosmic-term", &["-e"]),
+    ("xfce4-terminal", &["-x"]),
+    ("foot", &[]),
+    ("kitty", &[]),
+    ("alacritty", &["-e"]),
+    ("ghostty", &["-e"]),
+    ("wezterm", &["start", "--"]),
+    ("xterm", &["-e"]),
+];
 
 /// An agent that belongs to an account of the user.
 #[derive(Debug, Clone, Copy)]

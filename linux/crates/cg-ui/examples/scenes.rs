@@ -5,14 +5,14 @@
 mod fixtures;
 
 use cg_core::assistant::{Page, View};
-use cg_ui::bar::{self, Bar};
+use cg_ui::bar::{self, Bar, Part};
 use cg_ui::setup::{AgentStatus, SetupView};
 use rune::{AppSpec, Color, Cx, El, col, el};
 use tokio::sync::mpsc;
 
 /// Orders go nowhere: a scene only changes by what the bar does itself.
 fn scene(view: View, setup: SetupView) -> Bar {
-    Bar::new(view, setup, mpsc::unbounded_channel().0, mpsc::unbounded_channel().0)
+    Bar::new(Part::Whole, view, setup, mpsc::unbounded_channel().0, mpsc::unbounded_channel().0)
 }
 
 /// The bar above something like a desktop: half dark, half light.

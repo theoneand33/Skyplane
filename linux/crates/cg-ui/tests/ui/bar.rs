@@ -1,6 +1,6 @@
 use crate::fixtures;
 use cg_core::assistant::{Activity, ActivityKind, Microphone, Order, Page, SharingState, View};
-use cg_ui::bar::{self, Bar, Window};
+use cg_ui::bar::{self, Bar, Part, Window};
 use cg_ui::placement::Position;
 use cg_ui::setup::{AgentStatus, NoteKind, SetupOrder, SetupView};
 use rune::{Env, Key, KeyEvent, Runtime};
@@ -16,33 +16,53 @@ struct Screen {
     window: Arc<Mutex<Vec<&'static str>>>,
 }
 
-struct Recorder(Arc<Mutex<Vec<&'static str>>>);
+struct Recorder {
+    calls: Arc<Mutex<Vec<&'static str>>>,
+    keeps_keys: bool,
+}
 
 impl Window for Recorder {
     fn take_keys(&self, take: bool) {
-        self.0.lock().unwrap().push(if take { "take keys" } else { "give keys back" });
+        self.calls.lock().unwrap().push(if take { "take keys" } else { "give keys back" });
     }
 
     fn show(&self) {
-        self.0.lock().unwrap().push("show");
+        self.calls.lock().unwrap().push("show");
     }
 
     fn hide(&self) {
-        self.0.lock().unwrap().push("hide");
+        self.calls.lock().unwrap().push("hide");
+    }
+
+    fn keeps_keys(&self) -> bool {
+        self.keeps_keys
+    }
+
+    fn renew(&self) {
+        self.calls.lock().unwrap().push("renew");
+    }
+
+    fn resize(&self, _: (f32, f32)) {
+        self.calls.lock().unwrap().push("resize");
     }
 }
 
 impl Screen {
     fn new(view: View, setup: SetupView) -> Self {
+        let screen = Self::of(Part::Whole, false, view, setup);
+        assert_eq!(screen.window.lock().unwrap().remove(0), "show");
+        screen
+    }
+
+    fn of(part: Part, keeps_keys: bool, view: View, setup: SetupView) -> Self {
         let (orders, inbox) = mpsc::unbounded_channel();
         let (setup_orders, setup_inbox) = mpsc::unbounded_channel();
         let window = Arc::default();
-        let mut bar = Bar::new(view, setup, orders, setup_orders);
-        bar.attach(Recorder(Arc::clone(&window)));
+        let mut bar = Bar::new(part, view, setup, orders, setup_orders);
+        bar.attach(Recorder { calls: Arc::clone(&window), keeps_keys });
         let runtime = Runtime::new(bar, bar::view, AREA, Env { system_dark: true, scale: 1.0 });
         let mut screen = Self { runtime, orders: inbox, setup_orders: setup_inbox, window };
         screen.settle();
-        assert_eq!(screen.window.lock().unwrap().remove(0), "show");
         screen
     }
 
@@ -446,4 +466,59 @@ fn the_mark_moves_only_while_something_is_going_on() {
     assert!(!moves(View::default()));
     assert!(moves(fixtures::working()));
     assert!(!moves(View { microphone: Microphone::Off, ..View::default() }));
+}
+
+#[test]
+fn two_windows_take_turns_where_the_bar_cannot_get_the_keys() {
+    let part = |part| Screen::of(part, false, View::default(), fixtures::setup());
+    let (mut compact, mut page) = (part(Part::Compact), part(Part::Page));
+    let calls = |screen: &Screen| std::mem::take(&mut *screen.window.lock().unwrap());
+    calls(&page);
+    assert_eq!(calls(&compact), ["show"]);
+
+    compact.show(fixtures::on(Page::Agent));
+    page.show(fixtures::on(Page::Agent));
+    assert_eq!(calls(&compact), ["hide", "take keys"]);
+    assert_eq!(calls(&page), ["resize", "show", "take keys", "resize"]);
+    let [x, y, w, _] = page.place();
+    assert_eq!([x, y, w], [0.0, 0.0, bar::PAGE_WIDTH], "it fills its window");
+
+    compact.show(View::default());
+    page.show(View::default());
+    assert_eq!(calls(&compact), ["show", "give keys back"]);
+    assert_eq!(calls(&page)[..2], ["hide", "give keys back"]);
+    assert!(compact.setup_orders.try_recv().is_err(), "the page gives the focus back");
+    assert!(matches!(page.setup_order(), SetupOrder::ReturnFocus));
+}
+
+#[test]
+fn a_page_that_gets_no_keys_makes_its_window_anew_once() {
+    let opened = |gets_keys: bool| {
+        let mut screen = resting();
+        screen.show(fixtures::on(Page::Composer));
+        screen.runtime.window_focus(gets_keys);
+        screen.settle();
+        for now in [0.05, 1_000.0, 2_000.0] {
+            screen.runtime.update(move |bar, tx| {
+                bar.poll(now, tx);
+            });
+        }
+        screen.window.lock().unwrap().clone()
+    };
+    assert_eq!(opened(true), ["show", "take keys"]);
+    assert_eq!(opened(false), ["show", "take keys", "renew"]);
+}
+
+#[test]
+fn a_bar_that_keeps_all_keys_lets_go_when_the_pointer_leaves() {
+    let mut screen = Screen::of(Part::Whole, true, fixtures::on(Page::Agent), fixtures::setup());
+    screen.window.lock().unwrap().clear();
+    let [x, y, w, h] = screen.place();
+    let mut calls_at = |(x, y)| {
+        screen.runtime.pointer_move(x, y);
+        screen.settle();
+        std::mem::take(&mut *screen.window.lock().unwrap())
+    };
+    assert_eq!(calls_at((x + w / 2.0, y + h / 2.0)), ["take keys"]);
+    assert_eq!(calls_at((x + w / 2.0, y - 50.0)), ["give keys back"]);
 }

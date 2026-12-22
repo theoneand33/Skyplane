@@ -43,6 +43,9 @@ fn nothing_at_all_runs_in_password_and_permission_windows() {
         ("Bitwarden", "com.bitwarden.desktop"),
         ("1Password", "com.onepassword.OnePassword"),
         ("Passwords and Keys", "org.gnome.seahorse.Application"),
+        ("", "org.gnome.Shell.SystemPrompt"),
+        ("", "hyprpolkitagent"),
+        ("", "hyprland-share-picker"),
     ] {
         for kind in Kind::ALL {
             assert_eq!(tier(&DesktopAction::new(kind), app), RiskTier::Forbidden, "{} in {app:?}", kind.as_str());
@@ -74,6 +77,10 @@ fn terminals_and_system_settings_take_no_input() {
         ("System Settings", "systemsettings"),
         ("System Settings", "org.kde.systemsettings"),
         ("Settings", "org.gnome.Settings"),
+        ("", "com.system76.CosmicTerm"),
+        ("", "com.system76.CosmicSettings"),
+        ("Settings Manager", "xfce4-settings-manager"),
+        ("System Settings", "cinnamon-settings"),
     ] {
         for kind in Kind::ALL {
             let forbidden = tier(&DesktopAction::new(kind), app) == RiskTier::Forbidden;
@@ -86,6 +93,7 @@ fn terminals_and_system_settings_take_no_input() {
 fn ordinary_apps_are_not_mistaken_for_protected_ones() {
     for (id, name) in [
         ("org.kde.kate", "Kate"),
+        ("com.system76.CosmicEdit", "COSMIC Text Editor"),
         ("org.mozilla.firefox", "Firefox"),
         ("org.kde.okular", "Okular"),
         ("footage-editor", "Footage"),

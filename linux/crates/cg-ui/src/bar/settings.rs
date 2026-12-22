@@ -1,6 +1,6 @@
 //! The settings.
 
-use super::{Bar, agents, compact, grip, voice};
+use super::{Bar, agents, compact, handle, voice};
 use crate::look::{enabled, kit, link, primary, quiet, round, secondary, space, strong, style, white};
 use crate::placement::Position;
 use crate::setup::{NoteKind, SetupOrder};
@@ -31,7 +31,7 @@ fn frame(bar: &Bar, page: Page, area: (f32, f32)) -> El {
         .segment_size(80.0, 28.0)
         .on_pick(|bar: &mut Bar, index, _| bar.order(Order::Open(PAGES[index].0)))
         .build(&kit());
-    let header = grip(row().key("grip"), area, |_| {})
+    let header = handle(bar, row().key("grip"), area)
         .w_full()
         .h(30.0)
         .gap(10.0)
@@ -157,7 +157,7 @@ fn access(bar: &Bar, menus: &mut Vec<El>) -> El {
         }))
     };
     let explanation = format!(
-        "While sharing, {} receives screenshots and visible context. Plasma asks what you want to share.",
+        "While sharing, {} receives screenshots and visible context. The desktop asks what you want to share.",
         bar.setup.model()
     );
     let explanation = bar.problem().map_or_else(|| quiet(explanation, 12.0).wrap(), voice::problem);

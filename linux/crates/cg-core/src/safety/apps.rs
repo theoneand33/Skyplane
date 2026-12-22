@@ -56,6 +56,9 @@ const CREDENTIAL_PARTS: &[&str] = &[
     "kscreenlocker",
     "xdg desktop portal",
     "impl portal desktop",
+    "share picker",
+    // The name that Cloudglide's extension gives to the prompts and the lock screen of GNOME Shell
+    "systemprompt",
     // Password managers
     "keepass",
     "1password",
@@ -88,6 +91,9 @@ const TERMINAL_PARTS: &[&str] = &[
     "urxvt",
     "rxvt",
     "gnome console",
+    "cosmicterm",
+    "terminology",
+    "blackbox",
 ];
 const TERMINAL_WORDS: &[&str] = &["foot", "footclient", "kitty", "kgx", "warp", "hyper", "tabby", "rio", "st 256color", "guake"];
 const SETTINGS_PARTS: &[&str] = &[
@@ -95,7 +101,16 @@ const SETTINGS_PARTS: &[&str] = &[
     "system settings",
     "kcmshell",
     "gnome control center",
+    "mate control center",
+    "budgie control center",
     "org gnome settings",
+    "cosmicsettings",
+    "cosmic settings",
+    "xfce4 settings",
+    "cinnamon settings",
+    "elementary settings",
+    "switchboard",
+    "lxqt config",
     "ajustes del sistema",
     "preferencias del sistema",
 ];
@@ -105,5 +120,6 @@ const MAIL_WORDS: &[&str] = &["mail", "email", "evolution", "geary", "correo", "
 const CHAT_PARTS: &[&str] =
     &["slack", "discord", "vesktop", "telegram", "whatsapp", "zapzap", "neochat", "konversation", "mattermost", "signal desktop"];
 const CHAT_WORDS: &[&str] = &["signal", "element", "teams", "messages"];
-const FILE_PARTS: &[&str] = &["dolphin", "nautilus", "org gnome files", "thunar", "pcmanfm", "krusader", "plasmashell"];
+const FILE_PARTS: &[&str] =
+    &["dolphin", "nautilus", "org gnome files", "thunar", "pcmanfm", "krusader", "plasmashell", "cosmicfiles", "xfdesktop"];
 const FILE_WORDS: &[&str] = &["nemo", "caja", "files"];

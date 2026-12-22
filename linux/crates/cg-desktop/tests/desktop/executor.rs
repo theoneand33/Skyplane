@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 fn on(desk: Desk) -> (Arc<Desk>, Arc<Executor>) {
     let desk = Arc::new(desk);
-    (desk.clone(), Arc::new(Executor::new(desk.clone(), desk.clone(), desk)))
+    (desk.clone(), Arc::new(Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk)))
 }
 
 fn at(kind: Kind, x: f64, y: f64) -> DesktopAction {
@@ -190,6 +190,15 @@ async fn text_the_layout_cannot_type_is_refused_as_a_whole() {
     let typing = DesktopAction { text: Some("caf\u{e9}".into()), ..DesktopAction::new(Kind::TypeText) };
     assert!(error(run(&executor, &typing).await).contains("Nothing was typed"));
     assert_eq!(desk.sent(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_what_the_layout_lacks_is_sent_as_text() {
+    let (desk, executor) = on(Desk { takes_text: true, ..Desk::new() });
+    let typing = DesktopAction { text: Some("a\u{e9}".into()), ..DesktopAction::new(Kind::TypeText) };
+    run(&executor, &typing).await.unwrap();
+    let a = 'a' as u32;
+    assert_eq!(desk.sent(), [Sent::Key(a, true), Sent::Key(a, false), Sent::Text("\u{e9}".into())]);
 }
 
 #[tokio::test(start_paused = true)]

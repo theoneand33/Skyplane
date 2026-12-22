@@ -51,7 +51,7 @@ impl Inspector for Reader {
 
 fn capture(desk: &Arc<Desk>, reader: Reader) -> (Arc<Shared>, Arc<Reader>, Capture) {
     let (shared, reader) = (Arc::new(Shared::default()), Arc::new(reader));
-    let capture = Capture::new(shared.clone(), desk.clone(), reader.clone(), desk.clone());
+    let capture = Capture::new(shared.clone(), desk.clone(), desk.pointer.subscribe(), reader.clone(), desk.clone());
     (shared, reader, capture)
 }
 
@@ -66,7 +66,7 @@ async fn a_frame_describes_the_front_window_and_the_open_apps() {
     shared.show(80);
     let frame = capture.latest_frame().await.unwrap();
     assert_eq!((frame.frontmost_app.as_str(), frame.window_title.as_str()), ("Kate", "Window 1"));
-    assert_eq!(frame.ax_summary, "[Open Apps] Dolphin, Kate\n[0] frame \"Window 1\"");
+    assert_eq!(frame.ax_summary, "[Desktop] KDE\n[Open Apps] Dolphin, Kate\n[0] frame \"Window 1\"");
     assert_eq!((frame.image_width, frame.image_height), (192, 108));
     assert_eq!(frame.jpeg[..2], [0xFF, 0xD8]);
 }
@@ -78,7 +78,7 @@ async fn the_controls_are_only_known_while_nothing_lies_over_the_window() {
     shared.show(80);
     assert!(capture.fresh_frame().await.unwrap().controls.is_some());
     let mut note = window("2", "org.kde.plasmashell");
-    note.content = Rect2D::new(850.0, 50.0, 200.0, 100.0);
+    note.content = Some(Rect2D::new(850.0, 50.0, 200.0, 100.0));
     desk.desktop.send_modify(|desktop| desktop.windows.push(note));
     assert!(capture.fresh_frame().await.unwrap().controls.is_none());
 }
@@ -170,6 +170,7 @@ async fn the_end_of_sharing_is_reported() {
             Some(watch::channel(None).1)
         }
     }
-    let capture = Capture::new(Arc::new(Ended), desk.clone(), Arc::new(Reader::default()), desk.clone());
+    let capture =
+        Capture::new(Arc::new(Ended), desk.clone(), desk.pointer.subscribe(), Arc::new(Reader::default()), desk.clone());
     assert_eq!(capture.latest_frame().await.unwrap_err().0, "Screen sharing has ended.");
 }

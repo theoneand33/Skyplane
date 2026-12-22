@@ -29,8 +29,8 @@ impl From<Error> for KeyError {
     }
 }
 
-/// The desktop's keyring over the Secret Service interface. On Plasma that is KWallet, which may ask
-/// the user to unlock it.
+/// The desktop's keyring over the Secret Service interface. It may ask the user to
+/// unlock it.
 pub struct Keyring;
 
 /// Tells Cloudglide's entries from those of other apps.

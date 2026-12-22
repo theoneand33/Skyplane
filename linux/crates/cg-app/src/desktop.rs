@@ -9,8 +9,8 @@ use cg_core::assistant::{self, Assistant, Order, Page, View};
 use cg_core::engine::{EngineConfig, TurnEngine};
 use cg_core::memory::MemoryStore;
 use cg_core::safety::SafetyPolicy;
-use cg_desktop::hotkeys::{Hotkey, Hotkeys};
-use cg_desktop::plasma::{Plasma, return_focus};
+use cg_desktop::hotkeys::{self, Hotkey, Hotkeys};
+use cg_desktop::local::{LocalDesktop, return_focus};
 use cg_desktop::portal::{self, APP_ID};
 use cg_desktop::session::SharedDesktop;
 use cg_desktop::sounds::Sounds;
@@ -63,11 +63,11 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     let memory = Arc::new(MemoryStore::open(&folders::memory())?);
     let voice = Arc::new(LocalVoice::new(folders::models(), VoiceModel::find(chosen.voice.as_deref())));
     let kept = settings.clone();
-    let plasma = Plasma::new(chosen.restore_token, move |token| {
+    let local = LocalDesktop::new(chosen.restore_token, move |token| {
         kept.change(|settings| settings.restore_token = Some(token.to_owned()));
     });
-    let close_plasma = plasma.closer();
-    let desktop = Arc::new(SharedDesktop::new(plasma));
+    let close_desktop = local.closer();
+    let desktop = Arc::new(SharedDesktop::new(local));
 
     // The setup puts the user's own in its place before anything is asked of it.
     let any_provider = registry.provider(SUBSCRIPTIONS[0].id, None).await.ok_or("There is no model provider.")?;
@@ -94,7 +94,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
         assistant: assistant.view(),
         assistant_orders: assistant.orders(),
         return_focus: Box::new(|| {
-            // Without KWin, or if it refuses, the user clicks on their window.
+            // If the desktop refuses, the user clicks on their window.
             tokio::spawn(return_focus());
         }),
         play: Box::new(move |cue| setup_sounds.play(cue)),
@@ -120,7 +120,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
         hotkeys.abort();
         let close = async {
             assistant.close().await;
-            tokio::join!(setup.close(), close_plasma);
+            tokio::join!(setup.close(), close_desktop);
         };
         if timeout(CLOSE_LIMIT, close).await.is_err() {
             eprintln!("The desktop did not answer in time.");
@@ -131,7 +131,33 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     Ok((links, ended))
 }
 
+/// Follows the shortcuts of the desktop's portal and those of `cloudglide press`. The portal can wait for
+/// the user's answer, and the others work in the meantime.
 async fn follow_hotkeys(orders: mpsc::UnboundedSender<Order>, view: watch::Receiver<View>, shortcuts: ShortcutsSender) {
+    let (pressed, mut presses) = mpsc::unbounded_channel();
+    let from_commands = async {
+        let bus = zbus::Connection::session().await?;
+        hotkeys::receive(&bus, pressed.clone()).await?;
+        // It answers for as long as the connection is there.
+        std::future::pending::<zbus::Result<()>>().await
+    };
+    let from_commands = async {
+        if let Err(error) = from_commands.await {
+            eprintln!("`cloudglide press` will not work: {error}");
+        }
+    };
+    let pass_on = async {
+        while let Some(key) = presses.recv().await {
+            let page = view.borrow().page;
+            if orders.send(order(key, page)).is_err() {
+                return;
+            }
+        }
+    };
+    tokio::join!(follow_portal(pressed.clone(), shortcuts), from_commands, pass_on);
+}
+
+async fn follow_portal(pressed: mpsc::UnboundedSender<Hotkey>, shortcuts: ShortcutsSender) {
     let mut hotkeys = match Hotkeys::bind().await {
         Ok(hotkeys) => hotkeys,
         Err(error) => return eprintln!("The desktop grants no global shortcuts: {error}"),
@@ -139,8 +165,7 @@ async fn follow_hotkeys(orders: mpsc::UnboundedSender<Order>, view: watch::Recei
     let shown = hotkeys.triggers.iter().map(|(key, keys)| Shortcut { name: name(*key), keys: keys.clone() });
     shortcuts.send(shown.collect());
     while let Some(key) = hotkeys.next().await {
-        let page = view.borrow().page;
-        if orders.send(order(key, page)).is_err() {
+        if pressed.send(key).is_err() {
             return;
         }
     }

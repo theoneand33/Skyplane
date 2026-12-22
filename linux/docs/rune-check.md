@@ -22,7 +22,7 @@ Plasma behaviour Cloudglide has to handle the same way:
 
 - **Lost surfaces.** KWin drops the layer surface when its monitor goes away, and Rune drops it when its GPU surface fails. Show it again on `on_availability(Unavailable)` and on display changes. A returning monitor gets a new id (`b8d0f52e`).
 - **Menus.** An open Rune menu is modal, so the overlay takes input only over the menu and KWin reports the pointer as gone. Hover alone must not close the bar while a menu is open, or just after it closes (`2e1a7142`, `fa4fa479`).
-- **No layer-shell (GNOME).** Rune's XWayland fallback refuses overlays that take keys. Cloudglide targets Plasma only, so it should say so at startup instead of falling back.
+- **No layer-shell (GNOME).** Rune's XWayland fallback refuses overlays that take keys. Cloudglide has its pages in a window of their own there: see [ui-map.md](ui-map.md).
 
 Use Ripple's pin for `cg-ui`, since that revision is the one known to work on Plasma. It has every overlay call named below.
 

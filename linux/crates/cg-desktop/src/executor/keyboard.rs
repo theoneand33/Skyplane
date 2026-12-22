@@ -33,15 +33,16 @@ impl Executor {
                 '\t' => "tab".into(),
                 c => c.to_string(),
             };
-            let by_key = matches!(c, '\n' | '\t') || !self.input.takes_text();
-            strokes.push(if by_key {
-                let keys = self.input.keys(&KeyChord { key, modifiers: [].into() });
-                let keys = keys.ok_or_else(|| {
-                    DesktopError::Failed(format!("The current keyboard layout cannot type \"{c}\". Nothing was typed."))
-                })?;
-                Stroke::Keys(keys)
-            } else {
-                Stroke::Text(key)
+            // Keys come first: for each piece of text COSMIC changes the keymap of the application, which
+            // then loses some of a fast row of them.
+            strokes.push(match self.input.keys(&KeyChord { key: key.clone(), modifiers: [].into() }) {
+                Some(keys) => Stroke::Keys(keys),
+                None if self.input.takes_text() => Stroke::Text(key),
+                None => {
+                    return Err(DesktopError::Failed(format!(
+                        "The current keyboard layout cannot type \"{c}\". Nothing was typed."
+                    )));
+                }
             });
         }
         let desktop = self.windows.desktop();

@@ -2,9 +2,11 @@
 
 mod keymap;
 mod libei;
+mod virtual_input;
 
 pub use keymap::Keymap;
 pub use libei::Libei;
+pub use virtual_input::VirtualInput;
 
 use cg_core::key_chord::KeyChord;
 use cg_core::models::Point2D;

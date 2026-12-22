@@ -6,8 +6,6 @@ use futures_util::StreamExt;
 use reis::ei::{self, button::ButtonState, handshake::ContextType, keyboard::KeyState};
 use reis::event::{Connection, Device, DeviceCapability, EiEvent};
 use reis::tokio::EiConvertEventStream;
-use std::fs::File;
-use std::io::Read;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -94,7 +92,9 @@ impl Shared {
                     added.seat.bind_capabilities(PointerAbsolute | Button | Scroll | Keyboard | Text);
                 }
                 EiEvent::DeviceAdded(added) => {
-                    if let Some(keymap) = added.device.keymap().and_then(read_keymap) {
+                    if let Some(keymap) =
+                        added.device.keymap().and_then(|sent| Keymap::parse(Keymap::read_text(&sent.fd, sent.size)?))
+                    {
                         self.state().keymap = keymap;
                     }
                     // From version 3 of the protocol a device starts only after this answer.
@@ -141,17 +141,6 @@ impl State {
     fn device<T: ei::Interface>(&self) -> Option<(T, &Device)> {
         self.devices.iter().find_map(|device| Some((device.interface::<T>()?, device)))
     }
-}
-
-fn read_keymap(sent: &reis::event::Keymap) -> Option<Keymap> {
-    let mut text = Vec::new();
-    // The compositor may share one file among its clients, so its position is not ours to trust.
-    let mut file = File::open(format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&sent.fd))).ok()?;
-    file.by_ref().take(sent.size.into()).read_to_end(&mut text).ok()?;
-    while text.last() == Some(&0) {
-        text.pop();
-    }
-    Keymap::parse(String::from_utf8(text).ok()?)
 }
 
 impl Input for Libei {

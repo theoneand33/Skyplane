@@ -4,6 +4,7 @@ mod ask;
 mod desktop;
 mod folders;
 mod key;
+mod press;
 mod providers;
 mod settings;
 mod setup;
@@ -25,8 +26,8 @@ type Failure = Box<dyn std::error::Error + Send + Sync>;
 #[command(
     name = "cloudglide",
     version,
-    about = "Desktop assistant for KDE Plasma",
-    long_about = "Desktop assistant for KDE Plasma. Without a command it shows its bar."
+    about = "Desktop assistant for Linux",
+    long_about = "Desktop assistant for Linux. Without a command it shows its bar."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -37,6 +38,8 @@ struct Cli {
 enum Command {
     /// Ask one question and print the answer. No screenshot is taken.
     Ask(ask::Args),
+    /// Press a shortcut of the running Cloudglide, for a key that the desktop's own settings bind.
+    Press(press::Args),
     /// List the model providers and whether they are ready.
     Providers,
     /// Store or remove an API key in the system keyring.
@@ -71,11 +74,12 @@ fn main() -> ExitCode {
 }
 
 async fn run(command: Command) -> Result<(), Failure> {
-    let registry = registry(&SettingsFile::open(folders::settings()).get())?;
+    let registry = || registry(&SettingsFile::open(folders::settings()).get());
     match command {
-        Command::Ask(args) => ask::run(&registry, args).await,
-        Command::Providers => providers::run(&registry).await,
-        Command::Key(command) => key::run(&registry, command).await,
+        Command::Ask(args) => ask::run(&registry()?, args).await,
+        Command::Press(args) => press::run(args).await,
+        Command::Providers => providers::run(&registry()?).await,
+        Command::Key(command) => key::run(&registry()?, command).await,
         Command::Voice(command) => voice::run(command).await,
     }
 }

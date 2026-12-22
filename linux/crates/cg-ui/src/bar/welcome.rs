@@ -1,7 +1,7 @@
 //! The first-run setup: an agent, then access to the desktop, then a voice.
 
 use super::settings::scroll;
-use super::{Bar, agents, grip, voice};
+use super::{Bar, agents, handle, voice};
 use crate::look::{heading, line, link, primary, quiet, round, secondary, space, strong, white};
 use crate::setup::{Download, SetupOrder};
 use crate::{icons, look, mark};
@@ -59,7 +59,7 @@ pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>) -> El {
     });
     let leave =
         bar.is_set_up().then(|| round("collapse", &icons::CHEVRON_DOWN, "Start using Cloudglide", None).on_press(Bar::finish));
-    let header = grip(row().key("grip"), area, |_| {})
+    let header = handle(bar, row().key("grip"), area)
         .w_full()
         .h(30.0)
         .gap(9.0)
@@ -144,7 +144,8 @@ fn access(bar: &Bar) -> Vec<El> {
             .child(col().grow(1.0).min_w(0.0).gap(2.0).child(strong(title, 13.0)).child(quiet(detail, 12.0).wrap()))
     };
     let shortcuts = if bar.setup.shortcuts.is_empty() {
-        "Use the buttons of the bar. The desktop granted no global shortcuts.".into()
+        "The desktop granted none. Its own settings can bind a key to “cloudglide press voice”, “press composer” or “press stop”."
+            .into()
     } else {
         let entry = |shortcut: &crate::setup::Shortcut| format!("{}: {}", shortcut.name, shortcut.keys);
         bar.setup.shortcuts.iter().map(entry).collect::<Vec<_>>().join("   ")
@@ -160,7 +161,7 @@ fn access(bar: &Bar) -> Vec<El> {
         item(
             &icons::SCREEN,
             "Screen and input",
-            format!("Plasma asks before {} can see the screen or use the mouse and keyboard.", bar.setup.model()),
+            format!("The desktop asks before {} can see the screen or use the mouse and keyboard.", bar.setup.model()),
         ),
         item(&icons::MIC, "Microphone", "It is on only while you talk. Speech is recognized on this computer.".into()),
         item(&icons::KEYBOARD, "Shortcuts", shortcuts),

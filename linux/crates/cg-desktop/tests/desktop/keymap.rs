@@ -55,3 +55,9 @@ fn alt_gr_characters_are_found() {
     assert_eq!(state.key_get_utf8(codes[1]), "\u{20ac}");
     assert_eq!(found.len(), 2);
 }
+
+#[test]
+fn modifier_keys_are_known_by_what_they_hold() {
+    let us = keymap("us");
+    assert_eq!([LEFT_SHIFT, LEFT_CTRL, KEY_A].map(|key| us.modifier(key)), [1, 4, 0]);
+}

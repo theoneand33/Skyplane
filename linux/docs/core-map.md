@@ -15,7 +15,7 @@ The Swift files in `Sources/CloudglideCore` are the spec. Modules below are in `
 | `OnboardingState` | `onboarding` | |
 | `PointerGlide` | `pointer_glide` | |
 | `PointerTrajectory` | `pointer_trajectory`, `pointer_trajectory/geometry`, `pointer_trajectory/route` | |
-| `SafetyPolicy` | `safety`, `safety/apps`, `safety/fields`, `confirmation`, `voice_sleep` | App lists are the Linux ones: KWallet, polkit, Konsole, System Settings, password managers |
+| `SafetyPolicy` | `safety`, `safety/apps`, `safety/fields`, `confirmation`, `voice_sleep` | App lists are the Linux ones: keyrings, polkit, terminals, settings, password managers |
 | `SpeechVAD` | `vad` | |
 | `StrokeTrajectory` | `stroke`, `key_chord` | |
 | `TurnEngine` | `engine` and `engine/{turn,direct,perform,fence,repeats,observer}`, `ports`, `clock` | `direct` carries out a `desktop_request` without the model |

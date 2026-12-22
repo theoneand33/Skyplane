@@ -14,7 +14,7 @@ use crate::setup::{NoteKind, SetupOrder, SetupView};
 use cg_core::assistant::{ActivityKind, Microphone, Order, Page, SharingState, View};
 use cg_core::models::AssistantState;
 use cg_core::trace::{self, Stage};
-use rune::{Cx, Drag, El, Key, KeyEvent, Phase, TextEdit, Tx, canvas, el};
+use rune::{Cx, Drag, El, Key, KeyEvent, Phase, Spring, TextEdit, Tx, canvas, el};
 use std::collections::HashMap;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
@@ -22,6 +22,20 @@ use tokio::sync::mpsc::UnboundedSender;
 /// How far the pointer may move in a click.
 const CLICK: f32 = 5.0;
 const FRAME: Duration = Duration::from_millis(16);
+pub const PAGE_WIDTH: f32 = 544.0;
+/// How long the desktop may take to give the keys to a page.
+const KEYS_LIMIT: Duration = Duration::from_millis(150);
+
+/// What a [`Bar`] shows. One window can be all of it where the desktop lets a bar take the keys.
+/// Elsewhere two share the work, and exactly one of them is visible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Whole,
+    /// Everything but the pages.
+    Compact,
+    /// Only the pages, in a window that has their size and that the desktop places.
+    Page,
+}
 
 /// What the bar needs from the window it is in.
 pub trait Window: Send {
@@ -29,9 +43,16 @@ pub trait Window: Send {
     fn take_keys(&self, take: bool);
     fn show(&self);
     fn hide(&self);
+    /// Whether nothing else gets a key while the bar has them.
+    fn keeps_keys(&self) -> bool;
+    /// Shows it as a new one that takes the keys. Labwc gives them to a bar only when it appears or is
+    /// clicked.
+    fn renew(&self);
+    fn resize(&self, size: (f32, f32));
 }
 
 pub struct Bar {
+    part: Part,
     assistant: View,
     setup: SetupView,
     /// The names of the connected screens.
@@ -39,6 +60,9 @@ pub struct Bar {
     orders: UnboundedSender<Order>,
     setup_orders: UnboundedSender<SetupOrder>,
     window: Option<Box<dyn Window>>,
+    has_keys: bool,
+    /// When the keys should have come.
+    keys_due: Option<f64>,
     /// The user hid it. It comes back once there is something to show.
     is_hidden: bool,
     /// The size of its window, which is the part of the screen without panels.
@@ -93,18 +117,22 @@ enum Face<'a> {
 
 impl Bar {
     pub fn new(
+        part: Part,
         assistant: View,
         setup: SetupView,
         orders: UnboundedSender<Order>,
         setup_orders: UnboundedSender<SetupOrder>,
     ) -> Self {
         Self {
+            part,
             assistant,
             setup,
             screens: Vec::new(),
             orders,
             setup_orders,
             window: None,
+            has_keys: false,
+            keys_due: None,
             is_hidden: false,
             area: (0.0, 0.0),
             dragged: None,
@@ -119,11 +147,43 @@ impl Bar {
     }
 
     pub fn attach(&mut self, window: impl Window + 'static) {
-        window.show();
-        if self.assistant.page.is_some() {
-            window.take_keys(true);
-        }
         self.window = Some(Box::new(window));
+        self.update_window();
+        if self.assistant.page.is_some() {
+            self.take_keys(true);
+        }
+    }
+
+    /// Whether its window is to be seen.
+    fn is_visible(&self) -> bool {
+        let has_part = match self.part {
+            Part::Whole => true,
+            Part::Compact => self.assistant.page.is_none(),
+            Part::Page => self.assistant.page.is_some(),
+        };
+        has_part && !self.is_hidden
+    }
+
+    fn update_window(&self) {
+        let Some(window) = &self.window else { return };
+        if !self.is_visible() {
+            return window.hide();
+        }
+        self.fit_window();
+        window.show();
+    }
+
+    /// The window of a page has its size.
+    fn fit_window(&self) {
+        if let (Part::Page, true, Some(window)) = (self.part, self.is_visible(), &self.window) {
+            window.resize(self.size());
+        }
+    }
+
+    fn take_keys(&self, take: bool) {
+        if let Some(window) = &self.window {
+            window.take_keys(take);
+        }
     }
 
     // What comes in
@@ -132,20 +192,32 @@ impl Bar {
         let was_resting = matches!(self.face(), Face::Launcher);
         let before = std::mem::replace(&mut self.assistant, assistant).page;
         let page = self.assistant.page;
+        // On two windows a page also changes which of them is seen.
+        let turns = self.part != Part::Whole && page.is_some() != before.is_some();
         if was_resting && !matches!(self.face(), Face::Launcher) {
             self.reveal();
+        } else if turns {
+            self.update_window();
+        }
+        if turns {
+            self.hovered = false;
         }
         if page != before {
             self.menu = false;
             self.fields.open_select = None;
         }
         if page.is_some() != before.is_some() {
-            if let Some(window) = &self.window {
-                window.take_keys(page.is_some());
+            self.take_keys(page.is_some());
+            let waits = self.part == Part::Whole && page.is_some() && !self.has_keys;
+            self.keys_due = waits.then(|| tx.clock() + KEYS_LIMIT.as_secs_f64());
+            if waits {
+                tx.wake_after(KEYS_LIMIT);
             }
             if page.is_none() {
                 tx.blur();
-                self.set_up(SetupOrder::ReturnFocus);
+                if self.part != Part::Compact {
+                    self.set_up(SetupOrder::ReturnFocus);
+                }
             }
         }
         if page == Some(Page::Composer) && before != page {
@@ -160,6 +232,14 @@ impl Bar {
         });
         tx.animated();
         self.move_mark(tx);
+    }
+
+    fn hover(&mut self, hovered: bool) {
+        self.hovered = hovered;
+        // The user may have to type elsewhere while a page is open, for example to sign in to an agent.
+        if self.assistant.page.is_some() && self.window.as_ref().is_some_and(|window| window.keeps_keys()) {
+            self.take_keys(hovered);
+        }
     }
 
     pub fn show_setup(&mut self, setup: SetupView, tx: &mut Tx) {
@@ -200,6 +280,7 @@ impl Bar {
 
     /// Moves what moves by itself. Returns whether anything did.
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        self.check_keys(now, tx);
         let Some(before) = self.moved_at else { return false };
         let is_moving = self.mark.step((now - before).clamp(0.0, 0.1) as f32);
         self.moved_at = is_moving.then_some(now);
@@ -207,6 +288,19 @@ impl Bar {
             tx.wake_after(FRAME);
         }
         true
+    }
+
+    fn check_keys(&mut self, now: f64, tx: &mut Tx) {
+        let Some(due) = self.keys_due else { return };
+        if now < due {
+            return tx.wake_after(Duration::from_secs_f64(due - now));
+        }
+        self.keys_due = None;
+        if let Some(window) = &self.window
+            && !self.has_keys
+        {
+            window.renew();
+        }
     }
 
     pub fn key(&mut self, event: &KeyEvent, _: &mut Tx) -> bool {
@@ -217,6 +311,11 @@ impl Bar {
             self.close_menu();
             return true;
         }
+        self.close_page()
+    }
+
+    /// Whether there was one.
+    pub fn close_page(&mut self) -> bool {
         let closes = self.assistant.page.is_some();
         if closes {
             self.order(Order::Close);
@@ -249,16 +348,12 @@ impl Bar {
         }
         self.menu = true;
         // For Escape.
-        if let Some(window) = &self.window {
-            window.take_keys(true);
-        }
+        self.take_keys(true);
     }
 
     fn close_menu(&mut self) {
         self.menu = false;
-        if let Some(window) = &self.window {
-            window.take_keys(false);
-        }
+        self.take_keys(false);
         self.set_up(SetupOrder::ReturnFocus);
     }
 
@@ -267,17 +362,13 @@ impl Bar {
         if !matches!(self.face(), Face::Launcher) {
             self.order(Order::Stop);
         }
-        if let Some(window) = &self.window {
-            window.hide();
-        }
+        self.update_window();
     }
 
     /// Shows the bar after the user hid it.
     pub fn reveal(&mut self) {
         self.is_hidden = false;
-        if let Some(window) = &self.window {
-            window.show();
-        }
+        self.update_window();
     }
 
     /// The window is gone, for example with its screen. Showing it makes a new one.
@@ -344,10 +435,10 @@ impl Bar {
             Face::Confirmation => (524.0, 124.0),
             Face::Consent(_) => (344.0, 76.0),
             Face::Notice(_) => (414.0, 76.0),
-            Face::Page(Page::Welcome) => (544.0, 348.0),
-            Face::Page(_) if self.assistant.confirmation.is_some() => (544.0, 212.0),
-            Face::Page(Page::Composer) => (544.0, composer::height(self)),
-            Face::Page(_) => (544.0, 328.0),
+            Face::Page(Page::Welcome) => (PAGE_WIDTH, 348.0),
+            Face::Page(_) if self.assistant.confirmation.is_some() => (PAGE_WIDTH, 212.0),
+            Face::Page(Page::Composer) => (PAGE_WIDTH, composer::height(self)),
+            Face::Page(_) => (PAGE_WIDTH, 328.0),
         }
     }
 
@@ -357,11 +448,15 @@ impl Bar {
 
     /// The size of the window the bar is in, and the place of the bar there.
     pub fn place(&self) -> ((f32, f32), Option<Rect>) {
-        (self.area, (!self.is_hidden).then(|| self.frame(self.area)))
+        (self.area, self.is_visible().then(|| self.frame(self.area)))
     }
 
     fn frame(&self, area: (f32, f32)) -> Rect {
-        placement::frame(self.corner(area), self.size(), area)
+        let (w, h) = self.size();
+        match self.part {
+            Part::Page => Rect { x: 0.0, y: 0.0, w, h },
+            Part::Whole | Part::Compact => placement::frame(self.corner(area), (w, h), area),
+        }
     }
 
     // Dragging
@@ -395,6 +490,12 @@ fn grip(element: El, area: (f32, f32), click: fn(&mut Bar)) -> El {
     element.on_drag(move |bar: &mut Bar, drag, tx| bar.drag(drag, area, click, tx))
 }
 
+/// Lets the user drag a page by `element`.
+fn handle(bar: &Bar, element: El, area: (f32, f32)) -> El {
+    // The desktop moves an ordinary window.
+    if bar.part == Part::Page { element.hit().window_drag() } else { grip(element, area, |_| {}) }
+}
+
 pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     trace::mark(Stage::BarRepainted);
     let area = cx.window_size();
@@ -415,8 +516,11 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
         .size(place.w, place.h)
         .border(1.0, look::white(if is_snapped { 0.5 } else { 0.13 }))
         .clip_rounded(radius)
-        .motion(look::RESIZE)
-        .on_hover_change(|bar: &mut Bar, hovered, _| bar.hovered = hovered)
+        // A window changes its size at once.
+        .motion(if bar.part == Part::Page { Spring::NONE } else { look::RESIZE })
+        .on_hover_change(|bar: &mut Bar, hovered, _| bar.hover(hovered))
+        // Not to the size reported here: it can be that of the page before.
+        .on_layout_tx(|bar: &mut Bar, _, _| bar.fit_window())
         .child(content);
     let mut root = el()
         .w_full()
@@ -439,7 +543,7 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     if bar.fields.open_select.is_some() {
         root = root.hit();
     }
-    rune_kit::root(root, menus)
+    rune_kit::root(root, menus).on_window_focus(|bar: &mut Bar, focused, _| bar.has_keys = focused)
 }
 
 fn page_view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>) -> El {

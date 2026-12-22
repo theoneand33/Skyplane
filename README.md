@@ -124,7 +124,7 @@ CLI commands that send screen context (`run`, `demo`, `benchmark`) require `--sh
 
 ## Linux port
 
-This fork is building a Linux version for KDE Plasma 6 on Wayland in Rust, in [`linux/`](linux/). Cloudglide itself is by [zqkra](https://github.com/zqkra/cloudglide), and the port follows the behaviour of the original Swift app.
+This fork is building a Linux version for desktops with Wayland in Rust, in [`linux/`](linux/). Cloudglide itself is by [zqkra](https://github.com/zqkra/cloudglide), and the port follows the behaviour of the original Swift app.
 
 ## License
 

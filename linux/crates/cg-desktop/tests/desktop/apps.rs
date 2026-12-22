@@ -10,7 +10,7 @@ fn index(files: &[(&str, &str)], locale: &str) -> (tempfile::TempDir, AppIndex) 
         std::fs::write(file, format!("[Desktop Entry]\nType=Application\n{lines}\n")).unwrap();
     }
     let folders: Vec<PathBuf> = ["own", "shared"].iter().map(|name| folder.path().join(name)).collect();
-    let index = AppIndex::read(&folders, locale);
+    let index = AppIndex::read(&folders, locale, &["ubuntu".into(), "GNOME".into()]);
     (folder, index)
 }
 
@@ -86,4 +86,34 @@ fn windows_belong_to_the_application_that_names_their_class() {
     let (_folder, index) = index(&files, "");
     assert_eq!(index.owner("Code-URL-Handler").unwrap().id, "code");
     assert!(index.owner("kate").is_none());
+}
+
+#[test]
+fn the_menu_is_that_of_the_desktop_in_use() {
+    let files = [
+        ("shared/a.desktop", "Name=Ours\nExec=a\nOnlyShowIn=GNOME;Unity;"),
+        ("shared/b.desktop", "Name=Theirs\nExec=b\nOnlyShowIn=KDE;"),
+        ("shared/c.desktop", "Name=Not Here\nExec=c\nNotShowIn=GNOME;"),
+        ("shared/d.desktop", "Name=Elsewhere Too\nExec=d\nNotShowIn=KDE;"),
+        // `ubuntu` comes before `GNOME`.
+        ("shared/e.desktop", "Name=First\nExec=e\nOnlyShowIn=ubuntu;\nNotShowIn=GNOME;"),
+    ];
+    let (_folder, index) = index(&files, "");
+    let names = ["Ours", "Theirs", "Not Here", "Elsewhere Too", "First"];
+    assert_eq!(names.map(|name| found(&index, name).is_some()), [true, false, false, true, true]);
+}
+
+#[test]
+fn settings_are_found_under_the_name_of_each_desktop() {
+    for name in ["System Settings", "Settings", "COSMIC Settings", "Settings Manager"] {
+        let files = [
+            ("shared/settings.desktop", format!("Name={name}\nExec=settings")),
+            ("shared/network.desktop", "Name=Advanced Network Settings\nExec=network".into()),
+        ];
+        let files = files.each_ref().map(|(path, lines)| (*path, lines.as_str()));
+        let (_folder, index) = index(&files, "");
+        for said in ["settings", "system settings", "ajustes"] {
+            assert_eq!(found(&index, said).as_deref(), Some("settings"), "{said}: {name}");
+        }
+    }
 }

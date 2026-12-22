@@ -7,7 +7,7 @@ release: "1"
 section: utils
 maintainer: theoneand33 <theoneand33@users.noreply.github.com>
 description: |
-  Desktop assistant for KDE Plasma 6 on Wayland.
+  Desktop assistant for Linux desktops with Wayland.
   It sees the screen you share, answers, points things out, and works the
   mouse and keyboard for you.
 homepage: https://github.com/theoneand33/cloudglide
@@ -28,7 +28,8 @@ overrides:
       - ca-certificates
     recommends:
       - libvulkan1
-      - xdg-desktop-portal-kde
+      # The portal of the desktop itself comes with the desktop.
+      - xdg-desktop-portal
   rpm:
     # Names of libraries, which are the same on Fedora and openSUSE.
     depends:
@@ -40,4 +41,5 @@ overrides:
       - ca-certificates
     recommends:
       - libvulkan.so.1()(64bit)
-      - xdg-desktop-portal-kde
+      # The portal of the desktop itself comes with the desktop.
+      - xdg-desktop-portal

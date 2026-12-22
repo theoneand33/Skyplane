@@ -1,6 +1,6 @@
 //! Typing an instruction.
 
-use super::{Bar, compact, grip, voice};
+use super::{Bar, compact, handle, voice};
 use crate::look::{MIC, SCREEN, primary, quiet, round, space, white};
 use crate::{icons, look};
 use cg_core::assistant::{ActivityKind, Microphone, Order, Page};
@@ -56,7 +56,7 @@ pub(super) fn view(bar: &Bar, area: (f32, f32)) -> El {
         .h_full()
         .px(20.0)
         .pb(20.0)
-        .child(grip(el().key("grip").w_full().h(20.0), area, |_| {}))
+        .child(handle(bar, el().key("grip").w_full().h(20.0), area))
         .children(above)
         .child(el().w_full().h(field_height(bar)).child(field))
         .child(space())

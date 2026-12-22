@@ -1,6 +1,6 @@
 //! Carries out the model's actions on the desktop.
 //!
-//! A click happens only after KWin has reported the pointer on its target, and typing only while the
+//! A click happens only after the desktop has reported the pointer on its target, and typing only while the
 //! same window stays in front. Whatever is held down is released on every way out.
 
 mod gestures;
@@ -9,7 +9,7 @@ mod pointer;
 
 use crate::apps::{Application, Programs};
 use crate::input::{Input, InputError};
-use crate::windows::Windows;
+use crate::windows::{Pointer, Windows};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
 use cg_core::coordinates::ImageMapping;
@@ -33,6 +33,7 @@ const TAKEOVER_DISTANCE: f64 = 24.0;
 pub struct Executor {
     input: Arc<dyn Input>,
     windows: Arc<dyn Windows>,
+    pointer: Pointer,
     programs: Arc<dyn Programs>,
     held: HeldInputs,
     /// Where `prepare_pointer` left the pointer, and for which action.
@@ -42,10 +43,11 @@ pub struct Executor {
 }
 
 impl Executor {
-    pub fn new(input: Arc<dyn Input>, windows: Arc<dyn Windows>, programs: Arc<dyn Programs>) -> Self {
+    pub fn new(input: Arc<dyn Input>, windows: Arc<dyn Windows>, pointer: Pointer, programs: Arc<dyn Programs>) -> Self {
         Self {
             input,
             windows,
+            pointer,
             programs,
             held: HeldInputs::default(),
             prepared: Mutex::default(),
@@ -57,7 +59,7 @@ impl Executor {
     /// let an application see the user's keys or tell real from synthetic events, so this is the
     /// one sign of a takeover.
     pub async fn user_takes_over(&self) {
-        let mut pointer = self.windows.pointer();
+        let mut pointer = self.pointer.clone();
         while pointer.changed().await.is_ok() {
             let (now, rest) = (*pointer.borrow_and_update(), *self.resting.borrow());
             if let (Some(now), Some(rest)) = (now, rest)
@@ -205,7 +207,7 @@ impl Executor {
                 }
                 desktop.windows.iter().rev().find(|window| app.owns(&window.app_id)).cloned()
             };
-            // KWin may open a new window behind the current one, so that it does not take the keys.
+            // The desktop may open a new window behind the current one, so that it does not take the keys.
             if let Some(window) = waiting
                 && !std::mem::replace(&mut asked, true)
             {
@@ -214,7 +216,7 @@ impl Executor {
             tokio::select! {
                 () = cancel.cancelled() => return Err(DesktopError::Cancelled),
                 () = &mut deadline => return Err(DesktopError::Failed(format!("{} did not come to the front", app.name()))),
-                changed = desktop.changed() => changed.map_err(|_| DesktopError::Failed("KWin no longer reports windows".into()))?,
+                changed = desktop.changed() => changed.map_err(|_| DesktopError::Failed("The desktop no longer reports its windows".into()))?,
             }
         }
     }

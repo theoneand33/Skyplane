@@ -62,8 +62,9 @@ impl Desk {
     /// Must be called within a Tokio runtime.
     pub fn new() -> Self {
         let bounds = Rect2D::new(0.0, 0.0, f64::from(SIZE.0), f64::from(SIZE.1));
-        let content = WINDOW;
-        let window = Window { id: "editor".into(), app_id: "org.kde.kwrite".into(), title: "Draft".into(), pid: 1, content };
+        let content = Some(WINDOW);
+        let window =
+            Window { id: "editor".into(), app_id: "org.kde.kwrite".into(), title: "Draft".into(), pid: Some(1), content };
         let desktop =
             Desktop { screens: vec![Monitor { bounds, scale: 1.0 }], windows: vec![window], front: Some("editor".into()) };
         let start = Point2D::new(960.0, 700.0);
@@ -164,6 +165,7 @@ impl Gate for Desk {
         self.redraw();
         Ok(Access {
             windows: Arc::new(self.clone()),
+            pointer: self.0.pointer.subscribe(),
             input: Arc::new(self.clone()),
             screen: Arc::new(self.clone()),
             inspector: Arc::new(self.clone()),
@@ -195,11 +197,11 @@ impl Inspector for Desk {
         false
     }
 
-    async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline {
+    async fn outline(&self, _: &Window, picture: ImageMapping<'_>) -> Outline {
         delays::take(OUTLINE).await;
         let button =
             |name: &str| Control { role: "push button".into(), label: name.into(), place: Some(tool(name)), is_reachable: true };
-        let controls = Controls { window: window.content, named: TOOLS.map(button).into() };
+        let controls = Controls { window: WINDOW, named: TOOLS.map(button).into() };
         Outline { text: outline(picture), controls: Some(controls) }
     }
 }
@@ -224,10 +226,6 @@ pub fn outline(picture: ImageMapping<'_>) -> String {
 impl Windows for Desk {
     fn desktop(&self) -> watch::Receiver<Desktop> {
         self.0.desktop.subscribe()
-    }
-
-    fn pointer(&self) -> watch::Receiver<Option<Point2D>> {
-        self.0.pointer.subscribe()
     }
 
     async fn activate(&self, window: &Window) {
@@ -305,6 +303,10 @@ impl Programs for Desk {
 
     async fn notify(&self, _: &str, _: &str) -> Result<(), StartError> {
         Ok(())
+    }
+
+    fn desktop(&self) -> Option<String> {
+        Some("KDE".into())
     }
 }
 
