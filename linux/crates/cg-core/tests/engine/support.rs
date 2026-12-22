@@ -35,6 +35,7 @@ pub fn frame(sequence: u64) -> ScreenFrame {
         window_title: "Draft".into(),
         ax_summary: "[0] Button \"Save\"".into(),
         controls: None,
+        ground: None,
     }
 }
 
@@ -45,6 +46,21 @@ pub fn control(role: &str, label: &str, x: f64, y: f64) -> Control {
 /// A frame of a window with these controls, which fills the screen.
 pub fn with_controls(named: Vec<Control>) -> ScreenFrame {
     ScreenFrame { controls: Some(Arc::new(Controls { window: display().bounds, named })), ..frame(1) }
+}
+
+/// A field at (x, y) that has the keyboard.
+pub fn field(name: &str, x: f64, y: f64) -> Option<Field> {
+    Some(Field { id: name.into(), place: Rect2D::new(x, y, 80.0, 24.0) })
+}
+
+/// A window with a search field, a second field and a button, in which `focused` has the keyboard.
+pub fn form(focused: Option<Field>) -> ScreenFrame {
+    let named = vec![
+        control("entry", "Search", 100.0, 100.0),
+        control("entry", "City", 300.0, 100.0),
+        control("push button", "Go", 500.0, 100.0),
+    ];
+    ScreenFrame { ground: Some(Ground { window: "1".into(), popups: 0, field: focused }), ..with_controls(named) }
 }
 
 pub fn in_app(name: &str, id: &str) -> ScreenFrame {

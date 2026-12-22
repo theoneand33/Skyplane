@@ -108,6 +108,7 @@ fn context(picture: &Picture, jpeg: Vec<u8>) -> TurnContext {
             window_title: "Draft".into(),
             ax_summary,
             controls: None,
+            ground: None,
         },
         recent_history: Vec::new(),
         memory_context: String::new(),

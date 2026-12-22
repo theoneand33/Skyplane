@@ -28,6 +28,7 @@ pub fn context() -> TurnContext {
             window_title: "notes.txt".into(),
             ax_summary: "[0] Button \"Save\"".into(),
             controls: None,
+            ground: None,
         },
         recent_history: Vec::new(),
         memory_context: String::new(),

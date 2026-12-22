@@ -51,12 +51,25 @@ const KINDS: &[(&[&str], &[&str])] = &[
     (&["menu"], &["menu", "menu item", "push button menu"]),
 ];
 
+/// Roles that take text after a click.
+const WRITABLE: &[&str] = &["entry", "text", "combo box", "spin button"];
+
 const ARTICLES: &[&str] = &["the", "el", "la", "los", "las"];
 
 /// What a name can mean: a label, and the roles that its control may have.
 type Reading = (String, &'static [&'static str]);
 
 impl Controls {
+    /// What a click at this place reaches, if that is certain: the smallest named thing there, and
+    /// something that a click is for.
+    pub fn at(&self, point: Point2D) -> Option<&Control> {
+        let area = |control: &Control| control.place.map_or(f64::INFINITY, |place| place.width * place.height);
+        let there = self.named.iter().filter(|control| control.place.is_some_and(|place| place.contains(point)));
+        let target = there.min_by(|a, b| area(a).total_cmp(&area(b)))?;
+        let role = target.role.as_str();
+        (target.is_reachable && (CLICKABLE.contains(&role) || WRITABLE.contains(&role))).then_some(target)
+    }
+
     /// The one control called `name`. `None` if there is none that a click reaches, or if another
     /// control fits any reading of the name: which one is meant is not for this function to guess.
     pub fn only(&self, name: &str) -> Option<&Control> {

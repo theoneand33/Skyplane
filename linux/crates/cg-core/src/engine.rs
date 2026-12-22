@@ -9,6 +9,7 @@
 
 mod direct;
 mod fence;
+mod join;
 mod observer;
 mod perform;
 mod repeats;

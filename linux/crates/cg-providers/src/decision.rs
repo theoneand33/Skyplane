@@ -27,8 +27,10 @@ pub(crate) fn invalid(what: &str) -> ProviderError {
 /// Reads the first JSON object in the answer, so code fences and remarks around it do no harm.
 pub fn parse(answer: Answer) -> Result<ModelDecision, ProviderError> {
     let fields = first_object(&answer.text).ok_or_else(|| invalid("no JSON object"))?;
-    let proposed = objects(&fields, "actions");
-    let actions: Vec<_> = proposed.iter().filter_map(|fields| action(fields)).collect();
+    let proposed = fields.get("actions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    // What follows an action that cannot be understood may rest on it.
+    let actions: Vec<_> = proposed.iter().map_while(|fields| action(fields.as_object()?)).collect();
+    let is_cut = actions.len() < proposed.len();
     if actions.is_empty() && !proposed.is_empty() {
         return Err(invalid("it holds only unknown actions"));
     }
@@ -41,7 +43,8 @@ pub fn parse(answer: Answer) -> Result<ModelDecision, ProviderError> {
         annotations: objects(&fields, "annotations").into_iter().filter_map(annotation).collect(),
         memory_updates: objects(&fields, "memoryUpdates").into_iter().filter_map(memory_update).collect(),
         needs_verification,
-        done: flag(&fields, "done").unwrap_or(!needs_verification),
+        done: flag(&fields, "done").unwrap_or(!needs_verification) && !is_cut,
+        is_cut,
         usage: answer.usage,
     })
 }

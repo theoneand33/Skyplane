@@ -12,8 +12,9 @@ fn the_instructions_describe_this_desktop() {
     let mac = ["macOS desktop assistant", "Spotlight (pressKey \"space\" with [\"cmd\"])", "\"modifiers\": [\"cmd\"]", "Dock"];
     let (own, other) = if cfg!(target_os = "macos") { (&mac[..], &linux[..]) } else { (&linux[..], &mac[..]) };
     let everywhere = [
-        "one reversible action per fresh observation",
-        "Do not chain dependent follow-up input",
+        "Join actions that rest on the screen you see now",
+        "Never plan input for a dialog, menu, page or field that you cannot see yet",
+        "if the user only dictates or asks to draft text, ONLY type it",
         "Answer in the user's language",
         "\"filePaths\": null",
         "Cloudglide cannot drop files by their path on this desktop",

@@ -10,9 +10,8 @@ fn parse(text: &str) -> Result<ModelDecision, ProviderError> {
 
 /// Parses an answer with only these actions, and returns how many were understood.
 fn actions(actions: serde_json::Value) -> usize {
-    let filler = json!({"kind": "wait"});
-    let mut list = actions.as_array().unwrap().clone();
-    list.push(filler);
+    let mut list = vec![json!({"kind": "wait"})];
+    list.extend(actions.as_array().unwrap().clone());
     parse(&json!({"actions": list}).to_string()).unwrap().actions.len() - 1
 }
 
@@ -62,6 +61,26 @@ fn an_unusable_answer_is_an_error_without_its_text() {
 }
 
 #[test]
+fn nothing_after_an_action_that_is_not_understood_counts() {
+    // Enter would be pressed without the text that it was meant for.
+    let click = json!({"kind": "click", "x": 1, "y": 2});
+    let enter = json!({"kind": "pressKey", "key": "return"});
+    for broken in
+        [json!({"kind": "typeTxt", "text": "a"}), json!("typeText"), json!(null), json!({"kind": "drag", "filePaths": [1]})]
+    {
+        let text = json!({"actions": [click, broken, enter], "done": true}).to_string();
+        let decision = parse(&text).unwrap();
+        assert_eq!(decision.actions.iter().map(|action| action.kind).collect::<Vec<_>>(), [Kind::Click], "{broken}");
+        assert!(decision.is_cut && !decision.done, "{broken}");
+
+        let chunks = Chunks::default();
+        let mut stream = DecisionStream::default();
+        text.chars().flat_map(|c| stream.feed(&c.to_string())).for_each(|chunk| chunks.add(chunk));
+        assert_eq!(chunks.list(), ["click 0"], "{broken}");
+    }
+}
+
+#[test]
 fn drawings_are_read_in_every_notation() {
     let decision = parse(
         r#"{"actions": [
@@ -104,7 +123,7 @@ fn parts_are_reported_as_soon_as_they_are_complete() {
         chunks.list()
     };
     assert!(feed(r#"{"actions":[{"kind":"click","x":320,"reason":"Say \"}]\" "#).is_empty());
-    assert_eq!(feed(r#""},{"kind":"unknown"},{"kind":"scroll"}], "annota"#), ["click 0", "scroll 1"]);
+    assert_eq!(feed(r#""},{"kind":"scroll"}], "annota"#), ["click 0", "scroll 1"]);
     assert_eq!(feed(r#"tions":[{"kind":"targetRing"}],"statusLabel":"Click"#), ["targetRing"]);
     assert_eq!(feed(r#"ing é","spokenReply":"The \"actions\": [{\"kind\":\"click\"}]"#), ["Clicking é"]);
     assert!(feed(r#"","done":true}"#).is_empty());

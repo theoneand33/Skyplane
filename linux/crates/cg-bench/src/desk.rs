@@ -9,7 +9,7 @@ use cg_core::clock::monotonic_ms;
 use cg_core::controls::Controls;
 use cg_core::coordinates::ImageMapping;
 use cg_core::key_chord::KeyChord;
-use cg_core::models::{Point2D, Rect2D};
+use cg_core::models::{Field, Point2D, Rect2D};
 use cg_core::ports::SharingError;
 use cg_desktop::accessibility::{self, Element};
 use cg_desktop::apps::{Application, Programs, StartError};
@@ -283,8 +283,12 @@ impl Inspector for Desk {
         delays::take(OUTLINE).await;
         let scene = lock(&self.0.scene);
         let elements = elements(&scene, &lock(&self.0.typed));
+        let focused = scene.focused.map(|name| scene.part(name));
+        let field = focused.filter(|part| part.takes_text() && part.role != "password text");
+        let field = field.map(|part| Field { id: part.name.into(), place: part.place });
         let controls = Controls { window: WINDOW, named: accessibility::named(&elements) };
-        Outline { text: accessibility::outline(&elements, picture), controls: Some(controls) }
+        let popups = accessibility::popups(&elements);
+        Outline { text: accessibility::outline(&elements, picture), controls: Some(controls), popups, field }
     }
 }
 
@@ -304,7 +308,7 @@ fn elements(scene: &Scene, typed: &[(&'static str, String)]) -> Vec<Element> {
             label: part.name.into(),
             value: format!("{}{written}", part.value),
             place: Some(part.place),
-            has_password_focus: part.role == "password text" && scene.focused == Some(part.name),
+            has_focus: scene.focused == Some(part.name),
             ..Element::default()
         });
         let parent = part.within.and_then(|within| shown.iter().position(|part| part.name == within)).map_or(0, |at| at + 1);

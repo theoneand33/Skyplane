@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
 use cg_core::controls::Controls;
 use cg_core::coordinates::ImageMapping;
-use cg_core::models::{DisplayDescriptor, Point2D, Rect2D, ScreenFrame};
+use cg_core::models::{DisplayDescriptor, Field, Ground, Point2D, Rect2D, ScreenFrame};
 use cg_core::ports::{CaptureError, ScreenCapture};
 use cg_core::safety::apps::{AppClass, classify};
 use cg_core::trace::{self, Stage};
@@ -65,6 +65,10 @@ pub struct Outline {
     pub text: String,
     /// `None` if some may be missing.
     pub controls: Option<Controls>,
+    /// Open dialogs and menus, as far as they could be read.
+    pub popups: usize,
+    /// The text field that has the keyboard. `None` if that is not certain.
+    pub field: Option<Field>,
 }
 
 pub struct Capture {
@@ -160,6 +164,8 @@ impl Capture {
                 Some(window) => self.name(window).await,
                 None => "Desktop".into(),
             };
+            let (popups, field) = (summary.popups, summary.field);
+            let ground = window.as_ref().map(|window| Ground { window: window.id.clone(), popups, field });
             let mut last = lock(&self.last);
             last.sequence += 1;
             let frame = ScreenFrame {
@@ -176,6 +182,7 @@ impl Capture {
                 // A window on top could get the click that is meant for one of them.
                 controls: summary.controls.filter(|_| !after.front_is_covered()).map(Arc::new),
                 ax_summary: [names, summary.text].iter().filter(|part| !part.is_empty()).cloned().collect::<Vec<_>>().join("\n"),
+                ground,
             };
             last.frame = Some((frame.clone(), picture, window));
             return Ok(frame);

@@ -12,4 +12,4 @@ pub use atspi::AtSpi;
 pub use ax::Ax;
 #[cfg(target_os = "macos")]
 pub(crate) use ax::{AxElement, window_at};
-pub use outline::{Element, named, outline};
+pub use outline::{Element, named, outline, popups};

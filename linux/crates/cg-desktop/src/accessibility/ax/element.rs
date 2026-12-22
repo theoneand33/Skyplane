@@ -3,6 +3,7 @@
 use cg_core::models::Rect2D;
 use objc2_application_services::{AXCopyMultipleAttributeOptions, AXError, AXUIElement, AXValue, AXValueType};
 use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CGPoint, CGSize, ConcreteType};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ptr::NonNull;
 use std::sync::Once;
 
@@ -56,6 +57,13 @@ impl AxElement {
         };
         // SAFETY: everything in it is a CoreFoundation object.
         Some(Values(unsafe { values.cast_unchecked::<CFType>() }.to_vec()))
+    }
+
+    /// The same for the same part of an application each time it is asked for.
+    pub fn id(&self) -> String {
+        let mut hasher = DefaultHasher::new();
+        self.0.hash(&mut hasher);
+        format!("{:x}", hasher.finish())
     }
 
     pub fn string(&self, name: &'static str) -> Option<String> {

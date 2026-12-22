@@ -35,13 +35,16 @@ impl DecisionStream {
         self.text.push_str(delta);
         let mut chunks = Vec::new();
         while let Some(item) = self.actions.next(&self.text) {
-            if let Some(action) = action(&item) {
-                if self.actions.used == 0 {
-                    trace::mark(Stage::FirstActionParsed);
-                }
-                chunks.push(DecisionChunk::Action { action, index: self.actions.used });
-                self.actions.used += 1;
+            let Some(action) = action(&item) else {
+                // What follows may rest on it, so nothing after it counts. The finished decision ends there too.
+                self.actions.ended = true;
+                break;
+            };
+            if self.actions.used == 0 {
+                trace::mark(Stage::FirstActionParsed);
             }
+            chunks.push(DecisionChunk::Action { action, index: self.actions.used });
+            self.actions.used += 1;
         }
         while let Some(item) = self.annotations.next(&self.text) {
             chunks.extend(annotation(&item).map(DecisionChunk::Annotation));

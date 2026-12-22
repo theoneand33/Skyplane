@@ -1,6 +1,7 @@
 //! One turn: the rounds of looking, deciding and acting that carry out one instruction.
 
 use super::fence::{is_unchanged, millis};
+use super::join;
 use super::perform::{Lead, Performed, needs_same_screen, preview_point};
 use super::repeats::{Fingerprint, Repeats};
 use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, State, TurnEnd, TurnResult};
@@ -21,6 +22,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 const UNVERIFIED_REPLY: &str = "Could not verify the task in this turn.";
+const NOT_UNDERSTOOD: &str = "An action of your answer could not be understood. Neither it nor anything after it was done.";
 const EXPIRED_REPLY: &str = "Screen capture expired before acting.";
 /// Rounds in a row that only look at an unchanged screen.
 const MAX_EMPTY_STEPS: usize = 2;
@@ -73,6 +75,17 @@ type Step<T> = Result<T, Stop>;
 
 fn failed<T>(reply: impl Into<String>) -> Step<T> {
     Err(Stop::Failed(reply.into()))
+}
+
+/// What an action rests on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Footing {
+    /// The screen that the model saw.
+    Seen,
+    /// The one before was a stroke of the same drawing.
+    Drawing,
+    /// The one before left behind what this one needs, which was checked just now.
+    Joined,
 }
 
 /// How a round ended.
@@ -184,7 +197,8 @@ impl Turn {
         }
         let acted = self.act(decision, &frame, streamed, drawn, waiting.then_some(started_ms)).await?;
         self.live()?;
-        if acted.used_desktop {
+        // An answer that broke off between two actions did so on a new look.
+        if acted.used_desktop && self.result.is_none() {
             self.verify(waiting.then_some(started_ms)).await?;
         }
         let round = if waiting { Round::Waited } else { Round::Step };
@@ -310,6 +324,7 @@ impl Turn {
             approach: action.kind.uses_coordinates() && action.primary_point().is_some(),
             check_frame: needs_same_screen(action.kind),
             target: None,
+            keeps_field: false,
         };
         Some(tokio::spawn(async move { shared.perform(&action, &frame, lead, &cancel).await }))
     }
@@ -399,6 +414,9 @@ impl Turn {
     ) -> Step<Acted> {
         let mut acted = Acted::default();
         let mut last_kind = None;
+        // The screen that the next action is judged on. For one that follows on another it is a new one.
+        let (seen, mut frame) = (frame, frame.clone());
+        let mut footing = Footing::Seen;
         for (index, action) in decision.actions.iter().enumerate() {
             self.live()?;
             if action.kind == Kind::Finish {
@@ -416,37 +434,65 @@ impl Turn {
                     self.wait_spent = true;
                 }
             }
-            let seen = Fingerprint::new(&action, frame, &self.shared.safety.home);
+            let fingerprint = Fingerprint::new(&action, &frame, &self.shared.safety.home);
             let performed = match streamed.take() {
                 Some(performed) => performed,
                 None => {
-                    if let Some(objection) = self.repeats.objection(&action, &seen, frame, self.shared.config.max_hash_delta) {
+                    if let Some(objection) =
+                        self.repeats.objection(&action, &fingerprint, &frame, self.shared.config.max_hash_delta)
+                    {
                         self.outcomes.push(ActionOutcome::failure(&action, objection));
                         acted.duplicate = true;
                         return Ok(acted);
                     }
-                    if let Some(outcome) = self.draw(&action, &mut drawn, frame)? {
+                    if let Some(outcome) = self.draw(&action, &mut drawn, &frame)? {
                         self.outcomes.push(outcome);
-                        self.repeats.record(&action, seen, frame);
+                        self.repeats.record(&action, fingerprint, &frame);
                         acted.did_something = true;
                         continue;
                     }
-                    let continues_drawing = action.kind == Kind::DrawPath && last_kind == Some(Kind::DrawPath);
-                    self.dispatch(&action, frame, &decision.status_label, continues_drawing).await?
+                    if action.kind == Kind::DrawPath && last_kind == Some(Kind::DrawPath) {
+                        footing = Footing::Drawing;
+                    }
+                    self.dispatch(&action, &frame, &decision.status_label, footing).await?
                 }
             };
             self.live()?;
             if !self.accept(performed)? {
                 return Ok(acted);
             }
-            self.repeats.record(&action, seen, frame);
+            self.repeats.record(&action, fingerprint, &frame);
             self.shared.state().observer.screen_changed();
             acted.did_something = true;
             acted.used_desktop = true;
             last_kind = Some(action.kind);
-            if self.defer_rest(&action, &decision.actions[index + 1..]) {
+            let rest = &decision.actions[index + 1..];
+            if rest.first().is_some_and(|next| join::can_follow(&action, next)) {
+                let now = self.look_between().await?;
+                let step = join::Step { action: &action, on: &frame };
+                let objection = match &now {
+                    Ok(now) => join::objection(seen, step, &rest[0], now, &self.shared.config),
+                    Err(reason) => Some(reason.clone()),
+                };
+                match (objection, now) {
+                    (None, Ok(now)) => (frame, footing) = (now, Footing::Joined),
+                    (objection, now) => {
+                        self.defer_rest(&action, rest, objection.as_deref());
+                        self.result = now.ok();
+                        return Ok(acted);
+                    }
+                }
+            } else if self.defer_rest(&action, rest, None) {
                 return Ok(acted);
+            } else {
+                footing = Footing::Seen;
             }
+        }
+        if decision.is_cut {
+            // Kept for the model, which cannot know that a part of its answer was not carried out.
+            let cut = DesktopAction::new(Kind::Finish);
+            self.outcomes.push(ActionOutcome::failure(&cut, NOT_UNDERSTOOD));
+            return Ok(acted);
         }
         // A wait cut short by the budget proves nothing about what it waited for.
         acted.complete = !(waiting_since.is_some() && self.wait_spent);
@@ -476,18 +522,12 @@ impl Turn {
     }
 
     /// Checks one action against the screen, the safety rules and the user, then runs it.
-    async fn dispatch(
-        &mut self,
-        action: &DesktopAction,
-        frame: &ScreenFrame,
-        status: &str,
-        continues_drawing: bool,
-    ) -> Step<Performed> {
+    async fn dispatch(&mut self, action: &DesktopAction, frame: &ScreenFrame, status: &str, footing: Footing) -> Step<Performed> {
         if action.kind != Kind::Wait {
             self.sleep(self.user_quiet_left()).await?;
         }
         let age_ms = monotonic_ms() - frame.monotonic_ms;
-        if continues_drawing {
+        if footing == Footing::Drawing {
             // The strokes before this one changed the picture, so only the window is compared.
             if let Ok(now) = self.shared.screen.latest_frame().await {
                 let (was, is) = (&frame.frontmost_app_id, &now.frontmost_app_id);
@@ -496,11 +536,12 @@ impl Turn {
                     return Ok(ActionOutcome::stale(action, "Skipped stale stroke: frontmost app changed").into());
                 }
             }
-        } else if needs_same_screen(action.kind)
+        } else if footing == Footing::Seen
+            && needs_same_screen(action.kind)
             // A frame this young was taken for this very action, and there is another check after the
             // pointer's way.
             && !(action.kind.uses_coordinates() && age_ms < millis(self.shared.config.max_first_frame_age))
-            && let Err(stale) = self.shared.check_frame(frame, self.target.as_ref()).await
+            && let Err(stale) = self.shared.check_frame(frame, self.target.as_ref(), false).await
         {
             return Ok(Performed::stale(action, stale));
         }
@@ -520,10 +561,11 @@ impl Turn {
 
         self.announce(action, frame, status)?;
         self.first_action_seen = true;
-        let aims = action.kind.uses_coordinates() && !continues_drawing;
+        let aims = action.kind.uses_coordinates() && footing != Footing::Drawing;
         // The pointer's way there and the user's answer take time, so the screen is checked again.
         let approach = aims && action.primary_point().is_some();
-        let lead = Lead { approach, check_frame: aims || risky, target: self.target.clone() };
+        let keeps_field = footing == Footing::Joined && !aims;
+        let lead = Lead { approach, check_frame: aims || risky, target: self.target.clone(), keeps_field };
         Ok(self.shared.perform(action, frame, lead, &self.cancel).await)
     }
 
@@ -552,15 +594,17 @@ impl Turn {
 
     /// After an action that can change the screen, input planned for the old screen has to wait for
     /// a new look. Strokes of one drawing go on without one.
-    fn defer_rest(&mut self, action: &DesktopAction, rest: &[DesktopAction]) -> bool {
+    /// `objection` tells why the next one could not follow all the same.
+    fn defer_rest(&mut self, action: &DesktopAction, rest: &[DesktopAction], objection: Option<&str>) -> bool {
         let draws_on = action.kind == Kind::DrawPath && rest.first().is_some_and(|next| next.kind == Kind::DrawPath);
         if draws_on || action.kind == Kind::SystemNotify {
             return false;
         }
         let depends = |kind| needs_same_screen(kind) || matches!(kind, Kind::OpenApp | Kind::FocusApp);
         let before = self.outcomes.len();
+        let because = objection.map(|reason| format!(": {reason}")).unwrap_or_default();
         self.outcomes.extend(rest.iter().filter(|next| depends(next.kind)).map(|next| {
-            ActionOutcome::stale(next, format!("Deferred pending fresh observation after {}", action.kind.as_str()))
+            ActionOutcome::stale(next, format!("Deferred pending fresh observation after {}{because}", action.kind.as_str()))
         }));
         self.outcomes.len() > before
     }
@@ -578,6 +622,15 @@ impl Turn {
             Some(Ok(approved)) => self.live().map(|()| approved),
             _ => Err(Stop::Cancelled),
         }
+    }
+
+    /// The screen after an action, for the next one of the same answer. The application gets as much time
+    /// to answer as before every look at a result.
+    async fn look_between(&self) -> Step<Result<ScreenFrame, String>> {
+        self.sleep(self.shared.config.settle).await?;
+        let now = self.shared.screen.fresh_frame().await;
+        self.live()?;
+        Ok(now.map_err(|error| error.to_string()))
     }
 
     /// Captures the result, so that a turn cannot succeed when nobody can see what happened.

@@ -32,8 +32,8 @@ pub struct Element {
     /// Global screen points.
     pub place: Option<Rect2D>,
     pub is_disabled: bool,
-    /// It is a password field and gets the keys.
-    pub has_password_focus: bool,
+    /// It says that it gets the keys.
+    pub has_focus: bool,
     pub children: Vec<usize>,
 }
 
@@ -46,6 +46,12 @@ pub fn outline(elements: &[Element], picture: ImageMapping<'_>) -> String {
         describe(elements, picture, 0, 0, &mut lines);
     }
     lines.join("\n")
+}
+
+/// How many dialogs and menus are open. The entries of a menu bar count as well, but they are always there.
+pub fn popups(elements: &[Element]) -> usize {
+    const POPUPS: &[&str] = &["alert", "color chooser", "dialog", "file chooser", "font chooser", "menu", "popup menu"];
+    elements.iter().filter(|element| POPUPS.contains(&element.role.as_str())).count()
 }
 
 /// Everything with a name, except password fields.

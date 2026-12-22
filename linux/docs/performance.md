@@ -297,6 +297,27 @@ Wrong are only the two cases with a slow application, both times: the model repe
 0.3 s before. (`location` was counted wrong once at first, because it pressed Ctrl+L, a good way that the
 case did not know yet.) The answers hold one action each, as the instructions ask.
 
+### Ideas, one at a time
+
+6 runs each, one at a time, right after each change, in milliseconds. Live cases: right of all asked,
+against 28 of 32 before.
+
+| Idea | Measured | Before | After | Live cases | Verdict |
+|---|---|---:|---:|---:|---|
+| Several actions in one answer when they rest on the same screen | one-screen, whole request | 9426 | 6510 | 14 of 16 | **built** |
+| | one-screen, until the last input | 7632 | 4687 | | |
+| | form, whole request | 9394 | 5239 | | |
+| | form, until the last input | 7474 | 3451 | | |
+
+**Several actions in one answer.** Allowed are a click on a text field and then text, Ctrl+A (Cmd+A on
+macOS) between the two, text and then Enter or Tab, and text and then a click on another control that the
+model saw. Before each of them Cloudglide takes the usual 220 ms and a new picture, and goes on only if the
+same window is in front, no dialog or menu opened, and the expected text field has the keyboard, or, for a
+click, the same control is still in its place. All of that comes from AT-SPI or the Accessibility API of
+macOS. If it is not certain, the rest of the answer waits for a new look, as before. Checked with real
+GTK 3 and GTK 4 windows under Xvfb: the field with the keyboard was named each time, and nothing was named
+for a password field and for a button.
+
 ## To confirm on a Plasma laptop
 
 `CLOUDGLIDE_TRACE=1 cloudglide` prints the stages of every request when it ends.

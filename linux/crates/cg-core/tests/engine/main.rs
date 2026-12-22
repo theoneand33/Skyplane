@@ -4,6 +4,7 @@ mod confirmation;
 mod direct;
 mod fence;
 mod interruption;
+mod join;
 mod observation;
 mod support;
 mod turns;

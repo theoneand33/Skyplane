@@ -4,13 +4,14 @@ mod element;
 
 pub(crate) use element::AxElement;
 
-use super::{Element, named, outline};
+use super::{Element, named, outline, popups};
 use crate::capture::{Inspector, Outline};
 use crate::windows::Window;
 use async_trait::async_trait;
 use cg_core::controls::Controls;
 use cg_core::coordinates::ImageMapping;
-use cg_core::models::Rect2D;
+use cg_core::models::{Field, Rect2D};
+use cg_core::safety::fields::{is_credential, is_embedded_terminal};
 use std::collections::HashSet;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -59,10 +60,13 @@ impl Inspector for Ax {
         let (Some(pid), Some(content)) = (window.pid, window.content) else { return Outline::default() };
         self.ask(pid);
         // A part would look like a change of the window at the next frame, so it is all or nothing.
-        let read = tokio::task::spawn_blocking(move || read(pid, content, Instant::now() + OUTLINE_LIMIT));
-        let Some((elements, is_all)) = read.await.ok().flatten() else { return Outline::default() };
+        let read = tokio::task::spawn_blocking(move || {
+            let (elements, is_all) = read(pid, content, Instant::now() + OUTLINE_LIMIT)?;
+            Some((elements, is_all, field(pid, content)))
+        });
+        let Some((elements, is_all, field)) = read.await.ok().flatten() else { return Outline::default() };
         let controls = is_all.then(|| Controls { window: content, named: named(&elements) });
-        Outline { text: outline(&elements, picture), controls }
+        Outline { text: outline(&elements, picture), controls, popups: popups(&elements), field }
     }
 }
 
@@ -122,6 +126,36 @@ fn read(pid: u32, place: Rect2D, until: Instant) -> Option<(Vec<Element>, bool)>
     Some((elements, is_all))
 }
 
+/// The text field of the process `pid` that has the keyboard, if it is one in the window at `place` and
+/// nothing about it must stay private.
+fn field(pid: u32, place: Rect2D) -> Option<Field> {
+    let focused = AxElement::application(pid).element("AXFocusedUIElement")?;
+    let values = focused.values(&[
+        "AXRole",
+        "AXSubrole",
+        "AXTitle",
+        "AXDescription",
+        "AXValue",
+        "AXPosition",
+        "AXSize",
+        "AXEnabled",
+        "AXWindow",
+    ])?;
+    let text = |index| values.string(index).unwrap_or_default();
+    let (own_role, subrole) = (text(0), text(1));
+    let takes_text = matches!(own_role.as_str(), "AXTextField" | "AXSearchField" | "AXTextArea" | "AXComboBox");
+    if !takes_text || AxElement::is_password(&own_role, &subrole) || values.flag(7) == Some(false) {
+        return None;
+    }
+    let (role, title, description) = (role(&own_role, &subrole), text(2), text(3));
+    let labels = [title.as_str(), description.as_str()];
+    if is_credential(&role, &labels, &text(4)) || is_embedded_terminal(&role, &labels) {
+        return None;
+    }
+    is_near(values.element(8)?.place()?, place).then_some(())?;
+    Some(Field { id: focused.id(), place: values.place(5, 6)? })
+}
+
 struct Found {
     parent: usize,
     object: AxElement,
@@ -133,21 +167,17 @@ struct Found {
 
 /// The Accessibility API and the list of windows have no id in common, but both tell the place.
 pub(crate) fn window_at(app: &AxElement, place: Rect2D) -> Option<AxElement> {
-    let is_near = |a: f64, b: f64| (a - b).abs() <= 2.0;
-    let is_it = |window: &AxElement| {
-        window.place().is_some_and(|own| {
-            is_near(own.x, place.x)
-                && is_near(own.y, place.y)
-                && is_near(own.width, place.width)
-                && is_near(own.height, place.height)
-        })
-    };
+    let is_it = |window: &AxElement| window.place().is_some_and(|own| is_near(own, place));
     let focused = app.element("AXFocusedWindow").filter(is_it);
     focused.or_else(|| {
         // A sheet is a window of its own on the screen, but a part of another one here.
         let windows = app.elements("AXWindows").into_iter();
         windows.flat_map(|window| std::iter::once(window.clone()).chain(window.elements("AXSheets"))).find(is_it)
     })
+}
+
+fn is_near(a: Rect2D, b: Rect2D) -> bool {
+    [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height].iter().all(|distance| distance.abs() <= 2.0)
 }
 
 /// `None` if the application did not answer.
@@ -169,8 +199,8 @@ fn describe(object: &AxElement) -> Option<(Element, Vec<AxElement>)> {
     let (own_role, subrole) = (values.string(0).unwrap_or_default(), values.string(1).unwrap_or_default());
     let place = values.place(5, 6);
     if AxElement::is_password(&own_role, &subrole) {
-        let has_password_focus = values.flag(8) == Some(true);
-        let element = Element { role: "password text".into(), place, has_password_focus, ..Element::default() };
+        let has_focus = values.flag(8) == Some(true);
+        let element = Element { role: "password text".into(), place, has_focus, ..Element::default() };
         return Some((element, Vec::new()));
     }
     let role = role(&own_role, &subrole);
