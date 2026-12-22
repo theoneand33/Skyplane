@@ -1,0 +1,242 @@
+use crate::support::{CTRL, Desk, Sent, frame};
+use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Point2D};
+use cg_core::ports::{DesktopError, DesktopExecutor};
+use cg_desktop::executor::Executor;
+use cg_desktop::input::{LEFT_BUTTON, RIGHT_BUTTON};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+
+fn on(desk: Desk) -> (Arc<Desk>, Arc<Executor>) {
+    let desk = Arc::new(desk);
+    (desk.clone(), Arc::new(Executor::new(desk.clone(), desk.clone(), desk)))
+}
+
+fn at(kind: Kind, x: f64, y: f64) -> DesktopAction {
+    DesktopAction { x: Some(x), y: Some(y), ..DesktopAction::new(kind) }
+}
+
+async fn run(executor: &Executor, action: &DesktopAction) -> Result<ActionOutcome, DesktopError> {
+    executor.execute(action, &frame(), &CancellationToken::new()).await
+}
+
+fn error(result: Result<ActionOutcome, DesktopError>) -> String {
+    result.expect_err("it must fail").to_string()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_click_presses_and_releases_on_the_target() {
+    let (desk, executor) = on(Desk::new());
+    let outcome = run(&executor, &at(Kind::Click, 200.0, 100.0)).await.unwrap();
+    assert!(outcome.succeeded);
+    let target = Some(Point2D::new(400.0, 200.0));
+    let expected = [(Sent::Button(LEFT_BUTTON, true), target), (Sent::Button(LEFT_BUTTON, false), target)];
+    assert_eq!(*desk.sent.lock().unwrap(), expected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn double_and_right_clicks_use_the_right_buttons() {
+    let (desk, executor) = on(Desk::new());
+    run(&executor, &at(Kind::DoubleClick, 200.0, 100.0)).await.unwrap();
+    run(&executor, &at(Kind::RightClick, 200.0, 100.0)).await.unwrap();
+    let buttons = [LEFT_BUTTON, LEFT_BUTTON, RIGHT_BUTTON];
+    let expected: Vec<Sent> = buttons.iter().flat_map(|button| [Sent::Button(*button, true), Sent::Button(*button, false)]).collect();
+    assert_eq!(desk.sent(), expected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_is_pressed_when_the_pointer_does_not_arrive() {
+    let (desk, executor) = on(Desk { pointer_is_stuck: true, ..Desk::new() });
+    let error = error(run(&executor, &at(Kind::Click, 200.0, 100.0)).await);
+    assert_eq!(error, "The pointer did not reach (400, 200), so nothing was pressed.");
+    assert_eq!(desk.sent(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_prepared_pointer_is_not_moved_again() {
+    let (desk, executor) = on(Desk::new());
+    let click = at(Kind::Click, 200.0, 100.0);
+    assert!(executor.prepare_pointer(&click, &frame(), &CancellationToken::new()).await.unwrap());
+    let moves = desk.moves.lock().unwrap().len();
+    run(&executor, &click).await.unwrap();
+    assert_eq!(desk.moves.lock().unwrap().len(), moves);
+    assert_eq!(desk.sent().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_prepared_click_is_refused_once_the_user_moved_the_pointer() {
+    let (desk, executor) = on(Desk::new());
+    let click = at(Kind::Click, 200.0, 100.0);
+    executor.prepare_pointer(&click, &frame(), &CancellationToken::new()).await.unwrap();
+    desk.pointer.send_replace(Some(Point2D::new(900.0, 900.0)));
+    assert!(error(run(&executor, &click).await).contains("did not reach"));
+    assert_eq!(desk.sent(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_pointer_actions_are_prepared() {
+    let (_, executor) = on(Desk::new());
+    let cancel = CancellationToken::new();
+    let typing = DesktopAction { text: Some("a".into()), ..DesktopAction::new(Kind::TypeText) };
+    assert!(!executor.prepare_pointer(&typing, &frame(), &cancel).await.unwrap());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_drag_holds_the_button_from_start_to_end() {
+    let (desk, executor) = on(Desk::new());
+    let drag = DesktopAction { to_x: Some(300.0), to_y: Some(200.0), ..at(Kind::Drag, 100.0, 100.0) };
+    run(&executor, &drag).await.unwrap();
+    let expected = [
+        (Sent::Button(LEFT_BUTTON, true), Some(Point2D::new(200.0, 200.0))),
+        (Sent::Button(LEFT_BUTTON, false), Some(Point2D::new(600.0, 400.0))),
+    ];
+    assert_eq!(*desk.sent.lock().unwrap(), expected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_drag_releases_the_button() {
+    let (desk, executor) = on(Desk::new());
+    let drag = DesktopAction { to_x: Some(300.0), to_y: Some(200.0), ..at(Kind::Drag, 100.0, 100.0) };
+    let cancel = CancellationToken::new();
+    let running = tokio::spawn({
+        let (executor, cancel) = (executor.clone(), cancel.clone());
+        async move { executor.execute(&drag, &frame(), &cancel).await }
+    });
+    while desk.sent().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    cancel.cancel();
+    assert!(matches!(running.await.unwrap(), Err(DesktopError::Cancelled)));
+    assert_eq!(desk.sent(), [Sent::Button(LEFT_BUTTON, true), Sent::Button(LEFT_BUTTON, false)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interruption_from_outside_ends_a_drag_with_one_release() {
+    let (desk, executor) = on(Desk::new());
+    let drag = DesktopAction { to_x: Some(300.0), to_y: Some(200.0), ..at(Kind::Drag, 100.0, 100.0) };
+    let running = tokio::spawn({
+        let executor = executor.clone();
+        async move { run(&executor, &drag).await }
+    });
+    while desk.sent().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    executor.release_all_held_inputs().await;
+    assert!(running.await.unwrap().is_err());
+    assert_eq!(desk.sent(), [Sent::Button(LEFT_BUTTON, true), Sent::Button(LEFT_BUTTON, false)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_stroke_is_one_press() {
+    let (desk, executor) = on(Desk::new());
+    let line = |y: f64| vec![Point2D::new(100.0, y), Point2D::new(200.0, y)];
+    let drawing = DesktopAction { strokes: Some(vec![line(100.0), line(150.0)]), ..DesktopAction::new(Kind::DrawPath) };
+    run(&executor, &drawing).await.unwrap();
+    let sent = desk.sent.lock().unwrap();
+    let places: Vec<_> = sent.iter().map(|(_, place)| place.unwrap()).collect();
+    let expected = [(200.0, 200.0), (400.0, 200.0), (200.0, 300.0), (400.0, 300.0)].map(|(x, y)| Point2D::new(x, y));
+    assert_eq!(places, expected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn typing_presses_each_key_in_turn() {
+    let (desk, executor) = on(Desk::new());
+    let typing = DesktopAction { text: Some("a\nb".into()), ..DesktopAction::new(Kind::TypeText) };
+    run(&executor, &typing).await.unwrap();
+    let expected: Vec<Sent> = ['a', '\n', 'b'].iter().flat_map(|c| [Sent::Key(*c as u32, true), Sent::Key(*c as u32, false)]).collect();
+    assert_eq!(desk.sent(), expected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn typing_stops_when_another_window_comes_to_the_front() {
+    let (desk, executor) = on(Desk { interrupt_after_keys: Some(2), ..Desk::new() });
+    let typing = DesktopAction { text: Some("secret".into()), ..DesktopAction::new(Kind::TypeText) };
+    assert!(matches!(run(&executor, &typing).await, Err(DesktopError::Cancelled)));
+    assert_eq!(desk.sent().iter().filter(|sent| matches!(sent, Sent::Key(_, true))).count(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn text_the_layout_cannot_type_is_refused_as_a_whole() {
+    let (desk, executor) = on(Desk::new());
+    let typing = DesktopAction { text: Some("caf\u{e9}".into()), ..DesktopAction::new(Kind::TypeText) };
+    assert!(error(run(&executor, &typing).await).contains("Nothing was typed"));
+    assert_eq!(desk.sent(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_chord_holds_its_modifiers_around_the_key() {
+    let (desk, executor) = on(Desk::new());
+    let press = DesktopAction { key: Some("s".into()), modifiers: vec!["cmd".into()], ..DesktopAction::new(Kind::PressKey) };
+    run(&executor, &press).await.unwrap();
+    let s = 's' as u32;
+    assert_eq!(desk.sent(), [Sent::Key(CTRL, true), Sent::Key(s, true), Sent::Key(s, false), Sent::Key(CTRL, false)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn scrolling_down_is_split_into_steps() {
+    let (desk, executor) = on(Desk::new());
+    run(&executor, &DesktopAction { delta_y: Some(-300.0), ..DesktopAction::new(Kind::Scroll) }).await.unwrap();
+    assert_eq!(desk.sent(), vec![Sent::Scroll(0.0, 60.0); 5]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn zooming_scrolls_with_the_modifier_held() {
+    let (desk, executor) = on(Desk::new());
+    let zoom = DesktopAction { delta_y: Some(120.0), modifiers: vec!["ctrl".into()], ..DesktopAction::new(Kind::Scroll) };
+    run(&executor, &zoom).await.unwrap();
+    let sent = desk.sent();
+    assert_eq!((sent.first(), sent.last()), (Some(&Sent::Key(CTRL, true)), Some(&Sent::Key(CTRL, false))));
+    assert_eq!(sent[1..sent.len() - 1], vec![Sent::Scroll(0.0, -20.0); 6]);
+}
+
+fn open(name: &str) -> DesktopAction {
+    DesktopAction { app_name: Some(name.into()), ..DesktopAction::new(Kind::OpenApp) }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_application_is_started_only_if_it_has_no_window() {
+    let (desk, executor) = on(Desk::new());
+    run(&executor, &open("Dolphin")).await.unwrap();
+    assert_eq!(*desk.opened.lock().unwrap(), ["org.kde.dolphin"]);
+    run(&executor, &open("Kate")).await.unwrap();
+    assert_eq!(*desk.opened.lock().unwrap(), ["org.kde.dolphin"]);
+    assert_eq!(desk.desktop.borrow().front().unwrap().app_id, "org.kde.kate");
+}
+
+#[tokio::test(start_paused = true)]
+async fn unknown_applications_are_reported() {
+    let (desk, executor) = on(Desk::new());
+    assert!(error(run(&executor, &open("Photoshop")).await).contains("Photoshop"));
+    assert!(desk.opened.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn web_addresses_open_in_the_browser() {
+    let (desk, executor) = on(Desk::new());
+    run(&executor, &open("https://kde.org")).await.unwrap();
+    assert_eq!(*desk.opened.lock().unwrap(), ["https://kde.org"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn dropping_files_is_refused_without_touching_anything() {
+    let (desk, executor) = on(Desk::new());
+    let drop = DesktopAction { file_paths: vec!["/tmp/a".into()], to_x: Some(1.0), to_y: Some(1.0), ..DesktopAction::new(Kind::Drag) };
+    let outcome = run(&executor, &drop).await.unwrap();
+    assert!(!outcome.succeeded && outcome.safe_to_replan);
+    assert!(desk.sent().is_empty() && desk.moves.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_user_takes_over_by_moving_the_mouse_after_a_click() {
+    let (desk, executor) = on(Desk::new());
+    let takeover = tokio::spawn({
+        let executor = executor.clone();
+        async move { executor.user_takes_over().await }
+    });
+    run(&executor, &at(Kind::Click, 200.0, 100.0)).await.unwrap();
+    desk.pointer.send_replace(Some(Point2D::new(405.0, 200.0)));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!takeover.is_finished(), "a nudge is no takeover");
+    desk.pointer.send_replace(Some(Point2D::new(500.0, 200.0)));
+    tokio::time::timeout(Duration::from_secs(1), takeover).await.expect("a takeover").unwrap();
+}

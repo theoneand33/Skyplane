@@ -25,7 +25,7 @@ async-trait.workspace = true
 base64 = "0.22"
 cg-core.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-reqwest = { version = "0.13", default-features = false, features = ["http2", "rustls"] }
+reqwest.workspace = true
 rustix = { version = "1", features = ["process"] }
 secret-service = { version = "6", default-features = false, features = ["crypto-rust", "rt-tokio"] }
 serde.workspace = true

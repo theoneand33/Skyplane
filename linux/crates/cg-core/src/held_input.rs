@@ -22,8 +22,16 @@ impl HeldInputs {
         }
     }
 
-    pub fn release(&self, input: HeldInput) {
-        self.lock().retain(|h| *h != input);
+    /// Forgets an input. False if it was not held, for example after [`HeldInputs::drain`].
+    pub fn release(&self, input: HeldInput) -> bool {
+        let mut held = self.lock();
+        let count = held.len();
+        held.retain(|h| *h != input);
+        held.len() < count
+    }
+
+    pub fn is_held(&self, input: HeldInput) -> bool {
+        self.lock().contains(&input)
     }
 
     /// Forgets everything held and returns it in the order to release it, last pressed first.

@@ -1,0 +1,161 @@
+use crate::support::{Desk, window};
+use async_trait::async_trait;
+use cg_core::clock::monotonic_ms;
+use cg_core::models::Rect2D;
+use cg_core::ports::ScreenCapture;
+use cg_desktop::capture::{Capture, Inspector, Picture, Pictures, PixelOrder, RawPicture, Screen};
+use cg_desktop::windows::Window;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::sync::watch;
+
+#[derive(Default)]
+struct Shared(watch::Sender<Option<Arc<Picture>>>);
+
+impl Shared {
+    fn show(&self, brightness: u8) {
+        let pixels = vec![brightness; 192 * 108 * 4];
+        let raw = RawPicture { width: 192, height: 108, stride: 192 * 4, order: PixelOrder::Bgrx, pixels: &pixels };
+        self.0.send_replace(Picture::new(raw, monotonic_ms()).map(Arc::new));
+    }
+}
+
+impl Screen for Shared {
+    fn pictures(&self, bounds: Rect2D) -> Option<Pictures> {
+        (bounds.x == 0.0).then(|| self.0.subscribe())
+    }
+}
+
+#[derive(Default)]
+struct Reader {
+    password: AtomicBool,
+    /// Something that happens while the window is read.
+    meanwhile: Option<Box<dyn Fn() + Send + Sync>>,
+}
+
+#[async_trait]
+impl Inspector for Reader {
+    async fn password_has_focus(&self) -> bool {
+        self.password.load(Ordering::Relaxed)
+    }
+
+    async fn outline(&self, window: &Window) -> String {
+        if let Some(meanwhile) = &self.meanwhile {
+            meanwhile();
+        }
+        format!("[0] frame \"{}\"", window.title)
+    }
+}
+
+fn capture(desk: &Arc<Desk>, reader: Reader) -> (Arc<Shared>, Arc<Reader>, Capture) {
+    let (shared, reader) = (Arc::new(Shared::default()), Arc::new(reader));
+    let capture = Capture::new(shared.clone(), desk.clone(), reader.clone(), desk.clone());
+    (shared, reader, capture)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_describes_the_front_window_and_the_open_apps() {
+    let desk = Arc::new(Desk::new());
+    desk.desktop.send_modify(|desktop| {
+        desktop.windows.insert(0, window("2", "org.kde.dolphin"));
+        desktop.windows.insert(0, window("3", "org.keepassxc.KeePassXC"));
+    });
+    let (shared, _, capture) = capture(&desk, Reader::default());
+    shared.show(80);
+    let frame = capture.latest_frame().await.unwrap();
+    assert_eq!((frame.frontmost_app.as_str(), frame.window_title.as_str()), ("Kate", "Window 1"));
+    assert_eq!(frame.ax_summary, "[Open Apps] Dolphin, Kate\n[0] frame \"Window 1\"");
+    assert_eq!((frame.image_width, frame.image_height), (192, 108));
+    assert_eq!(frame.jpeg[..2], [0xFF, 0xD8]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn password_managers_are_never_captured() {
+    let desk = Arc::new(Desk::new());
+    let (shared, _, capture) = capture(&desk, Reader::default());
+    shared.show(80);
+    desk.show("2", "org.keepassxc.KeePassXC");
+    let error = capture.latest_frame().await.unwrap_err();
+    assert!(error.0.starts_with("Screen capture blocked"), "{error}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_old_picture_of_a_password_manager_is_not_used_after_it_closes() {
+    let desk = Arc::new(Desk::new());
+    let (shared, _, capture) = capture(&desk, Reader::default());
+    desk.show("2", "org.keepassxc.KeePassXC");
+    assert!(capture.latest_frame().await.is_err());
+    shared.show(80);
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    desk.show("1", "org.kde.kate");
+    let error = capture.latest_frame().await.unwrap_err();
+    assert!(error.0.contains("can show a password manager"), "{error}");
+    shared.show(90);
+    assert!(capture.latest_frame().await.is_ok());
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_is_captured_while_a_password_is_typed() {
+    let desk = Arc::new(Desk::new());
+    let (shared, reader, capture) = capture(&desk, Reader::default());
+    shared.show(80);
+    reader.password.store(true, Ordering::Relaxed);
+    assert!(capture.fresh_frame().await.unwrap_err().0.contains("password field"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_is_reused_until_the_screen_or_the_window_changes() {
+    let desk = Arc::new(Desk::new());
+    let (shared, _, capture) = capture(&desk, Reader::default());
+    shared.show(80);
+    let first = capture.latest_frame().await.unwrap().sequence;
+    assert_eq!(capture.latest_frame().await.unwrap().sequence, first);
+    shared.show(90);
+    assert_eq!(capture.latest_frame().await.unwrap().sequence, first + 1);
+    desk.show("2", "org.kde.dolphin");
+    let frame = capture.latest_frame().await.unwrap();
+    assert_eq!((frame.sequence, frame.frontmost_app.as_str()), (first + 2, "Dolphin"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_screen_without_changes_still_gives_a_fresh_frame() {
+    let desk = Arc::new(Desk::new());
+    let (shared, _, capture) = capture(&desk, Reader::default());
+    shared.show(80);
+    let first = capture.fresh_frame().await.unwrap();
+    let second = capture.fresh_frame().await.unwrap();
+    assert_eq!(second.sequence, first.sequence + 1);
+    assert_eq!(second.perceptual_hash, first.perceptual_hash);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_never_mixes_two_windows() {
+    let desk = Arc::new(Desk::new());
+    let switched = AtomicBool::new(false);
+    let meanwhile = {
+        let desk = desk.clone();
+        move || {
+            if !switched.swap(true, Ordering::Relaxed) {
+                desk.show("2", "org.kde.dolphin");
+            }
+        }
+    };
+    let (shared, _, capture) = capture(&desk, Reader { meanwhile: Some(Box::new(meanwhile)), ..Reader::default() });
+    shared.show(80);
+    let frame = capture.latest_frame().await.unwrap();
+    assert_eq!(frame.frontmost_app, "Dolphin");
+    assert!(frame.ax_summary.ends_with("\"Window 2\""));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_end_of_sharing_is_reported() {
+    let desk = Arc::new(Desk::new());
+    struct Ended;
+    impl Screen for Ended {
+        fn pictures(&self, _: Rect2D) -> Option<Pictures> {
+            Some(watch::channel(None).1)
+        }
+    }
+    let capture = Capture::new(Arc::new(Ended), desk.clone(), Arc::new(Reader::default()), desk.clone());
+    assert_eq!(capture.latest_frame().await.unwrap_err().0, "Screen sharing has ended.");
+}

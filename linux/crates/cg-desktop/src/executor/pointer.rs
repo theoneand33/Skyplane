@@ -1,0 +1,120 @@
+use super::{Executor, failed, pause, show};
+use crate::input::{LEFT_BUTTON, RIGHT_BUTTON};
+use cg_core::held_input::HeldInput;
+use cg_core::key_chord::{KeyChord, Modifier};
+use cg_core::models::{DesktopActionKind, Point2D, Rect2D};
+use cg_core::pointer_glide::PointerGlide;
+use cg_core::ports::DesktopError;
+use std::time::Duration;
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+
+const GLIDE_INTERVAL: Duration = Duration::from_micros(8_333);
+/// How long KWin may take to report the pointer on its target.
+const ARRIVAL_LIMIT: Duration = Duration::from_millis(60);
+
+impl Executor {
+    pub(super) async fn click(
+        &self, at: Point2D, kind: DesktopActionKind, action: &str, cancel: &CancellationToken,
+    ) -> Result<(), DesktopError> {
+        let button = HeldInput::Button(if kind == DesktopActionKind::RightClick { RIGHT_BUTTON } else { LEFT_BUTTON });
+        self.bring_pointer(at, action, cancel).await?;
+        pause(22.0, cancel).await?;
+        self.confirm_pointer(at, cancel).await?;
+        self.press(button)?;
+        pause(34.0, cancel).await?;
+        self.release(button)?;
+        if kind == DesktopActionKind::DoubleClick {
+            pause(35.0, cancel).await?;
+            if self.confirm_pointer(at, cancel).await.is_err() && !cancel.is_cancelled() {
+                let error = format!("The pointer left {} after 1 of the presses, so the rest were not sent.", show(at));
+                return Err(DesktopError::Failed(error));
+            }
+            self.press(button)?;
+            pause(34.0, cancel).await?;
+            self.release(button)?;
+        }
+        Ok(())
+    }
+
+    /// Gets the pointer onto `to` before input is sent. If `prepare_pointer` already brought it there
+    /// for this action, the engine has checked the screen since, and moving it again would undo that.
+    pub(super) async fn bring_pointer(&self, to: Point2D, action: &str, cancel: &CancellationToken) -> Result<(), DesktopError> {
+        let prepared = self.prepared().take();
+        match prepared {
+            Some((id, place)) if id == action && PointerGlide::has_arrived(place, to) => self.confirm_pointer(to, cancel).await,
+            _ => self.glide(to, cancel).await,
+        }
+    }
+
+    /// Moves the pointer along a natural path and returns when KWin reports it there.
+    pub(super) async fn glide(&self, to: Point2D, cancel: &CancellationToken) -> Result<(), DesktopError> {
+        self.resting.send_replace(None);
+        let from = self.windows.pointer().borrow().unwrap_or(to);
+        let screens: Vec<Rect2D> = self.windows.desktop().borrow().screens.iter().map(|screen| screen.bounds).collect();
+        let glide = PointerGlide::new(from, to, &screens, false);
+        let start = Instant::now();
+        loop {
+            if cancel.is_cancelled() {
+                return Err(DesktopError::Cancelled);
+            }
+            let elapsed = start.elapsed().as_secs_f64();
+            self.input.move_to(glide.position(elapsed)).map_err(failed)?;
+            if glide.is_finished(elapsed) {
+                break;
+            }
+            tokio::time::sleep(GLIDE_INTERVAL).await;
+        }
+        if self.confirm_pointer(to, cancel).await.is_err() {
+            self.input.move_to(to).map_err(failed)?;
+            self.confirm_pointer(to, cancel).await?;
+        }
+        self.resting.send_replace(Some(to));
+        Ok(())
+    }
+
+    /// Waits until KWin reports the pointer on `at`.
+    pub(super) async fn confirm_pointer(&self, at: Point2D, cancel: &CancellationToken) -> Result<(), DesktopError> {
+        let mut pointer = self.windows.pointer();
+        let arrived = pointer.wait_for(|place| place.is_some_and(|place| PointerGlide::has_arrived(place, at)));
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(DesktopError::Cancelled),
+            arrived = tokio::time::timeout(ARRIVAL_LIMIT, arrived) => match arrived {
+                Ok(Ok(_)) => Ok(()),
+                _ => Err(DesktopError::Failed(format!("The pointer did not reach {}, so nothing was pressed.", show(at)))),
+            },
+        }
+    }
+
+    pub(super) async fn scroll(&self, x: f64, y: f64, modifiers: &[String], cancel: &CancellationToken) -> Result<(), DesktopError> {
+        let distance = x.abs().max(y.abs());
+        // With a modifier a scroll is a zoom, which needs more and smaller steps.
+        let steps = if modifiers.is_empty() { (distance / 60.0).clamp(1.0, 8.0) } else { (distance / 20.0).clamp(6.0, 12.0) }.floor();
+        let mut held = Vec::new();
+        for name in modifiers {
+            let modifier = Modifier::parse(name).ok_or_else(|| DesktopError::Failed(format!("Unknown modifier: {name}")))?;
+            held.push(self.modifier_key(modifier)?);
+        }
+        for key in &held {
+            self.press(HeldInput::Key(*key))?;
+        }
+        for step in 0..steps as usize {
+            if step > 0 {
+                pause(16.0, cancel).await?;
+            }
+            self.input.scroll(x / steps, y / steps).map_err(failed)?;
+        }
+        for key in held.iter().rev() {
+            self.release(HeldInput::Key(*key))?;
+        }
+        Ok(())
+    }
+
+    fn modifier_key(&self, modifier: Modifier) -> Result<u32, DesktopError> {
+        // Any key has the modifier in front of it; space is on every layout.
+        let chord = KeyChord { key: "space".into(), modifiers: [modifier].into() };
+        let keys = self.input.keys(&chord).ok_or_else(|| DesktopError::Failed("The keyboard layout lacks that modifier".into()))?;
+        Ok(keys[0])
+    }
+}

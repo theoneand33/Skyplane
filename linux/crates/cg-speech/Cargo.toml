@@ -1,0 +1,32 @@
+[package]
+name = "cg-speech"
+description = "Cloudglide's hearing: microphone, voice models and transcription, all on this computer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+# Lets build.rs tell cg-app where the speech library is.
+links = "cg_speech"
+autotests = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "speech"
+path = "tests/speech/main.rs"
+
+[dependencies]
+cg-core.workspace = true
+hound = "3"
+pipewire = "0.10"
+reqwest.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+# Built from source with CMake, or taken ready-made from TRANSCRIBE_DIR (see linux/README.md).
+transcribe-cpp = { version = "0.6", default-features = false }
+
+[dev-dependencies]
+tempfile.workspace = true

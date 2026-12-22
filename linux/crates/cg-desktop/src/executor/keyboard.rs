@@ -1,0 +1,70 @@
+use super::{Executor, failed, pause};
+use cg_core::held_input::HeldInput;
+use cg_core::key_chord::{KeyChord, Modifier};
+use cg_core::ports::DesktopError;
+use tokio_util::sync::CancellationToken;
+
+impl Executor {
+    pub(super) async fn press_chord(&self, key: &str, modifiers: &[String], cancel: &CancellationToken) -> Result<(), DesktopError> {
+        let unknown = || DesktopError::Failed(format!("Unsupported key: {key}"));
+        let chord = KeyChord::parse(key, modifiers).ok_or_else(unknown)?;
+        let keys = self.input.keys(&chord).ok_or_else(unknown)?;
+        self.press_keys(&keys, 25.0, cancel).await?;
+        // A new window or tab must take the keys before the next action types into it.
+        if chord.modifiers.contains(&Modifier::Ctrl) && ["n", "t", "o"].contains(&chord.key.as_str()) {
+            pause(280.0, cancel).await?;
+        }
+        Ok(())
+    }
+
+    /// Types into the front window, and stops when another one comes to the front.
+    pub(super) async fn type_text(&self, text: &str, cancel: &CancellationToken) -> Result<(), DesktopError> {
+        // Looked up first, so text the layout cannot type is refused before any of it appears.
+        let mut strokes = Vec::new();
+        for c in text.replace("\r\n", "\n").chars() {
+            let key = match c {
+                '\n' => "return".into(),
+                '\t' => "tab".into(),
+                c => c.to_string(),
+            };
+            let by_key = matches!(c, '\n' | '\t') || !self.input.takes_text();
+            strokes.push(if by_key {
+                let keys = self.input.keys(&KeyChord { key, modifiers: [].into() });
+                let keys = keys.ok_or_else(|| DesktopError::Failed(format!("The current keyboard layout cannot type \"{c}\". Nothing was typed.")))?;
+                Stroke::Keys(keys)
+            } else {
+                Stroke::Text(key)
+            });
+        }
+        let desktop = self.windows.desktop();
+        let target = desktop.borrow().front.clone();
+        for stroke in strokes {
+            if desktop.borrow().front != target {
+                return Err(DesktopError::Cancelled);
+            }
+            match stroke {
+                Stroke::Keys(keys) => self.press_keys(&keys, 4.0, cancel).await?,
+                Stroke::Text(text) => self.input.text(&text).map_err(failed)?,
+            }
+            pause(6.0, cancel).await?;
+        }
+        Ok(())
+    }
+
+    /// Presses keys in order, holds them, and releases them in reverse.
+    async fn press_keys(&self, keys: &[u32], hold_ms: f64, cancel: &CancellationToken) -> Result<(), DesktopError> {
+        for key in keys {
+            self.press(HeldInput::Key(*key))?;
+        }
+        pause(hold_ms, cancel).await?;
+        for key in keys.iter().rev() {
+            self.release(HeldInput::Key(*key))?;
+        }
+        Ok(())
+    }
+}
+
+enum Stroke {
+    Keys(Vec<u32>),
+    Text(String),
+}

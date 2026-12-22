@@ -1,0 +1,47 @@
+# Cloudglide for Linux
+
+A native port of Cloudglide to KDE Plasma 6 on Wayland, in Rust. The original macOS app is by [zqkra](https://github.com/zqkra/cloudglide). Its Swift sources define the behaviour.
+
+| Crate | Contents |
+|---|---|
+| `cg-core` | The turn engine, the safety rules and everything else without a desktop. [Map](docs/core-map.md) |
+| `cg-providers` | The model providers. [Map](docs/providers-map.md) |
+| `cg-speech` | Microphone and speech recognition. [Map](docs/speech-map.md) |
+| `cg-desktop` | Screen, input, windows and applications on Plasma. [Map](docs/desktop-map.md) |
+| `cg-app` | The `cloudglide` command |
+
+## Build
+
+Fedora packages: `clang`, `pipewire-devel` and `libxkbcommon-devel`.
+
+Speech recognition uses [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). Take the official build, which needs [Bun](https://bun.sh):
+
+```sh
+export TRANSCRIBE_DIR="$(bun scripts/fetch-transcribe.ts)"
+cargo build
+```
+
+Without `TRANSCRIBE_DIR` Cargo compiles transcribe.cpp itself, which also needs `cmake`.
+
+## Use
+
+```sh
+cloudglide ask "What is the capital of New Zealand?"
+cloudglide providers
+cloudglide voice models
+cloudglide voice download <model>
+cloudglide voice transcribe speech.wav
+cloudglide voice listen
+```
+
+## Test
+
+```sh
+cargo test
+```
+
+Tests that need a voice model are skipped. To run them, download the model and name its folder:
+
+```sh
+CLOUDGLIDE_MODELS_DIR=~/.local/share/cloudglide/models cargo test -- --include-ignored
+```

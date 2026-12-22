@@ -1,8 +1,10 @@
 //! The `cloudglide` command.
 
 mod ask;
+mod folders;
 mod key;
 mod providers;
+mod voice;
 
 use cg_providers::api::Http;
 use cg_providers::keys::Keyring;
@@ -29,6 +31,9 @@ enum Command {
     /// Store or remove an API key in the system keyring.
     #[command(subcommand)]
     Key(key::Command),
+    /// Voice models and speech recognition.
+    #[command(subcommand)]
+    Voice(voice::Command),
 }
 
 #[tokio::main]
@@ -55,5 +60,6 @@ async fn run(command: Command) -> Result<(), Failure> {
         Command::Ask(args) => ask::run(&registry, args).await,
         Command::Providers => providers::run(&registry).await,
         Command::Key(command) => key::run(&registry, command).await,
+        Command::Voice(command) => voice::run(command).await,
     }
 }

@@ -1,0 +1,193 @@
+//! Reads the controls of the front window through AT-SPI2.
+
+mod outline;
+
+pub use outline::{Element, outline};
+
+use crate::capture::Inspector;
+use crate::windows::Window;
+use async_trait::async_trait;
+use atspi::connection::set_session_accessibility;
+use atspi::events::object::StateChangedEvent;
+use atspi::object_ref::ObjectRefOwned;
+use atspi::proxy::accessible::{AccessibleProxy, ObjectRefExt};
+use atspi::proxy::component::ComponentProxy;
+use atspi::proxy::text::TextProxy;
+use atspi::{AccessibilityConnection, AtspiError, CoordType, Event, ObjectEvents, Role, State, StateSet};
+use cg_core::models::Rect2D;
+use futures_util::StreamExt;
+use futures_util::future::join_all;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+use zbus::names::BusName;
+
+/// A slow application must not hold up the model.
+const OUTLINE_LIMIT: Duration = Duration::from_millis(400);
+const FOCUS_LIMIT: Duration = Duration::from_millis(100);
+/// Toolkits put many containers between a window and its controls.
+const MAX_DEPTH: usize = 14;
+const MAX_CHILDREN: usize = 32;
+const MAX_ELEMENTS: usize = 500;
+
+/// Watches the keyboard focus and reads windows.
+pub struct AtSpi {
+    connection: Arc<AccessibilityConnection>,
+    /// The password field that got the focus last.
+    password: Arc<Mutex<Option<ObjectRefOwned>>>,
+    follower: JoinHandle<()>,
+}
+
+impl AtSpi {
+    pub async fn connect() -> Result<Self, AtspiError> {
+        // Applications publish their controls only while an assistive program asks for them.
+        set_session_accessibility(true).await?;
+        let connection = Arc::new(AccessibilityConnection::new().await?);
+        connection.register_event::<StateChangedEvent>().await?;
+        let password = Arc::new(Mutex::new(None));
+        let follower = tokio::spawn(follow_focus(connection.clone(), password.clone()));
+        Ok(Self { connection, password, follower })
+    }
+
+    /// Reads the window and all its visible controls, level by level.
+    async fn read(&self, window: &Window) -> Option<Vec<Element>> {
+        let frame = self.frame(window).await?;
+        let mut elements: Vec<Element> = Vec::new();
+        let mut level = vec![(None, frame)];
+        for _ in 0..MAX_DEPTH {
+            level.truncate(MAX_ELEMENTS - elements.len());
+            let read = join_all(level.iter().map(|(_, object)| self.element(object, window))).await;
+            let mut next = Vec::new();
+            for ((parent, object), read) in level.iter().zip(read) {
+                let Some((element, children)) = read else { continue };
+                if element.has_password_focus {
+                    *self.password.lock().unwrap_or_else(PoisonError::into_inner) = Some(object.clone());
+                }
+                let index = elements.len();
+                elements.push(element);
+                if let Some(parent) = parent {
+                    let parent: &mut Element = &mut elements[*parent];
+                    parent.children.push(index);
+                }
+                next.extend(children.into_iter().take(MAX_CHILDREN).map(|child| (Some(index), child)));
+            }
+            if next.is_empty() || elements.len() >= MAX_ELEMENTS {
+                break;
+            }
+            level = next;
+        }
+        Some(elements)
+    }
+
+    /// The accessible object of `window`: the active one of the process that owns it.
+    async fn frame(&self, window: &Window) -> Option<ObjectRefOwned> {
+        let bus = self.connection.connection();
+        let processes = zbus::fdo::DBusProxy::new(bus).await.ok()?;
+        let root = self.connection.root_accessible_on_registry().await.ok()?;
+        let frames = join_all(root.get_children().await.ok()?.into_iter().map(async |app| {
+            let name: BusName = app.name()?.clone().into();
+            let owns = processes.get_connection_unix_process_id(name).await.is_ok_and(|pid| pid == window.pid);
+            let frames = app.as_accessible_proxy(bus).await.ok()?.get_children().await.ok()?;
+            let frames = join_all(frames.into_iter().map(async |frame| {
+                let states = frame.as_accessible_proxy(bus).await.ok()?.get_state().await.ok()?;
+                states.contains(State::Active).then_some(frame)
+            }));
+            Some((owns, frames.await.into_iter().flatten().next()?))
+        }));
+        let frames: Vec<_> = frames.await.into_iter().flatten().collect();
+        // In a sandbox the process on this bus is a proxy, so there the active window has to do.
+        frames.iter().find(|(owns, _)| *owns).or(frames.first()).map(|(_, frame)| frame.clone())
+    }
+
+    async fn element(&self, object: &ObjectRefOwned, window: &Window) -> Option<(Element, Vec<ObjectRefOwned>)> {
+        let bus = self.connection.connection();
+        let proxy = object.as_accessible_proxy(bus).await.ok()?;
+        let (role, states) = tokio::try_join!(proxy.get_role(), proxy.get_state()).ok()?;
+        if !states.contains(State::Showing) {
+            return None;
+        }
+        if role == Role::PasswordText {
+            let has_password_focus = states.contains(State::Focused);
+            return Some((Element { role: role.name().into(), has_password_focus, ..Element::default() }, Vec::new()));
+        }
+        let (name, description, children, place, value) = tokio::join!(
+            proxy.name(),
+            proxy.description(),
+            proxy.get_children(),
+            self.place(object, window),
+            self.value(object, role, states)
+        );
+        let label = [name, description].into_iter().flatten().find(|text| !text.trim().is_empty()).unwrap_or_default();
+        let element = Element { role: role.name().into(), label, value, place, ..Element::default() };
+        Some((element, children.unwrap_or_default()))
+    }
+
+    async fn place(&self, object: &ObjectRefOwned, window: &Window) -> Option<Rect2D> {
+        let bus = self.connection.connection();
+        let component = ComponentProxy::builder(bus).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
+        // A Wayland client knows places only within its own window.
+        let (x, y, width, height) = component.build().await.ok()?.get_extents(CoordType::Window).await.ok()?;
+        let place = Rect2D::new(window.content.x + f64::from(x), window.content.y + f64::from(y), width.into(), height.into());
+        (width > 0 && height > 0).then_some(place)
+    }
+
+    async fn value(&self, object: &ObjectRefOwned, role: Role, states: StateSet) -> String {
+        match role {
+            Role::CheckBox | Role::RadioButton | Role::ToggleButton | Role::Switch | Role::CheckMenuItem => {
+                if states.contains(State::Checked) || states.contains(State::Pressed) { "on".into() } else { "off".into() }
+            }
+            Role::Entry | Role::Text | Role::SpinButton | Role::ComboBox => self.text(object).await.unwrap_or_default(),
+            _ => String::new(),
+        }
+    }
+
+    async fn text(&self, object: &ObjectRefOwned) -> Option<String> {
+        let bus = self.connection.connection();
+        let text = TextProxy::builder(bus).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
+        text.build().await.ok()?.get_text(0, 60).await.ok()
+    }
+}
+
+#[async_trait]
+impl Inspector for AtSpi {
+    async fn password_has_focus(&self) -> bool {
+        let Some(field) = self.password.lock().unwrap_or_else(PoisonError::into_inner).clone() else { return false };
+        // Applications may not say when they lose the focus, so the field itself is asked.
+        let states = async { field.as_accessible_proxy(self.connection.connection()).await?.get_state().await.map_err(AtspiError::from) };
+        match timeout(FOCUS_LIMIT, states).await {
+            Ok(Ok(states)) => states.contains(State::Focused),
+            // The field is gone.
+            Ok(Err(_)) => false,
+            Err(_) => true,
+        }
+    }
+
+    async fn outline(&self, window: &Window) -> String {
+        // A part would look like a change of the window at the next frame, so it is all or nothing.
+        timeout(OUTLINE_LIMIT, self.read(window)).await.ok().flatten().map(|elements| outline(&elements)).unwrap_or_default()
+    }
+}
+
+impl Drop for AtSpi {
+    fn drop(&mut self) {
+        self.follower.abort();
+    }
+}
+
+async fn follow_focus(connection: Arc<AccessibilityConnection>, password: Arc<Mutex<Option<ObjectRefOwned>>>) {
+    let events = connection.event_stream();
+    tokio::pin!(events);
+    while let Some(event) = events.next().await {
+        let Ok(Event::Object(ObjectEvents::StateChanged(change))) = event else { continue };
+        if change.state != State::Focused || !change.enabled {
+            continue;
+        }
+        let role = async {
+            let proxy: AccessibleProxy<'_> = change.item.as_accessible_proxy(connection.connection()).await.ok()?;
+            proxy.get_role().await.ok()
+        };
+        let is_password = timeout(FOCUS_LIMIT, role).await.ok().flatten() == Some(Role::PasswordText);
+        *password.lock().unwrap_or_else(PoisonError::into_inner) = is_password.then(|| change.item.clone());
+    }
+}

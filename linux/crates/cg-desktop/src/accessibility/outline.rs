@@ -1,0 +1,76 @@
+use cg_core::models::Rect2D;
+
+const MAX_LINES: usize = 65;
+
+/// Containers that only arrange others.
+const CONTAINERS: &[&str] = &[
+    "application",
+    "filler",
+    "grouping",
+    "invalid",
+    "layered pane",
+    "panel",
+    "redundant object",
+    "root pane",
+    "scroll pane",
+    "section",
+    "separator",
+    "split pane",
+    "unknown",
+    "viewport",
+];
+
+/// A control, with its children as places in the same list.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Element {
+    /// The AT-SPI role, for example `push button`.
+    pub role: String,
+    pub label: String,
+    pub value: String,
+    /// Global screen points.
+    pub place: Option<Rect2D>,
+    /// It is a password field and gets the keys.
+    pub has_password_focus: bool,
+    pub children: Vec<usize>,
+}
+
+/// Lists the controls below the first element, the way the model sees them:
+/// `[3] push button "Save" @(120,45 80x24)`.
+pub fn outline(elements: &[Element]) -> String {
+    let mut lines = Vec::new();
+    if !elements.is_empty() {
+        describe(elements, 0, 0, &mut lines);
+    }
+    lines.join("\n")
+}
+
+fn describe(elements: &[Element], index: usize, depth: usize, lines: &mut Vec<String>) {
+    let element = &elements[index];
+    // A password field is not even mentioned.
+    if lines.len() >= MAX_LINES || element.role == "password text" {
+        return;
+    }
+    let (label, value) = (one_line(&element.label, 60), one_line(&element.value, 50));
+    let is_shown = !CONTAINERS.contains(&element.role.as_str()) && !(label.is_empty() && value.is_empty());
+    if is_shown {
+        let mut line = format!("{}[{}] {}", "  ".repeat(depth.min(4)), lines.len(), element.role);
+        if !label.is_empty() {
+            line += &format!(" \"{label}\"");
+        }
+        if !value.is_empty() && value != label {
+            line += &format!(" val=\"{value}\"");
+        }
+        if let Some(place) = element.place {
+            line += &format!(" @({:.0},{:.0} {:.0}x{:.0})", place.x, place.y, place.width, place.height);
+        }
+        lines.push(line);
+    }
+    for child in &element.children {
+        describe(elements, *child, depth + usize::from(is_shown), lines);
+    }
+}
+
+/// A line of the outline must not be able to pretend to be several.
+fn one_line(text: &str, limit: usize) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "'").chars().take(limit).collect()
+}
