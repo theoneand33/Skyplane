@@ -6,7 +6,8 @@
 //!
 //! - for keys, that the field which was meant has them, and for Enter after a text, that no list of
 //!   suggestions opened,
-//! - for a click, that the same control is still at that place, on a screen that looks as it did.
+//! - for a click, that the same control is still at that place, on a screen that looks as it did,
+//! - for a click after a click, also that the first one opened, closed and moved nothing.
 //!
 //! Where that cannot be shown, the model looks again. A password field, a password manager or a system
 //! prompt blocks the look itself.
@@ -18,6 +19,9 @@ use crate::coordinates::{ImageMapping, hash_distance};
 use crate::key_chord::{KeyChord, Modifier};
 use crate::models::{DesktopAction, DesktopActionKind as Kind, Field, ScreenFrame};
 
+/// Roles that a click opens something with, perhaps only after the look between two actions.
+const OPENERS: &[&str] = &["combo box", "link", "list item", "menu", "menu item", "page tab", "push button menu"];
+
 /// Whether `next` can rest on the same screen as `last`, going by what the two are.
 pub(super) fn can_follow(last: &DesktopAction, next: &DesktopAction) -> bool {
     match (last.kind, next.kind) {
@@ -26,6 +30,8 @@ pub(super) fn can_follow(last: &DesktopAction, next: &DesktopAction) -> bool {
         (Kind::PressKey, Kind::TypeText) => selects_all(last),
         (Kind::TypeText, Kind::PressKey) => stays_in_field(last) && confirms_text(next),
         (Kind::TypeText, Kind::Click) => stays_in_field(last),
+        // The same place again would undo the first click, or do it twice.
+        (Kind::Click, Kind::Click) => last.start() != next.start(),
         _ => false,
     }
 }
@@ -72,6 +78,11 @@ pub(super) fn objection(
         if let Some(reason) = difference(seen, now, 0.0, config) {
             return Some(reason);
         }
+        if last.action.kind == Kind::Click
+            && let Some(reason) = rearranged(&last, now)
+        {
+            return because(reason);
+        }
         let target = |frame: &ScreenFrame| Some(control_at(frame, next)?.clone());
         let (was, is) = (target(seen), target(now));
         return (is.is_none() || was != is).then(|| "its target cannot be told for certain".to_owned());
@@ -92,6 +103,21 @@ pub(super) fn objection(
         _ => keeps_field(last.on, now),
     };
     (!is_meant).then(|| "another field has the keyboard".to_owned())
+}
+
+/// What shows that a click opened, closed or moved something, or may still do so.
+fn rearranged(click: &Step<'_>, now: &ScreenFrame) -> Option<&'static str> {
+    let (Some(was), Some(is)) = (&click.on.controls, &now.controls) else {
+        return Some("not everything in the window could be read");
+    };
+    let Some(clicked) = control_at(click.on, click.action) else { return Some("it is not known what was clicked") };
+    if OPENERS.contains(&clicked.role.as_str()) {
+        return Some("what was clicked can open something");
+    }
+    let open = |frame: &ScreenFrame| frame.ground.as_ref().map(|ground| (ground.popups, ground.lists));
+    // Names may change, as from "Play" to "Pause", and so may texts such as "2 selected".
+    let same = open(click.on) == open(now) && was.places().eq(is.places());
+    (!same).then_some("something opened, closed or moved")
 }
 
 /// What shows that the keys and the pointer no longer reach the window of `then`, or may not.

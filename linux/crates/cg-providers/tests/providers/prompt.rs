@@ -13,6 +13,8 @@ fn the_instructions_describe_this_desktop() {
     let (own, other) = if cfg!(target_os = "macos") { (&mac[..], &linux[..]) } else { (&linux[..], &mac[..]) };
     let everywhere = [
         "Join actions that rest on the screen you see now",
+        "ticking five checkboxes (five clicks)",
+        "a click that opens, closes, moves, sends or loads something, any click on a menu, drop-down, tab, link or list item",
         "Never plan input for a dialog, menu, page or field that you cannot see yet",
         "if the user only dictates or asks to draft text, ONLY type it",
         "Answer in the user's language",
