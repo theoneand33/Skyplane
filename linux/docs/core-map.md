@@ -18,15 +18,15 @@ The Swift files in `Sources/CloudglideCore`, which are in the history up to comm
 | `SafetyPolicy` | `safety`, `safety/apps`, `safety/fields`, `confirmation`, `voice_sleep` | App lists are the Linux ones: keyrings, polkit, terminals, settings, password managers |
 | `SpeechVAD` | `vad` | |
 | `StrokeTrajectory` | `stroke`, `key_chord` | |
-| `TurnEngine` | `engine` and `engine/{turn,direct,perform,fence,repeats,observer}`, `ports`, `clock` | `direct` carries out a `desktop_request` without the model |
-| `AppViewModel` in `CloudglideUI`: listening, sharing, consent, turns | `assistant`, `assistant/{hearing,hold,sharing,spoken,turns}` | One task owns the state. The interface sends orders and reads a view. What it shows in the settings is in `cg-app`, `setup` |
+| `TurnEngine` | `engine` and `engine/{turn,context,direct,ahead,perform,fence,repeats,observer}`, `ports`, `clock` | `direct` carries out a `desktop_request` without the model. `ahead` begins with an instruction while the user still speaks, and `context` is what the model is told |
+| `AppViewModel` in `CloudglideUI`: listening, sharing, consent, turns | `assistant`, `assistant/{hearing,ahead,hold,sharing,spoken,turns}` | One task owns the state. The interface sends orders and reads a view. What it shows in the settings is in `cg-app`, `setup` |
 
 ## Dropped
 
 | Swift file | Why |
 |---|---|
 | `DirectedDesktopRequest`, `LocalIntent`, `MusicRequest`, `WindowRequest` | The older local-command path. The shipped Mac app sends these requests to the model instead |
-| `SpeculativeIntent` | Prepares likely apps while the user still speaks. A speed-up for Mac app launches, skipped by the port plan |
+| `SpeculativeIntent` | Prepares likely apps while the user still speaks. `engine/ahead` opens them instead, once the second step of the sentence has begun |
 | `ReleaseUpdate`, `SemanticVersion` | The self-updater. On Linux the package manager updates the app |
 
 ## Differences from Swift
