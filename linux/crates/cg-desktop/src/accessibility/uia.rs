@@ -111,7 +111,7 @@ impl Inspector for Uia {
             Some((elements, unread, field))
         });
         let Some((elements, unread, field)) = read.await.ok().flatten() else { return Outline::default() };
-        let controls = Some(Controls { window: content, named: named(&elements), unread });
+        let controls = Some(Controls { window: content, named: named(&elements), unread, page: None });
         Outline { text: outline(&elements, picture), controls, popups: popups(&elements), lists: lists(&elements), field }
     }
 }
@@ -214,7 +214,7 @@ impl Automation {
                 return None;
             }
             let own = element.place.filter(|own| own.overlaps(place))?;
-            Some(Field { id: self.id(&focused).ok()?, place: own })
+            Some(Field { id: self.id(&focused).ok()?, place: Some(own) })
         }
     }
 

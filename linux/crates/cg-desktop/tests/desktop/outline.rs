@@ -46,11 +46,27 @@ fn a_click_reaches_only_what_is_in_view_switched_on_and_uncovered() {
         button("Scrolled out", 220.0),
         Element { is_disabled: true, ..button("Switched off", 60.0) },
         button("Covered", 150.0),
-        at(element("panel", "", &[]), 0.0, 140.0, 400.0, 60.0),
+        at(element("panel", "Notice", &[]), 0.0, 140.0, 400.0, 60.0),
     ];
     let reached: Vec<_> =
         named(&window).into_iter().filter(|control| control.is_reachable).map(|control| control.label).collect();
     assert_eq!(reached, ["Mail", "Reply"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_empty_panel_over_the_whole_window_covers_nothing() {
+    let everywhere = Some(Rect2D::new(0.0, 0.0, 400.0, 300.0));
+    let is_reached_below = |panel: Element| {
+        let save = Element { place: Some(Rect2D::new(20.0, 20.0, 80.0, 24.0)), ..element("push button", "Save", &[]) };
+        let window =
+            [Element { place: everywhere, ..element("frame", "", &[1, 2]) }, save, Element { place: everywhere, ..panel }];
+        named(&window)[0].is_reachable
+    };
+    assert!(is_reached_below(element("panel", "", &[])));
+    assert!(!is_reached_below(element("panel", "Loading", &[])));
+    assert!(!is_reached_below(element("section", "", &[])));
+    assert!(!is_reached_below(Element { is_cut: true, ..element("panel", "", &[]) }));
 }
 
 #[test]

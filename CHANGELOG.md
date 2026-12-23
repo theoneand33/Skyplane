@@ -32,6 +32,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 ### Fixed
 
 - Linux: opening a web address brings a browser that is already running to the front.
+- Linux: several clicks, or a click and a text, planned in one answer now also run together in browsers based on Chromium, in Ardia and in Electron applications such as T3 Code. Before, only the first one ran.
 - Linux: on Wayland, Skyplane no longer keeps a processor core busy the whole time, which could also hold up a task until the mouse moved.
 - When speech cannot be turned into text, Skyplane says why, also while it waits for a spoken yes or no.
 - When an application is slow to react, Skyplane waits for it instead of trying the same click again.

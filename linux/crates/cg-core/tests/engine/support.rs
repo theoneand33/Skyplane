@@ -45,7 +45,7 @@ pub fn control(role: &str, label: &str, x: f64, y: f64) -> Control {
 
 /// A frame of a window with these controls, which fills the screen.
 pub fn with_controls(named: Vec<Control>) -> ScreenFrame {
-    ScreenFrame { controls: Some(Arc::new(Controls { window: display().bounds, named, unread: 0 })), ..frame(1) }
+    ScreenFrame { controls: Some(Arc::new(Controls { window: display().bounds, named, unread: 0, page: None })), ..frame(1) }
 }
 
 /// The same screen, but the window has `unread` more parts.
@@ -56,7 +56,7 @@ pub fn partly_read(mut screen: ScreenFrame, unread: usize) -> ScreenFrame {
 
 /// A field at (x, y) that has the keyboard.
 pub fn field(name: &str, x: f64, y: f64) -> Option<Field> {
-    Some(Field { id: name.into(), place: Rect2D::new(x, y, 80.0, 24.0) })
+    Some(Field { id: name.into(), place: Some(Rect2D::new(x, y, 80.0, 24.0)) })
 }
 
 /// A window with a search field, a second field and a button, in which `focused` has the keyboard.

@@ -114,7 +114,7 @@ mod desktop {
         assert_ne!(written.perceptual_hash, start.perceptual_hash, "the picture shows it");
         let field = |frame: &ScreenFrame| frame.ground.as_ref().and_then(|ground| ground.field.clone());
         let has_keys = field(&written).expect("the document has the keyboard");
-        assert!(written.display.bounds.contains(has_keys.place.center()));
+        assert!(written.display.bounds.contains(has_keys.place.expect("it says where it is").center()));
 
         // Shortcuts select and replace it, which also shows that Ctrl is held and released.
         test.press("a", &["ctrl"], &written).await;

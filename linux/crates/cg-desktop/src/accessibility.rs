@@ -5,6 +5,8 @@
 mod atspi;
 #[cfg(target_os = "macos")]
 mod ax;
+#[cfg(target_os = "linux")]
+mod layout;
 mod outline;
 #[cfg(target_os = "windows")]
 mod uia;
@@ -15,6 +17,8 @@ pub use atspi::AtSpi;
 pub use ax::Ax;
 #[cfg(target_os = "macos")]
 pub(crate) use ax::{AxElement, window_at};
+#[cfg(target_os = "linux")]
+pub use layout::Layout;
 pub use outline::{Element, lists, named, outline, popups};
 #[cfg(target_os = "windows")]
 pub use uia::Uia;

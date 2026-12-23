@@ -16,11 +16,30 @@ pub struct Control {
     pub is_reachable: bool,
 }
 
+/// How far, in points, a control can move without having moved. A border that appears with the keyboard focus
+/// makes a browser round the places around it to another pixel, if a point is not a whole number of them.
+const JITTER: f64 = 1.0;
+
 impl Control {
-    fn takes_clicks(&self) -> bool {
-        let role = self.role.as_str();
-        CLICKABLE.contains(&role) || WRITABLE.contains(&role)
+    /// Whether a click that was meant for this one is right for `other`.
+    pub fn is_same(&self, other: &Self) -> bool {
+        let is_alike = self.role == other.role && self.label == other.label && self.is_reachable == other.is_reachable;
+        is_alike && self.is_in_place_of(other)
     }
+
+    fn is_in_place_of(&self, other: &Self) -> bool {
+        let (Some(was), Some(is)) = (self.place, other.place) else { return self.place == other.place };
+        let edges = |place: Rect2D| [place.min_x(), place.min_y(), place.max_x(), place.max_y()];
+        edges(was).iter().zip(edges(is)).all(|(was, is)| (was - is).abs() <= JITTER)
+    }
+
+    fn takes_clicks(&self) -> bool {
+        takes_clicks(&self.role)
+    }
+}
+
+fn takes_clicks(role: &str) -> bool {
+    CLICKABLE.contains(&role) || WRITABLE.contains(&role)
 }
 
 /// The named parts of the front window: all of them, or those that were read of a large one.
@@ -31,6 +50,38 @@ pub struct Controls {
     pub named: Vec<Control>,
     /// How many further parts the window is known to have. They were not read, and may have more inside.
     pub unread: usize,
+    /// What is shown inside the window, if the application describes that apart from the window.
+    pub page: Option<Page>,
+}
+
+/// The content of a window whose application does not say where in the window it is. Some browsers draw
+/// their window with one toolkit and the web page with another, and each describes only its own part.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Page {
+    pub width: f64,
+    pub height: f64,
+    /// With places that count from the page's own corner.
+    pub named: Vec<Control>,
+    /// What has the keyboard on the page.
+    pub focused: Option<Focused>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Focused {
+    /// The same for as long as it exists, and nothing else has it.
+    pub id: String,
+    pub role: String,
+    /// Whether it is ticked, for something that can be.
+    pub is_on: Option<bool>,
+    /// Counted from the page's own corner.
+    pub place: Option<Rect2D>,
+}
+
+impl Focused {
+    /// Whether it is something to click, and not only the page or an area of it.
+    pub fn takes_clicks(&self) -> bool {
+        takes_clicks(&self.role)
+    }
 }
 
 /// Roles that a click works on.
@@ -84,21 +135,51 @@ impl Controls {
         (target.is_reachable && smaller.iter().all(is_its_text)).then_some(target)
     }
 
+    /// What has the keyboard on the page, if a click at this place can have reached it. The page is somewhere
+    /// inside the window, which leaves only as much room as the window is larger.
+    pub fn focused_near(&self, point: Point2D) -> Option<&Focused> {
+        let page = self.page.as_ref()?;
+        let place = page.focused.as_ref()?.place?;
+        let (free_width, free_height) = (self.window.width - page.width, self.window.height - page.height);
+        if free_width < -JITTER || free_height < -JITTER {
+            return None;
+        }
+        let (x, y) = (self.window.x + place.x, self.window.y + place.y);
+        let reach = Rect2D::new(x, y, place.width + free_width.max(0.0), place.height + free_height.max(0.0));
+        reach.contains(point).then_some(page.focused.as_ref()?)
+    }
+
     /// Whether nothing is missing.
     pub fn is_whole(&self) -> bool {
         self.unread == 0
     }
 
-    /// What there is to click, and where, whatever it is called.
-    pub fn places(&self) -> impl Iterator<Item = (&str, Option<Rect2D>)> {
-        self.named.iter().filter(|control| control.takes_clicks()).map(|control| (control.role.as_str(), control.place))
+    /// Whether there is as much to click as on `other`, in the same places, whatever it is called.
+    pub fn has_same_places(&self, other: &Self) -> bool {
+        self.matches(other, |control, other| control.role == other.role && control.is_in_place_of(other))
+    }
+
+    /// Whether everything there is to click is the same on both, also what a page has at an unknown place.
+    pub fn has_same_targets(&self, other: &Self) -> bool {
+        self.matches(other, Control::is_same)
+    }
+
+    fn matches(&self, other: &Self, is_same: impl Fn(&Control, &Control) -> bool) -> bool {
+        self.clickable().count() == other.clickable().count()
+            && self.clickable().zip(other.clickable()).all(|(control, other)| is_same(control, other))
+    }
+
+    fn clickable(&self) -> impl Iterator<Item = &Control> {
+        let page = self.page.iter().flat_map(|page| &page.named);
+        self.named.iter().chain(page).filter(|control| control.takes_clicks())
     }
 
     /// The one control called `name`. `None` if there is none that a click reaches, or if another
     /// control fits any reading of the name: which one is meant is not for this function to guess.
-    /// `None` as well if a part is missing, since that may be such a control.
+    /// `None` as well if a part is missing, since that may be such a control, and
+    /// if there is a page, which can have one at an unknown place.
     pub fn only(&self, name: &str) -> Option<&Control> {
-        if !self.is_whole() {
+        if !self.is_whole() || self.page.is_some() {
             return None;
         }
         let readings = readings(name);
