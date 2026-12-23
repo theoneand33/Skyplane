@@ -23,6 +23,7 @@ pub mod input;
 pub mod local;
 #[cfg(target_os = "linux")]
 pub mod portal;
+mod scripts;
 pub mod session;
 pub mod sounds;
 #[cfg(target_os = "linux")]

@@ -70,6 +70,7 @@ fn terminals_and_system_settings_take_no_input() {
         Kind::Scroll,
         Kind::TypeText,
         Kind::PressKey,
+        Kind::RunScript,
     ];
     for app in [
         ("Konsole", "org.kde.konsole"),
@@ -131,6 +132,16 @@ fn looking_and_ordinary_input_need_no_question() {
     assert_eq!(tier(&click("Open the menu"), FIREFOX), RiskTier::Reversible);
     for harmless in [press("c", &[Modifier::MAIN_NAME]), press("backspace", &[]), press("delete", &[]), press("return", &[])] {
         assert_eq!(tier(&harmless, KATE), RiskTier::Reversible, "{harmless:?}");
+    }
+}
+
+#[test]
+fn a_script_is_judged_as_a_click() {
+    for app in [KATE, SLACK] {
+        for reason in ["Hit the targets", "Buy the first one"] {
+            let script = DesktopAction { kind: Kind::RunScript, text: Some("click(1, 2)".into()), ..click(reason) };
+            assert_eq!(tier(&script, app), tier(&click(reason), app), "{reason} in {app:?}");
+        }
     }
 }
 

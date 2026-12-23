@@ -66,6 +66,7 @@ fn short_form(kind: &str) -> Option<&'static [&'static str]> {
         "pressKey" => &["key", "modifiers"],
         "openApp" | "focusApp" => &["appName"],
         "wait" => &["durationMs"],
+        "runScript" => &["text", "durationMs"],
         _ => return None,
     })
 }

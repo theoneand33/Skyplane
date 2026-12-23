@@ -85,6 +85,8 @@ fn dependent_pairs() -> Vec<(DesktopAction, DesktopAction)> {
         (scroll(), click(500.0, 520.0)),
         (drag, click(400.0, 400.0)),
         (wait(10), click(300.0, 300.0)),
+        (click(300.0, 300.0), script("click(1, 2)")),
+        (script("click(1, 2)"), click(300.0, 300.0)),
     ]
 }
 
@@ -145,6 +147,15 @@ async fn completed_typing_is_not_repeated_even_when_the_screen_changes() {
     let (world, result) = world(model).on_action(|_, screen| screen.perceptual_hash = !0).run("Type Hello").await;
     assert_eq!(result.end, TurnEnd::Failed);
     assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
+}
+
+#[tokio::test]
+async fn a_script_may_run_again_when_the_screen_changes() {
+    let play = || script("while true do click(1, 2) end");
+    let model = Model::script(vec![check(vec![play()]), check(vec![play()]), done(vec![])]);
+    let (world, result) = world(model).on_action(|_, screen| screen.perceptual_hash = !screen.perceptual_hash).run("Play").await;
+    assert_eq!(result.end, TurnEnd::Succeeded);
+    assert_eq!(world.desktop.kinds(), [Kind::RunScript, Kind::RunScript]);
 }
 
 fn switch_app(action: &DesktopAction, screen: &mut cg_core::models::ScreenFrame) {
