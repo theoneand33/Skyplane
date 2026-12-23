@@ -19,6 +19,11 @@ pub trait Recognizer: Send + Sync {
     /// Why it cannot be used, as far as that is known at once.
     fn problem(&self) -> Option<VoiceError>;
 
+    /// Whether it is known to work.
+    fn is_ready(&self) -> bool {
+        self.problem().is_none()
+    }
+
     /// Finds out whether it can be used, which may take a question to the user.
     async fn check(&self) -> Result<(), VoiceError> {
         self.problem().map_or(Ok(()), Err)

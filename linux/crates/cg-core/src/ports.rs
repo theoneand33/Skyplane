@@ -149,6 +149,7 @@ pub struct VoiceError(pub String);
 pub trait Voice: Send + Sync {
     /// Why speech cannot be turned into text, as far as that is known at once.
     fn problem(&self) -> Option<VoiceError>;
+    /// Whether it is known to work. Until that is known there may be no problem to name either.
     fn is_ready(&self) -> bool {
         self.problem().is_none()
     }

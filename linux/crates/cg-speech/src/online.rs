@@ -95,6 +95,10 @@ impl Recognizer for Online {
         matches!(self.known_key(), Key::Missing).then(|| self.missing_key())
     }
 
+    fn is_ready(&self) -> bool {
+        matches!(self.known_key(), Key::Known(_))
+    }
+
     async fn check(&self) -> Result<(), VoiceError> {
         self.key().await.map(drop)
     }

@@ -40,6 +40,10 @@ impl Voice for LocalVoice {
         self.recognizer().problem()
     }
 
+    fn is_ready(&self) -> bool {
+        self.recognizer().is_ready()
+    }
+
     fn takes_unfinished(&self) -> bool {
         self.recognizer().takes_unfinished()
     }

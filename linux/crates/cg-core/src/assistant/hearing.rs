@@ -134,6 +134,10 @@ impl Actor {
             Ok(events) => {
                 self.hearing.events = Some(events);
                 self.view.microphone = Microphone::On;
+                // The voice may have turned out to work only now.
+                if self.view.page == Some(Page::Welcome) {
+                    self.view.page = None;
+                }
                 self.signal(Signal::Cue(Cue::ListeningStarted));
                 self.observe();
                 if self.request.is_none() && self.turn.is_none() {

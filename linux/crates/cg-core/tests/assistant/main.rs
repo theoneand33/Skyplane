@@ -128,6 +128,22 @@ async fn an_instruction_needs_a_connected_model() {
 }
 
 #[tokio::test]
+async fn setup_closes_only_for_a_voice_that_turns_out_to_work() {
+    for works in [false, true] {
+        let user = user(world(Model::script(vec![done(vec![])])));
+        user.order(Order::Open(Page::Welcome));
+        user.voice.set_unchecked();
+        if !works {
+            user.voice.break_down();
+        }
+        user.order(Order::Close);
+        user.order(Order::ToggleVoice);
+        let view = user.view_until(|view| view.notice.is_some() || view.microphone == Microphone::On).await;
+        assert_eq!(view.page, (!works).then_some(Page::Welcome));
+    }
+}
+
+#[tokio::test]
 async fn setup_stays_open_until_there_is_a_voice_model() {
     let user = user(world(Model::script(vec![done(vec![])])));
     user.order(Order::Open(Page::Welcome));

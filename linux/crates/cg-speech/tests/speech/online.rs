@@ -245,6 +245,15 @@ async fn a_key_belongs_to_the_address_it_was_entered_for() {
 }
 
 #[tokio::test]
+async fn it_is_ready_once_its_key_was_found() {
+    let [service, ..] = Service::hosted();
+    let online = Online::new(service.clone(), "whisper".into(), keys_for(&service), client().unwrap());
+    assert!(!online.is_ready() && online.problem().is_none(), "nobody has looked yet");
+    online.check().await.unwrap();
+    assert!(online.is_ready());
+}
+
+#[tokio::test]
 async fn without_a_key_a_hosted_service_gets_nothing() {
     let server = Server::new("200 OK", r#"{"text":"Yes"}"#).await;
     let online = Online::new(server.hosted("groq"), "whisper".into(), Arc::new(Keys::default()), client().unwrap());

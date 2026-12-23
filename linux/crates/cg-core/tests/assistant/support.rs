@@ -13,6 +13,8 @@ use tokio_util::sync::CancellationToken;
 pub struct FakeVoice {
     ready: AtomicBool,
     broken: AtomicBool,
+    /// Nobody knows yet whether it works.
+    unchecked: AtomicBool,
     /// It wants only finished sentences.
     finished_only: AtomicBool,
     /// Why there is no text.
@@ -35,6 +37,10 @@ impl FakeVoice {
 
     pub fn break_down(&self) {
         self.broken.store(true, SeqCst);
+    }
+
+    pub fn set_unchecked(&self) {
+        self.unchecked.store(true, SeqCst);
     }
 
     pub fn take_only_finished(&self) {
@@ -97,6 +103,10 @@ impl FakeVoice {
 impl Voice for FakeVoice {
     fn problem(&self) -> Option<VoiceError> {
         (!self.ready.load(SeqCst)).then(|| VoiceError("No voice model.".into()))
+    }
+
+    fn is_ready(&self) -> bool {
+        self.problem().is_none() && !self.unchecked.load(SeqCst)
     }
 
     fn takes_unfinished(&self) -> bool {
@@ -222,6 +232,7 @@ pub fn start(scene: Scene, remembers_sharing: bool) -> User {
     let voice = Arc::new(FakeVoice {
         ready: true.into(),
         broken: false.into(),
+        unchecked: false.into(),
         finished_only: false.into(),
         failure: Mutex::default(),
         unfinished: Mutex::default(),
