@@ -102,7 +102,11 @@ struct Game {
 
 impl Game {
     async fn new() -> Self {
-        let (desk, shown) = (Arc::new(Desk::new()), Arc::new(Shown::default()));
+        Self::on(Desk::new()).await
+    }
+
+    async fn on(desk: Desk) -> Self {
+        let (desk, shown) = (Arc::new(desk), Arc::new(Shown::default()));
         let desktop = SharedDesktop::new(User(desk.clone(), shown.clone()));
         desktop.start().await.unwrap();
         shown.show(&[]);
@@ -376,6 +380,27 @@ async fn a_script_clicks_only_in_its_window() {
     assert!(game.broken("click(200, 150)").await.contains("another window lies over (200, 150)"));
     game.finished("click(300, 250)").await;
     assert_eq!(game.clicks(), [Point2D::new(300.0, 250.0)]);
+}
+
+#[tokio::test]
+async fn a_script_does_not_click_where_another_window_could_be_on_top() {
+    let game = Game::new().await;
+    let mut below = window("2", "org.kde.dolphin");
+    below.content = Some(Rect2D::new(380.0, 280.0, 100.0, 100.0));
+    game.desk.desktop.send_modify(|desktop| desktop.windows.insert(0, below));
+    game.finished("click(200, 150)").await;
+    game.desk.desktop.send_modify(|desktop| desktop.hides_stacking = true);
+    assert!(game.broken("click(200, 150)").await.contains("another window lies over (200, 150), or could"));
+    game.finished("click(300, 250)").await;
+    assert_eq!(game.clicks(), [SQUARE, Point2D::new(300.0, 250.0)]);
+}
+
+#[tokio::test]
+async fn a_window_that_comes_while_the_pointer_moves_gets_no_click() {
+    let game = Game::on(Desk { interrupt_on_move: true, ..Desk::new() }).await;
+    let outcome = game.run("click(200, 150)", 10_000).await.unwrap();
+    assert!(outcome.detail.contains("Another window came to the front"), "{}", outcome.detail);
+    assert_eq!(game.desk.sent(), []);
 }
 
 #[tokio::test]

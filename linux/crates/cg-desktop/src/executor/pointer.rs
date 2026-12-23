@@ -46,19 +46,19 @@ impl Executor {
         Ok(())
     }
 
-    /// A click for whoever has to be fast: the pointer jumps, and the button goes down as soon as the desktop
-    /// reports it there. Returns how long that took.
-    pub(crate) async fn tap(&self, at: Point2D, cancel: &CancellationToken) -> Result<Duration, DesktopError> {
-        let started = Instant::now();
+    /// Moves the pointer for whoever has to be fast: without a path. Returns when the desktop reports it there.
+    pub(crate) async fn jump(&self, to: Point2D, cancel: &CancellationToken) -> Result<(), DesktopError> {
         self.resting.send_replace(None);
-        self.input.move_to(at).map_err(failed)?;
-        self.land(at, cancel).await?;
+        self.input.move_to(to).map_err(failed)?;
+        self.land(to, cancel).await
+    }
+
+    /// A short click where the pointer is. The button goes down before this waits for anything.
+    pub(crate) async fn tap(&self, cancel: &CancellationToken) -> Result<(), DesktopError> {
         let button = HeldInput::Button(LEFT_BUTTON);
         self.press(button)?;
-        let took = started.elapsed();
         pause(TAP_MS, cancel).await?;
-        self.release(button)?;
-        Ok(took)
+        self.release(button)
     }
 
     /// Gets the pointer onto `to` before input is sent, and returns when it got there. If `prepare_pointer` already brought it there

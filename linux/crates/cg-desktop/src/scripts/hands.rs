@@ -52,7 +52,6 @@ impl<'a> Ground<'a> {
     pub(super) async fn lost(&self) -> String {
         let mut reports = self.capture.windows.desktop();
         loop {
-            // This part does not wait for anything, so a click under way never comes after another window.
             if let Err(reason) = self.check(&reports.borrow_and_update()) {
                 return reason;
             }
@@ -66,7 +65,14 @@ impl<'a> Ground<'a> {
 
     /// The desktop and the window's place in the pictures, if the script may still see and use them.
     async fn desktop(&self) -> Result<(Desktop, Rect2D), String> {
-        let desktop = self.capture.guarded().await.map_err(|error| error.0)?;
+        self.capture.guarded().await.map_err(|error| error.0)?;
+        // The question about password fields takes a while, and another window may have come since.
+        self.latest()
+    }
+
+    /// The same without a wait, so what follows at once cannot come after another window.
+    fn latest(&self) -> Result<(Desktop, Rect2D), String> {
+        let desktop = self.capture.windows.desktop().borrow().clone();
         self.check(&desktop).map(|place| (desktop, place))
     }
 
@@ -229,29 +235,40 @@ impl<'a> Hands<'a> {
     }
 
     async fn click(&mut self, sighting: Sighting) -> Done<()> {
-        let (desktop, place) = self.desktop().await?;
-        let mapping = self.ground.mapping();
+        let (_, place) = self.desktop().await?;
         let mut at = sighting.target.at;
         if sighting.velocity != Point2D::default() {
             at = ahead(sighting, self.tap_ms, place);
         }
-        self.pixel(at)?;
-        let shown = format!("({:.0}, {:.0})", at.x, at.y);
-        if !place.contains(at) {
-            return mistake(format!("{shown} is outside the window"));
-        }
-        let on_screen = mapping.to_screen(at);
-        if desktop.is_covered_at(on_screen) {
-            return mistake(format!("another window lies over {shown}"));
-        }
+        let failed = |error| Halt::End(End::Failed(error));
+        let on_screen = self.free(at)?;
+        let started = Instant::now();
+        self.executor.jump(on_screen, self.cancel).await.map_err(failed)?;
+        // The windows may have changed while the pointer was on its way.
+        self.free(at)?;
         self.count()?;
-        let took = self.executor.tap(on_screen, self.cancel).await.map_err(|error| Halt::End(End::Failed(error)))?;
-        self.tap_ms = self.tap_ms * 0.7 + took.as_secs_f64() * 1_000.0 * 0.3;
+        self.tap_ms = self.tap_ms * 0.7 + started.elapsed().as_secs_f64() * 1_000.0 * 0.3;
+        self.executor.tap(self.cancel).await.map_err(failed)?;
         self.acted_at = monotonic_ms();
         let Rect2D { x, y, width, height } = sighting.target.place;
         let moved = Point2D::new(at.x - sighting.target.at.x, at.y - sighting.target.at.y);
         self.hit = (width > 0.0).then_some((Rect2D::new(x + moved.x, y + moved.y, width, height), self.acted_at));
         Ok(())
+    }
+
+    /// Where `at` is on the screen, if a click there meets the script's window as things are now.
+    fn free(&self, at: Point2D) -> Done<Point2D> {
+        self.pixel(at)?;
+        let (desktop, place) = self.ground.latest().map_err(stopped)?;
+        let shown = format!("({:.0}, {:.0})", at.x, at.y);
+        if !place.contains(at) {
+            return mistake(format!("{shown} is outside the window"));
+        }
+        let on_screen = self.ground.mapping().to_screen(at);
+        if desktop.is_covered_at(on_screen) {
+            return mistake(format!("another window lies over {shown}, or could"));
+        }
+        Ok(on_screen)
     }
 
     async fn press(&mut self, key: &str, hold: Duration) -> Done<()> {
