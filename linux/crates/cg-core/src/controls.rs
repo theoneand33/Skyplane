@@ -16,6 +16,13 @@ pub struct Control {
     pub is_reachable: bool,
 }
 
+impl Control {
+    fn takes_clicks(&self) -> bool {
+        let role = self.role.as_str();
+        CLICKABLE.contains(&role) || WRITABLE.contains(&role)
+    }
+}
+
 /// Every named part of the front window. It is only made when none is missing, because a label
 /// counts as unique only then.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -66,8 +73,12 @@ impl Controls {
         let area = |control: &Control| control.place.map_or(f64::INFINITY, |place| place.width * place.height);
         let there = self.named.iter().filter(|control| control.place.is_some_and(|place| place.contains(point)));
         let target = there.min_by(|a, b| area(a).total_cmp(&area(b)))?;
-        let role = target.role.as_str();
-        (target.is_reachable && (CLICKABLE.contains(&role) || WRITABLE.contains(&role))).then_some(target)
+        (target.is_reachable && target.takes_clicks()).then_some(target)
+    }
+
+    /// What there is to click, and where, whatever it is called.
+    pub fn places(&self) -> impl Iterator<Item = (&str, Option<Rect2D>)> {
+        self.named.iter().filter(|control| control.takes_clicks()).map(|control| (control.role.as_str(), control.place))
     }
 
     /// The one control called `name`. `None` if there is none that a click reaches, or if another

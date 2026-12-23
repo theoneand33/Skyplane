@@ -1,6 +1,7 @@
 //! Several actions in one answer: which may follow each other, and what stops them.
 
 use crate::support::*;
+use cg_core::controls::{Control, Controls};
 use cg_core::engine::TurnEnd;
 use cg_core::key_chord::Modifier;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, Ground, ModelDecision, ScreenFrame};
@@ -129,6 +130,9 @@ async fn only_what_rests_on_the_same_field_follows() {
     let double = DesktopAction { kind: Kind::DoubleClick, ..click_search() };
     for (first, second) in [
         (go(), go()),
+        (go(), DesktopAction { kind: Kind::DoubleClick, ..click_search() }),
+        (go(), DesktopAction { kind: Kind::RightClick, ..click_search() }),
+        (DesktopAction { kind: Kind::RightClick, ..go() }, click_search()),
         (go(), enter()),
         (click_search(), enter()),
         (click_search(), press("delete", &[])),
@@ -165,6 +169,84 @@ async fn a_click_after_a_text_needs_its_target_in_the_same_place() {
         let model = Model::script(vec![check(vec![type_text("report"), click(540.0, 112.0)]), done(vec![])]);
         let (world, _) = world(model).showing(form(search())).on_action(move |_, screen| change(screen)).run("Search").await;
         assert_eq!(world.desktop.kinds(), [Kind::TypeText], "{case}");
+    }
+}
+
+/// Five checkboxes below each other, a counter and a button.
+fn checkboxes() -> ScreenFrame {
+    let mut named: Vec<_> =
+        (0..5).map(|row| control("check box", &format!("Day {row}"), 100.0, 100.0 + 40.0 * f64::from(row))).collect();
+    named.push(control("label", "0 selected", 300.0, 100.0));
+    named.push(control("push button", "Apply", 500.0, 100.0));
+    ScreenFrame { controls: with_controls(named).controls, ..form(None) }
+}
+
+fn tick(row: u8) -> DesktopAction {
+    click(140.0, 112.0 + 40.0 * f64::from(row))
+}
+
+fn change_controls(screen: &mut ScreenFrame, change: impl FnOnce(&mut Vec<Control>)) {
+    let mut controls = Controls::clone(screen.controls.as_ref().unwrap());
+    change(&mut controls.named);
+    screen.controls = Some(controls.into());
+}
+
+#[tokio::test]
+async fn five_checkboxes_need_one_answer() {
+    let count = |_: &DesktopAction, screen: &mut ScreenFrame| {
+        change_controls(screen, |named| {
+            // The text of the counter and its width change, and so does what the button says.
+            named[5].label += "!";
+            named[5].place.as_mut().unwrap().width += 5.0;
+            named[6].label += "!";
+        });
+    };
+    let ticks: Vec<_> = (0..5).map(tick).collect();
+    for streams in [false, true] {
+        let model = Model::script(vec![check(ticks.clone()), done(vec![])]);
+        let model = if streams { model.streaming() } else { model };
+        let (world, result) = world(model).showing(checkboxes()).on_action(count).run("Tick all").await;
+        assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 2));
+        assert_eq!(world.desktop.kinds(), [Kind::Click; 5], "streams: {streams}");
+    }
+}
+
+#[tokio::test]
+async fn a_click_that_opens_closes_or_moves_something_ends_the_answer() {
+    type Change = fn(&mut ScreenFrame);
+    let cases: [(&str, Change); 12] = [
+        ("a menu opened", |screen| screen.ground.as_mut().unwrap().popups = 2),
+        ("a dialog closed", |screen| screen.ground.as_mut().unwrap().popups = 0),
+        ("a list opened", |screen| screen.ground.as_mut().unwrap().lists = 1),
+        ("another window", |screen| screen.ground.as_mut().unwrap().window = "2".into()),
+        ("another page", |screen| screen.window_title = "Next".into()),
+        ("another picture", |screen| screen.perceptual_hash = !0),
+        ("unknown controls", |screen| screen.controls = None),
+        ("a button appeared", |screen| change_controls(screen, |named| named.push(control("push button", "Undo", 700.0, 100.0)))),
+        ("a button went away", |screen| change_controls(screen, |named| named.truncate(6))),
+        ("another control moved", |screen| change_controls(screen, |named| named[6].place.as_mut().unwrap().y += 40.0)),
+        ("the target has another name", |screen| change_controls(screen, |named| named[1].label = "Delete".into())),
+        ("the target is switched off", |screen| change_controls(screen, |named| named[1].is_reachable = false)),
+    ];
+    for (case, change) in cases {
+        let mut before = checkboxes();
+        before.ground.as_mut().unwrap().popups = 1;
+        let model = Model::script(vec![check(vec![tick(0), tick(1)]), done(vec![])]);
+        let (world, _) = world(model).showing(before).on_action(move |_, screen| change(screen)).run("Tick both").await;
+        assert_eq!(world.desktop.kinds(), [Kind::Click], "{case}");
+    }
+}
+
+#[tokio::test]
+async fn nothing_follows_a_click_on_what_may_open_something_later() {
+    let roles = [("push button", 2), ("radio button", 2), ("toggle button", 2), ("entry", 2)];
+    let openers = ["combo box", "link", "list item", "menu", "menu item", "page tab", "push button menu", "label"];
+    for (role, runs) in roles.into_iter().chain(openers.map(|role| (role, 1))) {
+        let mut screen = checkboxes();
+        change_controls(&mut screen, |named| named[0].role = role.into());
+        let model = Model::script(vec![check(vec![tick(0), tick(1)]), done(vec![])]);
+        let (world, _) = world(model).showing(screen).run("Click both").await;
+        assert_eq!(world.desktop.kinds().len(), runs, "{role}");
     }
 }
 

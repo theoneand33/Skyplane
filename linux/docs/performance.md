@@ -332,6 +332,12 @@ macOS. If it is not certain, the rest of the answer waits for a new look, as bef
 GTK 3 and GTK 4 windows under Xvfb: the field with the keyboard was named each time, and nothing was named
 for a password field and for a button.
 
+A click may also follow a click on another control. It needs everything that a click after a text needs, and
+the first click must have opened, closed and moved nothing: as many dialogs, menus and lists as before, and
+everything that can be clicked in its old place. After a click on a link, menu, tab, list item or drop-down
+the model always looks again, since what they open may come later than the 220 ms. This was tested with a
+simulated desktop only and is not part of the measurements above.
+
 **The age of the picture.** The message says "Taken 0.3 s after your last action", and that a missing effect
 may still come. That alone was right in 2 of 4 live cases. What helped was to name the purpose of the
 earlier actions as well ("Click Export: Clicked (847, 82)"): then the model waited in 6 of 6. It is not
