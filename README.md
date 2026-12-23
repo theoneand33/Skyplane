@@ -8,8 +8,8 @@ A desktop assistant for macOS on Apple Silicon, for Windows and for Linux with W
 
 ## Installation on macOS
 
-1. Download the disk image (`.dmg`) from [the latest release](https://github.com/theoneand33/Skyplane/releases/latest). Or [build it](#building-from-source).
-2. Open the disk image and drag **Skyplane.app** into **Applications**. To replace an older copy, quit it first. The disk image is not notarized: allow the first start in System Settings, Privacy & Security.
+1. The latest release has no disk image for macOS yet. Open the latest successful run of [the macOS workflow](https://github.com/theoneand33/Skyplane/actions/workflows/macos.yml) and take it from **Artifacts**, which needs a GitHub account. Or [build it](#building-from-source).
+2. Open the disk image and drag **Skyplane.app** into **Applications**. To replace an older copy, quit it first. Disk images from the workflow are not notarized: allow the first start in System Settings, Privacy & Security.
 3. Launch Skyplane and complete the setup.
    - **Agent:** Use a detected subscription or choose **Configure manually** to connect an API key or local ACP agent.
    - **Permissions:** macOS asks for Screen Recording and Accessibility the first time you share the screen, and for the microphone the first time you talk. Open Skyplane again after you allow Screen Recording.
