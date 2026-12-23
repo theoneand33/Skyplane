@@ -113,8 +113,8 @@ pub struct Ground {
 pub struct Field {
     /// The same for as long as the field exists, and no other field has it.
     pub id: String,
-    /// Global screen points.
-    pub place: Rect2D,
+    /// Global screen points. `None` for one in a [`Page`](crate::controls::Page).
+    pub place: Option<Rect2D>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

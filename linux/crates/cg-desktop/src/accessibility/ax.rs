@@ -64,7 +64,7 @@ impl Inspector for Ax {
             Some((elements, unread, field))
         });
         let Some((elements, unread, field)) = read.await.ok().flatten() else { return Outline::default() };
-        let controls = Some(Controls { window: content, named: named(&elements), unread });
+        let controls = Some(Controls { window: content, named: named(&elements), unread, page: None });
         Outline { text: outline(&elements, picture), controls, popups: popups(&elements), lists: lists(&elements), field }
     }
 }
@@ -158,7 +158,7 @@ fn field(pid: u32, place: Rect2D) -> Option<Field> {
         return None;
     }
     is_near(values.element(8)?.place()?, place).then_some(())?;
-    Some(Field { id: focused.id(), place: values.place(5, 6)? })
+    Some(Field { id: focused.id(), place: Some(values.place(5, 6)?) })
 }
 
 struct Found {

@@ -346,6 +346,14 @@ only the first was. So were four boxes on a page with 58 unread parts. A popup, 
 unread ones, each stopped the next click. One look at the page took 93 to 161 ms, before 76 to 140 ms, on a
 busy machine. macOS has the same limits, but was not tried.
 
+Chromium, and every application made with Electron, describes what is in its window only after an assistive
+program has asked for the attributes of an object. Skyplane now asks for them. The first look at such an
+application that was just started still finds nothing, so actions may wait for a new look right then.
+The browser Ardia describes the page apart from its window, and nothing says where
+the page is in it. There what was clicked is what got the keyboard or was ticked, if it can be where the
+click was, and the next target is right if all of the page was read and is still the same. A click on a text field of the page that already had the
+keyboard cannot be told from a click beside it, so a text after it waits for a new look.
+
 **The age of the picture.** The message says "Taken 0.3 s after your last action", and that a missing effect
 may still come. That alone was right in 2 of 4 live cases. What helped was to name the purpose of the
 earlier actions as well ("Click Export: Clicked (847, 82)"): then the model waited in 6 of 6. It is not

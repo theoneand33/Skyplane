@@ -14,6 +14,8 @@ mod keys;
 #[cfg(target_os = "linux")]
 mod kwin;
 #[cfg(target_os = "linux")]
+mod layout;
+#[cfg(target_os = "linux")]
 mod libei;
 #[cfg(target_os = "linux")]
 mod local;

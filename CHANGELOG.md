@@ -32,6 +32,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 ### Fixed
 
 - Linux: opening a web address brings a browser that is already running to the front.
+- Linux: several clicks, or a click and a text, planned in one answer now also run together in browsers based on Chromium, in Ardia and in Electron applications such as T3 Code. Before, only the first one ran.
 - When speech cannot be turned into text, Skyplane says why, also while it waits for a spoken yes or no.
 - When an application is slow to react, Skyplane waits for it instead of trying the same click again.
 - With reduced motion, the pointer goes straight to its target and drawings appear with their labels.

@@ -1,7 +1,7 @@
 //! Several actions in one answer: which may follow each other, and what stops them.
 
 use crate::support::*;
-use cg_core::controls::{Control, Controls};
+use cg_core::controls::{Control, Controls, Focused, Page};
 use cg_core::engine::TurnEnd;
 use cg_core::key_chord::Modifier;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, Ground, ModelDecision, Rect2D, ScreenFrame};
@@ -214,6 +214,18 @@ async fn five_checkboxes_need_one_answer() {
 }
 
 #[tokio::test]
+async fn places_that_were_only_rounded_differently_have_not_moved() {
+    for (by, runs) in [(0.8, 2), (4.0, 1)] {
+        let model = Model::script(vec![check(vec![tick(0), tick(1)]), done(vec![])]);
+        let shift = move |_: &DesktopAction, screen: &mut ScreenFrame| {
+            change_controls(screen, |named| named.iter_mut().for_each(|control| control.place.as_mut().unwrap().y += by));
+        };
+        let (world, _) = world(model).showing(checkboxes()).on_action(shift).run("Tick both").await;
+        assert_eq!(world.desktop.kinds().len(), runs, "by {by}");
+    }
+}
+
+#[tokio::test]
 async fn a_click_that_opens_closes_or_moves_something_ends_the_answer() {
     type Change = fn(&mut ScreenFrame);
     let cases: [(&str, Change); 13] = [
@@ -381,4 +393,142 @@ async fn in_a_partly_read_window_enter_needs_a_field_that_was_read() {
         let (world, _) = world(model).showing(screen).run("Search").await;
         assert_eq!(world.desktop.kinds().len(), runs, "{focused:?}, unread: {unread}");
     }
+}
+
+/// Five checkboxes, a link and a field on a page whose place in the window is not known, as in Ardia. Only the
+/// button "Back" belongs to the window itself.
+fn page() -> ScreenFrame {
+    let mut named: Vec<_> =
+        (0..5).map(|row| control("check box", &format!("Day {row}"), 10.0, 10.0 + 40.0 * f64::from(row))).collect();
+    named.push(control("link", "Help", 10.0, 210.0));
+    named.push(control("entry", "Name", 10.0, 250.0));
+    let bounds = display().bounds;
+    let mut screen =
+        ScreenFrame { controls: with_controls(vec![control("push button", "Back", 0.0, 0.0)]).controls, ..form(None) };
+    change_page(&mut screen, |page| {
+        *page = Some(Page { width: bounds.width - 100.0, height: bounds.height - 100.0, named, focused: None })
+    });
+    screen
+}
+
+fn change_page(screen: &mut ScreenFrame, change: impl FnOnce(&mut Option<Page>)) {
+    let mut controls = Controls::clone(screen.controls.as_ref().unwrap());
+    change(&mut controls.page);
+    screen.controls = Some(controls.into());
+}
+
+/// The keyboard on something in this row of the page.
+fn focus(id: &str, role: &str, row: usize) -> Option<Focused> {
+    let place = control(role, id, 10.0, 10.0 + 40.0 * row as f64).place;
+    Some(Focused { id: id.into(), role: role.into(), is_on: None, place })
+}
+
+/// The page begins at (90, 90) in the window. A click gives the keyboard to what is there.
+fn click_on_page(action: &DesktopAction, screen: &mut ScreenFrame) {
+    let Some(at) = action.start().filter(|_| action.kind == Kind::Click) else { return };
+    let given = match ((at.y - 100.0) / 40.0) as usize {
+        row @ 0..5 => focus(&format!("Day {row}"), "check box", row),
+        5 => focus("Help", "link", 5),
+        6 => focus("Name", "entry", 6),
+        row => focus("Page", "document web", row),
+    };
+    let writes = given.as_ref().is_some_and(|given| given.role == "entry");
+    set_focus(screen, writes.then(|| Field { id: "Name".into(), place: None }));
+    change_page(screen, |page| page.as_mut().unwrap().focused = given);
+}
+
+#[tokio::test]
+async fn checkboxes_on_a_page_at_an_unknown_place_need_one_answer() {
+    let ticks: Vec<_> = (0..5).map(tick).collect();
+    for streams in [false, true] {
+        let model = Model::script(vec![check(ticks.clone()), done(vec![])]);
+        let model = if streams { model.streaming() } else { model };
+        let (world, result) = world(model).showing(page()).on_action(click_on_page).run("Tick all").await;
+        assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 2));
+        assert_eq!(world.desktop.kinds(), [Kind::Click; 5], "streams: {streams}");
+    }
+}
+
+#[tokio::test]
+async fn on_a_page_at_an_unknown_place_nothing_follows_what_is_not_certain() {
+    type Change = fn(&DesktopAction, &mut ScreenFrame);
+    let cases: [(&str, u8, Change); 9] = [
+        ("a link", 5, click_on_page),
+        ("nothing that takes clicks", 9, click_on_page),
+        ("the keyboard stayed where it was", 0, |_, _| {}),
+        ("a control appeared", 0, |action, screen| {
+            click_on_page(action, screen);
+            change_page(screen, |page| page.as_mut().unwrap().named.push(control("push button", "Undo", 200.0, 10.0)));
+        }),
+        ("a control moved", 0, |action, screen| {
+            click_on_page(action, screen);
+            change_page(screen, |page| page.as_mut().unwrap().named[1].place.as_mut().unwrap().y += 40.0);
+        }),
+        ("a control has another name", 0, |action, screen| {
+            click_on_page(action, screen);
+            change_page(screen, |page| page.as_mut().unwrap().named[1].label = "Delete".into());
+        }),
+        ("something far from the click got the keyboard", 0, |action, screen| {
+            click_on_page(action, screen);
+            change_page(screen, |page| page.as_mut().unwrap().focused = focus("Day 4", "check box", 4));
+        }),
+        ("it is not known where that is", 0, |action, screen| {
+            click_on_page(action, screen);
+            change_page(screen, |page| page.as_mut().unwrap().focused.as_mut().unwrap().place = None);
+        }),
+        ("the page is gone", 0, |action, screen| {
+            click_on_page(action, screen);
+            change_page(screen, |page| *page = None);
+        }),
+    ];
+    for (case, row, effect) in cases {
+        let model = Model::script(vec![check(vec![tick(row), tick(1)]), done(vec![])]);
+        let (world, _) = world(model).showing(page()).on_action(effect).run("Tick both").await;
+        assert_eq!(world.desktop.kinds(), [Kind::Click], "{case}");
+    }
+}
+
+#[tokio::test]
+async fn a_checkbox_that_had_the_keyboard_is_known_by_its_tick() {
+    for (is_ticked, runs) in [(true, 2), (false, 1)] {
+        let mut screen = page();
+        click_on_page(&tick(0), &mut screen);
+        let model = Model::script(vec![check(vec![tick(0), tick(1)]), done(vec![])]);
+        let effect = move |action: &DesktopAction, screen: &mut ScreenFrame| {
+            click_on_page(action, screen);
+            if is_ticked {
+                change_page(screen, |page| page.as_mut().unwrap().focused.as_mut().unwrap().is_on = Some(true));
+            }
+        };
+        let (world, _) = world(model).showing(screen).on_action(effect).run("Tick both").await;
+        assert_eq!(world.desktop.kinds().len(), runs, "ticked: {is_ticked}");
+    }
+}
+
+#[tokio::test]
+async fn a_text_goes_into_a_field_of_the_page_only_if_the_click_gave_it_the_keyboard() {
+    for (had_it, runs) in [(false, 3), (true, 1)] {
+        let mut screen = page();
+        if had_it {
+            click_on_page(&tick(6), &mut screen);
+        }
+        let model = Model::script(vec![check(vec![tick(6), type_text("Anna"), enter()]), done(vec![])]);
+        let (world, _) = world(model).showing(screen).on_action(click_on_page).run("Enter the name").await;
+        assert_eq!(world.desktop.kinds().len(), runs, "had it: {had_it}");
+    }
+}
+
+#[tokio::test]
+async fn a_text_does_not_go_into_a_field_that_a_click_elsewhere_gave_the_keyboard() {
+    let model = Model::script(vec![check(vec![tick(0), type_text("Anna")]), done(vec![])]);
+    let effect = |_: &DesktopAction, screen: &mut ScreenFrame| click_on_page(&tick(6), screen);
+    let (world, _) = world(model).showing(page()).on_action(effect).run("Enter the name").await;
+    assert_eq!(world.desktop.kinds(), [Kind::Click]);
+}
+
+#[tokio::test]
+async fn on_a_partly_read_page_at_an_unknown_place_no_click_follows() {
+    let model = Model::script(vec![check(vec![tick(0), tick(1)]), done(vec![])]);
+    let (world, _) = world(model).showing(partly_read(page(), 3)).on_action(click_on_page).run("Tick both").await;
+    assert_eq!(world.desktop.kinds(), [Kind::Click]);
 }

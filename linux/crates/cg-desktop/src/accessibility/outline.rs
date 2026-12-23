@@ -91,8 +91,22 @@ fn is_in_reach(elements: &[Element], parents: &[Option<usize>], index: usize) ->
     };
     elements.iter().enumerate().all(|(other, element)| {
         let is_there = element.place.is_none_or(|place| place.contains(middle));
-        if is_inside(other, index) { is_there } else { element.place.is_none() || !is_there || is_inside(index, other) }
+        if is_inside(other, index) {
+            is_there
+        } else {
+            element.place.is_none() || !is_there || is_inside(index, other) || is_empty_panel(element)
+        }
     }) && !elements.iter().enumerate().any(|(other, element)| element.is_cut && is_inside(index, other))
+}
+
+/// Whether clicks go through. On Linux, Electron lays such a panel over every window, and what a web page lays
+/// over itself has another role. On macOS both are the same.
+fn is_empty_panel(element: &Element) -> bool {
+    cfg!(target_os = "linux")
+        && element.role == "panel"
+        && element.label.trim().is_empty()
+        && element.children.is_empty()
+        && !element.is_cut
 }
 
 fn describe(elements: &[Element], picture: ImageMapping<'_>, index: usize, depth: usize, lines: &mut Vec<String>) {

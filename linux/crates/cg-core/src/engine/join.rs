@@ -13,12 +13,16 @@
 //! number of its own parts. So the read part shows that a control is still there, and what opens changes that
 //! part or the number of parts that were not read.
 //!
+//! The place of a [`Page`](crate::controls::Page) in its window is not known, so nothing on it can be found by
+//! the place of a click. There, what was clicked is what the click gave the keyboard to or ticked, if it can be at that place,
+//! and the next target is right if all of the page was read and there is still exactly the same to click.
+//!
 //! Where that cannot be shown, the model looks again. A password field, a password manager or a system
 //! prompt blocks the look itself.
 
 use super::EngineConfig;
 use super::fence::{difference, same_geometry};
-use crate::controls::Control;
+use crate::controls::{Control, Focused};
 use crate::coordinates::{ImageMapping, hash_distance};
 use crate::key_chord::{KeyChord, Modifier};
 use crate::models::{DesktopAction, DesktopActionKind as Kind, Field, ScreenFrame};
@@ -91,13 +95,20 @@ pub(super) fn objection(
         }
         let target = |frame: &ScreenFrame| Some(control_at(frame, next)?.clone());
         let (was, is) = (target(seen), target(now));
-        return (is.is_none() || was != is).then(|| "its target cannot be told for certain".to_owned());
+        let is_same = match (&was, &is) {
+            (Some(was), Some(is)) => was.is_same(is),
+            (None, None) => is_same_page(seen, now),
+            _ => false,
+        };
+        return (!is_same).then(|| "its target cannot be told for certain".to_owned());
     }
     if last.action.kind == Kind::TypeText {
         // Enter or Tab could take a suggestion that nobody has read.
         let (Some(was), Some(is)) = (&last.on.controls, &now.controls) else { return because(UNREAD) };
         // Suggestions open next to the field, so that has to be in the part that was read.
-        if !is.is_whole() && !focused(now).is_some_and(|field| is.named.iter().any(|named| named.place == Some(field.place))) {
+        if !is.is_whole()
+            && !focused(now).is_some_and(|field| field.place.is_some() && is.named.iter().any(|named| named.place == field.place))
+        {
             return because("the field is in a part of the window that was not read");
         }
         let lists = |frame: &ScreenFrame| frame.ground.as_ref().map_or(0, |ground| ground.lists);
@@ -110,6 +121,7 @@ pub(super) fn objection(
     }
     let Some(field) = focused(now) else { return because("no text field is known to have the keyboard") };
     let is_meant = match last.action.kind {
+        Kind::Click if field.place.is_none() => given_focus(&last, now).is_some_and(|given| given.id == field.id),
         Kind::Click => is_at(field, last.action, now),
         _ => keeps_field(last.on, now),
     };
@@ -119,14 +131,33 @@ pub(super) fn objection(
 /// What shows that a click opened, closed or moved something, or may still do so.
 fn rearranged(click: &Step<'_>, now: &ScreenFrame) -> Option<&'static str> {
     let (Some(was), Some(is)) = (&click.on.controls, &now.controls) else { return Some(UNREAD) };
-    let Some(clicked) = control_at(click.on, click.action) else { return Some("it is not known what was clicked") };
-    if OPENERS.contains(&clicked.role.as_str()) {
+    let role = control_at(click.on, click.action).map(|control| &control.role);
+    let role = role.or_else(|| given_focus(click, now).filter(|given| given.takes_clicks()).map(|given| &given.role));
+    let Some(role) = role else { return Some("it is not known what was clicked") };
+    if OPENERS.contains(&role.as_str()) {
         return Some("what was clicked can open something");
     }
     let open = |frame: &ScreenFrame| frame.ground.as_ref().map(|ground| (ground.popups, ground.lists));
     // Names may change, as from "Play" to "Pause", and so may texts such as "2 selected".
-    let same = open(click.on) == open(now) && was.unread == is.unread && was.places().eq(is.places());
+    let same = open(click.on) == open(now) && was.unread == is.unread && was.has_same_places(is);
     (!same).then_some("something opened, closed or moved")
+}
+
+/// What the click reached on the page: it can be where the click was, and it has the keyboard now but did not
+/// before, or was ticked or unticked. If neither changed, the click can have gone elsewhere.
+fn given_focus<'f>(click: &Step<'_>, now: &'f ScreenFrame) -> Option<&'f Focused> {
+    let before = click.on.controls.as_ref()?.page.as_ref()?;
+    let at = ImageMapping::from(click.on).to_screen(click.action.start()?);
+    let given = now.controls.as_ref()?.focused_near(at)?;
+    let is_new = before.focused.as_ref().is_none_or(|before| (&before.id, before.is_on) != (&given.id, given.is_on));
+    is_new.then_some(given)
+}
+
+/// Whether both have a page, with the same to click on it and around it. All of it has to be read, since the
+/// target could be in the rest.
+fn is_same_page(then: &ScreenFrame, now: &ScreenFrame) -> bool {
+    let (Some(was), Some(is)) = (&then.controls, &now.controls) else { return false };
+    was.page.is_some() && is.page.is_some() && was.is_whole() && is.is_whole() && was.has_same_targets(is)
 }
 
 /// What shows that the keys and the pointer no longer reach the window of `then`, or may not.
@@ -163,5 +194,5 @@ fn control_at<'f>(frame: &'f ScreenFrame, action: &DesktopAction) -> Option<&'f 
 }
 
 fn is_at(field: &Field, click: &DesktopAction, frame: &ScreenFrame) -> bool {
-    click.start().is_some_and(|pixel| field.place.contains(ImageMapping::from(frame).to_screen(pixel)))
+    click.start().is_some_and(|pixel| field.place.is_some_and(|place| place.contains(ImageMapping::from(frame).to_screen(pixel))))
 }

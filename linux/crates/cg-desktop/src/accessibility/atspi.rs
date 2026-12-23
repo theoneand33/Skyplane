@@ -1,20 +1,25 @@
-use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups};
+use super::{Element, Layout, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups};
 use crate::capture::{Inspector, Outline};
 use crate::windows::Window;
 use ::atspi::connection::set_session_accessibility;
 use ::atspi::events::object::StateChangedEvent;
 use ::atspi::object_ref::ObjectRefOwned;
 use ::atspi::proxy::accessible::{AccessibleProxy, ObjectRefExt};
+use ::atspi::proxy::collection::CollectionProxy;
 use ::atspi::proxy::component::ComponentProxy;
 use ::atspi::proxy::text::TextProxy;
-use ::atspi::{AccessibilityConnection, AtspiError, CoordType, Event, ObjectEvents, Role, State, StateSet};
+use ::atspi::{
+    AccessibilityConnection, AtspiError, CoordType, Event, InterfaceSet, MatchType, ObjectEvents, ObjectMatchRule, Role,
+    SortOrder, State, StateSet,
+};
 use async_trait::async_trait;
-use cg_core::controls::Controls;
+use cg_core::controls::{Controls, Focused, Page};
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::{Field, Rect2D};
 use cg_core::safety::fields::{is_credential, is_embedded_terminal};
 use futures_util::StreamExt;
 use futures_util::future::join_all;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::task::JoinHandle;
@@ -37,13 +42,41 @@ pub struct AtSpi {
 }
 
 struct Reading {
-    elements: Vec<Element>,
-    /// How many more there are, as far as is known.
-    unread: usize,
+    window: Tree,
+    /// The web page inside, if it is described apart from the window.
+    page: Option<(Tree, Page)>,
     /// Whether this is the window that was asked for.
     is_certain: bool,
     /// The text field that has the keyboard.
     field: Option<Field>,
+}
+
+/// What was read of one frame, level by level.
+#[derive(Default)]
+struct Tree {
+    elements: Vec<Element>,
+    /// The object of each element.
+    objects: Vec<ObjectRefOwned>,
+    /// How many more there are, as far as is known.
+    unread: usize,
+    /// `None` if the place of the window is not known.
+    layout: Option<Layout>,
+}
+
+/// The accessible objects of one window.
+struct Frames {
+    window: ObjectRefOwned,
+    page: Option<ObjectRefOwned>,
+    is_certain: bool,
+}
+
+/// A frame that can be the one of the window.
+struct Candidate {
+    /// It belongs to the process of the window.
+    owns: bool,
+    title: String,
+    is_active: bool,
+    frame: ObjectRefOwned,
 }
 
 impl AtSpi {
@@ -57,17 +90,60 @@ impl AtSpi {
         Ok(Self { connection, password, focused, follower })
     }
 
-    /// Reads the window and its visible controls, level by level.
+    /// Reads the window, and the page inside if it is described apart.
     async fn read(&self, window: &Window) -> Option<Reading> {
-        let (frame, is_certain) = self.frame(window).await?;
-        let (mut unread, top) = (0, frame.clone());
+        let frames = self.frames(window).await?;
+        let page = async {
+            let page = frames.page.clone()?;
+            let (mut tree, focused) = tokio::join!(self.tree(page.clone()), self.focused_in(&page));
+            // Its places count from its own corner, since nothing tells where that is.
+            let corner = tree.elements.first().and_then(|frame| frame.place);
+            tree.lay_out(corner.map(|place| Rect2D::new(0.0, 0.0, place.width, place.height)));
+            Some((tree, focused))
+        };
+        let window_tree = async {
+            let mut tree = self.tree(frames.window.clone()).await;
+            tree.lay_out(window.content);
+            tree
+        };
+        let (mut tree, page) = tokio::join!(window_tree, page);
+        let mut reading = Reading { window: Tree::default(), page: None, is_certain: frames.is_certain, field: None };
+        let mut page_field = None;
+        if let Some((page, focused)) = page {
+            if let Some(Some(object)) = &focused {
+                page_field = self.within_limit(self.text_field(object)).await.map(|id| Field { id, place: None });
+            }
+            match self.page(&page, focused).await {
+                Some(described) => reading.page = Some((page, described)),
+                // Without its size and the focus nothing can be told about a click on the page.
+                None => (tree.unread, page_field) = (tree.unread + 1, None),
+            }
+        }
+        // Without this answer nothing follows on another action, but the outline is still good.
+        if frames.is_certain {
+            let field = self.within_limit(self.field(&frames.window, &tree)).await;
+            // Only one of them can have it.
+            reading.field = if field.is_some() && page_field.is_some() { None } else { field.or(page_field) };
+        }
+        reading.window = tree;
+        Some(reading)
+    }
+
+    async fn within_limit<T>(&self, answer: impl Future<Output = Option<T>>) -> Option<T> {
+        timeout(FOCUS_LIMIT, answer).await.ok().flatten()
+    }
+
+    /// Reads a frame and its visible controls, level by level.
+    async fn tree(&self, frame: ObjectRefOwned) -> Tree {
+        let mut unread = 0;
+        let mut objects = Vec::new();
         let mut elements: Vec<Element> = Vec::new();
         let mut level = vec![(None, frame)];
         for _ in 0..MAX_DEPTH {
             let room = MAX_ELEMENTS - elements.len();
             unread += level.len().saturating_sub(room);
             cut(&mut elements, level.drain(room.min(level.len())..));
-            let read = join_all(level.iter().map(|(_, object)| self.element(object, window))).await;
+            let read = join_all(level.iter().map(|(_, object)| self.element(object))).await;
             let mut next = Vec::new();
             for ((parent, object), read) in level.iter().zip(read) {
                 let (mut element, children, is_complete) = match read {
@@ -89,6 +165,7 @@ impl AtSpi {
                 element.is_cut = !is_complete || children.len() > MAX_CHILDREN;
                 let index = elements.len();
                 elements.push(element);
+                objects.push(object.clone());
                 if let Some(parent) = parent {
                     let parent: &mut Element = &mut elements[*parent];
                     parent.children.push(index);
@@ -101,52 +178,97 @@ impl AtSpi {
                 break;
             }
         }
-        // Without this answer nothing follows on another action, but the outline is still good.
-        let field = async { if is_certain { self.field(window, &top).await } else { None } };
-        let field = timeout(FOCUS_LIMIT, field).await.ok().flatten();
         unread += level.len();
         cut(&mut elements, level);
-        Some(Reading { elements, unread, is_certain, field })
+        Tree { elements, objects, unread, layout: None }
     }
 
     /// The text field that has the keyboard, if it is one in this window and nothing about it must stay
     /// private.
-    async fn field(&self, window: &Window, top: &ObjectRefOwned) -> Option<Field> {
-        let object = lock(&self.focused).clone()?;
+    async fn field(&self, top: &ObjectRefOwned, tree: &Tree) -> Option<Field> {
+        let object = match self.focused_in(top).await.flatten() {
+            Some(object) => object,
+            // Not every toolkit answers that. Then it is what said so last.
+            None => lock(&self.focused).clone()?,
+        };
+        let (id, told) = tokio::join!(self.text_field(&object), self.told_place(&object));
+        let (id, told, layout) = (id?, told?, tree.layout.as_ref()?);
+        // What was not read is somewhere inside something that was.
+        let mut around = object;
+        for _ in 0..MAX_DEPTH {
+            if let Some(index) = tree.objects.iter().position(|read| *read == around) {
+                return Some(Field { id, place: Some(layout.place(index, told)) });
+            }
+            around = around.as_accessible_proxy(self.connection.connection()).await.ok()?.parent().await.ok()?;
+        }
+        None
+    }
+
+    /// Asks the application what has the keyboard in this frame. `None` if it does not answer that.
+    async fn focused_in(&self, top: &ObjectRefOwned) -> Option<Option<ObjectRefOwned>> {
         let bus = self.connection.connection();
-        let proxy = object.as_accessible_proxy(bus).await.ok()?;
+        // Chromium finds nothing unless the empty criteria are given a way to match as well.
+        let rule = ObjectMatchRule::builder()
+            .states([State::Focused], MatchType::All)
+            .attributes(HashMap::new(), MatchType::All)
+            .roles(&[], MatchType::All)
+            .interfaces(InterfaceSet::empty(), MatchType::All)
+            .build();
+        let matches = async {
+            let collection =
+                CollectionProxy::builder(bus).destination(top.name()?.clone()).ok()?.path(top.path().clone()).ok()?;
+            collection.build().await.ok()?.get_matches(rule, SortOrder::Canonical, 0, true).await.ok()
+        };
+        // A container can say that it has it as well. The one inside comes later.
+        Some(timeout(FOCUS_LIMIT, matches).await.ok()??.pop())
+    }
+
+    /// Describes a page and what has the keyboard on it. `None` if one of them is not known.
+    async fn page(&self, tree: &Tree, focused: Option<Option<ObjectRefOwned>>) -> Option<Page> {
+        let whole = tree.elements.first()?.place?;
+        let focused = match focused? {
+            Some(object) => Some(self.within_limit(self.describe(&object, tree)).await?),
+            None => None,
+        };
+        Some(Page { width: whole.width, height: whole.height, named: named(&tree.elements), focused })
+    }
+
+    async fn describe(&self, object: &ObjectRefOwned, tree: &Tree) -> Option<Focused> {
+        let proxy = object.as_accessible_proxy(self.connection.connection()).await.ok()?;
+        let (role, states) = tokio::try_join!(proxy.get_role(), proxy.get_state()).ok()?;
+        let place = tree.objects.iter().position(|read| read == object).and_then(|index| tree.elements[index].place);
+        Some(Focused { id: id(object)?, role: role.name().into(), is_on: is_on(role, states), place })
+    }
+
+    /// The id of an object if it is a text field with the keyboard, and nothing about it must stay private.
+    async fn text_field(&self, object: &ObjectRefOwned) -> Option<String> {
+        let proxy = object.as_accessible_proxy(self.connection.connection()).await.ok()?;
         let (role, states) = tokio::try_join!(proxy.get_role(), proxy.get_state()).ok()?;
         if !states.contains(State::Focused) {
             // Something else may have it without having said so.
-            lock(&self.focused).take_if(|last| *last == object);
+            lock(&self.focused).take_if(|last| last == object);
             return None;
         }
         let takes_text = states.contains(State::Editable) && states.contains(State::Showing) && !states.contains(State::ReadOnly);
         if !takes_text || role == Role::PasswordText {
             return None;
         }
-        let (name, description, text, place) =
-            tokio::join!(proxy.name(), proxy.description(), self.text(&object), self.place(&object, window));
+        let (name, description, text) = tokio::join!(proxy.name(), proxy.description(), self.text(object));
         let labels = [name.ok()?, description.ok()?];
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-        if is_credential(role.name(), &labels, &text.unwrap_or_default()) || is_embedded_terminal(role.name(), &labels) {
-            return None;
-        }
-        let mut around = object.clone();
-        for _ in 0..MAX_DEPTH {
-            around = around.as_accessible_proxy(bus).await.ok()?.parent().await.ok()?;
-            if around == *top {
-                return Some(Field { id: format!("{}{}", object.name()?, object.path()), place: place? });
-            }
-        }
-        None
+        let is_private =
+            is_credential(role.name(), &labels, &text.unwrap_or_default()) || is_embedded_terminal(role.name(), &labels);
+        if is_private { None } else { id(object) }
     }
 
     /// The accessible object of `window`. Nothing connects the two for certain, so it is the one
     /// with the same process, title and focus, in this order. In a sandbox the process on this bus is
-    /// a proxy, so a window of another process counts too if it is the active one. Also returns
-    /// whether the title and one of the others agree. If not, it can be another window.
-    async fn frame(&self, window: &Window) -> Option<(ObjectRefOwned, bool)> {
+    /// a proxy, so a window of another process counts too if it is the active one. It is certain if the
+    /// title and one of the others agree. If not, it can be another window.
+    ///
+    /// Ardia draws its window itself and has Chromium show the page in it. Both describe their part as an
+    /// application of the same process. The page's frame has the window's title too, with a name after it.
+    async fn frames(&self, window: &Window) -> Option<Frames> {
         let bus = self.connection.connection();
         let processes = DBusProxy::new(bus).await.ok()?;
         let root = self.connection.root_accessible_on_registry().await.ok()?;
@@ -158,22 +280,28 @@ impl AtSpi {
                 let proxy = frame.as_accessible_proxy(bus).await.ok()?;
                 let (title, states) = tokio::try_join!(proxy.name(), proxy.get_state()).ok()?;
                 let is_active = states.contains(State::Active);
-                (owns || is_active).then_some(((owns, title == window.title, is_active), frame))
+                (owns || is_active).then_some(Candidate { owns, title, is_active, frame })
             }));
             Some(frames.await.into_iter().flatten().collect::<Vec<_>>())
         }));
-        let frames = apps.await.into_iter().flatten().flatten();
-        let ((owns, has_title, is_active), frame) = frames.max_by_key(|(likeness, _)| *likeness)?;
-        Some((frame, has_title && (owns || is_active) && !window.title.is_empty()))
+        let mut candidates: Vec<_> = apps.await.into_iter().flatten().flatten().collect();
+        let likeness = |candidate: &Candidate| (candidate.owns, candidate.title == window.title, candidate.is_active);
+        let best = (0..candidates.len()).max_by_key(|index| likeness(&candidates[*index]))?;
+        let found = candidates.swap_remove(best);
+        let (owns, has_title, is_active) = likeness(&found);
+        let is_certain = has_title && (owns || is_active) && !window.title.is_empty();
+        let is_page = |other: &Candidate| {
+            let is_apart = other.frame.name() != found.frame.name();
+            is_certain && owns && other.owns && other.is_active && is_apart && other.title.starts_with(&window.title)
+        };
+        let mut pages = candidates.iter().filter(|other| is_page(other)).map(|other| other.frame.clone());
+        let (page, another) = (pages.next(), pages.next());
+        Some(Frames { window: found.frame, page, is_certain: is_certain && another.is_none() })
     }
 
     /// One object, its children, and whether all of that could be read. `None` if it is not on the
     /// screen.
-    async fn element(
-        &self,
-        object: &ObjectRefOwned,
-        window: &Window,
-    ) -> Result<Option<(Element, Vec<ObjectRefOwned>, bool)>, AtspiError> {
+    async fn element(&self, object: &ObjectRefOwned) -> Result<Option<(Element, Vec<ObjectRefOwned>, bool)>, AtspiError> {
         let bus = self.connection.connection();
         let proxy = object.as_accessible_proxy(bus).await?;
         let (role, states) = tokio::try_join!(proxy.get_role(), proxy.get_state())?;
@@ -185,12 +313,20 @@ impl AtSpi {
             let element = Element { role: role.name().into(), has_focus, ..Element::default() };
             return Ok(Some((element, Vec::new(), true)));
         }
-        let (name, description, children, place, value) = tokio::join!(
+        // Chromium, and so every Electron application, describes what is in a window only once somebody has
+        // asked for attributes. Until then the window has a single child that does not exist.
+        let wakes = async {
+            if role == Role::Frame || role == Role::DocumentWeb {
+                let _ = proxy.get_attributes().await;
+            }
+        };
+        let (name, description, children, place, value, ()) = tokio::join!(
             proxy.name(),
             proxy.description(),
             proxy.get_children(),
-            self.place(object, window),
-            self.value(object, role, states)
+            self.told_place(object),
+            self.value(object, role, states),
+            wakes
         );
         let is_complete = name.is_ok() && children.is_ok();
         let label = [name, description].into_iter().flatten().find(|text| !text.trim().is_empty()).unwrap_or_default();
@@ -201,22 +337,22 @@ impl AtSpi {
         Ok(Some((element, children.unwrap_or_default(), is_complete)))
     }
 
-    async fn place(&self, object: &ObjectRefOwned, window: &Window) -> Option<Rect2D> {
-        let content = window.content?;
+    /// The place as the application tells it, see [`Layout`].
+    async fn told_place(&self, object: &ObjectRefOwned) -> Option<Rect2D> {
         let bus = self.connection.connection();
         let component =
             ComponentProxy::builder(bus).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
         // A Wayland client knows places only within its own window.
         let (x, y, width, height) = component.build().await.ok()?.get_extents(CoordType::Window).await.ok()?;
-        let place = Rect2D::new(content.x + f64::from(x), content.y + f64::from(y), width.into(), height.into());
+        let place = Rect2D::new(x.into(), y.into(), width.into(), height.into());
         (width > 0 && height > 0).then_some(place)
     }
 
     async fn value(&self, object: &ObjectRefOwned, role: Role, states: StateSet) -> String {
+        if let Some(is_on) = is_on(role, states) {
+            return if is_on { "on".into() } else { "off".into() };
+        }
         match role {
-            Role::CheckBox | Role::RadioButton | Role::ToggleButton | Role::CheckMenuItem => {
-                if states.contains(State::Checked) || states.contains(State::Pressed) { "on".into() } else { "off".into() }
-            }
             Role::Entry | Role::Text | Role::SpinButton | Role::ComboBox => self.text(object).await.unwrap_or_default(),
             _ => String::new(),
         }
@@ -246,13 +382,30 @@ impl Inspector for AtSpi {
 
     async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline {
         // What was read until then would look like a change of the window at the next frame.
-        let Some(Reading { elements, unread, is_certain, field }) =
-            timeout(OUTLINE_LIMIT, self.read(window)).await.ok().flatten()
-        else {
+        let Some(reading) = timeout(OUTLINE_LIMIT, self.read(window)).await.ok().flatten() else {
             return Outline::default();
         };
-        let controls = window.content.filter(|_| is_certain).map(|window| Controls { window, named: named(&elements), unread });
-        Outline { text: outline(&elements, picture), controls, popups: popups(&elements), lists: lists(&elements), field }
+        let Reading { window: tree, page, is_certain, field } = reading;
+        let count =
+            |parts: fn(&[Element]) -> usize| parts(&tree.elements) + page.as_ref().map_or(0, |(page, _)| parts(&page.elements));
+        let controls = window.content.filter(|_| is_certain).map(|window| Controls {
+            window,
+            named: named(&tree.elements),
+            unread: tree.unread + page.as_ref().map_or(0, |(page, _)| page.unread),
+            page: page.as_ref().map(|(_, page)| page.clone()),
+        });
+        // The model gets no places on the page, since they would be wrong.
+        Outline { text: outline(&tree.elements, picture), controls, popups: count(popups), lists: count(lists), field }
+    }
+}
+
+impl Tree {
+    fn lay_out(&mut self, window: Option<Rect2D>) {
+        self.layout = window.map(|window| Layout::of(&self.elements, window));
+        match &self.layout {
+            Some(layout) => layout.apply(&mut self.elements),
+            None => self.elements.iter_mut().for_each(|element| element.place = None),
+        }
     }
 }
 
@@ -260,6 +413,17 @@ impl Drop for AtSpi {
     fn drop(&mut self) {
         self.follower.abort();
     }
+}
+
+/// Whether something that can be ticked or pressed in is.
+fn is_on(role: Role, states: StateSet) -> Option<bool> {
+    matches!(role, Role::CheckBox | Role::RadioButton | Role::ToggleButton | Role::CheckMenuItem)
+        .then(|| states.contains(State::Checked) || states.contains(State::Pressed))
+}
+
+/// The same for as long as the object exists, and no other has it.
+fn id(object: &ObjectRefOwned) -> Option<String> {
+    Some(format!("{}{}", object.name()?, object.path()))
 }
 
 /// Marks what `unread` belongs to, each given with its parent.
