@@ -8,7 +8,7 @@ A desktop assistant for macOS on Apple Silicon and for Linux with Wayland. Contr
 
 ## Installation on macOS
 
-1. Open the latest run of [the macOS workflow](https://github.com/theoneand33/cloudglide/actions/workflows/macos.yml) and take the disk image from **Artifacts**, which needs a GitHub account. Or [build it](#building-from-source).
+1. Open the latest run of [the macOS workflow](https://github.com/theoneand33/Skyplane/actions/workflows/macos.yml) and take the disk image from **Artifacts**, which needs a GitHub account. Or [build it](#building-from-source).
 2. Open the disk image and drag **Skyplane.app** into **Applications**. To replace an older copy, quit it first. Disk images from the workflow are not notarized: allow the first start in System Settings, Privacy & Security.
 3. Launch Skyplane and complete the setup.
    - **Agent:** Use a detected subscription or choose **Configure manually** to connect an API key or local ACP agent.

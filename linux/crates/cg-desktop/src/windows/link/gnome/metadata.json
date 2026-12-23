@@ -2,7 +2,7 @@
     "uuid": "skyplane@theoneand33.github.io",
     "name": "Skyplane",
     "description": "Tells Skyplane which windows are open and where the pointer is, and brings a window to the front. GNOME Shell tells no program that by itself.",
-    "url": "https://github.com/theoneand33/cloudglide",
+    "url": "https://github.com/theoneand33/Skyplane",
     "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
     "session-modes": ["user", "unlock-dialog"]
 }

@@ -14,7 +14,7 @@ The program for Linux desktops with Wayland and for macOS. This page is about Li
 
 ## Install
 
-[The Linux workflow](https://github.com/theoneand33/cloudglide/actions/workflows/linux.yml) builds packages for x86_64. Open its latest run and take one from **Artifacts**, which needs a GitHub account:
+[The Linux workflow](https://github.com/theoneand33/Skyplane/actions/workflows/linux.yml) builds packages for x86_64. Open its latest run and take one from **Artifacts**, which needs a GitHub account:
 
 | File | For |
 |---|---|

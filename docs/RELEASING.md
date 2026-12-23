@@ -37,7 +37,7 @@ Record lesser known issues and workarounds in the release notes. For a changed i
 
 ## Prepare a candidate
 
-1. [Open a release issue](https://github.com/theoneand33/cloudglide/issues/new?template=release.md) from the [checklist](../.github/ISSUE_TEMPLATE/release.md). Assign an owner. Link the previous release, the proposed changes and evidence. Anyone can propose a release. A maintainer must approve publication for the exact candidate.
+1. [Open a release issue](https://github.com/theoneand33/Skyplane/issues/new?template=release.md) from the [checklist](../.github/ISSUE_TEMPLATE/release.md). Assign an owner. Link the previous release, the proposed changes and evidence. Anyone can propose a release. A maintainer must approve publication for the exact candidate.
 2. Use `vMAJOR.MINOR.PATCH` for the tag. Increment PATCH for compatible fixes, MINOR for new capabilities and MAJOR for incompatible changes. Reset lower components to zero. Keep internal candidates in drafts. Only a stable release should become GitHub's latest release. [Versions and release channels](VERSIONING.md) covers build numbers and release candidates.
 3. Prepare one release PR. Update the version in [Cargo.toml](../linux/Cargo.toml) and increase the build number in [build-app.sh](../scripts/build-app.sh). Move only included entries to the dated section in the changelog. Leave a fresh Unreleased section.
 4. After review and CI, record the exact commit and build from a clean checkout. If the candidate changes, repeat the affected checks. Any new DMG needs a new digest, approval and observation period.
