@@ -96,7 +96,7 @@ pub async fn connect(bus: Connection) -> Result<Link, LinkError> {
             Link { pointer: Some(gnome.pointer()), windows: Arc::new(gnome), keys_first: false }
         }
         Compositor::Hyprland(folder) => Link {
-            pointer: hyprland::pointer(folder.clone())?,
+            pointer: Some(Hyprland::pointer(folder.clone()).await?),
             windows: Arc::new(Hyprland::connect(folder).await?),
             keys_first: false,
         },
