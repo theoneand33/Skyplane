@@ -1,5 +1,4 @@
 use super::{Desktop, Pointer, Screen, Window, Windows, publish};
-use crate::wayland::cursor;
 use async_trait::async_trait;
 use cg_core::models::{Point2D, Rect2D};
 use serde::Deserialize;
@@ -12,10 +11,12 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 /// Hyprland has no event for a window that moves, so it is asked this often while the desktop is in use.
 const LOOK_INTERVAL: Duration = Duration::from_millis(400);
+/// How often it is asked for the pointer while the desktop is in use. A click waits for the answer.
+const POINTER_INTERVAL: Duration = Duration::from_millis(16);
 /// Events come in groups.
 const EVENT_PAUSE: Duration = Duration::from_millis(5);
 
@@ -103,6 +104,25 @@ impl Hyprland {
         Ok(Self { folder, desktop, follower })
     }
 
+    /// Follows the pointer by asking for it. The common protocol for this reports a move only with the next
+    /// picture that Hyprland draws, and on a still screen a move often draws none.
+    pub async fn pointer(folder: PathBuf) -> Result<Pointer, Error> {
+        let (sender, pointer) = watch::channel(Self::place(&ask(&folder, "cursorpos").await?));
+        tokio::spawn(async move {
+            while !sender.is_closed() {
+                // Only the one that is kept for later users.
+                if sender.receiver_count() == 1 {
+                    sleep(LOOK_INTERVAL).await;
+                    continue;
+                }
+                sleep(POINTER_INTERVAL).await;
+                let Ok(Some(at)) = ask(&folder, "cursorpos").await.map(|answer| Self::place(&answer)) else { continue };
+                sender.send_if_modified(|reported| reported.replace(at) != Some(at));
+            }
+        });
+        Ok(pointer)
+    }
+
     /// The pointer's place from an answer like `320, 180`. Hyprland rounds both numbers down, which can hide
     /// more than a point of distance. The middle of what they stand for is never that far off.
     pub fn place(answer: &str) -> Option<Point2D> {
@@ -110,24 +130,6 @@ impl Hyprland {
         let middle = |number: &str| Some(number.trim().parse::<f64>().ok()? + 0.5);
         Some(Point2D::new(middle(x)?, middle(y)?))
     }
-}
-
-/// Follows the pointer. The common protocol tells that it moves, but not where to: Hyprland sends
-/// points there and not the pixels of a scaled screen. `None` if it lacks the protocol.
-pub fn pointer(folder: PathBuf) -> Result<Option<Pointer>, Error> {
-    let Some(mut moves) = cursor::follow(cursor::UPRIGHT)? else { return Ok(None) };
-    let (sender, pointer) = watch::channel(None);
-    tokio::spawn(async move {
-        while moves.changed().await.is_ok() {
-            // Only the one that is kept for later users.
-            if sender.receiver_count() == 1 {
-                continue;
-            }
-            let Ok(Some(at)) = ask(&folder, "cursorpos").await.map(|answer| Hyprland::place(&answer)) else { continue };
-            sender.send_replace(Some(at));
-        }
-    });
-    Ok(Some(pointer))
 }
 
 #[async_trait]
