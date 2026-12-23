@@ -214,6 +214,18 @@ async fn a_script_finds_a_colour_and_clicks_it_once() {
 }
 
 #[tokio::test]
+async fn a_search_of_a_larger_area_stays_in_the_window() {
+    let game = Game::new().await;
+    // Together the two outside are the larger thing.
+    game.shown.show(&[(RED, SQUARE), (RED, Point2D::new(700.0, 150.0)), (RED, Point2D::new(740.0, 150.0))]);
+    game.finished("click(find('red', {x = 0, y = 0, width = 960, height = 540}))").await;
+    let clicks = game.clicks();
+    assert!(clicks.len() == 1 && clicks[0].distance(SQUARE) <= 1.0, "{clicks:?}");
+    let detail = game.broken("find('red', {x = 600, y = 100, width = 200, height = 100})").await;
+    assert!(detail.contains("that area is outside the window"), "{detail}");
+}
+
+#[tokio::test]
 async fn a_search_ends_in_time_when_pictures_come_faster_than_it_looks() {
     let game = Game::new().await;
     let (shown, stop) = (game.shown.clone(), CancellationToken::new());

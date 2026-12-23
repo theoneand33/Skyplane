@@ -198,10 +198,12 @@ impl<'a> Hands<'a> {
     }
 
     async fn find(&mut self, wanted: Color, area: Option<Area>, until: Instant, is_moving: bool) -> Done<Option<Sighting>> {
-        let area = match area {
-            Some(area) => area,
-            None => Area::new(self.desktop().await?.1),
-        };
+        let window = Area::new(self.desktop().await?.1);
+        // Nothing outside the window can be clicked, so it must not hide a target inside.
+        let area = area.map_or(window, |area| area.within(window));
+        if area.is_empty() {
+            return mistake("that area is outside the window");
+        }
         let mut picture = self.look().await?;
         loop {
             let hit = self.hit.filter(|(_, at)| monotonic_ms() < at + HIT_MS);
