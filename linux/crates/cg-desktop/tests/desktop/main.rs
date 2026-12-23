@@ -5,6 +5,8 @@ mod bundles;
 #[cfg(target_os = "linux")]
 mod bus;
 mod capture;
+#[cfg(target_os = "linux")]
+mod events;
 mod executor;
 mod hotkeys;
 #[cfg(target_os = "linux")]
