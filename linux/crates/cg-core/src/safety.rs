@@ -51,7 +51,26 @@ impl Target<'_> {
 }
 
 /// Parts of a text that could be a command which destroys something.
-const DESTRUCTIVE: &[&str] = &["rm -rf", "sudo ", "mkfs", "dd if=", "shutdown", "reboot", "wipefs", "diskutil erase"];
+const DESTRUCTIVE: &[&str] = &[
+    "rm -rf",
+    "sudo ",
+    "mkfs",
+    "dd if=",
+    "shutdown",
+    "reboot",
+    "wipefs",
+    "diskutil erase",
+    // Windows
+    "del /f",
+    "del /q",
+    "del /s",
+    "rd /s",
+    "rmdir /s",
+    "format c:",
+    "diskpart",
+    "remove-item",
+    "reg delete",
+];
 
 #[derive(Debug, Clone)]
 pub struct SafetyPolicy {
@@ -262,6 +281,7 @@ fn risky_chord(chord: &KeyChord, class: AppClass) -> Option<&'static str> {
         "delete" if class == AppClass::Files => Some("Delete moves the selected files to the trash."),
         "q" if held(Modifier::Ctrl) => Some("Ctrl+Q quits an application."),
         "f4" if held(Modifier::Alt) => Some("Alt+F4 closes a window."),
+        "r" | "x" if cfg!(windows) && held(Modifier::Meta) => Some("Win+R and Win+X lead to commands that change the system."),
         _ => None,
     }
 }

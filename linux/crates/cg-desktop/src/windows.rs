@@ -1,11 +1,16 @@
 //! What is on the desktop: screens, windows and the pointer.
 //!
-//! macOS answers this to everyone: see [`WindowServer`]. For Wayland see [`link`].
+//! macOS answers this to everyone, see [`WindowServer`], and so does Windows, see [`WindowManager`]. For
+//! Wayland see [`link`].
 
 #[cfg(target_os = "linux")]
 mod link;
 #[cfg(target_os = "macos")]
 mod pointer;
+#[cfg(not(target_os = "linux"))]
+mod polling;
+#[cfg(target_os = "windows")]
+mod win32;
 #[cfg(target_os = "macos")]
 mod window_server;
 
@@ -13,6 +18,10 @@ mod window_server;
 pub use link::*;
 #[cfg(target_os = "macos")]
 pub use pointer::follow as follow_pointer;
+#[cfg(target_os = "windows")]
+pub use win32::{WindowManager, return_focus};
+#[cfg(target_os = "windows")]
+pub(crate) use win32::{bounds, handle_of, is_own, monitors, popups_over, rect};
 #[cfg(target_os = "macos")]
 pub(crate) use window_server::rect;
 #[cfg(target_os = "macos")]

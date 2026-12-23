@@ -30,6 +30,10 @@ const TERMINALS: &[(&str, &[&str])] = &[(
         end run",
     ],
 )];
+/// `start` opens the terminal the user prefers, and waits. The second `cmd` closes it at the end, also after a batch
+/// file.
+#[cfg(windows)]
+const TERMINALS: &[(&str, &[&str])] = &[("cmd", &["/d", "/c", "start", "Skyplane: sign in", "/wait", "cmd", "/d", "/c"])];
 /// Terminals, and what stands before the command they should run. The desktop's own choice is first.
 #[cfg(target_os = "linux")]
 const TERMINALS: &[(&str, &[&str])] = &[

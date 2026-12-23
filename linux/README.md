@@ -1,6 +1,6 @@
 # Skyplane in Rust
 
-The program for Linux desktops with Wayland and for macOS. This page is about Linux; for macOS see [the main page](../README.md). Where the systems differ, a crate has a module for each. The folder is called `linux` because the port began there. The original app for macOS is by [zqkra](https://github.com/zqkra/cloudglide); its Swift sources, in the history up to commit `6feb752`, defined the behaviour.
+The program for Linux desktops with Wayland, for macOS and for Windows. This page is about Linux; for the others see [the main page](../README.md). Where the systems differ, a crate has a module for each. The folder is called `linux` because the port began there. The original app for macOS is by [zqkra](https://github.com/zqkra/cloudglide); its Swift sources, in the history up to commit `6feb752`, defined the behaviour.
 
 | Crate | Contents |
 |---|---|

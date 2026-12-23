@@ -6,6 +6,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Added
 
+- Skyplane runs on Windows 11, and on Windows 10 from version 2004. A setup program installs it without asking for an administrator. Voice, the text field, the shortcuts, the pointer, reading the screen and the subscriptions work as on macOS.
 - Minimal mode, in the General settings: at rest the bar is only its mark, and opens when you point at it.
 - Confirmations can be answered with the keyboard: Ctrl+Enter (Command+Return on macOS) allows the action and Escape cancels it. The confirmation takes the keyboard while it is open. On GNOME this works only while the text field or the settings are open.
 - Choose who turns your speech into text, in the Access settings: a local voice model as before, OpenAI, Groq, Mistral, OpenRouter, Deepgram, ElevenLabs or a server of your own, each with your own API key, or on Linux your installed Superwhisper. The setting says where your speech goes.

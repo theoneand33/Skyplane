@@ -1,11 +1,11 @@
 //! What the user has chosen, in a file that only they can read.
 
+use cg_core::private_files::create_folder;
 use cg_ui::placement::Position;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs::{DirBuilder, read};
+use std::fs::read;
 use std::io::{ErrorKind, Write};
-use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -52,7 +52,7 @@ impl Default for Settings {
             position: Position::default(),
             screen: None,
             minimal: false,
-            // The desktop itself still asks the first time.
+            // The desktop itself still asks the first time, and where it does not, the setup says so.
             remembers_sharing: true,
             restore_token: None,
             is_set_up: false,
@@ -96,7 +96,7 @@ impl SettingsFile {
     /// Replaces the file as a whole, so that it is never half written.
     fn save(&self, settings: &Settings) -> std::io::Result<()> {
         let folder = self.path.parent().ok_or(ErrorKind::InvalidInput)?;
-        DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
+        create_folder(folder)?;
         // Temporary files are readable by their owner only.
         let mut file = tempfile::NamedTempFile::new_in(folder)?;
         file.write_all(&serde_json::to_vec_pretty(settings)?)?;
@@ -113,7 +113,6 @@ impl SettingsFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn changes_outlast_the_program_and_are_private() {
@@ -124,7 +123,12 @@ mod tests {
         let agent = Agent { id: "claude-subscription".into(), model: "sonnet".into() };
         file.change(|settings| settings.agent = Some(agent.clone()));
         file.change(|settings| settings.position = Position::Custom { x: 0.25, y: 1.0 });
-        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        // On Windows only the user has access to the folder for their data.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        }
         let settings = SettingsFile::open(path).get();
         assert_eq!((settings.agent, settings.position), (Some(agent), Position::Custom { x: 0.25, y: 1.0 }));
     }

@@ -151,12 +151,10 @@ fn removal(entry: El, agent: &Agent) -> El {
         .child(keep.on_press(|bar: &mut Bar| bar.fields.removing = None))
 }
 
-const IN_THE_KEYRING: &str = if cfg!(target_os = "macos") { "In the keychain" } else { "In the keyring" };
-
 fn key(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
     let status = match agent.status {
         _ if agent.active => "Active",
-        AgentStatus::Ready => IN_THE_KEYRING,
+        AgentStatus::Ready => crate::words::IN_THE_KEYRING,
         AgentStatus::FromEnvironment => "Environment",
         AgentStatus::Checking => "Checking",
         AgentStatus::SignedOut | AgentStatus::NotInstalled | AgentStatus::Unclear => "API key",

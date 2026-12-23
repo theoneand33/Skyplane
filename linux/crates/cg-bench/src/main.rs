@@ -117,7 +117,11 @@ fn runtime() -> Result<tokio::runtime::Runtime, Failure> {
 
 /// How busy the machine is.
 fn load() -> std::io::Result<String> {
-    let load = if cfg!(target_os = "macos") {
+    let load = if cfg!(windows) {
+        let question = "(Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average";
+        let output = std::process::Command::new("powershell").args(["-NoProfile", "-Command", question]).output()?;
+        format!("{} %", String::from_utf8_lossy(&output.stdout).trim())
+    } else if cfg!(target_os = "macos") {
         let output = std::process::Command::new("sysctl").args(["-n", "vm.loadavg"]).output()?;
         String::from_utf8_lossy(&output.stdout).into_owned()
     } else {

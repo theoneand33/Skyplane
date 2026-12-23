@@ -10,6 +10,8 @@ use std::sync::LazyLock;
 pub static INSTRUCTIONS: LazyLock<String> = LazyLock::new(|| {
     let controls = if cfg!(target_os = "macos") {
         include_str!("prompt/controls/macos.md")
+    } else if cfg!(windows) {
+        include_str!("prompt/controls/windows.md")
     } else {
         include_str!("prompt/controls/linux.md")
     };

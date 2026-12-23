@@ -4,11 +4,15 @@
 mod audio_queue;
 #[cfg(target_os = "linux")]
 mod pipewire;
+#[cfg(target_os = "windows")]
+mod wasapi;
 
 #[cfg(target_os = "macos")]
 use audio_queue::play;
 #[cfg(target_os = "linux")]
 use pipewire::play;
+#[cfg(target_os = "windows")]
+use wasapi::play;
 
 use cg_core::assistant::Cue;
 use std::f64::consts::PI;

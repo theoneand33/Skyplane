@@ -38,7 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let runtime = tokio::runtime::Runtime::new()?;
     let _guard = runtime.enter();
     shell::check()?;
-    let model = std::env::current_exe()?.with_file_name("../scripted-claude");
+    let model = std::env::current_exe()?.with_file_name("../scripted-claude").with_extension(std::env::consts::EXE_EXTENSION);
     let provider = Arc::new(CliProvider::new(Claude::new(Program(model), None)));
     runtime.block_on(provider.warm_up());
     let desk = Desk::new(Scene::editor());
@@ -70,6 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         orders: assistant.orders(),
         setup: setup_view,
         setup_orders,
+        before_keys: Arc::new(|| ()),
         global_keys: None,
     };
     runtime.spawn(async move {

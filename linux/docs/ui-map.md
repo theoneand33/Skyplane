@@ -48,6 +48,7 @@ cargo run -p cg-ui --example scenes -- --scene composer --snap composer.png --sc
 - **Sizes:** `Bar::size` is what the bar would like, and `placement::frame` gives it what the screen has. So a page must scroll or shrink. A large system text enlarges the whole bar (`Cx::zoom`), which leaves it a smaller screen.
 
 - **macOS:** the bar's window is a panel over the part of the screen that the menu bar and the Dock leave free. The interface itself registers the global shortcuts (`Links::global_keys`), because macOS gives them to a running application.
+- **Windows:** the same, with the taskbar in place of the Dock. A window that gives up the keys gives them to nobody, so the program activates the window below (`SetupOrder::ReturnFocus`). While the desktop is shared, the bar and the ink are left out of every picture of the screen.
 
 ## Left out
 

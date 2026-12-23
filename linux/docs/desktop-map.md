@@ -33,6 +33,23 @@ The rules and traits are the same. These modules reach the system:
 
 `tests/macos.rs` tries them on a real desktop.
 
+## On Windows
+
+| Module | Through |
+|---|---|
+| `input/send_input` | `SendInput`. Text goes as characters, shortcuts as the keys of the front window's layout |
+| `input/hooks` | Low-level hooks: they follow the pointer, and notice the user's own keys and clicks, which stops the turn |
+| `capture/graphics_capture` | Windows Graphics Capture. Skyplane's own windows ask to be left out, see `cg-ui`'s `shell/panels` |
+| `accessibility/uia` | UI Automation |
+| `windows/win32` | The window list, asked every 50 ms as on macOS (`windows/polling`) |
+| `apps/system/windows` | What the Start menu has, from the Store or not |
+| `local/win32` | Opens everything. Windows has no permission to ask for |
+| `sounds/wasapi` | WASAPI |
+
+Places are in pixels of the desktop here, not in points. When Windows shows its own desktop, for User Account Control or the lock screen, it counts as a system prompt: no picture and no input.
+
+`tests/windows.rs` tries them on a real desktop.
+
 ## Differences from Swift
 
 What follows about compositors is for Linux.

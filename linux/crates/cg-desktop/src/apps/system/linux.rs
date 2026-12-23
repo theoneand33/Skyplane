@@ -1,4 +1,4 @@
-use super::StartError;
+use super::{StartError, spawn};
 use crate::apps::AppIndex;
 use std::collections::HashMap;
 use std::env::{split_paths, var, var_os};
@@ -9,7 +9,9 @@ use tokio::process::Command;
 use zbus::Variant;
 
 /// Opens an address with the application for it.
-pub const OPENER: &str = "xdg-open";
+pub fn open(address: &str) -> Result<(), StartError> {
+    spawn(&["xdg-open".into(), address.into()])
+}
 
 pub fn installed() -> AppIndex {
     AppIndex::read(&application_folders(), &locale(), &desktops())

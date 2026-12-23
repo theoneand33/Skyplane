@@ -1,11 +1,15 @@
 //! Takes the frames the model decides on: the screen under the pointer, with what is in front.
 
+#[cfg(target_os = "windows")]
+mod graphics_capture;
 mod picture;
 #[cfg(target_os = "linux")]
 mod pipewire;
 #[cfg(target_os = "macos")]
 mod screen_capture_kit;
 
+#[cfg(target_os = "windows")]
+pub use graphics_capture::GraphicsCapture;
 pub use picture::{Picture, PixelOrder, RawPicture};
 #[cfg(target_os = "linux")]
 pub use pipewire::{PipeWire, SharedScreen};

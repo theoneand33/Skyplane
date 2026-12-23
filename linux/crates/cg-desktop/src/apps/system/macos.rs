@@ -1,4 +1,4 @@
-use super::StartError;
+use super::{StartError, spawn};
 use crate::apps::AppIndex;
 use objc2_foundation::NSProcessInfo;
 use std::env::home_dir;
@@ -7,7 +7,9 @@ use std::process::Stdio;
 use tokio::process::Command;
 
 /// Opens an address with the application for it.
-pub const OPENER: &str = "/usr/bin/open";
+pub fn open(address: &str) -> Result<(), StartError> {
+    spawn(&["/usr/bin/open".into(), address.into()])
+}
 
 const FOLDERS: &[&str] = &[
     "/Applications",

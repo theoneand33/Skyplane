@@ -3,9 +3,11 @@ use cg_core::models::{DesktopAction, DesktopActionKind as Kind};
 use cg_core::safety::apps::{AppClass, classify};
 use cg_core::safety::{RiskTier, SafetyAssessment, SafetyPolicy, Target, fields};
 
+const HOME: &str = if cfg!(windows) { r"C:\Users\tester" } else { "/home/tester" };
+
 fn assess(action: &DesktopAction, app: (&str, &str), instruction: &str) -> SafetyAssessment {
     let target = Target { app_name: app.0, app_id: app.1, window_title: "Window" };
-    SafetyPolicy::new("/home/tester").assess(action, target, instruction)
+    SafetyPolicy::new(HOME).assess(action, target, instruction)
 }
 
 fn tier(action: &DesktopAction, app: (&str, &str)) -> RiskTier {
@@ -52,6 +54,10 @@ fn nothing_at_all_runs_in_password_and_permission_windows() {
         ("Passwords", "com.apple.Passwords"),
         ("Keychain Access", "com.apple.keychainaccess"),
         ("1Password", "com.1password.1password"),
+        ("Consent UI for administrative applications", "consent"),
+        ("Credential Manager UI Host", "CredentialUIBroker"),
+        ("Windows Security", "Microsoft.SecHealthUI_8wekyb3d8bbwe!SecHealthUI"),
+        ("", "LogonUI"),
     ] {
         for kind in Kind::ALL {
             assert_eq!(tier(&DesktopAction::new(kind), app), RiskTier::Forbidden, "{} in {app:?}", kind.as_str());
@@ -90,6 +96,13 @@ fn terminals_and_system_settings_take_no_input() {
         ("System Settings", "com.apple.systempreferences"),
         ("Terminal", "com.apple.Terminal"),
         ("iTerm2", "com.googlecode.iterm2"),
+        ("Terminal", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"),
+        ("Windows Command Processor", "cmd"),
+        ("Windows PowerShell", "powershell"),
+        ("pwsh", "pwsh"),
+        ("Registry Editor", "regedit"),
+        ("Task Manager", "Taskmgr"),
+        ("Settings", "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"),
     ] {
         for kind in Kind::ALL {
             let forbidden = tier(&DesktopAction::new(kind), app) == RiskTier::Forbidden;
@@ -112,6 +125,9 @@ fn ordinary_apps_are_not_mistaken_for_protected_ones() {
         ("com.apple.TextEdit", "TextEdit"),
         ("com.apple.Safari", "Safari"),
         ("com.apple.dt.Xcode", "Xcode"),
+        ("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Notepad"),
+        ("msedge", "Microsoft Edge"),
+        ("WINWORD", "Microsoft Word"),
     ] {
         assert_eq!(classify(id, name), AppClass::Ordinary, "{id}");
     }
@@ -150,6 +166,17 @@ fn keys_that_delete_or_close_only_here_need_a_yes_too() {
     }
     let files = ("Dolphin", "org.kde.dolphin");
     assert_eq!(tier(&press("delete", &[]), files), RiskTier::Consequential, "here it deletes files");
+    let files = ("Windows Explorer", "explorer");
+    assert_eq!(tier(&press("delete", &[]), files), RiskTier::Consequential, "and here");
+}
+
+#[cfg(windows)]
+#[test]
+fn keys_that_lead_to_commands_need_a_yes() {
+    for risky in [press("r", &["win"]), press("x", &["win"])] {
+        assert_eq!(tier(&risky, KATE), RiskTier::Consequential, "{risky:?}");
+    }
+    assert_eq!(tier(&press("r", &["ctrl"]), KATE), RiskTier::Reversible);
 }
 
 #[test]
@@ -167,7 +194,7 @@ fn consequential_words_need_a_yes() {
         assert_eq!(tier(&click(reason), FIREFOX), RiskTier::Consequential, "{reason}");
     }
     assert_eq!(tier(&click("Open payment history"), FIREFOX), RiskTier::Reversible, "only whole words count");
-    for text in ["sudo rm -rf /", "diskutil eraseDisk APFS Empty disk4"] {
+    for text in ["sudo rm -rf /", "diskutil eraseDisk APFS Empty disk4", "Remove-Item C:/data -Recurse", "RD /S C:/data"] {
         assert_eq!(tier(&type_text(text), KATE), RiskTier::Consequential, "{text}");
     }
 }
@@ -246,7 +273,7 @@ fn password_fields_and_permission_dialogs_are_recognised() {
 
 #[test]
 fn nothing_is_typed_ahead_of_its_judgement() {
-    let policy = SafetyPolicy::new("/home/tester");
+    let policy = SafetyPolicy::new(HOME);
     let texts = [
         "first a line, then SUDO rm -rf / and more",
         "sudo ls",

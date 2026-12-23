@@ -7,30 +7,30 @@
 //! GNOME has no layer-shell. There the bar and the ink are on XWayland, where nothing can take the keys,
 //! so the bar's pages open in a window of their own.
 //!
-//! On macOS they are panels above all other windows, which can do the same as layer-shell surfaces.
+//! On macOS and Windows they are above all other windows, and can do the same as layer-shell surfaces.
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "linux"))]
 mod panels;
 #[cfg(target_os = "linux")]
 mod wayland;
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "linux"))]
 pub use panels::check;
-#[cfg(target_os = "macos")]
-use panels::{bar_area, give_back_keys, has_layers};
+#[cfg(not(target_os = "linux"))]
+use panels::{bar_area, give_back_keys, has_layers, hide_from_pictures, units_per_point};
 #[cfg(target_os = "linux")]
 pub use wayland::check;
 #[cfg(target_os = "linux")]
-use wayland::{bar_area, give_back_keys, has_layers};
+use wayland::{bar_area, give_back_keys, has_layers, hide_from_pictures, units_per_point};
 
 use crate::bar::{self, Bar, Part};
 use crate::ink::{self, Ink};
 use crate::mark;
 use crate::placement::{self, nearest_screen};
 use crate::setup::{SetupOrder, SetupView};
-use cg_core::assistant::{Cue, Order, Page, Signal, View};
+use cg_core::assistant::{Cue, Order, Page, SharingState, Signal, View};
 use cg_core::coordinates::ImageMapping;
-use cg_core::models::{Point2D, Rect2D};
+use cg_core::models::{DisplayDescriptor, Point2D, Rect2D};
 use rune::{
     App, AppHandle, AppSpec, Availability, Display, DisplayTarget, ExclusiveZone, GlobalShortcutEvent, KeyPolicy, OverlayHandle,
     OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, ShortcutPhase, Tray, TrayEvent, TrayIcon, TrayItem,
@@ -51,6 +51,9 @@ pub struct Links {
     /// The interface ends when the sender is dropped.
     pub setup: watch::Receiver<SetupView>,
     pub setup_orders: mpsc::UnboundedSender<SetupOrder>,
+    /// Called on the interface's own thread right before the bar asks for the keyboard. Windows gives it only to
+    /// the program with the latest input, and the user may be typing elsewhere.
+    pub before_keys: Arc<dyn Fn() + Send + Sync>,
     /// Global shortcuts, where it is a window that has to ask for them.
     pub global_keys: Option<GlobalKeys>,
 }
@@ -116,11 +119,11 @@ fn start(app_id: &str, displays: &[Display], links: Links, has_layers: bool) -> 
         // Sway takes the keys away from a bar again unless it is `Exclusive` or was clicked.
         let keys = if std::env::var_os("SWAYSOCK").is_some() { KeyPolicy::Exclusive } else { KeyPolicy::OnDemand };
         let bar = host.overlay(bar_window(display, keys), new(Part::Whole));
-        attach(&bar, keys);
+        attach(&bar, keys, &links.before_keys);
         Bars { bar, page: None }
     } else {
         let bar = host.overlay(bar_window(display, KeyPolicy::None), new(Part::Compact));
-        attach(&bar, KeyPolicy::None);
+        attach(&bar, KeyPolicy::None, &links.before_keys);
         let (page, window) = host.window(page_window(new(Part::Page)));
         page.update(move |bar, _| bar.attach(PageWindow(window)));
         Bars { bar, page: Some(page) }
@@ -130,6 +133,7 @@ fn start(app_id: &str, displays: &[Display], links: Links, has_layers: bool) -> 
         bar: bar.clone(),
         displays: Vec::new(),
         inks: Vec::new(),
+        is_shared: false,
         bar_on: 0,
         wanted: screen,
         current: 0,
@@ -159,10 +163,11 @@ fn follow(links: Links, bar: Bars, stage: Stage, host: AppHandle<Option<Bars>>) 
         let own = host.clone();
         host.update(move |_, _| ask_for(keys, &own));
     }
-    let window = bar.clone();
+    let (window, screens) = (bar.clone(), stage.clone());
     tokio::spawn(async move {
         while assistant.changed().await.is_ok() {
             let view = assistant.borrow_and_update().clone();
+            screens.share(view.sharing != SharingState::Off);
             window.update(move |bar, tx| bar.show(view.clone(), tx));
         }
     });
@@ -275,19 +280,25 @@ fn bar_window(display: DisplayTarget, keys: KeyPolicy) -> OverlaySpec<Bar> {
         })
 }
 
-fn attach(bar: &OverlayHandle<Bar>, keys: KeyPolicy) {
-    let own = BarWindow { handle: bar.clone(), keys };
+fn attach(bar: &OverlayHandle<Bar>, keys: KeyPolicy, before_keys: &Arc<dyn Fn() + Send + Sync>) {
+    let own = BarWindow { handle: bar.clone(), keys, before_keys: before_keys.clone() };
     bar.update(move |bar, _| bar.attach(own));
 }
 
 struct BarWindow {
     handle: OverlayHandle<Bar>,
     keys: KeyPolicy,
+    before_keys: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl bar::Window for BarWindow {
     fn take_keys(&self, take: bool) {
-        if take { self.handle.request_keys() } else { give_back_keys(&self.handle) }
+        if take {
+            (self.before_keys)();
+            self.handle.request_keys();
+        } else {
+            give_back_keys(&self.handle);
+        }
     }
 
     fn show(&self) {
@@ -304,9 +315,10 @@ impl bar::Window for BarWindow {
 
     fn renew(&self) {
         self.handle.hide();
-        let own = self.handle.clone();
+        let (own, before_keys) = (self.handle.clone(), self.before_keys.clone());
         self.handle.after_hidden(move |_, _| {
             own.show();
+            before_keys();
             own.request_keys();
         });
     }
@@ -365,6 +377,8 @@ struct Screens {
     displays: Vec<Display>,
     /// In the order of the displays.
     inks: Vec<Screen>,
+    /// Whether the desktop is shared with the model, or about to be.
+    is_shared: bool,
     /// The screen the bar is on, and the name of the one the user wants it on.
     bar_on: usize,
     wanted: Option<String>,
@@ -373,7 +387,9 @@ struct Screens {
 }
 
 struct Screen {
+    /// As the system counts them, which on Windows is in pixels.
     bounds: Rect2D,
+    units_per_point: f64,
     ink: OverlayHandle<Ink>,
 }
 
@@ -392,8 +408,11 @@ impl Stage {
             let [x, y, width, height] = display.native_bounds();
             // Over the panels too: they can be what Skyplane points at.
             let placement = covering(Some(display), 0.0, screens.bar.has_layers());
-            let ink = ink_window(&screens.host, target(Some(display)), placement, (width as f32, height as f32));
-            screens.inks.push(Screen { bounds: Rect2D::new(x, y, width, height), ink });
+            let units_per_point = units_per_point(display);
+            let size = ((width / units_per_point) as f32, (height / units_per_point) as f32);
+            let ink = ink_window(&screens.host, target(Some(display)), placement, size);
+            hide_from_pictures(&ink, screens.is_shared);
+            screens.inks.push(Screen { bounds: Rect2D::new(x, y, width, height), units_per_point, ink });
         }
         screens.displays = displays.to_vec();
         let names: Vec<_> = displays.iter().filter_map(|display| display.name.clone()).collect();
@@ -410,13 +429,23 @@ impl Stage {
         }
     }
 
+    /// The model must not see what Skyplane itself shows.
+    fn share(&self, is_shared: bool) {
+        let mut screens = self.lock();
+        if screens.is_shared != is_shared {
+            screens.is_shared = is_shared;
+            hide_from_pictures(&screens.bar.bar, is_shared);
+            screens.inks.iter().for_each(|screen| hide_from_pictures(&screen.ink, is_shared));
+        }
+    }
+
     fn show(&self, signal: Signal) {
         let mut screens = self.lock();
         match signal {
             Signal::Point { at, label } => {
                 let screen = screens.nearest(at);
-                let bounds = screens.inks.get(screen).map(|screen| screen.bounds).unwrap_or_default();
-                let at = [(at.x - bounds.x) as f32, (at.y - bounds.y) as f32];
+                let Some(Screen { bounds, units_per_point, .. }) = screens.inks.get(screen) else { return };
+                let at = [at.x - bounds.x, at.y - bounds.y].map(|distance| (distance / units_per_point) as f32);
                 screens.change(screen, move |ink, now| ink.point(at, &label, now));
             }
             Signal::Clicked => screens.change(screens.current, Ink::click),
@@ -424,6 +453,9 @@ impl Stage {
                 let bounds = display.bounds;
                 let middle = Point2D::new(bounds.x + bounds.width / 2.0, bounds.y + bounds.height / 2.0);
                 let screen = screens.nearest(middle);
+                let units_per_point = screens.inks.get(screen).map_or(1.0, |screen| screen.units_per_point);
+                let (width, height) = (bounds.width / units_per_point, bounds.height / units_per_point);
+                let display = DisplayDescriptor { bounds: Rect2D::new(bounds.x, bounds.y, width, height), ..display };
                 screens.change(screen, move |ink, now| {
                     ink.draw(&drawings, &ImageMapping { image_width, image_height, display: &display }, now);
                 });

@@ -19,7 +19,11 @@ struct Mock(TempDir);
 impl Mock {
     fn new(scenario: Value) -> Self {
         let folder = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_mock-cli"), folder.path().join("agent")).unwrap();
+        let command = folder.path().join("agent").with_extension(std::env::consts::EXE_EXTENSION);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_mock-cli"), command).unwrap();
+        #[cfg(windows)]
+        std::fs::copy(env!("CARGO_BIN_EXE_mock-cli"), command).unwrap();
         let mock = Self(folder);
         mock.change(scenario);
         mock
@@ -90,12 +94,21 @@ async fn ask_and_cancel(provider: &dyn ModelProvider, mock: &Mock, received: imp
     assert!(stopped_at.elapsed() < Duration::from_millis(500), "the cancelled question went on");
 }
 
+/// The processes that were started through this path. Windows does not let a program change that runs.
+#[cfg(windows)]
+fn running(mock: &Mock) -> Vec<u32> {
+    let program = mock.program().0.with_extension("exe");
+    std::fs::OpenOptions::new().write(true).open(program).err().map(|_| 0).into_iter().collect()
+}
+
 /// What `ps` tells about processes.
+#[cfg(unix)]
 fn ps(arguments: &[&str]) -> String {
     let output = std::process::Command::new("ps").args(arguments).output().expect("ps is there");
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
+#[cfg(unix)]
 fn is_running(pid: u32) -> bool {
     let state = ps(&["-o", "stat=", "-p", &pid.to_string()]);
     // A process that ended but was not collected yet is a zombie.
@@ -103,6 +116,7 @@ fn is_running(pid: u32) -> bool {
 }
 
 /// The processes that were started through this path.
+#[cfg(unix)]
 fn running(mock: &Mock) -> Vec<u32> {
     let path = mock.program().0.into_os_string().into_string().unwrap();
     let list = ps(&["-axww", "-o", "pid=,args="]);

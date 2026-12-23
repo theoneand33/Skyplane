@@ -1,6 +1,7 @@
 #![allow(unsafe_code)]
 
-use super::{Desktop, Screen, Window, Windows, publish};
+use super::polling::Polling;
+use super::{Desktop, Screen, Window, Windows};
 use crate::accessibility::{AxElement, window_at};
 use async_trait::async_trait;
 use cg_core::models::Rect2D;
@@ -13,12 +14,9 @@ use objc2_core_graphics::{
     kCGWindowBounds, kCGWindowLayer, kCGWindowName, kCGWindowNumber, kCGWindowOwnerName, kCGWindowOwnerPID,
 };
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::Duration;
+use std::sync::{Mutex, PoisonError};
 use tokio::sync::watch;
 
-/// How often to look for changes, since macOS reports none.
-const INTERVAL: Duration = Duration::from_millis(50);
 /// Below the Dock, which is 20. Dialogs and panels are above ordinary windows, which are 0.
 const WINDOW_LAYERS: std::ops::Range<i64> = 0..20;
 const MENU_LAYER: i64 = 101;
@@ -28,37 +26,26 @@ const PROMPTS: &[&str] =
     &["com.apple.SecurityAgent", "com.apple.LocalAuthentication.UIAgent", "com.apple.UserNotificationCenter"];
 
 /// The windows of macOS.
-pub struct WindowServer(Arc<Reports>);
+pub struct WindowServer(Polling);
 
-struct Reports {
-    desktop: watch::Sender<Desktop>,
+#[derive(Default)]
+struct Reader {
     /// The application ids of processes, which need a question to another program.
     ids: Mutex<HashMap<i32, String>>,
-    /// Held from reading to publishing, so that nothing old follows something newer.
-    turn: Mutex<()>,
 }
 
 impl WindowServer {
     pub fn connect() -> std::io::Result<Self> {
-        let reports = Arc::new(Reports { desktop: watch::Sender::default(), ids: Mutex::default(), turn: Mutex::default() });
-        reports.refresh();
-        let weak = Arc::downgrade(&reports);
-        std::thread::Builder::new().name("windows".into()).spawn(move || {
-            while let Some(reports) = Weak::upgrade(&weak) {
-                reports.refresh();
-                drop(reports);
-                std::thread::sleep(INTERVAL);
-            }
-        })?;
-        Ok(Self(reports))
+        let reader = Reader::default();
+        // Threads that are not the system's own never free what it lends them otherwise.
+        Polling::start(move || autoreleasepool(|_| reader.read())).map(Self)
     }
 }
 
 #[async_trait]
 impl Windows for WindowServer {
     fn desktop(&self) -> watch::Receiver<Desktop> {
-        self.0.refresh();
-        self.0.desktop.subscribe()
+        self.0.desktop()
     }
 
     async fn activate(&self, window: &Window) {
@@ -98,13 +85,7 @@ fn bring_forward(pid: u32, element: &AxElement) {
     element.switch_on("AXFrontmost");
 }
 
-impl Reports {
-    fn refresh(&self) {
-        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
-        // Threads that are not the system's own never free what it lends them otherwise.
-        publish(&self.desktop, autoreleasepool(|_| self.read()));
-    }
-
+impl Reader {
     fn read(&self) -> Desktop {
         let own = std::process::id().cast_signed();
         let front_app = NSWorkspace::sharedWorkspace().frontmostApplication();
