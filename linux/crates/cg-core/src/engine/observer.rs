@@ -8,6 +8,7 @@ use crate::live_observation::{self, FrameSignature, Observation};
 use crate::models::{ModelDecision, ScreenFrame};
 use crate::ports::ProviderError;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Default)]
@@ -33,6 +34,12 @@ impl Observer {
         if let Some(request) = self.request.take() {
             request.cancel();
         }
+    }
+
+    /// Leaves the provider alone for a while.
+    pub(super) fn pause(&mut self, pause: Duration) {
+        self.cancel_request();
+        self.quiet_until_ms = self.quiet_until_ms.max(monotonic_ms() + millis(pause));
     }
 
     /// Forgets what the screen looked like, because an action changed it.
@@ -62,10 +69,7 @@ impl TurnEngine {
 
     /// Frees the provider for the instruction the user has started to speak.
     pub fn pause_observing_for_speech(&self) {
-        let until = monotonic_ms() + millis(self.0.config.observation.speech_pause);
-        let observer = &mut self.0.state().observer;
-        observer.cancel_request();
-        observer.quiet_until_ms = observer.quiet_until_ms.max(until);
+        self.0.state().observer.pause(self.0.config.observation.speech_pause);
     }
 }
 

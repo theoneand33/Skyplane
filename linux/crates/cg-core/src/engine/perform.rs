@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 /// Time for the on-screen preview to arrive when the executor moves no pointer of its own.
 const PREVIEW: Duration = Duration::from_millis(215);
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Performed {
     pub outcome: ActionOutcome,
     /// The frame was too old to act on; looking again would not make the model faster.

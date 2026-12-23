@@ -4,7 +4,7 @@
 
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
-use crate::desktop_request::{DesktopRequest, Openable, Shortcut, parse, website};
+use crate::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, opens_first, parse, website};
 use crate::key_chord::Modifier;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D, ScreenFrame};
 use crate::ports::{DesktopExecutor, Installed};
@@ -57,13 +57,26 @@ pub(super) async fn decide(
         }
         _ => return None,
     };
-    let decision =
-        ModelDecision { status_label, actions: vec![action], done, needs_verification: !done, ..ModelDecision::default() };
-    Some(Direct { decision, target })
+    Some(Direct { decision: decision(status_label, action, done), target })
+}
+
+/// What `instruction` asks to open, alone or as its first step. Of an instruction that breaks off after that
+/// this is the clear part.
+pub(super) async fn opening(instruction: &str, desktop: &dyn DesktopExecutor) -> Option<ModelDecision> {
+    let opening = match parse(instruction) {
+        Some(DesktopRequest::Open(opening)) => opening,
+        _ => Opening { what: opens_first(instruction)?, goes_on: true },
+    };
+    let (status, action) = open(opening.what, desktop).await?;
+    Some(decision(status, action, !opening.goes_on))
+}
+
+fn decision(status_label: String, action: DesktopAction, done: bool) -> ModelDecision {
+    ModelDecision { status_label, actions: vec![action], done, needs_verification: !done, ..ModelDecision::default() }
 }
 
 /// Opens what has this name, if it is certain what that is.
-async fn open(what: Openable, desktop: &dyn DesktopExecutor) -> Option<(String, DesktopAction)> {
+pub(super) async fn open(what: Openable, desktop: &dyn DesktopExecutor) -> Option<(String, DesktopAction)> {
     let action = |kind, name: &str| DesktopAction { app_name: Some(name.to_owned()), ..DesktopAction::new(kind) };
     // An application is opened by its own name, which the safety rules read, and not by what the user called it.
     let site = match what {

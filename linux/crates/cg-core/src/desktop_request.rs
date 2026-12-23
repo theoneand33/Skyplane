@@ -58,40 +58,66 @@ const MAX_LENGTH: usize = 260;
 const MAX_QUERY_LENGTH: usize = 120;
 
 pub fn parse(input: &str) -> Option<DesktopRequest> {
+    let text = plain(input)?;
+    let compound = pattern!(
+        r#"(?i)(?:(?:\s+y\s+|,\s*)(?:luego|despu[eé]s|despues|entonces|ahora)\b|(?:\s+and\s+|,\s*)(?:then|after|afterwards)\b|(?:\s+y\s+|,\s*)(?:haz\s+clic|haz\s+click|hacer\s+clic|clica|clickea|clic|click|pulsa|pulsar|presiona|presionar|toca|escribe|escribir|dicta|teclea|se[ñn]ala|apunta|sube|baja|despl[aá]zate|desplazate|haz\s+scroll|copia|copiar|pega|pegar|corta|selecciona|seleccionar|abre|abrir|cierra|cerrar|env[ií]a|envia|enviar|manda|mandar|borra|borrar|elimina|eliminar|confirma|confirmar|paga|pagar|compra|comprar|busca|buscar|guarda|guardar|dale|cambia|pasa|ve\s+a|deshaz|rehaz)\b|(?:\s+and\s+|,\s*)(?:click|press|tap|hit|type|write|dictate|point|hover|scroll|copy|paste|cut|select|open|close|send|submit|delete|remove|erase|confirm|pay|buy|search|find|save|switch|go\s+to|undo|redo)\b|\b(?:antes\s+de|despu[eé]s\s+de|despues\s+de|para\s+luego)\s+|\b(?:before|after)\s+(?:clicking|pressing|typing|sending|deleting|opening|closing|scrolling|that)\b)"#
+    );
+    let is_compound = compound.is_match(&text) || [";", "&&", "||"].iter().any(|s| text.contains(s));
+    let request = without_request(&text);
+    // "Open Mail," or "Open Visual Studio..." is not finished.
+    let opening = || if breaks_off(input) { None } else { opening::parse(&request).map(DesktopRequest::Open) };
+    if is_compound {
+        return opening();
+    }
+    find_query(&request)
+        .map(|query| DesktopRequest::FindInPage { query })
+        .or_else(|| shortcut(&fold_words(&request)).map(DesktopRequest::Shortcut))
+        .or_else(|| scroll(&fold_words(&request)).map(|delta_y| DesktopRequest::Scroll { delta_y }))
+        .or_else(|| click_label(&request).map(|label| DesktopRequest::Click { label }))
+        .or_else(opening)
+}
+
+/// What the user wants to have open, whatever comes after it. This is for the beginning of a sentence, such
+/// as "open Firefox and search for". `None` until the second step has begun, because "open Notes" can become
+/// "open Notes and paste this", which needs the window in front.
+pub fn opens_first(so_far: &str) -> Option<Openable> {
+    opening::first_step(&without_request(&plain(so_far)?))
+}
+
+/// Whether the user can hardly have finished, going by the last word or what the speech recognition put
+/// after it.
+pub fn is_unfinished(text: &str) -> bool {
+    const LINKS: &[&str] = &[
+        "and", "or", "then", "to", "for", "of", "with", "from", "the", "a", "an", "my", "y", "o", "de", "del", "con", "el", "un",
+        "una", "mi",
+    ];
+    breaks_off(text) || fold_words(text).rsplit(' ').next().is_some_and(|last| LINKS.contains(&last))
+}
+
+fn breaks_off(text: &str) -> bool {
+    let text = text.trim_end();
+    text.ends_with([',', '…', '-', ':']) || text.ends_with("..")
+}
+
+/// The text without what is only polite. `None` if it asks for nothing that is to be done now.
+fn plain(input: &str) -> Option<String> {
     if input.contains(char::is_control) {
         return None;
     }
     let text = without_politeness(input);
-    if text.is_empty() || text.chars().count() > MAX_LENGTH {
-        return None;
-    }
     let negated_or_deferred = pattern!(
         r#"(?i)^(?:no|don'?t|do\s+not|never|nunca|jam[aá]s|if|when|later|after|before|si|cuando|luego|despu[eé]s|m[aá]s\s+tarde|antes)\s+"#
     );
-    let compound = pattern!(
-        r#"(?i)(?:(?:\s+y\s+|,\s*)(?:luego|despu[eé]s|despues|entonces|ahora)\b|(?:\s+and\s+|,\s*)(?:then|after|afterwards)\b|(?:\s+y\s+|,\s*)(?:haz\s+clic|haz\s+click|hacer\s+clic|clica|clickea|clic|click|pulsa|pulsar|presiona|presionar|toca|escribe|escribir|dicta|teclea|se[ñn]ala|apunta|sube|baja|despl[aá]zate|desplazate|haz\s+scroll|copia|copiar|pega|pegar|corta|selecciona|seleccionar|abre|abrir|cierra|cerrar|env[ií]a|envia|enviar|manda|mandar|borra|borrar|elimina|eliminar|confirma|confirmar|paga|pagar|compra|comprar|busca|buscar|guarda|guardar|dale|cambia|pasa|ve\s+a|deshaz|rehaz)\b|(?:\s+and\s+|,\s*)(?:click|press|tap|hit|type|write|dictate|point|hover|scroll|copy|paste|cut|select|open|close|send|submit|delete|remove|erase|confirm|pay|buy|search|find|save|switch|go\s+to|undo|redo)\b|\b(?:antes\s+de|despu[eé]s\s+de|despues\s+de|para\s+luego)\s+|\b(?:before|after)\s+(?:clicking|pressing|typing|sending|deleting|opening|closing|scrolling|that)\b)"#
-    );
-    if negated_or_deferred.is_match(&text) {
-        return None;
-    }
-    let is_compound = compound.is_match(&text) || [";", "&&", "||"].iter().any(|s| text.contains(s));
+    (!text.is_empty() && text.chars().count() <= MAX_LENGTH && !negated_or_deferred.is_match(&text)).then_some(text)
+}
+
+/// "Open Firefox" for "could you open Firefox".
+fn without_request(text: &str) -> String {
     let request = pattern!(
         r#"(?i)^(?:(?:me\s+)?(?:puedes|podr[ií]as|pod[eé]s)\s+|(?:quiero|quisiera|necesito|me\s+gustar[ií]a)\s+(?:que\s+(?:me\s+)?)?|(?:hazme\s+el\s+favor\s+de|te\s+importa)\s+|(?:can|could|would)\s+you\s+(?:please\s+)?|i\s+(?:want|would\s+like|need)\s+(?:you\s+)?to\s+)"#
     )
-    .strip(&text);
-    let request = request.trim();
-    // The user has not finished: "Open Mail," or "Open Visual Studio..."
-    let breaks_off = input.trim_end().ends_with([',', '…', '-', ':']) || input.trim_end().ends_with("..");
-    let opening = || if breaks_off { None } else { opening::parse(request).map(DesktopRequest::Open) };
-    if is_compound {
-        return opening();
-    }
-    find_query(request)
-        .map(|query| DesktopRequest::FindInPage { query })
-        .or_else(|| shortcut(&fold_words(request)).map(DesktopRequest::Shortcut))
-        .or_else(|| scroll(&fold_words(request)).map(|delta_y| DesktopRequest::Scroll { delta_y }))
-        .or_else(|| click_label(request).map(|label| DesktopRequest::Click { label }))
-        .or_else(opening)
+    .strip(text);
+    request.trim().to_owned()
 }
 
 fn without_politeness(input: &str) -> String {

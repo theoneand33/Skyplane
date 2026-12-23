@@ -323,6 +323,89 @@ async fn a_web_address_brings_the_browser_to_the_front() {
     assert_eq!(outcome.detail, "Opened URL https://kde.org, but Firefox did not come to the front");
 }
 
+/// Kate in front of the browser.
+fn with_browser() -> Desk {
+    let desk = Desk { browser: Some(app("org.mozilla.firefox", "Firefox")), ..Desk::new() };
+    desk.desktop.send_modify(|desktop| desktop.windows.insert(0, window("web", "org.mozilla.firefox")));
+    desk
+}
+
+fn in_front(desk: &Desk) -> String {
+    desk.desktop.borrow().front.clone().unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_window_from_before_comes_back_over_what_was_opened() {
+    for (name, front) in [("Dolphin", "started"), ("https://kde.org", "web")] {
+        let (desk, executor) = on(with_browser());
+        let way = executor.way_back(&open(name)).await.unwrap();
+        run(&executor, &open(name)).await.unwrap();
+        assert_eq!(in_front(&desk), front);
+        executor.go_back(&way).await;
+        assert_eq!(in_front(&desk), "1", "{name}");
+        assert_eq!(desk.desktop.borrow().windows.iter().filter(|window| window.id == front).count(), 1, "it stays open");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn there_is_no_way_back_from_what_hides_the_page_or_is_not_known() {
+    let (desk, executor) = on(with_browser());
+    desk.show("web", "org.mozilla.firefox");
+    assert_eq!(executor.way_back(&open("https://kde.org")).await, None, "it opens over the page that is in front");
+    assert!(executor.way_back(&open("Dolphin")).await.is_some());
+    assert_eq!(executor.way_back(&open("Photoshop")).await, None);
+    desk.desktop.send_modify(|desktop| desktop.front = None);
+    assert_eq!(executor.way_back(&open("Dolphin")).await, None, "nobody knows what was in front");
+    let (_, executor) = on(Desk::new());
+    assert_eq!(executor.way_back(&open("https://kde.org")).await, None, "nobody knows what the browser is");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_program_that_starts_late_does_not_stay_in_front() {
+    let (desk, executor) = on(Desk::new());
+    let way = executor.way_back(&open("Dolphin")).await.unwrap();
+    executor.go_back(&way).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    desk.show("late", "org.kde.dolphin");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(in_front(&desk), "1");
+    desk.show("late", "org.kde.dolphin");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(in_front(&desk), "late", "the user can go there");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_user_keeps_the_window_they_went_to() {
+    let (desk, executor) = on(Desk::new());
+    let way = executor.way_back(&open("Dolphin")).await.unwrap();
+    run(&executor, &open("Dolphin")).await.unwrap();
+    desk.show("other", "org.gnome.Calculator");
+    executor.go_back(&way).await;
+    assert_eq!(in_front(&desk), "other");
+
+    // The same while the program is still starting.
+    let (desk, executor) = on(Desk::new());
+    let way = executor.way_back(&open("Dolphin")).await.unwrap();
+    executor.go_back(&way).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    desk.show("other", "org.gnome.Calculator");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    desk.show("late", "org.kde.dolphin");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(in_front(&desk), "late");
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_user_asks_for_next_stays_in_front() {
+    let (desk, executor) = on(Desk::new());
+    let way = executor.way_back(&open("Dolphin")).await.unwrap();
+    executor.go_back(&way).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    run(&executor, &open("Dolphin")).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(in_front(&desk), "started");
+}
+
 #[tokio::test(start_paused = true)]
 async fn dropping_files_is_refused_without_touching_anything() {
     let (desk, executor) = on(Desk::new());

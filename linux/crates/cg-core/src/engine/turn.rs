@@ -1,5 +1,7 @@
 //! One turn: the rounds of looking, deciding and acting that carry out one instruction.
 
+use super::ahead::{HeadStart, Question};
+use super::context::{Asked, HISTORY_IN_CONTEXT};
 use super::early::{Early, Ran, only_typed};
 use super::fence::{is_unchanged, millis};
 use super::hand::{Cancelled, Hand};
@@ -7,7 +9,7 @@ use super::join;
 use super::perform::{Lead, Performed, needs_same_screen};
 use super::repeats::{Fingerprint, Repeats};
 use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult};
-use crate::clock::{monotonic_ms, unix_seconds};
+use crate::clock::monotonic_ms;
 use crate::controls::Control;
 use crate::key_chord::Modifier;
 use crate::memory::{MemoryScope, TaskRecord, TaskState};
@@ -31,7 +33,6 @@ const EXPIRED_REPLY: &str = "Screen capture expired before acting.";
 const MAX_EMPTY_STEPS: usize = 2;
 /// Rounds in which the model asked for something already done.
 const MAX_DUPLICATE_STEPS: usize = 2;
-const HISTORY_IN_CONTEXT: usize = 10;
 /// Waits the executor honours, in milliseconds.
 const MIN_WAIT_MS: i64 = 10;
 const MAX_WAIT_MS: i64 = 5_000;
@@ -41,6 +42,8 @@ const EFFECT_MS: f64 = 2_000.0;
 
 pub(super) struct Turn {
     hand: Hand,
+    /// What began before the user had finished, until the round comes that it belongs to.
+    begun: HeadStart,
     id: String,
     task: TaskRecord,
     outcomes: Vec<ActionOutcome>,
@@ -113,12 +116,13 @@ enum Round {
 }
 
 impl Turn {
-    pub(super) fn new(shared: Arc<Shared>, cancel: CancellationToken, instruction: &str) -> Self {
+    pub(super) fn new(shared: Arc<Shared>, cancel: CancellationToken, instruction: &str, begun: HeadStart) -> Self {
         let task = shared.task_for(instruction);
         shared.remember(shared.memory.append_history(task.id, "user", instruction));
         let has_acted = Arc::default();
         Self {
             hand: Hand { shared, cancel, instruction: instruction.to_owned(), started_ms: monotonic_ms(), has_acted },
+            begun,
             id: new_id(),
             task,
             outcomes: Vec::new(),
@@ -192,9 +196,16 @@ impl Turn {
 
     async fn round(&mut self, started_ms: f64) -> Step<Round> {
         self.show(AssistantState::Thinking { label: if self.rounds == 0 { "Observing" } else { "Checking" }.into() })?;
-        let frame = self.observe().await?;
+        let now = self.observe().await?;
         let early = Early::new(&self.hand);
-        let decided = self.decide(&frame, &early).await;
+        if let Some((decision, ran)) = self.opened().await? {
+            self.present(&decision, 0.0, &now, &early)?;
+            self.hand.announce(&ran.action, &ran.on, &decision.status_label)?;
+            let acted = self.act(&decision, &now, [ran].into(), Vec::new(), None).await?;
+            return self.conclude(&decision, acted, None).await;
+        }
+        let (frame, question) = self.asked(now).await?;
+        let decided = self.decide(&frame, &early, question).await;
         let is_waiting = |decision: &ModelDecision| {
             let planned = || decision.actions.iter().take_while(|a| a.kind != Kind::Finish);
             planned().next().is_some() && planned().all(|a| a.kind == Kind::Wait)
@@ -231,13 +242,19 @@ impl Turn {
         if ran.is_empty() && decision.actions.iter().all(|a| a.kind == Kind::Finish) {
             return self.nothing_to_do(decision, &frame, started_ms).await;
         }
-        let acted = self.act(decision, &frame, ran.into(), drawn, waiting.then_some(started_ms)).await?;
+        let waiting_since = waiting.then_some(started_ms);
+        let acted = self.act(decision, &frame, ran.into(), drawn, waiting_since).await?;
+        self.conclude(decision, acted, waiting_since).await
+    }
+
+    /// Looks at what the round's actions did, and tells how it ended.
+    async fn conclude(&mut self, decision: &ModelDecision, acted: Acted, waiting_since: Option<f64>) -> Step<Round> {
         self.hand.live()?;
         // An answer that broke off between two actions did so on a new look.
         if acted.used_desktop && self.result.is_none() {
-            self.verify(waiting.then_some(started_ms)).await?;
+            self.verify(waiting_since).await?;
         }
-        let round = if waiting { Round::Waited } else { Round::Step };
+        let round = if waiting_since.is_some() { Round::Waited } else { Round::Step };
         if acted.duplicate {
             self.duplicate_steps += 1;
             if self.duplicate_steps >= MAX_DUPLICATE_STEPS {
@@ -259,24 +276,33 @@ impl Turn {
             return Ok(result);
         }
         let shared = &self.hand.shared;
-        let mut recent = None;
-        if self.rounds == 0 {
-            let max_age_ms = millis(shared.config.max_first_frame_age);
-            recent = shared.screen.latest_frame().await.ok().filter(|frame| monotonic_ms() - frame.monotonic_ms < max_age_ms);
-        }
+        let frame = if self.rounds == 0 { shared.current_frame().await } else { shared.screen.fresh_frame().await };
         self.hand.live()?;
-        let frame = match recent {
-            Some(frame) => frame,
-            None => match shared.screen.fresh_frame().await {
-                Ok(frame) => frame,
-                Err(error) => return Err(Stop::Error(format!("Screen capture failed: {error}"))),
-            },
-        };
-        self.hand.live()?;
-        Ok(frame)
+        frame.map_err(|error| Stop::Error(format!("Screen capture failed: {error}")))
     }
 
-    async fn decide(&mut self, frame: &ScreenFrame, early: &Early) -> Step<(ModelDecision, f64)> {
+    /// What this instruction opened before the user had finished it, once that is over.
+    async fn opened(&mut self) -> Step<Option<(ModelDecision, Ran)>> {
+        let Some((opening, decision)) = self.begun.opening.take() else { return Ok(None) };
+        self.show(AssistantState::Thinking { label: decision.status_label.clone() })?;
+        let ran = self.hand.cancel.run_until_cancelled(opening.ran()).await.flatten();
+        self.hand.live()?;
+        Ok(ran.map(|ran| (decision, ran)))
+    }
+
+    /// The screen that this round rests on, with the question about it if the model has that already.
+    async fn asked(&mut self, now: ScreenFrame) -> Step<(ScreenFrame, Option<Question>)> {
+        let Some(mut question) = self.begun.question.take() else { return Ok((now, None)) };
+        let seen = question.screen(self.rounds, &now, &self.hand.shared);
+        let seen = self.hand.cancel.run_until_cancelled(seen).await.flatten();
+        self.hand.live()?;
+        Ok(match seen {
+            Some(seen) => (seen, Some(question)),
+            None => (now, None),
+        })
+    }
+
+    async fn decide(&mut self, frame: &ScreenFrame, early: &Early, question: Option<Question>) -> Step<(ModelDecision, f64)> {
         let desktop = &*self.hand.shared.desktop;
         let direct = super::direct::decide(&self.hand.instruction, self.rounds, frame, desktop).await;
         self.hand.live()?;
@@ -284,10 +310,19 @@ impl Turn {
         if let Some(direct) = direct {
             return Ok((direct.decision, 0.0));
         }
-        let context = self.context(frame);
-        let provider = self.hand.shared.state().provider.clone();
+        let display_changed =
+            self.display_bounds.replace(frame.display.bounds).is_some_and(|bounds| bounds != frame.display.bounds);
         let started = monotonic_ms();
-        let result = provider.decide(&context, &|chunk| self.receive(chunk, frame, early), &self.hand.cancel).await;
+        let on_chunk = |chunk| self.receive(chunk, frame, early);
+        let result = if let Some(question) = question {
+            self.hand.shared.state().has_unused_answer = false;
+            let answer = question.answer(&on_chunk);
+            self.hand.cancel.run_until_cancelled(answer).await.unwrap_or(Err(ProviderError::Cancelled))
+        } else {
+            let context = self.context(frame, display_changed);
+            let provider = self.hand.shared.state().provider.clone();
+            provider.decide(&context, &on_chunk, &self.hand.cancel).await
+        };
         self.hand.live()?;
         match result {
             Ok(decision) => {
@@ -300,26 +335,20 @@ impl Turn {
         }
     }
 
-    fn context(&mut self, frame: &ScreenFrame) -> TurnContext {
-        let (shared, task) = (&self.hand.shared, &self.task);
-        let notes = shared.remember(shared.memory.render_context(task.id, &self.hand.instruction));
-        let observed = if self.rounds == 0 { shared.observed_context(frame) } else { None };
-        let memory_context = [notes, observed].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
-        let previous_bounds = self.display_bounds.replace(frame.display.bounds);
-        TurnContext {
+    fn context(&self, frame: &ScreenFrame, display_changed: bool) -> TurnContext {
+        let shared = &self.hand.shared;
+        let asked = Asked {
             turn_id: self.id.clone(),
-            task_id: task.id,
-            task_title: task.title.clone(),
-            user_instruction: self.hand.instruction.clone(),
-            frame: frame.clone(),
-            recent_history: shared.remember(shared.memory.recent_history(task.id, HISTORY_IN_CONTEXT)).unwrap_or_default(),
-            memory_context,
-            previous_outcomes: self.outcomes.clone(),
+            task: &self.task,
+            instruction: &self.hand.instruction,
+            history: shared.remember(shared.memory.recent_history(self.task.id, HISTORY_IN_CONTEXT)).unwrap_or_default(),
+            outcomes: self.outcomes.clone(),
+            last_action_ms: self.last_action_ms,
             step_index: self.rounds,
             max_steps: shared.config.max_steps + (self.rounds - self.steps),
-            ms_since_last_action: self.last_action_ms.map(|last| (frame.monotonic_ms - last).max(0.0)),
-            display_changed_since_last_step: previous_bounds.is_some_and(|bounds| bounds != frame.display.bounds),
-        }
+            display_changed,
+        };
+        shared.context(asked, frame)
     }
 
     /// Takes a finished part of a decision that is still being written.
@@ -859,36 +888,4 @@ struct Acted {
     duplicate: bool,
     /// Every action ran, none of them on doubtful grounds.
     complete: bool,
-}
-
-impl Shared {
-    /// The task an instruction belongs to: the current one, the last unfinished one when the user
-    /// asks to go on, or a new one.
-    fn task_for(&self, instruction: &str) -> TaskRecord {
-        let mut state = self.state();
-        let lower = instruction.to_lowercase();
-        let goes_on = ["continu", "resum", "retom"].iter().any(|word| lower.contains(word));
-        let known = state
-            .task
-            .clone()
-            .or_else(|| goes_on.then(|| self.remember(self.memory.latest_resumable_task()).flatten()).flatten());
-        let task = match known {
-            Some(task) => {
-                self.update_task(task.id, TaskState::Active, None);
-                task
-            }
-            None => {
-                let title: String = instruction.chars().take(64).collect();
-                self.remember(self.memory.create_task(&title, TaskState::Active, "")).unwrap_or(TaskRecord {
-                    id: 0,
-                    title,
-                    state: TaskState::Active,
-                    summary: String::new(),
-                    updated_at: unix_seconds(),
-                })
-            }
-        };
-        state.task = Some(task.clone());
-        task
-    }
 }

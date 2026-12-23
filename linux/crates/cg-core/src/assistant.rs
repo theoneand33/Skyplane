@@ -5,6 +5,7 @@
 //! [`Signal`]s; results of slower work come back as messages that carry the number of the speech or
 //! turn they belong to, so late ones are dropped.
 
+mod ahead;
 mod hearing;
 mod hold;
 mod sharing;
@@ -276,6 +277,8 @@ enum Message {
     /// Whether there was something to finish when the user asked to send it off.
     Finished(u64, bool),
     Previewed(u64, String),
+    /// What was said when the user went silent, before it is certain that they have finished.
+    Paused(u64, String),
     Heard(u64, hearing::Heard),
     Shared(u64, Result<(), SharingError>),
     Sharing(u64, SharingEvent),
@@ -387,6 +390,7 @@ impl Actor {
             }
             Order::UseProvider(provider) => {
                 self.has_provider = provider.is_some();
+                self.hearing.ahead = None;
                 if let Some(provider) = provider {
                     // The user agreed to show the screen to the model they had.
                     if !self.view.remembers_sharing {
@@ -407,6 +411,7 @@ impl Actor {
             Message::Listening(attempt, result) => self.listening(attempt, result),
             Message::Finished(attempt, was_speaking) => self.finished(attempt, was_speaking),
             Message::Previewed(speech, text) => self.previewed(speech, text),
+            Message::Paused(speech, text) => self.paused(speech, &text),
             Message::Heard(speech, heard) => self.heard(speech, heard),
             Message::Shared(attempt, result) => self.shared(attempt, result),
             Message::Sharing(attempt, event) => self.sharing_event(attempt, event),

@@ -2,13 +2,13 @@
 
 use crate::apps::Programs;
 use crate::capture::{Capture, Inspector, Screen};
-use crate::executor::Executor;
+use crate::executor::{Executor, LateReturn};
 use crate::input::Input;
 use crate::windows::{Pointer, Windows};
 use async_trait::async_trait;
 use cg_core::models::{ActionOutcome, DesktopAction, ScreenFrame};
 use cg_core::ports::{
-    CaptureError, DesktopError, DesktopExecutor, Installed, Pieces, ScreenCapture, Sharing, SharingError, SharingEvent,
+    CaptureError, DesktopError, DesktopExecutor, Installed, Pieces, ScreenCapture, Sharing, SharingError, SharingEvent, WayBack,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::Notify;
@@ -47,6 +47,7 @@ pub struct SharedDesktop {
     reduced_motion: tokio::sync::watch::Receiver<bool>,
     gate: Box<dyn Gate>,
     open: Mutex<Option<Arc<Open>>>,
+    late: LateReturn,
 }
 
 struct Open {
@@ -63,7 +64,12 @@ impl SharedDesktop {
     }
 
     pub fn new(gate: impl Gate + 'static) -> Self {
-        Self { reduced_motion: tokio::sync::watch::channel(false).1, gate: Box::new(gate), open: Mutex::default() }
+        Self {
+            reduced_motion: tokio::sync::watch::channel(false).1,
+            gate: Box::new(gate),
+            open: Mutex::default(),
+            late: LateReturn::default(),
+        }
     }
 
     fn open(&self) -> Option<Arc<Open>> {
@@ -88,7 +94,9 @@ impl Sharing for SharedDesktop {
     async fn start(&self) -> Result<(), SharingError> {
         let Access { windows, pointer, input, screen, inspector, programs, user_input, grant } = self.gate.open().await?;
         let capture = Capture::new(screen, windows.clone(), pointer.clone(), inspector, programs.clone());
-        let executor = Executor::new(input, windows, pointer, programs).with_reduced_motion(self.reduced_motion.clone());
+        let executor = Executor::new(input, windows, pointer, programs)
+            .with_reduced_motion(self.reduced_motion.clone())
+            .with_late_return(self.late.clone());
         self.replace(Some(Open { capture, executor, user_input, grant }));
         Ok(())
     }
@@ -148,6 +156,16 @@ impl DesktopExecutor for SharedDesktop {
         match self.open() {
             Some(open) => open.executor.installed(name).await,
             None => Installed::Unclear,
+        }
+    }
+
+    async fn way_back(&self, action: &DesktopAction) -> Option<WayBack> {
+        self.open()?.executor.way_back(action).await
+    }
+
+    async fn go_back(&self, way: &WayBack) {
+        if let Some(open) = self.open() {
+            open.executor.go_back(way).await;
         }
     }
 

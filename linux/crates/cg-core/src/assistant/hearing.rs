@@ -4,6 +4,7 @@ use super::hold::Hold;
 use super::spoken::{self, Command};
 use super::{Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
 use crate::confirmation::{ConfirmationReply, classify};
+use crate::engine::Ahead;
 use crate::ports::{Voice, VoiceError, VoiceEvent};
 use crate::trace::{self, Stage};
 use crate::vad::VadEvent;
@@ -27,6 +28,8 @@ pub(super) struct Hearing {
     pub(super) speech: Option<Speech>,
     /// While the talk key is held, and until what was said has been sent off.
     pub(super) hold: Option<Hold>,
+    /// What begins before the user has finished. It is undone when this is dropped.
+    pub(super) ahead: Option<Ahead>,
 }
 
 /// One thing the user says. Its work is cancelled when it is dropped.
@@ -70,7 +73,9 @@ impl Hearing {
 
     /// Leaves only what the user is still saying.
     pub(super) fn forget_finished_speech(&mut self) {
-        self.speech.take_if(|speech| speech.is_over);
+        if self.speech.take_if(|speech| speech.is_over).is_some() {
+            self.ahead = None;
+        }
     }
 
     fn current(&mut self, id: u64) -> Option<&mut Speech> {
@@ -90,11 +95,23 @@ impl Speech {
 }
 
 impl Candidate {
-    /// Starts on the text at once, before it is sure that the user has finished.
-    fn new(voice: Arc<dyn Voice>, samples: Arc<[f32]>, speech: &CancellationToken) -> Self {
+    /// Starts on the text at once, before it is sure that the user has finished. `on_text` hears of it unless
+    /// they go on.
+    fn new(
+        voice: Arc<dyn Voice>,
+        samples: Arc<[f32]>,
+        speech: &CancellationToken,
+        on_text: impl FnOnce(&str) + Send + 'static,
+    ) -> Self {
         let (cancel, (sender, text)) = (speech.child_token(), oneshot::channel());
         let (_work, sound) = (cancel.clone().drop_guard(), samples.clone());
-        tokio::spawn(async move { sender.send(voice.transcribe(sound, &cancel).await) });
+        tokio::spawn(async move {
+            let transcript = voice.transcribe(sound, &cancel).await;
+            if let (Ok(text), false) = (&transcript, cancel.is_cancelled()) {
+                on_text(text);
+            }
+            sender.send(transcript)
+        });
         Self { samples, text, _work }
     }
 }
@@ -184,6 +201,7 @@ impl Actor {
     pub(super) fn stop_listening(&mut self) {
         self.hearing.speech = None;
         self.hearing.hold = None;
+        self.hearing.ahead = None;
         self.hearing.events = None;
         self.close_microphone();
     }
@@ -223,12 +241,19 @@ impl Actor {
                 if let Some(speech) = &mut self.hearing.speech {
                     // One text is made at a time, and this one is waited for.
                     speech.preview = None;
-                    speech.candidate = Some(Candidate::new(self.voice.clone(), samples.into(), &speech.cancel));
+                    let (id, messages) = (speech.id, self.messages.clone());
+                    let on_text = move |text: &str| {
+                        let _ = messages.send(Message::Paused(id, text.to_owned()));
+                    };
+                    speech.candidate = Some(Candidate::new(self.voice.clone(), samples.into(), &speech.cancel, on_text));
                 }
             }
             VoiceEvent::Speech(VadEvent::EndpointCandidateRevoked) => {
                 if let Some(speech) = &mut self.hearing.speech {
                     speech.candidate = None;
+                }
+                if let Some(ahead) = &self.hearing.ahead {
+                    ahead.go_on();
                 }
             }
             VoiceEvent::Speech(VadEvent::UtteranceCompleted { samples, voice_end_ms }) => {
@@ -240,6 +265,7 @@ impl Actor {
 
     fn speech_started(&mut self) {
         self.hearing.speech = Some(Speech::new(self.next_attempt()));
+        self.speak_ahead();
         self.engine.pause_observing_for_speech();
         // They may be answering the question, or asking to share the screen.
         if self.view.confirmation.is_some() || self.request.is_some() {
@@ -272,6 +298,14 @@ impl Actor {
         speech.preview = None;
         if !text.is_empty() {
             self.show_words(&text);
+            self.hear_ahead(&text);
+        }
+    }
+
+    pub(super) fn paused(&mut self, id: u64, text: &str) {
+        // Once the utterance is over, its text comes in another way.
+        if self.hearing.current(id).is_some_and(|speech| speech.candidate.is_some()) {
+            self.pause_ahead(text);
         }
     }
 
@@ -314,6 +348,7 @@ impl Actor {
                 Ok(()) => {
                     if self.hearing.speech.is_none() {
                         self.show_words("");
+                        self.pause_ahead("");
                     }
                     return self.send_hold();
                 }
@@ -330,6 +365,8 @@ impl Actor {
     /// Does what the user said.
     pub(super) fn understand(&mut self, heard: Heard) {
         trace::mark(Stage::TranscriptReady);
+        // Unless it is used for this instruction, what has begun is undone.
+        let ahead = self.hearing.ahead.take();
         let asked = self.view.confirmation.is_some();
         let text = match heard.text {
             Ok(text) => text,
@@ -386,6 +423,6 @@ impl Actor {
             self.rest();
             return self.remind_of_request();
         }
-        self.instruct(Instruction { text, spoken_ms: Some(heard.end_ms) });
+        self.instruct_begun(Instruction { text, spoken_ms: Some(heard.end_ms) }, ahead);
     }
 }

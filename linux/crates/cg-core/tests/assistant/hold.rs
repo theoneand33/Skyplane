@@ -16,8 +16,9 @@ const PRESS_ONLY: Order = Order::PressTalk { release_follows: false };
 const RELEASE: Order = Order::ReleaseTalk { held: Duration::from_secs(1) };
 const TAPPED: Order = Order::ReleaseTalk { held: Duration::from_millis(100) };
 
+/// The model hears of an instruction only when it is complete; `ahead` tests the rest.
 fn answer() -> Setup {
-    world(Model::script(vec![done(vec![]), done(vec![])]))
+    world(Model::script(vec![done(vec![]), done(vec![])])).config(|config| config.max_questions_ahead = 0)
 }
 
 fn is_listening(view: &View) -> bool {

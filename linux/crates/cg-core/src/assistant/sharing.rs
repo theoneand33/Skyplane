@@ -93,6 +93,7 @@ impl Actor {
     pub(super) fn unshare(&mut self, reason: &'static str) {
         self.dismiss_notice();
         let Some(session) = self.session.take() else { return };
+        self.hearing.ahead = None;
         self.view.sharing = SharingState::Off;
         self.engine.stop_observing();
         self.stop_turn(reason);

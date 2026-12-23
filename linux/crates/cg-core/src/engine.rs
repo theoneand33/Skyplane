@@ -7,6 +7,8 @@
 //! - Held keys and buttons are released whenever a turn is interrupted or fails.
 //! - Risky actions wait for the user's answer, and forbidden ones never run.
 
+mod ahead;
+mod context;
 mod direct;
 mod early;
 mod fence;
@@ -16,6 +18,8 @@ mod observer;
 mod perform;
 mod repeats;
 mod turn;
+
+pub use ahead::{Ahead, HeadStart};
 
 use crate::capabilities::ProviderCapabilities;
 use crate::clock::monotonic_ms;
@@ -56,6 +60,9 @@ pub struct EngineConfig {
     pub max_wait: Duration,
     /// Pause between looks at something that is still in progress.
     pub progress_poll: Duration,
+    /// How often the model may be asked before the user has finished one instruction. Each answer that is
+    /// thrown away was paid for all the same. 0 turns it off.
+    pub max_questions_ahead: usize,
     pub observation: ObservationConfig,
 }
 
@@ -86,6 +93,7 @@ impl Default for EngineConfig {
             max_first_frame_age: Duration::from_millis(250),
             max_wait: Duration::from_secs(300),
             progress_poll: Duration::from_secs(1),
+            max_questions_ahead: 2,
             observation: ObservationConfig::default(),
         }
     }
@@ -150,6 +158,10 @@ struct State {
     last_user_input_ms: Option<f64>,
     confirmation: Option<(PendingConfirmation, oneshot::Sender<bool>)>,
     observer: Observer,
+    /// The model has answered, or begun to, before the user had finished, and nothing of it was used.
+    has_unused_answer: bool,
+    /// When a window had come back to the front, because what was opened over it was not wanted.
+    went_back_ms: Option<f64>,
     samples: Samples,
 }
 
@@ -220,6 +232,8 @@ impl TurnEngine {
             last_user_input_ms: None,
             confirmation: None,
             observer: Observer::default(),
+            has_unused_answer: false,
+            went_back_ms: None,
             samples: Samples::default(),
         };
         Self(Arc::new(Shared {
@@ -285,6 +299,11 @@ impl TurnEngine {
     /// Carries out an instruction and returns when it is done, has failed or was interrupted.
     /// A running turn is cancelled first.
     pub async fn submit(&self, instruction: &str, voice_to_intent_ms: Option<f64>) -> TurnResult {
+        self.submit_begun(instruction, voice_to_intent_ms, HeadStart::default()).await
+    }
+
+    /// The same for an instruction whose beginning is under way, or done.
+    pub async fn submit_begun(&self, instruction: &str, voice_to_intent_ms: Option<f64>, begun: HeadStart) -> TurnResult {
         let shared = &self.0;
         let cancel = CancellationToken::new();
         loop {
@@ -305,7 +324,7 @@ impl TurnEngine {
             self.interrupt("Preempted by new user instruction").await;
         }
         // On its own task, so a caller that stops waiting does not cut an action in half.
-        let turn = tokio::spawn(turn::Turn::new(shared.clone(), cancel, instruction).run());
+        let turn = tokio::spawn(turn::Turn::new(shared.clone(), cancel, instruction, begun).run());
         turn.await.unwrap_or_else(|failure| match failure.try_into_panic() {
             Ok(panic) => std::panic::resume_unwind(panic),
             // The runtime is shutting down.
