@@ -30,6 +30,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
+use tokio::time::timeout;
 
 /// The most pictures a second that are asked for. A still screen sends none.
 pub const PICTURES_PER_SECOND: u32 = 30;
@@ -228,23 +229,18 @@ impl Capture {
             let front = lock(&self.front);
             (front.since, front.after_secrets)
         };
-        let newest = pictures.borrow_and_update().clone();
-        let is_clean = |picture: &Picture| picture.taken_at > since;
-        let limit = match &newest {
-            None => FIRST_PICTURE,
-            Some(picture) if after_secrets && !is_clean(picture) => CLEAN_PICTURE,
-            Some(_) => NEXT_PICTURE,
-        };
+        let none = || CaptureError("The screen sent no picture.".into());
+        let ended = |_| CaptureError("Screen sharing has ended.".into());
+        // A still screen sends no other, and this one can be older than the question.
+        let first = timeout(FIRST_PICTURE, pictures.wait_for(Option::is_some)).await.map_err(|_| none())?;
+        let newest = first.map_err(ended)?.clone().ok_or_else(none)?;
+        let is_clean = newest.taken_at > since || !after_secrets;
         let wanted_from = if next { asked_at.max(since) } else { since };
         let awaited = pictures.wait_for(|picture| picture.as_ref().is_some_and(|picture| picture.taken_at > wanted_from));
-        match tokio::time::timeout(limit, awaited).await {
-            Ok(Ok(picture)) => picture.clone().ok_or_else(|| CaptureError("The screen sent no picture.".into())),
-            Ok(Err(_)) => Err(CaptureError("Screen sharing has ended.".into())),
-            Err(_) => match newest {
-                Some(picture) if is_clean(&picture) || !after_secrets => Ok(picture),
-                Some(_) => Err(CaptureError("Screen capture blocked: the last picture can show a password manager.".into())),
-                None => Err(CaptureError("The screen sent no picture.".into())),
-            },
+        match timeout(if is_clean { NEXT_PICTURE } else { CLEAN_PICTURE }, awaited).await {
+            Ok(picture) => picture.map_err(ended)?.clone().ok_or_else(none),
+            Err(_) if is_clean => Ok(newest),
+            Err(_) => Err(CaptureError("Screen capture blocked: the last picture can show a password manager.".into())),
         }
     }
 
