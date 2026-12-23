@@ -14,7 +14,7 @@ The program for Linux desktops with Wayland, for macOS and for Windows. This pag
 
 ## Install
 
-[The Linux workflow](https://github.com/theoneand33/Skyplane/actions/workflows/linux.yml) builds packages for x86_64. Open its latest run and take one from **Artifacts**, which needs a GitHub account:
+Download a package for x86_64 from [the latest release](https://github.com/theoneand33/Skyplane/releases/latest):
 
 | File | For |
 |---|---|
