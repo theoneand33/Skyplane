@@ -52,7 +52,7 @@ Open **Settings → Agent → OpenCode Go** or **Configure manually** in setup. 
 
 The integration uses the Go chat endpoint, identifies Skyplane and keeps a session identifier for each task. Screen-based requests send the selected display and context to the provider. Local commands can run without a model request.
 
-Open the composer with `Command + Shift + J`, or right-click the bar to open **Settings**. The bar can be dragged anywhere on the screen and snaps to the middle.
+Open the composer with `Command + Shift + J`, or right-click the bar to open **Settings**. The bar can be dragged anywhere on the screen and snaps to the middle. With **Settings → General → Minimal mode** it shows only its mark until you point at it.
 
 ## Controls & Shortcuts
 

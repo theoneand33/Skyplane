@@ -81,6 +81,18 @@ fn screen(bar: &Bar, menus: &mut Vec<El>) -> Option<El> {
     )
 }
 
+/// A setting that is on or off, with one text that explains it.
+fn toggle(label: &'static str, detail: impl Into<String>, is_on: bool, turn: fn(&mut Bar, bool)) -> El {
+    let switch =
+        Switch::new(is_on).label(label).hide_label().flat().on_toggle(move |bar: &mut Bar| turn(bar, !is_on)).build(&kit());
+    row()
+        .w_full()
+        .gap(12.0)
+        .items_center()
+        .child(col().grow(1.0).min_w(0.0).gap(2.0).child(strong(label, 12.5)).child(quiet(detail, 12.0).wrap()))
+        .child(switch)
+}
+
 fn general(bar: &Bar, menus: &mut Vec<El>) -> El {
     let places = [
         (Position::BottomLeft, "Bottom left", (4.0, 34.0)),
@@ -119,6 +131,12 @@ fn general(bar: &Bar, menus: &mut Vec<El>) -> El {
         .child(strong("Position of the bar", 13.0))
         .child(places)
         .child(quiet("You can also drag the bar anywhere. It moves out of the way at the edges.", 12.0).wrap())
+        .child(el().key("minimal-row").w_full().child(toggle(
+            "Minimal mode",
+            "Show only the mark until you point at it.",
+            bar.setup.minimal,
+            |bar, is_on| bar.set_up(SetupOrder::UseMinimal(is_on)),
+        )))
         .children(screen(bar, menus));
     let version = quiet(format!("Skyplane {} for {}", env!("CARGO_PKG_VERSION"), cg_core::system::NAME), 12.0);
     col().w_full().grow(1.0).min_h(0.0).gap(12.0).child(scroll("general", content)).child(version)
@@ -134,22 +152,11 @@ fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
         row().gap(18.0).children(bar.setup.shortcuts.iter().map(entry))
     };
     let remembers = bar.assistant.remembers_sharing;
-    let switch = Switch::new(remembers)
-        .label("Live screen context")
-        .hide_label()
-        .flat()
-        .on_toggle(move |bar: &mut Bar| bar.order(Order::RememberSharing(!remembers)))
-        .build(&kit());
     let detail = format!(
         "Share the screen with {} whenever you talk or send an instruction, without asking in Skyplane.",
         bar.setup.model()
     );
-    let context = row()
-        .w_full()
-        .gap(12.0)
-        .items_center()
-        .child(col().grow(1.0).min_w(0.0).gap(2.0).child(strong("Live screen context", 12.5)).child(quiet(detail, 12.0).wrap()))
-        .child(switch);
+    let context = toggle("Live screen context", detail, remembers, |bar, is_on| bar.order(Order::RememberSharing(is_on)));
     let sharing = if bar.is_sharing() {
         let end = secondary("end", "End session").on_press(|bar: &mut Bar| bar.order(Order::Stop));
         row()

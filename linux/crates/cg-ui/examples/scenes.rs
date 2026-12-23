@@ -26,6 +26,7 @@ fn main() {
     rune::run(AppSpec::<Bar> {
         scenes: &[
             ("launcher", |bar| *bar = scene(View::default(), fixtures::setup())),
+            ("minimal", |bar| *bar = scene(View::default(), SetupView { minimal: true, ..fixtures::setup() })),
             ("listening", |bar| *bar = scene(fixtures::listening(), fixtures::setup())),
             ("working", |bar| *bar = scene(fixtures::working(), fixtures::setup())),
             ("confirming", |bar| *bar = scene(fixtures::confirming(), fixtures::setup())),

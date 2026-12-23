@@ -343,6 +343,16 @@ async fn the_screen_of_the_bar_is_remembered() {
 }
 
 #[tokio::test]
+async fn minimal_mode_is_remembered() {
+    let mut user = user(None, |_| {});
+    for is_on in [true, false] {
+        user.order(SetupOrder::UseMinimal(is_on));
+        user.until(|view| view.minimal == is_on).await;
+        assert_eq!(user.settings.get().minimal, is_on);
+    }
+}
+
+#[tokio::test]
 async fn the_end_of_the_first_run_can_be_heard() {
     let mut user = user(None, |_| {});
     user.order(SetupOrder::Finish);

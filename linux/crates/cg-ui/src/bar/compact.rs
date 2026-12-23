@@ -17,6 +17,7 @@ const MOST_TEXT: f32 = 220.0;
 
 pub(super) fn view(bar: &Bar, area: (f32, f32), is_still: bool) -> El {
     match bar.face() {
+        Face::Launcher if bar.is_minimal() => minimal(area),
         Face::Launcher => launcher(area),
         Face::Session => session(bar, area, is_still),
         Face::Confirmation => bar.assistant.confirmation.as_ref().map_or_else(el, |request| confirmation(bar, request)),
@@ -39,11 +40,7 @@ fn body(element: El, area: (f32, f32), click: fn(&mut Bar)) -> El {
 
 fn launcher(area: (f32, f32)) -> El {
     // The button at the other end is the one for the keyboard and for screen readers.
-    let talk = body(el().key("talk-mark"), area, |bar| bar.order(Order::ToggleVoice))
-        .size(48.0, 40.0)
-        .center()
-        .a11y_hidden()
-        .child(canvas(mark::still(21.0, white(1.0))).size(21.0, 21.0));
+    let talk = talk_mark(el(), area).size(48.0, 40.0).a11y_hidden();
     let write = body(reachable(el().key("write")).radius(15.0), area, |bar| bar.order(Order::Open(Page::Composer)))
         .role("button")
         .label("Control your desktop")
@@ -53,6 +50,20 @@ fn launcher(area: (f32, f32)) -> El {
         .child(text("Control your desktop").font(look::style(13.0, 500.0)).color(white(1.0)));
     let mic = round("talk", &icons::MIC, "Talk", None).on_press(|bar: &mut Bar| bar.order(Order::ToggleVoice));
     row().w_full().h_full().items_center().child(talk).child(write).child(el().size(48.0, 40.0).center().child(mic))
+}
+
+/// The launcher without what follows its mark. The pointer opens it, so only touch, the keyboard and
+/// screen readers press it.
+fn minimal(area: (f32, f32)) -> El {
+    let talk = talk_mark(reachable(el()).radius(15.0), area).role("button").label("Talk").size(30.0, 30.0);
+    row().w_full().h_full().items_center().justify_center().child(talk)
+}
+
+/// The mark of the resting bar. It is one element in both of its forms, so it stays while they change.
+fn talk_mark(element: El, area: (f32, f32)) -> El {
+    body(element.key("talk-mark"), area, |bar| bar.order(Order::ToggleVoice))
+        .center()
+        .child(canvas(mark::still(21.0, white(1.0))).size(21.0, 21.0))
 }
 
 fn session(bar: &Bar, area: (f32, f32), is_still: bool) -> El {
