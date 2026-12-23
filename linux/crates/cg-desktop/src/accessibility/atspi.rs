@@ -102,31 +102,27 @@ impl AtSpi {
             Some((tree, focused))
         };
         let window_tree = async {
-            let mut tree = self.tree(frames.window.clone()).await;
+            let (mut tree, focused) = tokio::join!(self.tree(frames.window.clone()), self.focused_in(&frames.window));
             tree.lay_out(window.content);
-            tree
+            (tree, focused)
         };
-        let (mut tree, page) = tokio::join!(window_tree, page);
-        let mut reading = Reading { window: Tree::default(), page: None, is_certain: frames.is_certain, field: None };
-        let mut page_field = None;
-        if let Some((page, focused)) = page {
-            if let Some(Some(object)) = &focused {
-                page_field = self.within_limit(self.text_field(object)).await.map(|id| Field { id, place: None });
-            }
-            match self.page(&page, focused).await {
-                Some(described) => reading.page = Some((page, described)),
-                // Without its size and the focus nothing can be told about a click on the page.
-                None => (tree.unread, page_field) = (tree.unread + 1, None),
-            }
-        }
+        let ((mut tree, focused), page) = tokio::join!(window_tree, page);
+        // All at once, since what was read must not get lost to a limit because of an application that is slow here.
+        let on_page = async {
+            let Some((tree, focused)) = &page else { return (None, None) };
+            let field = async { self.text_field(focused.as_ref()?.as_ref()?).await };
+            tokio::join!(self.within_limit(self.page(tree, focused.as_ref())), self.within_limit(field))
+        };
         // Without this answer nothing follows on another action, but the outline is still good.
-        if frames.is_certain {
-            let field = self.within_limit(self.field(&frames.window, &tree)).await;
-            // Only one of them can have it.
-            reading.field = if field.is_some() && page_field.is_some() { None } else { field.or(page_field) };
-        }
-        reading.window = tree;
-        Some(reading)
+        let field = async { if frames.is_certain { self.field(focused.flatten(), &tree).await } else { None } };
+        let ((described, page_field), field) = tokio::join!(on_page, self.within_limit(field));
+        // Without its size and the focus nothing can be told about a click on the page.
+        tree.unread += usize::from(page.is_some() && described.is_none());
+        let page_field = page_field.filter(|_| frames.is_certain && described.is_some()).map(|id| Field { id, place: None });
+        // Only one of them can have it.
+        let field = if field.is_some() && page_field.is_some() { None } else { field.or(page_field) };
+        let page = page.zip(described).map(|((tree, _), page)| (tree, page));
+        Some(Reading { window: tree, page, is_certain: frames.is_certain, field })
     }
 
     async fn within_limit<T>(&self, answer: impl Future<Output = Option<T>>) -> Option<T> {
@@ -185,8 +181,8 @@ impl AtSpi {
 
     /// The text field that has the keyboard, if it is one in this window and nothing about it must stay
     /// private.
-    async fn field(&self, top: &ObjectRefOwned, tree: &Tree) -> Option<Field> {
-        let object = match self.focused_in(top).await.flatten() {
+    async fn field(&self, focused: Option<ObjectRefOwned>, tree: &Tree) -> Option<Field> {
+        let object = match focused {
             Some(object) => object,
             // Not every toolkit answers that. Then it is what said so last.
             None => lock(&self.focused).clone()?,
@@ -224,10 +220,10 @@ impl AtSpi {
     }
 
     /// Describes a page and what has the keyboard on it. `None` if one of them is not known.
-    async fn page(&self, tree: &Tree, focused: Option<Option<ObjectRefOwned>>) -> Option<Page> {
+    async fn page(&self, tree: &Tree, focused: Option<&Option<ObjectRefOwned>>) -> Option<Page> {
         let whole = tree.elements.first()?.place?;
         let focused = match focused? {
-            Some(object) => Some(self.within_limit(self.describe(&object, tree)).await?),
+            Some(object) => Some(self.describe(object, tree).await?),
             None => None,
         };
         Some(Page { width: whole.width, height: whole.height, named: named(&tree.elements), focused })
