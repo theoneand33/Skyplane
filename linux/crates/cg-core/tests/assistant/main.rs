@@ -3,6 +3,7 @@
 mod ahead;
 mod consent;
 mod hold;
+mod stress;
 mod support;
 mod voice;
 #[path = "../engine/support.rs"]

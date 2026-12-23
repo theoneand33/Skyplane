@@ -92,6 +92,10 @@ impl Speech {
     pub(super) fn id(&self) -> u64 {
         self.id
     }
+
+    pub(super) fn is_over(&self) -> bool {
+        self.is_over
+    }
 }
 
 impl Candidate {

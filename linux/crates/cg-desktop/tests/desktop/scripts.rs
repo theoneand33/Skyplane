@@ -32,6 +32,8 @@ struct Shown {
 impl Shown {
     /// Shows a dark screen, with squares of 40 x 40 around these places.
     fn show(&self, squares: &[([u8; 3], Point2D)]) {
+        // Painting takes long on a busy machine, and the squares are where they were before it.
+        let taken_at = monotonic_ms();
         let mut pixels = [50, 50, 50, 0].repeat(960 * 540);
         for ([red, green, blue], middle) in squares {
             for y in middle.y as usize - 20..middle.y as usize + 20 {
@@ -41,7 +43,7 @@ impl Shown {
             }
         }
         let raw = RawPicture { width: 960, height: 540, stride: 960 * 4, order: PixelOrder::Bgrx, pixels: &pixels };
-        self.pictures.send_replace(Picture::new(raw, monotonic_ms()).map(Arc::new));
+        self.pictures.send_replace(Picture::new(raw, taken_at).map(Arc::new));
     }
 }
 
