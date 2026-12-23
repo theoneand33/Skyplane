@@ -29,6 +29,10 @@ const MOST_ZOOM: f32 = 2.0;
 /// How long the desktop may take to give the keys to a page.
 const KEYS_LIMIT: Duration = Duration::from_millis(150);
 
+/// How long the pointer rests on the minimal bar before it opens. A pointer that only passes does not
+/// open it, and neither does a tap, which would then miss what it began on.
+const PEEK: Duration = Duration::from_millis(40);
+
 /// A text keeps this much height on the smallest screen.
 const LEAST_TEXT: f32 = 32.0;
 
@@ -302,8 +306,9 @@ impl Bar {
         }
     }
 
-    fn hover(&mut self, hovered: bool) {
+    fn hover(&mut self, hovered: bool, tx: &mut Tx) {
         self.hovered = hovered;
+        tx.animated();
         // The user may have to type elsewhere while a page is open, for example to sign in to an agent.
         if self.assistant.page.is_some() && self.window.as_ref().is_some_and(|window| window.keeps_keys()) {
             self.take_keys(hovered);
@@ -508,6 +513,8 @@ impl Bar {
 
     fn hide(&mut self) {
         self.is_hidden = true;
+        // The pointer is not over it when it comes back.
+        self.hovered = false;
         self.moved_at = None;
         if !matches!(self.face(), Face::Launcher) {
             self.order(Order::Stop);
@@ -579,6 +586,13 @@ impl Bar {
         }
     }
 
+    /// Whether only the mark is to be seen: at rest in minimal mode, while nobody uses the bar.
+    fn is_minimal(&self) -> bool {
+        // The resting bar is what follows a drag. Touch drags without hovering first.
+        let is_dragged = self.dragged.is_some_and(|dragged| dragged.has_moved);
+        self.setup.minimal && matches!(self.face(), Face::Launcher) && !self.hovered && !self.menu && !is_dragged
+    }
+
     /// The width of a page. A screen, or the window the desktop gave it, can be narrower.
     fn page_width(&self) -> f32 {
         let margins = if self.part == Part::Page { 0.0 } else { 2.0 * EDGE };
@@ -635,6 +649,7 @@ impl Bar {
         let (w, h) = self.size();
         match self.part {
             Part::Page => Rect { x: 0.0, y: 0.0, w: w.min(area.0), h: h.min(area.1) },
+            Part::Whole | Part::Compact if self.is_minimal() => placement::minimal_frame(self.corner(area), area),
             Part::Whole | Part::Compact => placement::frame(self.corner(area), (w, h), area),
         }
     }
@@ -705,7 +720,8 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
         .clip_rounded(radius)
         // A window changes its size at once.
         .motion(if bar.part == Part::Page { Spring::NONE } else { look::RESIZE })
-        .on_hover_change(|bar: &mut Bar, hovered, _| bar.hover(hovered))
+        .on_hover_change(|bar: &mut Bar, hovered, tx| bar.hover(hovered, tx))
+        .hover_delays(if bar.is_minimal() { PEEK } else { Duration::ZERO }, Duration::ZERO)
         // Not to the size reported here: it can be that of the page before.
         .on_layout_tx(|bar: &mut Bar, _, _| bar.fit_window())
         .child(content);

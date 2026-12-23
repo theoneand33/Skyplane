@@ -120,6 +120,10 @@ impl Screen {
         self.runtime.find(key).is_some()
     }
 
+    fn is_minimal(&self) -> bool {
+        self.has("talk-mark") && !self.has("write")
+    }
+
     fn drag(&mut self, key: &str, by: (f32, f32)) {
         let (x, y) = self.runtime.find(key).unwrap_or_else(|| panic!("no {key}"));
         self.runtime.pointer_down(x, y);
@@ -178,6 +182,137 @@ fn the_resting_bar_talks_or_opens_the_text_field() {
     assert!(matches!(screen.order(), Order::ToggleVoice));
     screen.click("write");
     assert!(matches!(screen.order(), Order::Open(Page::Composer)));
+}
+
+fn minimal(position: Position) -> Screen {
+    Screen::new(View::default(), SetupView { minimal: true, position, ..fixtures::setup() })
+}
+
+#[test]
+fn the_minimal_bar_is_its_mark_until_the_pointer_is_over_it() {
+    let presets = [Position::BottomLeft, Position::BottomCenter, Position::BottomRight, Position::TopCenter];
+    for position in presets {
+        let usual = Screen::new(View::default(), SetupView { position, ..fixtures::setup() }).place();
+        let mut screen = minimal(position);
+        let [x, y, w, h] = screen.place();
+        assert_eq!((w, h), (40.0, 40.0));
+        assert!(x >= usual[0] && x + w <= usual[0] + usual[2] && y == usual[1], "within the usual bar");
+        assert!(screen.is_minimal());
+
+        screen.runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+        screen.settle();
+        assert_eq!(screen.place(), usual, "{position:?}");
+        screen.click("write");
+        assert!(matches!(screen.order(), Order::Open(Page::Composer)));
+
+        screen.runtime.pointer_move(600.0, 400.0);
+        screen.settle();
+        assert_eq!(screen.place(), [x, y, w, h], "{position:?}");
+    }
+    assert_eq!(minimal(Position::BottomLeft).place()[0], 10.0, "it is at the side");
+    assert_eq!(minimal(Position::BottomRight).place()[0], AREA.0 - 50.0);
+}
+
+#[test]
+fn the_minimal_bar_can_be_pressed_without_hovering_first() {
+    let mut screen = minimal(Position::BottomCenter);
+    screen.click("talk-mark");
+    assert!(matches!(screen.order(), Order::ToggleVoice));
+
+    let mut screen = minimal(Position::BottomCenter);
+    screen.press(Key::Tab);
+    assert_eq!(screen.focused().as_deref(), Some("talk-mark"));
+    screen.press(Key::Enter);
+    assert!(matches!(screen.order(), Order::ToggleVoice));
+}
+
+#[test]
+fn a_drag_keeps_the_minimal_bar_open_until_the_pointer_leaves() {
+    let mut screen = minimal(Position::BottomCenter);
+    let [x, y, w, h] = screen.place();
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    screen.runtime.pointer_move(x, y);
+    screen.settle();
+    screen.runtime.pointer_down(x, y);
+    screen.runtime.pointer_move(x - 200.0, y - 300.0);
+    screen.runtime.frame(1.0 / 60.0);
+    assert!(screen.has("write"));
+    screen.runtime.pointer_up(x - 200.0, y - 300.0);
+    screen.settle();
+    assert!(matches!(screen.setup_order(), SetupOrder::MoveBar(Position::Custom { .. })));
+    assert!(screen.orders.try_recv().is_err(), "it is not a click");
+    screen.runtime.pointer_move(5.0, 5.0);
+    screen.settle();
+    assert!(screen.is_minimal());
+}
+
+#[test]
+fn a_drag_that_begins_on_the_mark_moves_the_bar_as_far_as_the_pointer() {
+    let mut screen = minimal(Position::BottomCenter);
+    let usual = resting().place();
+    let (x, y) = screen.runtime.find("talk-mark").unwrap();
+    screen.runtime.pointer_down(x, y);
+    screen.runtime.frame(1.0 / 60.0);
+    assert!(screen.is_minimal(), "a press alone does not open it");
+    screen.runtime.pointer_move(x - 200.0, y - 300.0);
+    screen.runtime.frame(1.0 / 60.0);
+    let place = screen.runtime.state.place().1.unwrap();
+    assert_eq!((place.x, place.y, place.w), (usual[0] - 200.0, usual[1] - 300.0, usual[2]));
+    screen.runtime.pointer_up(x - 200.0, y - 300.0);
+    screen.settle();
+    assert!(matches!(screen.setup_order(), SetupOrder::MoveBar(Position::Custom { .. })));
+    assert!(screen.orders.try_recv().is_err(), "it is not a click");
+}
+
+#[test]
+fn the_minimal_bar_still_shows_what_goes_on() {
+    let mut screen = minimal(Position::BottomCenter);
+    for (view, key) in
+        [(fixtures::listening(), "stop"), (fixtures::confirming(), "allow"), (fixtures::on(Page::Composer), "collapse")]
+    {
+        screen.show(view);
+        assert!(screen.is_in_sight(key));
+        // Over what is open, but not over the resting bar.
+        let [x, y, ..] = screen.place();
+        screen.runtime.pointer_move(x + 20.0, y + 20.0);
+        screen.settle();
+        if key == "stop" {
+            screen.runtime.pointer_move(20.0, 20.0);
+        }
+        screen.settle();
+        screen.show(View::default());
+        assert!(screen.is_minimal(), "after {key}");
+    }
+}
+
+#[test]
+fn the_menu_and_the_hide_button_work_in_minimal_mode() {
+    let mut screen = minimal(Position::BottomCenter);
+    let (x, y) = screen.runtime.find("talk-mark").unwrap();
+    screen.runtime.pointer_move(x, y);
+    screen.settle();
+    screen.open_menu();
+    screen.runtime.pointer_move(20.0, 20.0);
+    screen.settle();
+    assert!(screen.has("menu") && screen.has("write"), "it stays open with its menu");
+    screen.press(Key::Escape);
+    assert!(screen.is_minimal());
+
+    screen.runtime.pointer_move(x, y);
+    screen.settle();
+    screen.click("hide");
+    screen.runtime.update(Bar::reveal);
+    assert_eq!(screen.runtime.state.place().1.unwrap().w, 40.0);
+}
+
+#[test]
+fn minimal_mode_is_turned_on_in_the_settings() {
+    let mut screen = Screen::new(fixtures::on(Page::General), fixtures::setup());
+    let [x, y, w, h] = screen.runtime.presented("minimal-row").unwrap().0;
+    screen.runtime.pointer_down(x + w - 10.0, y + h / 2.0);
+    screen.runtime.pointer_up(x + w - 10.0, y + h / 2.0);
+    screen.settle();
+    assert!(matches!(screen.setup_order(), SetupOrder::UseMinimal(true)));
 }
 
 #[test]

@@ -61,6 +61,7 @@ pub fn setup() -> SetupView {
         ],
         position: Position::BottomCenter,
         screen: None,
+        minimal: false,
     }
 }
 

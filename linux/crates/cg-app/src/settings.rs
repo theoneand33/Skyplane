@@ -18,6 +18,8 @@ pub struct Settings {
     pub position: Position,
     /// The name of the screen the bar is on. `None` leaves it to Skyplane.
     pub screen: Option<String>,
+    /// Whether the resting bar shows only its mark.
+    pub minimal: bool,
     /// Whether to share the screen without asking inside Skyplane.
     pub remembers_sharing: bool,
     /// Lets the desktop share the screen again without asking.
@@ -41,6 +43,7 @@ impl Default for Settings {
             voice: None,
             position: Position::default(),
             screen: None,
+            minimal: false,
             // The desktop itself still asks the first time.
             remembers_sharing: true,
             restore_token: None,

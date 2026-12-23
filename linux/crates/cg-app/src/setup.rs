@@ -101,7 +101,8 @@ impl Setup {
     pub fn new(parts: Parts) -> (Self, watch::Receiver<SetupView>) {
         let (messages, mail) = mpsc::unbounded_channel();
         let settings = parts.settings.get();
-        let view = SetupView { position: settings.position, screen: settings.screen, ..SetupView::default() };
+        let view =
+            SetupView { position: settings.position, screen: settings.screen, minimal: settings.minimal, ..SetupView::default() };
         let (shown, seen) = watch::channel(view.clone());
         let mut setup = Self {
             parts,
@@ -231,6 +232,10 @@ impl Setup {
             SetupOrder::UseScreen(screen) => {
                 self.view.screen.clone_from(&screen);
                 self.parts.settings.change(|settings| settings.screen = screen);
+            }
+            SetupOrder::UseMinimal(minimal) => {
+                self.view.minimal = minimal;
+                self.parts.settings.change(|settings| settings.minimal = minimal);
             }
             SetupOrder::Remember { kind, name, text } => {
                 let saved = match self.scope(kind) {

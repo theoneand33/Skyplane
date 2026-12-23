@@ -4,6 +4,10 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ## Unreleased
 
+### Added
+
+- Minimal mode, in the General settings: at rest the bar is only its mark, and opens when you point at it.
+
 ### Changed
 
 - Cloudglide is now called Skyplane, and its command `skyplane-desktop`. Nothing moves over: set it up again, download the voice model again and enter your API keys again. Remove the `cloudglide` package yourself, and on GNOME the extension it added. Then, once:

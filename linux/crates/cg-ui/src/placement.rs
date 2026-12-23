@@ -15,6 +15,8 @@ const SLACK: f32 = 4.0;
 
 /// The bar at rest. Its middle stays where it is while the bar changes its size.
 pub const RESTING: (f32, f32) = (240.0, 40.0);
+/// The bar at rest in minimal mode, which shows only its mark.
+pub const MINIMAL: (f32, f32) = (40.0, 40.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub enum Position {
@@ -150,6 +152,15 @@ pub fn frame(corner: [f32; 2], size: (f32, f32), area: (f32, f32)) -> Rect {
     let x = corner[0] + (RESTING.0 - w) / 2.0;
     let within = |value: f32, size: f32, area: f32| value.min(area - size - EDGE).max(EDGE);
     Rect { x: within(x, w, area.0), y: within(y, h, area.1), w, h }
+}
+
+/// The place of the minimal bar that rests at `corner`. It lies within the resting one, which it
+/// becomes under the pointer: in the middle of the screen in its middle, and at a side at that side.
+pub fn minimal_frame(corner: [f32; 2], area: (f32, f32)) -> Rect {
+    let [left, _, right, _] = limits(area);
+    let share = ((corner[0] - left) / (right - left).max(1.0)).clamp(0.0, 1.0);
+    let (w, h) = MINIMAL;
+    Rect { x: corner[0] + (RESTING.0 - w) * share, y: corner[1] + (RESTING.1 - h) / 2.0, w, h }
 }
 
 fn clamp([x, y]: [f32; 2], area: (f32, f32)) -> [f32; 2] {

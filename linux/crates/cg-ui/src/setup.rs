@@ -26,6 +26,8 @@ pub struct SetupView {
     pub position: Position,
     /// The name of the screen the user wants the bar on. `None` leaves it to Skyplane.
     pub screen: Option<String>,
+    /// The resting bar shows only its mark until the pointer is over it.
+    pub minimal: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,6 +118,8 @@ pub enum SetupOrder {
     MoveBar(Position),
     /// Puts the bar on the screen with this name, or on the one Skyplane picks.
     UseScreen(Option<String>),
+    /// Turns minimal mode on or off.
+    UseMinimal(bool),
     Remember {
         kind: NoteKind,
         name: String,
