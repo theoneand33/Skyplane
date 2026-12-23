@@ -210,6 +210,31 @@ async fn a_script_finds_a_colour_and_clicks_it_once() {
 }
 
 #[tokio::test]
+async fn a_search_ends_in_time_when_pictures_come_faster_than_it_looks() {
+    let game = Game::new().await;
+    let (shown, stop) = (game.shown.clone(), CancellationToken::new());
+    let screen = std::thread::spawn({
+        let stop = stop.clone();
+        move || {
+            let picture = shown.pictures.borrow().clone().unwrap();
+            while !stop.is_cancelled() {
+                let mut next = (*picture).clone();
+                next.taken_at = monotonic_ms();
+                shown.pictures.send_replace(Some(Arc::new(next)));
+            }
+        }
+    });
+    let source = "local all = {x = 0, y = 0, width = 960, height = 540}
+        print(find('green', all))
+        all.timeout = 100
+        print(find('green', all))";
+    let outcome = game.run(source, 5_000).await.unwrap();
+    stop.cancel();
+    screen.join().unwrap();
+    assert!(outcome.detail.starts_with("The script ended"), "{}", outcome.detail);
+}
+
+#[tokio::test]
 async fn a_click_on_a_moving_target_lands_ahead_of_where_it_was_seen() {
     let game = Game::new().await;
     // It moves 300 pixels in a second, so 30 during the wait.

@@ -314,6 +314,10 @@ impl<'a> Hands<'a> {
 
     /// The next picture after `last`. `None` if none comes in time.
     async fn next(&mut self, last: &Picture, until: Option<Instant>) -> Done<Option<Arc<Picture>>> {
+        // A picture that is there already would otherwise count, however late it is.
+        if until.is_some_and(|until| Instant::now() >= until) {
+            return Ok(None);
+        }
         let newer = self.pictures.wait_for(|picture| picture.as_ref().is_some_and(|picture| picture.taken_at > last.taken_at));
         let newer = match until {
             Some(until) => match timeout_at(until, newer).await {
