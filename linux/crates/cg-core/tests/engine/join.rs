@@ -4,7 +4,7 @@ use crate::support::*;
 use cg_core::controls::{Control, Controls};
 use cg_core::engine::TurnEnd;
 use cg_core::key_chord::Modifier;
-use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, Ground, ModelDecision, ScreenFrame};
+use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, Ground, ModelDecision, Rect2D, ScreenFrame};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn search() -> Option<Field> {
@@ -202,19 +202,22 @@ async fn five_checkboxes_need_one_answer() {
         });
     };
     let ticks: Vec<_> = (0..5).map(tick).collect();
-    for streams in [false, true] {
+    // A web page is often too large to be read as a whole.
+    for (streams, unread) in [(false, 0), (true, 0), (false, 90)] {
         let model = Model::script(vec![check(ticks.clone()), done(vec![])]);
         let model = if streams { model.streaming() } else { model };
-        let (world, result) = world(model).showing(checkboxes()).on_action(count).run("Tick all").await;
+        let screen = partly_read(checkboxes(), unread);
+        let (world, result) = world(model).showing(screen).on_action(count).run("Tick all").await;
         assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 2));
-        assert_eq!(world.desktop.kinds(), [Kind::Click; 5], "streams: {streams}");
+        assert_eq!(world.desktop.kinds(), [Kind::Click; 5], "streams: {streams}, unread: {unread}");
     }
 }
 
 #[tokio::test]
 async fn a_click_that_opens_closes_or_moves_something_ends_the_answer() {
     type Change = fn(&mut ScreenFrame);
-    let cases: [(&str, Change); 12] = [
+    let cases: [(&str, Change); 13] = [
+        ("something opened in a part that was not read", |screen| *screen = partly_read(screen.clone(), 1)),
         ("a menu opened", |screen| screen.ground.as_mut().unwrap().popups = 2),
         ("a dialog closed", |screen| screen.ground.as_mut().unwrap().popups = 0),
         ("a list opened", |screen| screen.ground.as_mut().unwrap().lists = 1),
@@ -234,6 +237,22 @@ async fn a_click_that_opens_closes_or_moves_something_ends_the_answer() {
         let model = Model::script(vec![check(vec![tick(0), tick(1)]), done(vec![])]);
         let (world, _) = world(model).showing(before).on_action(move |_, screen| change(screen)).run("Tick both").await;
         assert_eq!(world.desktop.kinds(), [Kind::Click], "{case}");
+    }
+}
+
+#[tokio::test]
+async fn a_click_on_the_text_of_a_control_is_a_click_on_the_control() {
+    let cases = [("check box", "Day 0", 2), ("check box", "Help", 1), ("link", "Day 0", 1)];
+    for (role, text, runs) in cases {
+        let mut screen = checkboxes();
+        change_controls(&mut screen, |named| {
+            named[0].role = role.into();
+            let inside = Some(Rect2D::new(120.0, 104.0, 40.0, 16.0));
+            named.push(Control { place: inside, ..control("static", text, 0.0, 0.0) });
+        });
+        let model = Model::script(vec![check(vec![tick(0), tick(1)]), done(vec![])]);
+        let (world, _) = world(model).showing(screen).run("Click both").await;
+        assert_eq!(world.desktop.kinds().len(), runs, "{text} in a {role}");
     }
 }
 
@@ -331,8 +350,9 @@ async fn a_broken_action_ends_the_answer_and_is_told_to_the_model() {
 #[tokio::test]
 async fn enter_does_not_take_a_suggestion_that_the_model_has_not_seen() {
     type Change = fn(&mut ScreenFrame);
-    let cases: [(Change, usize); 5] = [
+    let cases: [(Change, usize); 6] = [
         (|_| {}, 2),
+        (|screen| *screen = partly_read(screen.clone(), 1), 1),
         (|screen| screen.controls = None, 1),
         (|screen| screen.perceptual_hash = 1, 2),
         (|screen| screen.ground.as_mut().unwrap().lists = 1, 1),
@@ -344,5 +364,16 @@ async fn enter_does_not_take_a_suggestion_that_the_model_has_not_seen() {
             let (world, _) = world(model).showing(form(search())).on_action(move |_, screen| suggest(screen)).run("Search").await;
             assert_eq!(world.desktop.kinds().len(), runs, "{key}");
         }
+    }
+}
+
+#[tokio::test]
+async fn in_a_partly_read_window_enter_needs_a_field_that_was_read() {
+    let unread = field("Unread", 700.0, 100.0);
+    for (focused, unread, runs) in [(search(), 90, 2), (unread.clone(), 90, 1), (unread, 0, 2)] {
+        let model = Model::script(vec![check(vec![type_text("report"), enter()]), done(vec![])]);
+        let screen = partly_read(form(focused.clone()), unread);
+        let (world, _) = world(model).showing(screen).run("Search").await;
+        assert_eq!(world.desktop.kinds().len(), runs, "{focused:?}, unread: {unread}");
     }
 }

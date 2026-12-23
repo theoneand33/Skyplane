@@ -4,7 +4,7 @@ mod element;
 
 pub(crate) use element::AxElement;
 
-use super::{Element, lists, named, outline, popups};
+use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups};
 use crate::capture::{Inspector, Outline};
 use crate::windows::Window;
 use async_trait::async_trait;
@@ -18,9 +18,6 @@ use std::time::{Duration, Instant};
 
 /// A slow application must not hold up the model.
 const OUTLINE_LIMIT: Duration = Duration::from_millis(400);
-const MAX_DEPTH: usize = 14;
-const MAX_CHILDREN: usize = 32;
-const MAX_ELEMENTS: usize = 500;
 
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
@@ -59,26 +56,26 @@ impl Inspector for Ax {
     async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline {
         let (Some(pid), Some(content)) = (window.pid, window.content) else { return Outline::default() };
         self.ask(pid);
-        // A part would look like a change of the window at the next frame, so it is all or nothing.
+        // What was read until then would look like a change of the window at the next frame.
         let read = tokio::task::spawn_blocking(move || {
             let until = Instant::now() + OUTLINE_LIMIT;
-            let (elements, is_all) = read(pid, content, until)?;
+            let (elements, unread) = read(pid, content, until)?;
             let field = if Instant::now() < until { field(pid, content) } else { None };
-            Some((elements, is_all, field))
+            Some((elements, unread, field))
         });
-        let Some((elements, is_all, field)) = read.await.ok().flatten() else { return Outline::default() };
-        let controls = is_all.then(|| Controls { window: content, named: named(&elements) });
+        let Some((elements, unread, field)) = read.await.ok().flatten() else { return Outline::default() };
+        let controls = Some(Controls { window: content, named: named(&elements), unread });
         Outline { text: outline(&elements, picture), controls, popups: popups(&elements), lists: lists(&elements), field }
     }
 }
 
-/// The window of the process `pid` at `place`, or its menu, with all visible controls. Also returns whether
-/// that is really all of them. `None` when it took too long or is not there.
-fn read(pid: u32, place: Rect2D, until: Instant) -> Option<(Vec<Element>, bool)> {
+/// The window of the process `pid` at `place`, or its menu, with its visible controls. Also returns how
+/// many more there are, as far as is known. `None` when it took too long or is not there.
+fn read(pid: u32, place: Rect2D, until: Instant) -> Option<(Vec<Element>, usize)> {
     let app = AxElement::application(pid);
     let window = window_at(&app, place)?;
     let mut elements = vec![Element { role: "application".into(), ..Element::default() }];
-    let mut is_all = true;
+    let mut unread = 0;
     let mut level: Vec<Found> = Vec::new();
     let menu = |object| Found { parent: 0, object, within: None, has_parts: true };
     let bar = app.element("AXMenuBar").map(|bar| bar.elements("AXChildren")).unwrap_or_default();
@@ -99,10 +96,11 @@ fn read(pid: u32, place: Rect2D, until: Instant) -> Option<(Vec<Element>, bool)>
                 return None;
             }
             if elements.len() >= MAX_ELEMENTS {
-                return Some((elements, false));
+                unread += 1;
+                continue;
             }
             let Some((element, children)) = describe(&found.object) else {
-                is_all = false;
+                unread += 1;
                 continue;
             };
             let is_there = |within: Rect2D| element.place.is_none_or(|place| place.overlaps(within));
@@ -114,7 +112,7 @@ fn read(pid: u32, place: Rect2D, until: Instant) -> Option<(Vec<Element>, bool)>
             elements.push(element);
             elements[found.parent].children.push(index);
             if found.has_parts {
-                is_all &= children.len() <= MAX_CHILDREN;
+                unread += children.len().saturating_sub(MAX_CHILDREN);
                 let children = children.into_iter().take(MAX_CHILDREN);
                 next.extend(children.map(|object| Found { parent: index, object, within: found.within, has_parts: true }));
             }
@@ -124,8 +122,7 @@ fn read(pid: u32, place: Rect2D, until: Instant) -> Option<(Vec<Element>, bool)>
             break;
         }
     }
-    let is_all = is_all && level.is_empty();
-    Some((elements, is_all))
+    Some((elements, unread + level.len()))
 }
 
 /// The text field of the process `pid` that has the keyboard, if it is one in the window at `place` and

@@ -58,7 +58,8 @@ async fn a_label_that_is_not_clear_goes_to_the_model() {
         ("nothing to click", with_controls(vec![control("label", "Save", 100.0, 40.0)])),
         ("only a longer label", with_controls(vec![control("push button", "Save As…", 100.0, 40.0)])),
         ("outside the window", with_controls(vec![control("push button", "Save", 2000.0, 40.0)])),
-        ("some controls are unknown", frame(1)),
+        ("the controls are unknown", frame(1)),
+        ("some controls are unknown", partly_read(with_controls(vec![save()]), 1)),
     ];
     for (case, screen) in cases {
         let (world, _) = world(Model::script(vec![done(vec![])])).showing(screen).run("click the Save button").await;
@@ -71,7 +72,7 @@ fn a_name_finds_only_what_it_says() {
     let labels = |controls: &[(&str, &str)]| {
         let place = |index: usize| (index as f64 * 100.0, 40.0);
         let made = controls.iter().enumerate().map(|(index, (role, label))| control(role, label, place(index).0, place(index).1));
-        Controls { window: Rect2D::new(0.0, 0.0, 1440.0, 900.0), named: made.collect() }
+        Controls { window: Rect2D::new(0.0, 0.0, 1440.0, 900.0), named: made.collect(), unread: 0 }
     };
     let found = |controls: &[(&str, &str)], name: &str| labels(controls).only(name).map(|control| control.label.clone());
     let button = "push button";
@@ -122,7 +123,7 @@ async fn a_label_click_keeps_to_the_safety_rules() {
 #[tokio::test]
 async fn a_scroll_needs_no_model_and_stays_in_the_front_window() {
     let window = Rect2D::new(200.0, 100.0, 400.0, 600.0);
-    let screen = ScreenFrame { controls: Some(Arc::new(Controls { window, named: vec![] })), ..frame(1) };
+    let screen = ScreenFrame { controls: Some(Arc::new(Controls { window, named: vec![], unread: 0 })), ..frame(1) };
     let (world, result) = world(silent()).showing(screen).run("scroll down").await;
     assert_eq!(result.end, TurnEnd::Succeeded);
     let scroll = &world.desktop.executed.lock().unwrap()[0].0;

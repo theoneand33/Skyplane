@@ -87,7 +87,7 @@ pub struct ScreenFrame {
     pub frontmost_app_id: String,
     pub window_title: String,
     pub ax_summary: String,
-    /// What the front window consists of, if all of it could be read. It never leaves the machine.
+    /// What the front window consists of, if it could be read. It never leaves the machine.
     pub controls: Option<Arc<Controls>>,
     /// What input that follows on another action rests on. `None` if no window is in front.
     pub ground: Option<Ground>,
