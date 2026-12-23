@@ -87,7 +87,17 @@ fn stands_alone(rest: &str) -> bool {
 
 /// The same for the beginning of `rest`, which may end after its verb.
 fn begins_alone(rest: &str) -> bool {
-    step().is_match(rest) && ![SECOND_THOUGHTS, POINTING, DEFERRING].iter().any(|words| contains_term(rest, words))
+    step().is_match(rest)
+        && !names_part_of_window(rest)
+        && ![SECOND_THOUGHTS, POINTING, DEFERRING].iter().any(|words| contains_term(rest, words))
+}
+
+/// "The title" is likely the one on the screen, while "the weather" is not there.
+fn names_part_of_window(rest: &str) -> bool {
+    pattern!(
+        r#"\b(?:the (?:title|heading|text|sentence|paragraph|line|quote|name|number|address|link|url|error|message|e ?mail|document|file|article|author|image|picture|photo|video|window|tab|table)s?|(?:el|la|los|las) (?:titulo|encabezado|texto|frase|parrafo|linea|cita|nombre|numero|direccion|enlace|url|error|mensaje|correo|documento|archivo|fichero|articulo|autor|imagen|foto|video|ventana|pestana|tabla)(?:e?s)?)\b"#
+    )
+    .is_match(rest)
 }
 
 /// A step that needs nothing of the screen. It captures what comes after the verb.
@@ -162,7 +172,6 @@ const SECOND_THOUGHTS: &[&str] = &[
 
 /// Words that can point at what is on the screen now.
 const POINTING: &[&str] = &[
-    "the",
     "this",
     "that",
     "these",
@@ -197,11 +206,7 @@ const POINTING: &[&str] = &[
     "copied",
     "copy",
     "paste",
-    "el",
-    "la",
     "lo",
-    "los",
-    "las",
     "le",
     "les",
     "esto",

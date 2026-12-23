@@ -52,6 +52,22 @@ async fn an_application_opens_while_the_user_goes_on() {
 }
 
 #[tokio::test]
+async fn an_article_does_not_bring_the_window_back() {
+    for said in ["open Firefox and search for the weather", "abre Firefox y busca el tiempo"] {
+        let world = scene(witness()).start();
+        let ahead = listen(&world);
+        // The words come one by one, and each beginning is heard.
+        for (at, _) in said.match_indices(' ') {
+            ahead.hear(&said[..at]);
+        }
+        until(|| world.desktop.opened() == ["Firefox"]).await;
+        let result = finish(&world, ahead, said).await;
+        assert_eq!((result.end, world.desktop.typed()), (TurnEnd::Succeeded, "Firefox".into()), "{said}");
+        assert_eq!((world.desktop.opened().len(), world.desktop.went_back().len()), (1, 0), "{said}");
+    }
+}
+
+#[tokio::test]
 async fn an_application_that_is_still_starting_is_waited_for() {
     let world = scene(witness()).launch(ms(100)).start();
     let ahead = listen(&world);
