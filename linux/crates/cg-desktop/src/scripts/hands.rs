@@ -76,6 +76,7 @@ impl<'a> Ground<'a> {
         self.check(&desktop).map(|place| (desktop, place))
     }
 
+    /// The part of the window that the pictures show.
     fn check(&self, desktop: &Desktop) -> Result<Rect2D, String> {
         let front = desktop.front().filter(|front| front.id == self.window);
         let front = front.ok_or("Another window came to the front.")?;
@@ -84,7 +85,11 @@ impl<'a> Ground<'a> {
         }
         let content = front.content.ok_or(NO_PLACE)?;
         let place = self.mapping().rect_from_screen(content);
-        place.ok_or_else(|| "The window is no longer on the screen that the script was written for.".into())
+        let place = place.ok_or("The window is no longer on the screen that the script was written for.")?;
+        let (left, top) = (place.min_x().max(0.0), place.min_y().max(0.0));
+        let right = place.max_x().min(f64::from(self.frame.image_width));
+        let bottom = place.max_y().min(f64::from(self.frame.image_height));
+        Ok(Rect2D::new(left, top, right - left, bottom - top))
     }
 
     fn mapping(&self) -> ImageMapping<'a> {

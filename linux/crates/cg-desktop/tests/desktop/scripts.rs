@@ -274,6 +274,30 @@ async fn a_click_on_a_moving_target_lands_ahead_of_where_it_was_seen() {
 }
 
 #[tokio::test]
+async fn a_click_ahead_stays_in_the_picture_when_the_window_does_not() {
+    let game = Game::new().await;
+    let partly_off = Rect2D::new(1500.0, 100.0, 800.0, 600.0);
+    game.desk.desktop.send_modify(|desktop| desktop.windows[0].content = Some(partly_off));
+    // It moves 100 pixels in a second, so the wait puts it past the right edge at 960.
+    let source = "local t repeat t = find('red', {timeout = 2000, moving = true}) until t.vx > 0
+        wait(2000)
+        click(t)";
+    let started = Instant::now();
+    tokio::select! {
+        _ = game.finished(source) => {}
+        () = async {
+            loop {
+                let x = (800.0 + started.elapsed().as_secs_f64() * 100.0).min(930.0);
+                game.shown.show(&[(RED, Point2D::new(x, 150.0))]);
+                sleep(Duration::from_millis(33)).await;
+            }
+        } => unreachable!(),
+    }
+    let clicks = game.clicks();
+    assert!(clicks.len() == 1 && (955.0..960.0).contains(&clicks[0].x), "{clicks:?}");
+}
+
+#[tokio::test]
 async fn a_loop_without_an_end_stops_at_its_time_limit() {
     let game = Game::new().await;
     let started = Instant::now();
