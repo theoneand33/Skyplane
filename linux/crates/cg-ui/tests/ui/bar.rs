@@ -4,7 +4,7 @@ use cg_core::memory::{MemoryScope, Note};
 use cg_ui::bar::{self, Bar, Part, Window};
 use cg_ui::placement::Position;
 use cg_ui::setup::{AgentStatus, NoteKind, SetupOrder, SetupView};
-use rune::{ElementInfo, Env, Key, KeyEvent, LiveRegion, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
+use rune::{Chord, ChordKey, ElementInfo, Env, Key, KeyEvent, LiveRegion, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
@@ -645,10 +645,12 @@ fn keys_meant_for_something_else_answer_nothing() {
 
 #[test]
 fn a_confirmation_has_the_keys_until_it_is_answered() {
+    // Each system writes it in its own way.
+    let escape = Chord::new(ChordKey::Escape).label();
     let mut screen = resting();
     screen.show(fixtures::confirming());
     assert_eq!(screen.window.lock().unwrap()[..2], ["show", "take keys"]);
-    assert!(screen.has_text("Esc"));
+    assert!(screen.has_text(&escape));
     screen.window.lock().unwrap().clear();
     screen.show(fixtures::working());
     assert_eq!(*screen.window.lock().unwrap(), ["give keys back"]);
@@ -670,7 +672,7 @@ fn a_confirmation_has_the_keys_until_it_is_answered() {
     let mut compact = Screen::of(Part::Compact, false, View::default(), fixtures::setup());
     compact.show(fixtures::confirming());
     assert!(!compact.window.lock().unwrap().contains(&"take keys"));
-    assert!(compact.has("allow") && !compact.has_text("Esc"));
+    assert!(compact.has("allow") && !compact.has_text(&escape));
 }
 
 #[test]
