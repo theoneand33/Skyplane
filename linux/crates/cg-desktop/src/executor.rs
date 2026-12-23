@@ -25,6 +25,8 @@ use tokio_util::sync::CancellationToken;
 
 /// How long a new program may take to show its window.
 const LAUNCH_LIMIT: Duration = Duration::from_secs(10);
+/// How long to look for the browser after a web address was opened.
+const BROWSER_LIMIT: Duration = Duration::from_secs(3);
 /// How long a window may take to come to the front.
 const FOCUS_LIMIT: Duration = Duration::from_millis(1500);
 /// How far the pointer must be from where Skyplane left it before that is the user's doing.
@@ -99,8 +101,7 @@ impl Executor {
                 let name = named(action)?;
                 trace::mark(Stage::InputDispatched);
                 if name.starts_with("https://") || name.starts_with("http://") {
-                    self.open_url(name, cancel).await?;
-                    return done(format!("Opened URL {name}"));
+                    return done(self.open_url(name, cancel).await?);
                 }
                 self.open(name, cancel).await?;
                 done(format!("Opened {name}"))
@@ -201,17 +202,18 @@ impl Executor {
     }
 
     /// Opens a web address and brings the browser to the front, which a running one often does not do itself.
-    async fn open_url(&self, url: &str, cancel: &CancellationToken) -> Result<(), DesktopError> {
+    /// The address is open even if the browser is not seen there: another program may have taken it, or its
+    /// windows have a name that is not known. Opening it again would not help, so that is no failure.
+    async fn open_url(&self, url: &str, cancel: &CancellationToken) -> Result<String, DesktopError> {
         self.programs.open_url(url).await.map_err(|error| DesktopError::Failed(error.0))?;
         let (browser, paused) = tokio::join!(self.programs.browser(), pause(350.0, cancel));
         paused?;
-        let Some(browser) = browser else { return Ok(()) };
-        let is_running = self.windows.desktop().borrow().windows.iter().any(|window| browser.owns(&window.app_id));
-        let limit = if is_running { FOCUS_LIMIT } else { LAUNCH_LIMIT };
-        self.wait_for_front(&browser, limit, cancel).await.map_err(|error| match error {
-            DesktopError::Failed(detail) => DesktopError::Failed(format!("Opened URL {url}, but {detail}")),
-            DesktopError::Cancelled => DesktopError::Cancelled,
-        })
+        let Some(browser) = browser else { return Ok(format!("Opened URL {url}")) };
+        match self.wait_for_front(&browser, BROWSER_LIMIT, cancel).await {
+            Ok(()) => Ok(format!("Opened URL {url}")),
+            Err(DesktopError::Failed(detail)) => Ok(format!("Opened URL {url}, but {detail}")),
+            Err(DesktopError::Cancelled) => Err(DesktopError::Cancelled),
+        }
     }
 
     async fn wait_for_front(&self, app: &Application, limit: Duration, cancel: &CancellationToken) -> Result<(), DesktopError> {

@@ -319,8 +319,8 @@ async fn a_web_address_brings_the_browser_to_the_front() {
     assert_eq!(desk.desktop.borrow().front().unwrap().id, "web");
 
     let (_, executor) = on(browser());
-    let error = error(run(&executor, &open("https://kde.org")).await);
-    assert_eq!(error, "Opened URL https://kde.org, but Firefox did not come to the front");
+    let outcome = run(&executor, &open("https://kde.org")).await.unwrap();
+    assert_eq!(outcome.detail, "Opened URL https://kde.org, but Firefox did not come to the front");
 }
 
 #[tokio::test(start_paused = true)]
