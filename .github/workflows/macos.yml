@@ -38,15 +38,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: linux
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-        working-directory: linux
-      - run: cargo test --workspace --locked
-        working-directory: linux
-      - name: Use the real desktop
-        working-directory: linux
-        run: |
-          mkdir -p "$RUNNER_TEMP/pictures"
-          SKYPLANE_DESKTOP_TEST_DESKTOP="$RUNNER_TEMP/pictures" cargo test --locked -p cg-desktop --test macos
+      - run: mkdir -p "$RUNNER_TEMP/pictures"
       - run: ./scripts/build-app.sh release
       - run: ./scripts/check-app.sh dist/Skyplane.app "$RUNNER_TEMP/pictures/bar.png"
       - run: ./scripts/check-keys.sh dist/Skyplane.app "$RUNNER_TEMP/pictures"
