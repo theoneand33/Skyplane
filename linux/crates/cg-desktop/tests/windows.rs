@@ -18,14 +18,15 @@ fn main() {
 #[cfg(target_os = "windows")]
 mod desktop {
     use cg_core::controls::Control;
-    use cg_core::key_chord::KeyChord;
     use cg_core::models::{DesktopAction, DesktopActionKind as Kind, ScreenFrame};
     use cg_core::ports::{DesktopExecutor, ScreenCapture, Sharing, SharingEvent};
     use cg_core::text::fold;
+    use cg_desktop::hotkeys::Hotkey;
     use cg_desktop::local::LocalDesktop;
     use cg_desktop::session::SharedDesktop;
     use std::path::PathBuf;
     use std::time::Duration;
+    use tokio::sync::watch;
     use tokio::time::{sleep, timeout};
     use tokio_util::sync::CancellationToken;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -97,8 +98,8 @@ mod desktop {
 
     pub async fn test(folder: PathBuf) {
         std::fs::create_dir_all(&folder).unwrap();
-        let own = KeyChord::parse("ctrl+f8", &[]).unwrap();
-        let test = Test { desktop: SharedDesktop::new(LocalDesktop::new(vec![own])), folder };
+        let (_, own) = watch::channel(vec![(Hotkey::Voice, "ctrl+f8".into())]);
+        let test = Test { desktop: SharedDesktop::new(LocalDesktop::new(own)), folder };
         test.desktop.start().await.expect("the desktop is shared");
         let start = test.look("start").await;
         assert!(start.image_width > 100 && !start.jpeg.is_empty());

@@ -11,7 +11,7 @@
 | `AccessibilityService` | `accessibility`, `accessibility/outline` | AT-SPI2 |
 | `NSWorkspace` and the window list | `windows`, and one module there for each kind of compositor | See the table in `windows.rs` |
 | `PermissionsManager` | `portal` | One consent for screen, pointer and keyboard, remembered until revoked where the portal can |
-| `GlobalHotkeyManager` | `hotkeys` | GlobalShortcuts portal, or `skyplane-desktop press` and `release` over D-Bus. `hotkeys/keys` makes clean presses and releases of what each desktop reports |
+| `GlobalHotkeyManager` | `hotkeys` | `hotkeys/claims` asks Hyprland for the keys through `vicinae_hotkey_manager_v1`, because its portal never gives any. Elsewhere the GlobalShortcuts portal, or `skyplane-desktop press` and `release` over D-Bus. `hotkeys/keys` makes clean presses and releases of what each desktop reports |
 | Giving the focus back after the bar | `windows` | A script that KWin runs once; elsewhere the window that was in front is activated again |
 | Putting it together, in `AppViewModel` | `session`, `local` | `local` finds out what the desktop offers and opens everything at once; `session` is what the engine gets, and refuses when nothing is shared |
 | `PhysicalInputMonitor` | `executor`: `user_takes_over` | Pointer only, see below |
@@ -80,7 +80,7 @@ What follows about compositors is for Linux.
 
 ## Tested
 
-`cargo test -p cg-desktop` covers the rules, the key tables of real layouts, and the libei client against a small compositor that speaks the protocol. `--include-ignored` adds the KWin link and the shortcuts on a private message bus (needs `dbus-daemon`).
+`cargo test -p cg-desktop` covers the rules, the key tables of real layouts, and the libei client and the claimed shortcuts against small compositors that speak the protocols. `--include-ignored` adds the KWin link and the shortcuts on a private message bus (needs `dbus-daemon`).
 
 Tried in headless sessions in containers, with the real compositors:
 
@@ -100,5 +100,5 @@ Most of these were written for Plasma. GNOME and COSMIC need the same look.
 4. Typing in the user's layout, with accents, in Wayland and XWayland windows.
 5. Skyplane's own windows stay out of the pictures (`excludeFromCapture`, Plasma 6.6 and later).
 6. The outline has the right places in Qt, GTK, Firefox and Chromium windows, and a password field in each blocks the picture.
-7. The three shortcuts work and can be changed in the desktop's settings.
+7. The three shortcuts work and can be changed in the desktop's settings, or on Hyprland in Skyplane's.
 8. After the text field closes, the keyboard goes back to the window the user was in.

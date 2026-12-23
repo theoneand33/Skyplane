@@ -1,4 +1,4 @@
-//! COSMIC's own protocols, which no crate on crates.io has.
+//! Protocols of COSMIC and Hyprland that no crate on crates.io has.
 
 macro_rules! protocol {
     ($path:expr, [$($imports:path),*]) => {
@@ -20,6 +20,11 @@ macro_rules! protocol {
             wayland_scanner::generate_client_code!($path);
         }
     };
+}
+
+/// Global shortcuts whose keys the program itself chooses.
+pub mod hotkey {
+    protocol!("src/wayland/protocols/vicinae-hotkey-v1.xml", []);
 }
 
 pub mod cosmic_workspace {

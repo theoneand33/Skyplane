@@ -1,6 +1,7 @@
 //! What the setup and the settings show, and what the user can change there.
 
 use crate::placement::Position;
+use cg_core::hotkey::Hotkey;
 use cg_core::memory::{MemoryScope, Note};
 use cg_core::onboarding::DetectedAgent;
 
@@ -25,8 +26,10 @@ pub struct SetupView {
     pub note_problem: Option<String>,
     /// The deleted notes, the latest first, while they can still come back.
     pub forgotten: Vec<Note>,
-    /// Global shortcuts, as the desktop shows them. Empty if it granted none.
+    /// Global shortcuts. Empty if the desktop granted none.
     pub shortcuts: Vec<Shortcut>,
+    /// Why the user's new keys were not taken.
+    pub shortcut_problem: Option<String>,
     pub position: Position,
     /// The name of the screen the user wants the bar on. `None` leaves it to Skyplane.
     pub screen: Option<String>,
@@ -139,6 +142,25 @@ pub struct Shortcut {
     pub name: &'static str,
     /// The keys, as the desktop writes them.
     pub keys: String,
+    /// `None` where only the desktop's own settings change them.
+    pub choice: Option<KeyChoice>,
+}
+
+/// A shortcut whose keys the user can change here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyChoice {
+    pub key: Hotkey,
+    /// As Rune writes them, such as "ctrl+space".
+    pub keys: String,
+    /// False if the desktop or another program has them.
+    pub is_granted: bool,
+}
+
+impl Shortcut {
+    /// Whether the keys do something.
+    pub fn works(&self) -> bool {
+        self.choice.as_ref().is_none_or(|choice| choice.is_granted)
+    }
 }
 
 /// Has no `Debug`, so that a key cannot end up in a log.
@@ -177,6 +199,15 @@ pub enum SetupOrder {
     UseScreen(Option<String>),
     /// Turns minimal mode on or off.
     UseMinimal(bool),
+    /// The user is about to press new keys for a shortcut. The shortcuts do nothing until one of the next two.
+    RecordShortcut,
+    /// The user pressed no new keys.
+    KeepShortcuts,
+    /// Uses these keys, as Rune writes them, or the default ones.
+    UseShortcut {
+        key: Hotkey,
+        keys: Option<String>,
+    },
     Remember {
         kind: NoteKind,
         name: String,

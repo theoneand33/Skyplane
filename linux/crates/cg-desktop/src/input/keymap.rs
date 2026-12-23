@@ -43,9 +43,18 @@ impl Keymap {
 
     /// Reads a keymap in XKB's text format, as compositors send it.
     pub fn parse(text: String) -> Option<Self> {
-        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let map = xkb::Keymap::new_from_string(&context, text, xkb::KEYMAP_FORMAT_TEXT_V1, xkb::KEYMAP_COMPILE_NO_FLAGS)?;
-        Some(Self::read(&map))
+        Some(Self::read(&compile(text)?))
+    }
+
+    /// What each key gives without modifiers, in the first layout of a keymap in XKB's text format.
+    pub fn plain_symbols(text: String) -> Option<HashMap<u32, Keysym>> {
+        let map = compile(text)?;
+        let codes = map.min_keycode().raw().max(EVDEV_OFFSET)..=map.max_keycode().raw();
+        let plain = |code: u32| match map.key_get_syms_by_level(Keycode::new(code), 0, 0) {
+            [symbol] => Some((code - EVDEV_OFFSET, *symbol)),
+            _ => None,
+        };
+        Some(codes.filter_map(plain).collect())
     }
 
     pub fn read(map: &xkb::Keymap) -> Self {
@@ -128,6 +137,11 @@ impl Keymap {
         keys.push(*key);
         Some(keys)
     }
+}
+
+fn compile(text: String) -> Option<xkb::Keymap> {
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    xkb::Keymap::new_from_string(&context, text, xkb::KEYMAP_FORMAT_TEXT_V1, xkb::KEYMAP_COMPILE_NO_FLAGS)
 }
 
 /// The symbol for a [`KeyChord`] key: one character or a name.

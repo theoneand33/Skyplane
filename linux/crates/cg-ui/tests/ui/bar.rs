@@ -1,5 +1,6 @@
 use crate::fixtures;
 use cg_core::assistant::{Activity, ActivityKind, Microphone, Order, Page, SharingState, View};
+use cg_core::hotkey::Hotkey;
 use cg_core::memory::{MemoryScope, Note};
 use cg_ui::bar::{self, Bar, Part, Window};
 use cg_ui::placement::Position;
@@ -149,6 +150,26 @@ impl Screen {
 
     fn press(&mut self, key: Key) {
         self.runtime.key(KeyEvent { key, mods: Default::default() });
+        self.settle();
+    }
+
+    /// Presses a key as a keyboard does, with where it is and the modifiers that are down.
+    fn press_all(&mut self, mods: Mods, key: PhysicalKeyCode, typed: Key) {
+        self.runtime.physical_input(PhysicalInput::Modifiers(mods));
+        self.runtime.physical_key_input(
+            PhysicalInput::Key { key, mods, pressed: true, repeat: false, text: None, consumed_mods: Mods::NONE },
+            KeyEvent { key: typed, mods },
+            None,
+        );
+        self.runtime.physical_input(PhysicalInput::Key {
+            key,
+            mods,
+            pressed: false,
+            repeat: false,
+            text: None,
+            consumed_mods: Mods::NONE,
+        });
+        self.runtime.physical_input(PhysicalInput::Modifiers(Mods::NONE));
         self.settle();
     }
 
@@ -718,6 +739,74 @@ fn a_session_can_be_stopped_and_leads_to_its_settings() {
     assert!(matches!(screen.order(), Order::Stop));
     screen.click("access");
     assert!(matches!(screen.order(), Order::Open(Page::Access)));
+}
+
+/// The settings while the user presses new keys for the voice.
+fn recording() -> Screen {
+    let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::setup());
+    screen.click("shortcut-voice");
+    assert!(matches!(screen.setup_order(), SetupOrder::RecordShortcut));
+    assert!(screen.has_text("Press keys…"));
+    screen
+}
+
+#[test]
+fn new_keys_are_recorded_in_the_settings() {
+    let mut screen = recording();
+    screen.press_all(Mods::ALT, PhysicalKeyCode::KeyK, Key::Text("k".into()));
+    let order = screen.setup_order();
+    let SetupOrder::UseShortcut { key: Hotkey::Voice, keys: Some(keys) } = order else { panic!("other keys were asked for") };
+    assert_eq!(keys, "alt+k");
+    assert!(!screen.has_text("Press keys…"));
+
+    let mut screen = recording();
+    screen.press_all(Mods::NONE, PhysicalKeyCode::Backspace, Key::Backspace);
+    assert!(matches!(screen.setup_order(), SetupOrder::UseShortcut { key: Hotkey::Voice, keys: None }));
+}
+
+#[test]
+fn a_shortcut_needs_a_modifier() {
+    let mut screen = recording();
+    screen.press_all(Mods::NONE, PhysicalKeyCode::KeyK, Key::Text("k".into()));
+    assert!(screen.setup_orders.try_recv().is_err(), "typing would become a shortcut");
+    screen.press_all(Mods::ALT, PhysicalKeyCode::KeyK, Key::Text("k".into()));
+    assert!(matches!(screen.setup_order(), SetupOrder::UseShortcut { keys: Some(_), .. }), "the user can go on");
+}
+
+#[test]
+fn the_old_keys_come_back_when_the_user_presses_no_new_ones() {
+    let mut screen = recording();
+    screen.press_all(Mods::NONE, PhysicalKeyCode::Escape, Key::Escape);
+    assert!(matches!(screen.setup_order(), SetupOrder::KeepShortcuts));
+    assert!(screen.orders.try_recv().is_err(), "the page stays open");
+
+    let mut screen = recording();
+    screen.show(View::default());
+    assert!(matches!(screen.setup_order(), SetupOrder::KeepShortcuts));
+}
+
+#[test]
+fn a_shortcut_that_does_not_work_says_so() {
+    let mut setup = fixtures::setup();
+    setup.shortcuts[2].choice.as_mut().unwrap().is_granted = false;
+    let screen = Screen::new(fixtures::on(Page::Access), setup);
+    let problem = "Ctrl+Alt+Space for Stop is taken by the desktop or another program. Choose other keys.";
+    assert!(screen.has_text(problem));
+
+    let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::setup());
+    let problem = "Ctrl+Space is already the shortcut for Voice.";
+    let setup = SetupView { shortcut_problem: Some(problem.into()), ..fixtures::setup() };
+    let said = screen.hears(|bar, tx| bar.show_setup(setup, tx));
+    assert!(said.iter().any(|(text, _)| text == problem), "{said:?}");
+    assert!(screen.has_text(problem));
+}
+
+#[test]
+fn keys_that_the_desktop_decides_are_only_shown() {
+    let mut setup = fixtures::setup();
+    setup.shortcuts.iter_mut().for_each(|shortcut| shortcut.choice = None);
+    let screen = Screen::new(fixtures::on(Page::Access), setup);
+    assert!(screen.has_text("Ctrl+Space") && !screen.has("shortcut-voice"));
 }
 
 #[test]

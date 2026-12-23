@@ -21,6 +21,8 @@ pub struct Settings {
     pub voice_models: BTreeMap<String, String>,
     /// The address of the user's own speech server.
     pub voice_address: Option<String>,
+    /// The keys the user has chosen for global shortcuts, by the id of the shortcut.
+    pub shortcuts: BTreeMap<String, String>,
     pub position: Position,
     /// The name of the screen the bar is on. `None` leaves it to Skyplane.
     pub screen: Option<String>,
@@ -49,6 +51,7 @@ impl Default for Settings {
             voice: None,
             voice_models: BTreeMap::new(),
             voice_address: None,
+            shortcuts: BTreeMap::new(),
             position: Position::default(),
             screen: None,
             minimal: false,

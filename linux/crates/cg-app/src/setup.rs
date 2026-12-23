@@ -4,6 +4,7 @@
 //! messages; those that belong to something the user has replaced or cancelled since are dropped.
 
 pub mod agents;
+pub mod shortcuts;
 #[cfg(test)]
 mod tests;
 pub mod voices;
@@ -14,6 +15,7 @@ use cg_core::assistant::{Cue, Order, Page, View};
 use cg_core::memory::{MemoryError, MemoryScope, MemoryStore, Note};
 use cg_core::onboarding::{AgentStep, CatalogEntry, agent_step};
 use cg_core::ports::ModelProvider;
+use cg_desktop::hotkeys::Wanted;
 use cg_providers::registry::CUSTOM;
 use cg_speech::models::CATALOG;
 use cg_speech::services::{OTHER, Service};
@@ -21,6 +23,7 @@ use cg_speech::superwhisper::Mode;
 use cg_ui::setup::{
     Agent, AgentKind, AgentStatus, Download, NoteKind, SetupOrder, SetupView, Shortcut, VoiceChoice, VoiceKind, VoiceService,
 };
+use shortcuts::Shortcuts;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,6 +41,8 @@ pub struct Parts {
     pub agents: Arc<dyn Agents>,
     pub voices: Arc<dyn Voices>,
     pub memory: Arc<MemoryStore>,
+    /// The shortcuts to ask the system for, where Skyplane chooses the keys.
+    pub wanted: watch::Sender<Wanted>,
     /// The task the assistant is at, whose notes are shown.
     pub current_task: Box<dyn Fn() -> Option<i64> + Send + Sync>,
     pub assistant: watch::Receiver<View>,
@@ -104,6 +109,7 @@ pub struct Setup {
     /// Checks or connects the chosen speech service.
     service: Job,
     mode: Job,
+    shortcuts: Shortcuts,
 }
 
 /// Tells the setup what the desktop has granted.
@@ -124,6 +130,7 @@ impl Setup {
         let view =
             SetupView { position: settings.position, screen: settings.screen, minimal: settings.minimal, ..SetupView::default() };
         let (shown, seen) = watch::channel(view.clone());
+        let shortcuts = Shortcuts::new(parts.wanted.clone());
         let mut setup = Self {
             parts,
             view,
@@ -141,6 +148,7 @@ impl Setup {
             download: Job::default(),
             service: Job::default(),
             mode: Job::default(),
+            shortcuts,
         };
         setup.order(Order::UseProvider(None));
         if let Some(choice) = settings.agent {
@@ -276,6 +284,9 @@ impl Setup {
                 self.view.minimal = minimal;
                 self.parts.settings.change(|settings| settings.minimal = minimal);
             }
+            SetupOrder::RecordShortcut => self.record_shortcut(),
+            SetupOrder::KeepShortcuts => self.keep_shortcuts(),
+            SetupOrder::UseShortcut { key, keys } => self.use_shortcut(key, keys),
             SetupOrder::Remember { kind, name, text } => {
                 let saved = match self.scope(kind) {
                     Some(scope) => self.parts.memory.upsert_note(scope, &name, &text).map_err(|error| error.to_string()),
@@ -380,7 +391,7 @@ impl Setup {
                 self.superwhisper_mode = mode;
                 self.list_voices();
             }
-            Message::Shortcuts(shortcuts) => self.view.shortcuts = shortcuts,
+            Message::Shortcuts(shortcuts) => self.shortcuts_answered(shortcuts),
             // Replaced or cancelled.
             Message::Checked(..)
             | Message::Provider(..)

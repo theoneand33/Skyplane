@@ -1,6 +1,7 @@
 #![allow(unsafe_code)]
 
 use super::send_input::{MARK, named};
+use crate::hotkeys::{Wanted, positions};
 use crate::windows::{Pointer, bounds, is_own};
 use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::models::Point2D;
@@ -49,7 +50,7 @@ struct Watch {
     pointer: watch::Sender<Option<Point2D>>,
     noticed: Arc<Notify>,
     /// Skyplane's own shortcuts, which the user presses to talk to it.
-    shortcuts: Vec<KeyChord>,
+    shortcuts: watch::Receiver<Wanted>,
 }
 
 thread_local! {
@@ -58,7 +59,7 @@ thread_local! {
 }
 
 impl UserInput {
-    pub async fn watch(shortcuts: Vec<KeyChord>) -> std::io::Result<Self> {
+    pub async fn watch(shortcuts: watch::Receiver<Wanted>) -> std::io::Result<Self> {
         let noticed = Arc::new(Notify::new());
         let reports = watch::Sender::new(place());
         let pointer = reports.subscribe();
@@ -136,8 +137,11 @@ unsafe extern "system" fn keyboard(code: i32, kind: WPARAM, event: LPARAM) -> LR
         let key = VIRTUAL_KEY(event.vkCode as u16);
         with_watch(|watch| {
             // SAFETY: only a question.
-            let is_ours =
-                || is_own(unsafe { GetForegroundWindow() }) || watch.shortcuts.iter().any(|chord| is_pressed(chord, key));
+            let is_ours = || {
+                let shortcuts = watch.shortcuts.borrow();
+                let mut chords = shortcuts.iter().filter_map(|(_, keys)| KeyChord::parse(keys, &[]));
+                is_own(unsafe { GetForegroundWindow() }) || chords.any(|chord| is_pressed(&chord, key, event.scanCode))
+            };
             if event.dwExtraInfo != MARK && !MODIFIERS.contains(&key) && !is_ours() {
                 watch.noticed.notify_one();
             }
@@ -151,19 +155,20 @@ fn with_watch(notice: impl FnOnce(&Watch)) {
     WATCH.with_borrow(|watch| watch.as_ref().map(notice));
 }
 
-/// Whether `key`, with the modifiers that are held now, completes the chord.
-fn is_pressed(chord: &KeyChord, key: VIRTUAL_KEY) -> bool {
+/// Whether `key`, which is at `place` on the keyboard, completes the chord with the modifiers that are held now.
+fn is_pressed(chord: &KeyChord, key: VIRTUAL_KEY, place: u32) -> bool {
     // SAFETY: only a question.
     let is_held = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(key.0.into()) } < 0;
-    let letter = || chord.key.chars().next().map(|c| VIRTUAL_KEY(c.to_ascii_uppercase() as u16));
     let held = [
         (Modifier::Ctrl, is_held(VK_CONTROL)),
         (Modifier::Shift, is_held(VK_SHIFT)),
         (Modifier::Alt, is_held(VK_MENU)),
         (Modifier::Meta, is_held(VK_LWIN) || is_held(VK_RWIN)),
     ];
-    named(&chord.key).or_else(letter) == Some(key)
-        && held.iter().all(|(modifier, is_held)| chord.modifiers.contains(modifier) == *is_held)
+    // Shortcuts follow the place of a letter, whatever the layout types there. Windows and Linux number the
+    // places of what types a character alike.
+    let is_key = named(&chord.key).map_or_else(|| positions::code(&chord.key) == Some(place), |named| named == key);
+    is_key && held.iter().all(|(modifier, is_held)| chord.modifiers.contains(modifier) == *is_held)
 }
 
 fn place() -> Option<Point2D> {

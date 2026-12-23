@@ -1,6 +1,6 @@
 use super::agents::{Agents, Checked};
 use super::voices::{Choice as Voice, Progress, Voices};
-use super::{Parts, Setup};
+use super::{Parts, Setup, ShortcutsSender, shortcuts};
 use crate::settings::{Agent as Choice, SettingsFile};
 use async_trait::async_trait;
 use cg_core::assistant::{Cue, Order, Page, View};
@@ -8,11 +8,12 @@ use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::memory::{MemoryScope, MemoryStore, TaskState};
 use cg_core::models::{ModelDecision, TurnContext};
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError};
+use cg_desktop::hotkeys::{Hotkey, Wanted};
 use cg_speech::models::{CATALOG, VoiceModel};
 use cg_speech::services::Service;
 use cg_speech::superwhisper::Mode;
 use cg_ui::placement::Position;
-use cg_ui::setup::{AgentStatus, Download, NoteKind, SetupOrder, SetupView, VoiceKind, VoiceService};
+use cg_ui::setup::{AgentStatus, Download, KeyChoice, NoteKind, SetupOrder, SetupView, Shortcut, VoiceKind, VoiceService};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -210,6 +211,8 @@ struct User {
     orders: mpsc::UnboundedSender<SetupOrder>,
     given: mpsc::UnboundedReceiver<Order>,
     played: Arc<Mutex<Vec<Cue>>>,
+    wanted: watch::Receiver<Wanted>,
+    shortcuts: ShortcutsSender,
     view: watch::Receiver<SetupView>,
     task: JoinHandle<()>,
     _folder: TempDir,
@@ -232,23 +235,40 @@ fn user(agent: Option<&str>, prepare: impl FnOnce(&FakeAgents)) -> User {
     let (assistant_orders, given) = mpsc::unbounded_channel();
     let played = Arc::new(Mutex::new(Vec::new()));
     let heard = played.clone();
+    let (wanted, wants) = watch::channel(shortcuts::chosen(&settings.get()));
     let (mut setup, view) = Setup::new(Parts {
         settings: settings.clone(),
         agents: agents.clone(),
         voices: voices.clone(),
         memory: memory.clone(),
+        wanted,
         current_task: Box::new(|| None),
         assistant: assistant.subscribe(),
         assistant_orders,
         return_focus: Box::new(|| {}),
         play: Box::new(move |cue| heard.lock().unwrap().push(cue)),
     });
+    let shortcuts = setup.shortcuts();
     let (orders, mut inbox) = mpsc::unbounded_channel();
     let task = tokio::spawn(async move {
         setup.run(&mut inbox).await;
         setup.close().await;
     });
-    User { agents, voices, memory, settings, assistant, orders, given, played, view, task, _folder: folder }
+    User {
+        agents,
+        voices,
+        memory,
+        settings,
+        assistant,
+        orders,
+        given,
+        played,
+        wanted: wants,
+        shortcuts,
+        view,
+        task,
+        _folder: folder,
+    }
 }
 
 impl User {
@@ -285,6 +305,28 @@ impl User {
 
     fn connect_voice(&self, address: &str, model: &str, key: &str) {
         self.order(SetupOrder::ConnectVoice { address: address.into(), model: model.into(), key: key.into() });
+    }
+
+    /// The keys that the system is asked for next.
+    async fn wanted(&mut self) -> Vec<String> {
+        let changed = tokio::time::timeout(Duration::from_secs(5), self.wanted.changed());
+        changed.await.expect("nothing was asked for").expect("the setup ended");
+        self.wanted.borrow_and_update().iter().map(|(_, keys)| keys.clone()).collect()
+    }
+
+    /// The system gives all the keys it was asked for, but not `taken`.
+    fn grant_all_but(&self, taken: &str) {
+        let answer = |(key, keys): &(Hotkey, String)| Shortcut {
+            name: key.id(),
+            keys: keys.to_uppercase(),
+            choice: Some(KeyChoice { key: *key, keys: keys.clone(), is_granted: keys != taken }),
+        };
+        self.shortcuts.send(self.wanted.borrow().iter().map(answer).collect());
+    }
+
+    /// Presses these keys for a shortcut, or goes back to its default ones.
+    fn use_keys(&self, key: Hotkey, keys: Option<&str>) {
+        self.order(SetupOrder::UseShortcut { key, keys: keys.map(Into::into) });
     }
 
     fn active(&self) -> Option<String> {
@@ -626,4 +668,65 @@ async fn choices_are_kept() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("the settings were not saved");
+}
+
+#[tokio::test]
+async fn new_keys_are_kept_once_the_system_gives_them() {
+    let mut user = user(None, |_| {});
+    user.grant_all_but("");
+    user.until(|view| view.shortcuts.len() == 3).await;
+
+    user.order(SetupOrder::RecordShortcut);
+    assert!(user.wanted().await.is_empty(), "the old keys do nothing while the user presses new ones");
+    user.use_keys(Hotkey::Voice, Some("alt+space"));
+    assert_eq!(user.wanted().await[0], "alt+space");
+    assert!(user.settings.get().shortcuts.is_empty(), "the system has not given them yet");
+    user.grant_all_but("");
+    user.until(|view| view.shortcuts[0].keys == "ALT+SPACE").await;
+    assert_eq!(shortcuts::chosen(&user.settings.get())[0], (Hotkey::Voice, "alt+space".into()));
+
+    user.use_keys(Hotkey::Voice, None);
+    assert_eq!(user.wanted().await[0], Hotkey::Voice.default_keys());
+    user.grant_all_but("");
+    user.until(|view| view.shortcuts[0].keys == Hotkey::Voice.default_keys().to_uppercase()).await;
+    assert!(user.settings.get().shortcuts.is_empty(), "a later version may have other default keys");
+}
+
+#[tokio::test]
+async fn keys_that_are_taken_leave_the_old_ones() {
+    let mut user = user(None, |_| {});
+    user.grant_all_but("");
+    let before = user.until(|view| view.shortcuts.len() == 3).await.shortcuts;
+
+    user.use_keys(Hotkey::Stop, Some("super+l"));
+    assert_eq!(user.wanted().await[2], "super+l");
+    user.grant_all_but("super+l");
+    let view = user.until(|view| view.shortcut_problem.is_some()).await;
+    assert_eq!(view.shortcut_problem.unwrap(), "SUPER+L is taken by the desktop or another program. Choose other keys.");
+    assert_eq!(user.wanted().await[2], Hotkey::Stop.default_keys());
+    user.grant_all_but("super+l");
+
+    // The keys of another shortcut are not even asked for.
+    user.use_keys(Hotkey::Stop, Some(Hotkey::Voice.default_keys()));
+    let own = format!("{} is already the shortcut for voice.", Hotkey::Voice.default_keys().to_uppercase());
+    let view = user.until(|view| view.shortcut_problem.as_ref() == Some(&own)).await;
+    assert_eq!(user.wanted().await[2], Hotkey::Stop.default_keys());
+    assert_eq!(view.shortcuts, before);
+    assert!(user.settings.get().shortcuts.is_empty());
+    user.order(SetupOrder::RecordShortcut);
+    user.until(|view| view.shortcut_problem.is_none()).await;
+}
+
+#[tokio::test]
+async fn keys_without_an_answer_are_given_up_when_the_user_presses_others() {
+    let mut user = user(None, |_| {});
+    user.grant_all_but("");
+    user.until(|view| view.shortcuts.len() == 3).await;
+    user.use_keys(Hotkey::Voice, Some("super+l"));
+    assert_eq!(user.wanted().await[0], "super+l");
+
+    user.order(SetupOrder::RecordShortcut);
+    assert!(user.wanted().await.is_empty());
+    user.order(SetupOrder::KeepShortcuts);
+    assert_eq!(user.wanted().await[0], Hotkey::Voice.default_keys());
 }

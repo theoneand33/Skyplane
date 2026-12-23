@@ -19,7 +19,7 @@ use macos as system;
 
 use crate::settings::SettingsFile;
 use crate::setup::voices::{AllVoices, Choice};
-use crate::setup::{Parts, Setup};
+use crate::setup::{Parts, Setup, shortcuts};
 use crate::{Failure, folders, registry};
 use cg_core::assistant::{self, Assistant, Order, Page, View};
 use cg_core::engine::{EngineConfig, TurnEngine};
@@ -29,7 +29,7 @@ use cg_desktop::hotkeys::{Edge, Hotkey};
 use cg_desktop::session::SharedDesktop;
 use cg_desktop::sounds::Sounds;
 use cg_providers::cli::SUBSCRIPTIONS;
-use cg_ui::setup::SetupOrder;
+use cg_ui::setup::{KeyChoice, SetupOrder, Shortcut};
 use cg_ui::shell::{self, Links};
 use std::sync::Arc;
 use std::time::Duration;
@@ -67,7 +67,8 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     let registry = Arc::new(registry(&chosen)?);
     let memory = Arc::new(MemoryStore::open(&folders::memory())?);
     let voices = Arc::new(AllVoices::new(registry.keys.clone(), &Choice::of(&chosen))?);
-    let (local, close_desktop) = system::desktop(&settings);
+    let (wanted, wants) = watch::channel(shortcuts::chosen(&chosen));
+    let (local, close_desktop) = system::desktop(&settings, &wants);
     // Jump until the first window reports the system preference.
     let (reduced_motion, reduced) = watch::channel(true);
     let desktop = Arc::new(SharedDesktop::new(local).with_reduced_motion(reduced));
@@ -93,6 +94,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
         agents: registry,
         voices,
         memory,
+        wanted,
         current_task: Box::new(move || engine.current_task().map(|task| task.id)),
         assistant: assistant.view(),
         assistant_orders: assistant.orders(),
@@ -101,7 +103,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     });
     let (setup_orders, mut inbox) = mpsc::unbounded_channel();
     let (pressed, presses) = mpsc::unbounded_channel();
-    let (global_keys, asked) = system::hotkeys(pressed, setup.shortcuts());
+    let (global_keys, asked) = system::hotkeys(pressed, setup.shortcuts(), wants);
     let links = Links {
         reduced_motion,
         assistant: assistant.view(),
@@ -158,6 +160,11 @@ fn name(key: Hotkey) -> &'static str {
         Hotkey::Composer => "Type",
         Hotkey::Stop => "Stop",
     }
+}
+
+/// A shortcut whose keys the user can change here. `shown` is how to show them.
+fn changeable(key: Hotkey, keys: String, shown: String, is_granted: bool) -> Shortcut {
+    Shortcut { name: name(key), keys: shown, choice: Some(KeyChoice { key, keys, is_granted }) }
 }
 
 /// Only the voice key does something when it goes up.

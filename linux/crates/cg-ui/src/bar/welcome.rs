@@ -141,12 +141,9 @@ fn access(bar: &Bar) -> Vec<El> {
             .child(col().grow(1.0).min_w(0.0).gap(2.0).child(strong(title, 13.0)).child(detail))
     };
     let plain = |content: String| quiet(content, 12.0).wrap();
-    let shortcuts = if bar.setup.shortcuts.is_empty() {
-        crate::words::NO_SHORTCUTS.into()
-    } else {
-        let entry = |shortcut: &crate::setup::Shortcut| format!("{}: {}", shortcut.name, shortcut.keys);
-        bar.setup.shortcuts.iter().map(entry).collect::<Vec<_>>().join("   ")
-    };
+    let working = bar.setup.shortcuts.iter().filter(|shortcut| shortcut.works());
+    let shortcuts: Vec<_> = working.map(|shortcut| format!("{}: {}", shortcut.name, shortcut.keys)).collect();
+    let shortcuts = if shortcuts.is_empty() { crate::words::NO_SHORTCUTS.into() } else { shortcuts.join("   ") };
     let is_sharing = bar.is_sharing();
     let allow = if is_sharing {
         quiet("Allowed", 12.5)

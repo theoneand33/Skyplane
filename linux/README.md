@@ -53,7 +53,9 @@ Skyplane begins before you have finished. At "open Firefox and search for" it op
 
 **KDE and GNOME** (48 or later) ask whether Skyplane may have its shortcuts. Before Plasma 6.8.4, KDE takes any key that goes up for the end of the hold ([bug 484525](https://bugs.kde.org/show_bug.cgi?id=484525)), so type nothing while you talk.
 
-**Hyprland** leaves the keys to you. While Skyplane runs, `hyprctl globalshortcuts` shows the names to bind. In `hyprland.conf`:
+**Hyprland** from 0.56 gives Skyplane its shortcuts by itself. Change the keys in **Settings → Access**. If your configuration already binds one of these keys, Skyplane says that it is taken: remove your line or choose other keys.
+
+Older versions of Hyprland leave the keys to you. While Skyplane runs, `hyprctl globalshortcuts` shows the names to bind. In `hyprland.conf`:
 
 ```
 bind = CTRL, SPACE, global, io.github.theoneand33.Skyplane:voice
@@ -61,7 +63,7 @@ bind = CTRL SHIFT, J, global, io.github.theoneand33.Skyplane:composer
 bind = CTRL ALT, SPACE, global, io.github.theoneand33.Skyplane:stop
 ```
 
-In `hyprland.lua`:
+In `hyprland.lua`, which works on newer versions too:
 
 ```lua
 hl.bind("F9", hl.dsp.global("io.github.theoneand33.Skyplane:voice"))

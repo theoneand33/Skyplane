@@ -11,7 +11,8 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - Minimal mode, in the General settings: at rest the bar is only its mark, and opens when you point at it.
 - Confirmations can be answered with the keyboard: Ctrl+Enter (Command+Return on macOS) allows the action and Escape cancels it. The confirmation takes the keyboard while it is open. On GNOME this works only while the text field or the settings are open.
 - Choose who turns your speech into text, in the Access settings: a local voice model as before, OpenAI, Groq, Mistral, OpenRouter, Deepgram, ElevenLabs or a server of your own, each with your own API key, or on Linux your installed Superwhisper. The setting says where your speech goes.
-- Push to talk: hold the Voice shortcut (Ctrl+Space), speak, and let go. Everything you said, pauses included, is one instruction, and the microphone closes. A tap still starts and stops listening. On Hyprland and Sway you bind the keys yourself: see [the bindings](linux/README.md#shortcuts).
+- Push to talk: hold the Voice shortcut (Ctrl+Space), speak, and let go. Everything you said, pauses included, is one instruction, and the microphone closes. A tap still starts and stops listening. On Sway you bind the keys yourself: see [the bindings](linux/README.md#shortcuts).
+- Change the keys of the shortcuts in the Access settings, on macOS, Windows and Hyprland 0.56 or later. Other desktops have them in their own settings.
 - Skyplane begins while you are still talking. At “open Firefox and search for” Firefox already opens. If you end up asking for something else, or stop, the window you were in comes back to the front; what was started stays open.
 
 ### Changed
@@ -31,6 +32,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Fixed
 
+- Hyprland 0.56 or later: the global shortcuts work without a change to your configuration. If you have bound them there already, remove those lines to change the keys in Skyplane.
 - Linux: opening a web address brings a browser that is already running to the front.
 - Linux: several clicks, or a click and a text, planned in one answer now also run together in browsers based on Chromium, in Ardia and in Electron applications such as T3 Code. Before, only the first one ran.
 - Linux: on Wayland, Skyplane no longer keeps a processor core busy the whole time, which could also hold up a task until the mouse moved.

@@ -30,11 +30,12 @@ use crate::placement::{self, nearest_screen};
 use crate::setup::{SetupOrder, SetupView};
 use cg_core::assistant::{Cue, Order, Page, SharingState, Signal, View};
 use cg_core::coordinates::ImageMapping;
+use cg_core::hotkey::{Hotkey, Wanted};
 use cg_core::models::{DisplayDescriptor, Point2D, Rect2D};
 use rune::{
     App, AppHandle, AppSpec, Availability, Display, DisplayTarget, ExclusiveZone, GlobalShortcutEvent, KeyPolicy, OverlayHandle,
-    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, ShortcutPhase, Tray, TrayEvent, TrayIcon, TrayItem,
-    TraySpec, Tx, WindowHandle, WindowOptions, WindowSpec,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Shortcut, ShortcutId, ShortcutPhase, Tray,
+    TrayEvent, TrayIcon, TrayItem, TraySpec, Tx, WindowHandle, WindowOptions, WindowSpec,
 };
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{mpsc, watch};
@@ -59,16 +60,21 @@ pub struct Links {
 }
 
 pub struct GlobalKeys {
-    pub wanted: Vec<GlobalKey>,
-    /// Told once which of the wanted keys, by their place in the list, the system gave.
-    pub granted: Box<dyn FnOnce(Vec<usize>) + Send>,
+    /// They are asked for anew whenever this changes.
+    pub wanted: watch::Receiver<Wanted>,
+    /// Told true when the key goes down, and false when it goes up.
+    pub changed: Arc<dyn Fn(Hotkey, bool) + Send + Sync>,
+    /// Told each time what became of the wanted keys, unless there were none.
+    pub answered: Box<dyn Fn(Vec<Answer>) + Send>,
 }
 
-pub struct GlobalKey {
-    /// As Rune writes them, such as "ctrl+space".
-    pub keys: &'static str,
-    /// Told true when the key goes down, and false when it goes up.
-    pub changed: Box<dyn Fn(bool) + Send + Sync>,
+pub struct Answer {
+    pub key: Hotkey,
+    /// As they were wanted.
+    pub keys: String,
+    /// The keys as the system writes them.
+    pub shown: String,
+    pub is_granted: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -160,8 +166,7 @@ fn start(app_id: &str, displays: &[Display], links: Links, has_layers: bool) -> 
 fn follow(links: Links, bar: Bars, stage: Stage, host: AppHandle<Option<Bars>>) {
     let Links { mut assistant, mut level, mut signals, play, mut setup, global_keys, .. } = links;
     if let Some(keys) = global_keys {
-        let own = host.clone();
-        host.update(move |_, _| ask_for(keys, &own));
+        ask_for(keys, host.clone());
     }
     let (window, screens) = (bar.clone(), stage.clone());
     tokio::spawn(async move {
@@ -201,18 +206,61 @@ fn follow(links: Links, bar: Bars, stage: Stage, host: AppHandle<Option<Bars>>) 
     });
 }
 
-/// Runs on the interface's own thread once it is going.
-fn ask_for(keys: GlobalKeys, host: &AppHandle<Option<Bars>>) {
-    let mut given = Vec::new();
-    for (place, GlobalKey { keys, changed }) in keys.wanted.into_iter().enumerate() {
-        let told = move |event: GlobalShortcutEvent| changed(event.phase == ShortcutPhase::Pressed);
-        let registered = keys.parse().and_then(|shortcut| host.register_hold_shortcut(shortcut, move |_, event, _| told(event)));
-        match registered {
-            Ok(_) => given.push(place),
-            Err(error) => eprintln!("The system does not give the shortcut {keys}: {error}"),
+/// Asks the system for the wanted keys, now and whenever they change.
+fn ask_for(keys: GlobalKeys, host: AppHandle<Option<Bars>>) {
+    let GlobalKeys { mut wanted, changed, answered } = keys;
+    let asked = Arc::new(Mutex::new(Asked { host: host.clone(), changed, answered, given: Vec::new() }));
+    tokio::spawn(async move {
+        loop {
+            let (now, asked) = (wanted.borrow_and_update().clone(), asked.clone());
+            // Only the interface's own thread, once it is going, can ask.
+            host.update(move |_, _| asked.lock().unwrap_or_else(PoisonError::into_inner).ask(now));
+            if wanted.changed().await.is_err() {
+                return;
+            }
+        }
+    });
+}
+
+/// The keys that the system has given.
+struct Asked {
+    host: AppHandle<Option<Bars>>,
+    changed: Arc<dyn Fn(Hotkey, bool) + Send + Sync>,
+    answered: Box<dyn Fn(Vec<Answer>) + Send>,
+    given: Vec<ShortcutId>,
+}
+
+impl Asked {
+    fn ask(&mut self, wanted: Wanted) {
+        for id in self.given.drain(..) {
+            if let Err(error) = self.host.unregister_shortcut(id) {
+                eprintln!("The system does not take back a shortcut: {error}");
+            }
+        }
+        let mut answers = Vec::new();
+        for (key, keys) in wanted {
+            let changed = self.changed.clone();
+            let told = move |event: GlobalShortcutEvent| changed(key, event.phase == ShortcutPhase::Pressed);
+            let shortcut = keys.parse::<Shortcut>();
+            let shown = shortcut.as_ref().map_or_else(|_| keys.clone(), shown);
+            let registered =
+                shortcut.and_then(|shortcut| self.host.register_hold_shortcut(shortcut, move |_, event, _| told(event)));
+            let is_granted = registered.is_ok();
+            match registered {
+                Ok(id) => self.given.push(id),
+                Err(error) => eprintln!("The system does not give the shortcut {keys}: {error}"),
+            }
+            answers.push(Answer { key, keys, shown, is_granted });
+        }
+        if !answers.is_empty() {
+            (self.answered)(answers);
         }
     }
-    (keys.granted)(given);
+}
+
+/// The keys as the system writes them: "⇧⌘J" on macOS and "Ctrl+Shift+J" elsewhere.
+fn shown(shortcut: &Shortcut) -> String {
+    shortcut.keycaps().join(if cfg!(target_os = "macos") { "" } else { "+" })
 }
 
 // The bar

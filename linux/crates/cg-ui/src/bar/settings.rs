@@ -1,6 +1,6 @@
 //! The settings.
 
-use super::{Bar, Fields, PAGE_PADDING, agents, compact, handle, voice};
+use super::{Bar, Fields, PAGE_PADDING, agents, compact, handle, shortcuts, voice};
 use crate::look::{enabled, kit, link, primary, quiet, reachable, round, secondary, space, strong, style, white};
 use crate::placement::Position;
 use crate::setup::{NoteKind, SetupOrder};
@@ -143,14 +143,6 @@ fn general(bar: &Bar, menus: &mut Vec<El>) -> El {
 }
 
 fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
-    let shortcuts = if bar.setup.shortcuts.is_empty() {
-        row().child(quiet("No global shortcuts. Use the buttons of the bar.", 12.0))
-    } else {
-        let entry = |shortcut: &crate::setup::Shortcut| {
-            row().gap(7.0).child(quiet(shortcut.name, 12.0)).child(strong(shortcut.keys.clone(), 12.0))
-        };
-        row().gap(18.0).children(bar.setup.shortcuts.iter().map(entry))
-    };
     let remembers = bar.assistant.remembers_sharing;
     let detail = format!(
         "Share the screen with {} whenever you talk or send an instruction, without asking in Skyplane.",
@@ -176,10 +168,10 @@ fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
     let explanation = bar.problem().map_or_else(|| quiet(explanation, 12.0).wrap(), voice::problem);
     let content = col()
         .w_full()
-        .gap(13.0)
+        .gap(11.0)
         .child(voice::setting(bar, menus, is_still))
         .child(look::line())
-        .child(shortcuts)
+        .child(shortcuts::list(bar))
         .child(context)
         .child(look::line())
         .child(explanation)
