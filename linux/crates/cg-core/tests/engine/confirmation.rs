@@ -1,9 +1,10 @@
 use crate::support::*;
 use cg_core::engine::TurnEnd;
+use cg_core::key_chord::Modifier;
 use cg_core::models::{AssistantState, TurnEvent};
 
 fn trash() -> Model {
-    Model::script(vec![done(vec![press("delete", &[])]), done(vec![])])
+    Model::script(vec![done(vec![press("delete", &[Modifier::MAIN_NAME])]), done(vec![])])
 }
 
 fn in_dolphin(model: Model) -> World {
@@ -52,7 +53,7 @@ async fn an_answer_after_the_interruption_is_ignored() {
 
 #[tokio::test]
 async fn an_answer_only_counts_for_the_action_it_was_given_for() {
-    let world = in_dolphin(Model::script(vec![done(vec![press("delete", &[])])]));
+    let world = in_dolphin(Model::script(vec![done(vec![press("delete", &[Modifier::MAIN_NAME])])]));
     world.engine.respond_to_confirmation("stray", true);
     let first_turn = world.submit("Delete file 1");
     let first = world.confirmation().await;
