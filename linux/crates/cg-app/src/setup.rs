@@ -15,15 +15,22 @@ use cg_core::memory::{MemoryError, MemoryScope, MemoryStore, Note};
 use cg_core::onboarding::{AgentStep, CatalogEntry, agent_step};
 use cg_core::ports::ModelProvider;
 use cg_providers::registry::CUSTOM;
-use cg_speech::models::{CATALOG, VoiceModel};
-use cg_ui::setup::{Agent, AgentKind, AgentStatus, Download, NoteKind, SetupOrder, SetupView, Shortcut, VoiceChoice};
+use cg_speech::models::CATALOG;
+use cg_speech::services::{OTHER, Service};
+use cg_speech::superwhisper::Mode;
+use cg_ui::setup::{
+    Agent, AgentKind, AgentStatus, Download, NoteKind, SetupOrder, SetupView, Shortcut, VoiceChoice, VoiceKind, VoiceService,
+};
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
-use voices::Voices;
+use voices::{Choice as Voice, SUPERWHISPER, Voices};
 
 const CHECKING: &str = "Checking the agents…";
+/// How often to look at Superwhisper's mode while it is shown.
+const MODE_PAUSE: Duration = Duration::from_secs(3);
 
 /// What the setup works with.
 pub struct Parts {
@@ -49,6 +56,12 @@ enum Message {
     KeyRemoved(String, Result<(), String>),
     Arrived(u64, f32),
     Downloaded(u64, Result<(), String>),
+    VoiceChecked(u64, Result<bool, String>),
+    /// The service, and the model the user wants there.
+    VoiceConnected(u64, Service, String, Result<(), String>),
+    /// The id of the service.
+    VoiceDisconnected(&'static str, Result<(), String>),
+    SuperwhisperMode(u64, Option<Mode>),
     Shortcuts(Vec<Shortcut>),
 }
 
@@ -80,10 +93,17 @@ pub struct Setup {
     mail: mpsc::UnboundedReceiver<Message>,
     checked: Vec<Checked>,
     provider: Option<Arc<dyn ModelProvider>>,
+    page: Option<Page>,
+    /// Whether the chosen speech service is connected.
+    service_ready: bool,
+    superwhisper_mode: Option<Mode>,
     check: Job,
     choice: Job,
     connection: Job,
     download: Job,
+    /// Checks or connects the chosen speech service.
+    service: Job,
+    mode: Job,
 }
 
 /// Tells the setup what the desktop has granted.
@@ -112,16 +132,22 @@ impl Setup {
             mail,
             checked: Vec::new(),
             provider: None,
+            page: None,
+            service_ready: false,
+            superwhisper_mode: None,
             check: Job::default(),
             choice: Job::default(),
             connection: Job::default(),
             download: Job::default(),
+            service: Job::default(),
+            mode: Job::default(),
         };
         setup.order(Order::UseProvider(None));
         if let Some(choice) = settings.agent {
             setup.use_agent(choice);
         }
         setup.list_agents();
+        setup.check_voice();
         setup.list_voices();
         setup.list_notes();
         setup.check();
@@ -135,7 +161,6 @@ impl Setup {
 
     /// Carries out orders until the user quits.
     pub async fn run(&mut self, orders: &mut mpsc::UnboundedReceiver<SetupOrder>) {
-        let mut page = None;
         loop {
             tokio::select! {
                 order = orders.recv() => match order {
@@ -144,12 +169,13 @@ impl Setup {
                 },
                 Some(message) = self.mail.recv() => self.receive(message),
                 Ok(()) = self.parts.assistant.changed() => {
-                    let before = page;
+                    let before = self.page;
                     let remembers_sharing;
                     {
                         let view = self.parts.assistant.borrow_and_update();
-                        (page, remembers_sharing) = (view.page, view.remembers_sharing);
+                        (self.page, remembers_sharing) = (view.page, view.remembers_sharing);
                     }
+                    let page = self.page;
                     if remembers_sharing != self.parts.settings.get().remembers_sharing {
                         self.parts.settings.change(|settings| settings.remembers_sharing = remembers_sharing);
                     }
@@ -159,6 +185,11 @@ impl Setup {
                         self.view.forgotten.clear();
                         // The assistant takes notes too.
                         self.list_notes();
+                    }
+                    if before != page {
+                        // The user may have installed Superwhisper since.
+                        self.list_voices();
+                        self.watch_superwhisper();
                     }
                 }
             }
@@ -218,11 +249,16 @@ impl Setup {
             }
             SetupOrder::UseVoice(id) => {
                 self.cancel_download();
-                let model = VoiceModel::find(Some(id));
-                self.parts.settings.change(|settings| settings.voice = Some(model.id.into()));
-                self.parts.voices.select(model);
-                self.list_voices();
+                self.parts.settings.change(|settings| settings.voice = Some(id.into()));
+                self.service_ready = false;
+                self.select_voice();
             }
+            SetupOrder::UseVoiceModel(model) => {
+                self.change_voice_model(self.voice().id(), &model);
+                self.select_voice();
+            }
+            SetupOrder::ConnectVoice { address, model, key } => self.connect_voice(&address, model, key),
+            SetupOrder::DisconnectVoice => self.disconnect_voice(),
             SetupOrder::Download => self.download(),
             SetupOrder::CancelDownload => self.cancel_download(),
             SetupOrder::MoveBar(position) => {
@@ -307,13 +343,50 @@ impl Setup {
                 self.view.download = result.map_or_else(Download::Failed, |()| Download::None);
                 self.list_voices();
             }
+            Message::VoiceChecked(number, result) if number == self.service.number => {
+                self.view.voice_connecting = false;
+                self.service_ready = result == Ok(true);
+                self.view.voice_problem = result.err();
+                self.list_voices();
+            }
+            Message::VoiceConnected(number, service, model, result) if number == self.service.number => match result {
+                Ok(()) => {
+                    if service.id == OTHER {
+                        self.parts.settings.change(|settings| settings.voice_address = Some(service.address));
+                    }
+                    self.change_voice_model(service.id, &model);
+                    // The last step of the first-run setup.
+                    if !self.parts.settings.get().is_set_up {
+                        (self.parts.play)(Cue::Done);
+                    }
+                    self.select_voice();
+                }
+                Err(problem) => {
+                    self.view.voice_connecting = false;
+                    self.view.voice_problem = Some(problem);
+                }
+            },
+            // The user may have gone on to another one, or to a new address.
+            Message::VoiceDisconnected(id, Ok(())) => {
+                if id != OTHER && id == self.voice().id() {
+                    self.select_voice();
+                }
+            }
+            Message::VoiceDisconnected(_, Err(problem)) => self.view.voice_problem = Some(problem),
+            Message::SuperwhisperMode(number, mode) if number == self.mode.number => {
+                self.superwhisper_mode = mode;
+                self.list_voices();
+            }
             Message::Shortcuts(shortcuts) => self.view.shortcuts = shortcuts,
             // Replaced or cancelled.
             Message::Checked(..)
             | Message::Provider(..)
             | Message::Connected(..)
             | Message::Arrived(..)
-            | Message::Downloaded(..) => {}
+            | Message::Downloaded(..)
+            | Message::VoiceChecked(..)
+            | Message::VoiceConnected(..)
+            | Message::SuperwhisperMode(..) => {}
         }
     }
 
@@ -469,30 +542,139 @@ impl Setup {
 
     // Voices
 
-    fn list_voices(&mut self) {
-        let chosen = self.voice();
-        let voice = |model: &VoiceModel| VoiceChoice {
-            id: model.id,
-            name: model.name,
-            short_name: model.short_name,
-            badge: model.badge,
-            size: model.size_label,
-            installed: self.parts.voices.is_installed(model),
-            chosen: model.id == chosen.id,
-        };
-        self.view.voices = CATALOG.iter().map(voice).collect();
+    fn voice(&self) -> Voice {
+        Voice::of(&self.parts.settings.get())
     }
 
-    fn voice(&self) -> &'static VoiceModel {
-        VoiceModel::find(self.parts.settings.get().voice.as_deref())
+    fn list_voices(&mut self) {
+        let settings = self.parts.settings.get();
+        let (chosen, voices) = (self.voice(), &self.parts.voices);
+        let models = CATALOG.iter().map(|model| VoiceChoice {
+            id: model.id,
+            name: model.name.into(),
+            kind: VoiceKind::Model { short_name: model.short_name, badge: model.badge, size: model.size_label },
+            is_ready: voices.is_installed(model),
+            chosen: model.id == chosen.id(),
+        });
+        let has_superwhisper = voices.has_superwhisper();
+        let superwhisper = VoiceChoice {
+            id: SUPERWHISPER,
+            name: "Superwhisper".into(),
+            kind: VoiceKind::Superwhisper { is_cloud: self.superwhisper_mode.map(|mode| mode == Mode::Cloud) },
+            is_ready: has_superwhisper,
+            chosen: chosen == Voice::Superwhisper,
+        };
+        let superwhisper = (has_superwhisper || superwhisper.chosen).then_some(superwhisper);
+        let service = |id, name: &str, address: Option<String>, is_own, default: &str| VoiceChoice {
+            id,
+            name: name.into(),
+            kind: VoiceKind::Service(VoiceService {
+                address,
+                is_own,
+                model: settings.voice_models.get(id).map_or(default, String::as_str).into(),
+            }),
+            is_ready: id == chosen.id() && self.service_ready,
+            chosen: id == chosen.id(),
+        };
+        let hosted = Service::hosted();
+        let hosted =
+            hosted.iter().map(|known| service(known.id, &known.name, Some(known.address.clone()), false, known.models[0]));
+        let own = service(OTHER, "Other", settings.voice_address.clone(), true, Service::OTHER_MODEL);
+        self.view.voices = models.chain(superwhisper).chain(hosted).chain([own]).collect();
+    }
+
+    /// Hands speech to the one the settings say from now on.
+    fn select_voice(&mut self) {
+        self.parts.voices.select(&self.voice());
+        self.check_voice();
+        self.list_voices();
+        self.watch_superwhisper();
+    }
+
+    /// Finds out whether the chosen service is connected.
+    fn check_voice(&mut self) {
+        self.service.stop();
+        self.view.voice_problem = None;
+        self.view.voice_connecting = matches!(self.voice(), Voice::Service { .. });
+        if !self.view.voice_connecting {
+            self.service_ready = false;
+            return;
+        }
+        let (number, voices, messages) = (self.service.number, self.parts.voices.clone(), self.messages.clone());
+        self.service.task = Some(tokio::spawn(async move {
+            let _ = messages.send(Message::VoiceChecked(number, voices.check().await));
+        }));
+    }
+
+    /// An empty name stands for the default model.
+    fn change_voice_model(&self, service: &str, model: &str) {
+        let model = model.trim();
+        self.parts.settings.change(|settings| {
+            if model.is_empty() {
+                settings.voice_models.remove(service);
+            } else {
+                settings.voice_models.insert(service.into(), model.into());
+            }
+        });
+    }
+
+    fn connect_voice(&mut self, address: &str, model: String, key: String) {
+        let service = match self.voice() {
+            Voice::Service { service, .. } if service.id != OTHER => Ok(service),
+            Voice::Service { .. } | Voice::NoServer => Service::other(address),
+            Voice::Local(_) | Voice::Superwhisper => return,
+        };
+        self.service.stop();
+        let service = match service {
+            Ok(service) => service,
+            Err(problem) => {
+                self.view.voice_connecting = false;
+                self.view.voice_problem = Some(problem);
+                return;
+            }
+        };
+        self.view.voice_problem = None;
+        self.view.voice_connecting = true;
+        let (number, voices, messages) = (self.service.number, self.parts.voices.clone(), self.messages.clone());
+        self.service.task = Some(tokio::spawn(async move {
+            let result = voices.connect(&service, &key).await;
+            let _ = messages.send(Message::VoiceConnected(number, service, model, result));
+        }));
+    }
+
+    fn disconnect_voice(&mut self) {
+        let Voice::Service { service, .. } = self.voice() else { return };
+        if service.id == OTHER {
+            self.parts.settings.change(|settings| settings.voice_address = None);
+            self.select_voice();
+        }
+        let (voices, messages) = (self.parts.voices.clone(), self.messages.clone());
+        // Not a job: whatever the user does next, the key has to go.
+        tokio::spawn(async move {
+            let _ = messages.send(Message::VoiceDisconnected(service.id, voices.disconnect(&service).await));
+        });
+    }
+
+    /// Follows Superwhisper's mode while the user can see what it says about their speech.
+    fn watch_superwhisper(&mut self) {
+        self.mode.stop();
+        if self.voice() != Voice::Superwhisper || !matches!(self.page, Some(Page::Access | Page::Welcome)) {
+            return;
+        }
+        let (number, voices, messages) = (self.mode.number, self.parts.voices.clone(), self.messages.clone());
+        self.mode.task = Some(tokio::spawn(async move {
+            while messages.send(Message::SuperwhisperMode(number, voices.superwhisper_mode().await)).is_ok() {
+                tokio::time::sleep(MODE_PAUSE).await;
+            }
+        }));
     }
 
     fn download(&mut self) {
+        let Voice::Local(model) = self.voice() else { return };
         if matches!(self.view.download, Download::Running(_)) {
             return;
         }
         let previous = self.download.stop();
-        let model = self.voice();
         self.view.download = Download::Running(0.0);
         let (number, voices, messages) = (self.download.number, self.parts.voices.clone(), self.messages.clone());
         self.download.task = Some(tokio::spawn(async move {

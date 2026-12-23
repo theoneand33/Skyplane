@@ -22,6 +22,8 @@ use tokio::sync::mpsc::UnboundedSender;
 /// How far the pointer may move in a click.
 const CLICK: f32 = 5.0;
 pub const PAGE_WIDTH: f32 = 544.0;
+/// The first run and the settings.
+const PAGE_HEIGHT: f32 = 348.0;
 /// The space between the edges of a page and what is on it.
 const PAGE_PADDING: f32 = 20.0;
 /// The most a large system text enlarges the bar. Beyond it a page would not fit a laptop's screen.
@@ -117,6 +119,10 @@ struct Fields {
     /// API keys, by the id of their service.
     keys: HashMap<String, TextEdit>,
     custom_agent: TextEdit,
+    /// The address of the user's own speech server.
+    voice_address: TextEdit,
+    /// The model of the chosen speech service.
+    voice_model: TextEdit,
     note_kind: Option<NoteKind>,
     note_name: TextEdit,
     note_text: TextEdit,
@@ -157,6 +163,8 @@ impl Bar {
         setup_orders: UnboundedSender<SetupOrder>,
     ) -> Self {
         let progress = voice::Progress::new(&setup);
+        let mut fields = Fields::default();
+        fields.show_voice_model(&SetupView::default(), &setup);
         Self {
             part,
             assistant,
@@ -182,7 +190,7 @@ impl Bar {
             ready_pending: false,
             reduced_motion: None,
             moved_at: None,
-            fields: Fields::default(),
+            fields,
             welcome: welcome::Step::default(),
             manual: false,
         }
@@ -376,6 +384,10 @@ impl Bar {
         if connected && self.welcome == welcome::Step::Agent {
             self.welcome = welcome::Step::Access;
         }
+        if before.voice().map(|voice| voice.id) != self.setup.voice().map(|voice| voice.id) {
+            self.fields.removing = None;
+        }
+        self.fields.show_voice_model(&before, &self.setup);
         self.forget_saved();
         if self.assistant.page.is_some() && self.is_visible() {
             self.announce_setup(&before, tx);
@@ -385,7 +397,13 @@ impl Bar {
 
     /// Clears what the user typed once it is saved. Until then they can correct it.
     fn forget_saved(&mut self) {
-        let is_saved = |id: &String| self.setup.agents.iter().any(|agent| agent.id == *id && agent.status == AgentStatus::Ready);
+        let has_service = self.setup.has_voice() && voice::service_model(&self.setup).is_some();
+        let voice_key = self.setup.voice().filter(|_| has_service).map(|voice| voice::key_id(voice.id));
+        let is_saved = |id: &String| {
+            Some(id) == voice_key.as_ref()
+                || (has_service && id == voice::REMOVING)
+                || self.setup.agents.iter().any(|agent| agent.id == *id && agent.status == AgentStatus::Ready)
+        };
         self.fields.keys.retain(|id, _| !is_saved(id));
         // A key that is gone by itself needs no question any more.
         self.fields.removing = self.fields.removing.take().filter(is_saved);
@@ -407,6 +425,7 @@ impl Bar {
             (now.message.clone(), before.message.clone()),
             (now.note_problem.clone(), before.note_problem.clone()),
             (failure(now), failure(before)),
+            (now.voice_problem.clone(), before.voice_problem.clone()),
             (deleted(now), deleted(before)),
         ];
         for text in news.into_iter().filter(|(now, before)| now != before).filter_map(|(now, _)| now) {
@@ -646,7 +665,13 @@ impl Bar {
     /// What went wrong last, until something else happens. An open page shows it in place of the notice.
     fn problem(&self) -> Option<&str> {
         let last = self.assistant.activity.last().filter(|activity| activity.kind == ActivityKind::Problem);
-        last.filter(|_| !self.is_active() && self.assistant.sharing == SharingState::Off).map(|activity| activity.text.as_str())
+        // While listening goes on it is shown for as long as the notice.
+        let is_shown = match self.assistant.sharing {
+            SharingState::Off if !self.is_active() => true,
+            SharingState::Off | SharingState::On => self.assistant.notice.is_some(),
+            SharingState::Asking => false,
+        };
+        last.filter(|_| is_shown).map(|activity| activity.text.as_str())
     }
 
     fn needs_consent(&self) -> bool {
@@ -710,10 +735,10 @@ impl Bar {
             Face::Confirmation => compact::confirmation_size(self),
             Face::Consent(text) => compact::notice_size(self, compact::CONSENT, text),
             Face::Notice(text) => compact::notice_size(self, compact::NOTICE, text),
-            Face::Page(Page::Welcome) => (PAGE_WIDTH, 348.0),
+            Face::Page(Page::Welcome) => (PAGE_WIDTH, PAGE_HEIGHT),
             Face::Page(_) if self.assistant.confirmation.is_some() => (PAGE_WIDTH, compact::confirmation_page_height(self)),
             Face::Page(Page::Composer) => (PAGE_WIDTH, composer::height(self)),
-            Face::Page(_) => (PAGE_WIDTH, 328.0),
+            Face::Page(_) => (PAGE_WIDTH, PAGE_HEIGHT),
         }
     }
 

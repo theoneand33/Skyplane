@@ -1,45 +1,32 @@
-//! The microphone and a local voice model as the assistant's hearing.
+//! The microphone of this computer, and whoever turns its speech into text, as the assistant's hearing.
 
 use crate::microphone::Microphone;
-use crate::models::VoiceModel;
-use crate::transcriber::Transcriber;
+use crate::recognizer::Recognizer;
 use async_trait::async_trait;
 use cg_core::ports::{Voice, VoiceError, VoiceEvent};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 pub struct LocalVoice {
-    folder: PathBuf,
-    model: Mutex<&'static VoiceModel>,
-    transcriber: Arc<Transcriber>,
+    recognizer: Mutex<Arc<dyn Recognizer>>,
     microphone: Mutex<Option<Arc<Microphone>>>,
     assistant_is_busy: AtomicBool,
 }
 
 impl LocalVoice {
-    /// `folder` is where the voice models are.
-    pub fn new(folder: PathBuf, model: &'static VoiceModel) -> Self {
-        Self {
-            transcriber: Arc::new(Transcriber::new(folder.clone(), model)),
-            folder,
-            model: Mutex::new(model),
-            microphone: Mutex::default(),
-            assistant_is_busy: AtomicBool::default(),
-        }
+    pub fn new(recognizer: Arc<dyn Recognizer>) -> Self {
+        Self { recognizer: Mutex::new(recognizer), microphone: Mutex::default(), assistant_is_busy: AtomicBool::default() }
     }
 
-    /// Uses another model from the next clip on.
-    pub fn select(&self, model: &'static VoiceModel) {
-        *lock(&self.model) = model;
+    /// Uses another recognizer from the next clip on.
+    pub fn select(&self, recognizer: Arc<dyn Recognizer>) {
+        *lock(&self.recognizer) = recognizer;
     }
 
-    async fn transcriber(&self) -> &Arc<Transcriber> {
-        let model = *lock(&self.model);
-        self.transcriber.select(model).await;
-        &self.transcriber
+    pub fn recognizer(&self) -> Arc<dyn Recognizer> {
+        lock(&self.recognizer).clone()
     }
 
     fn microphone(&self) -> Option<Arc<Microphone>> {
@@ -49,18 +36,27 @@ impl LocalVoice {
 
 #[async_trait]
 impl Voice for LocalVoice {
+    fn problem(&self) -> Option<VoiceError> {
+        self.recognizer().problem()
+    }
+
     fn is_ready(&self) -> bool {
-        lock(&self.model).is_installed(&self.folder)
+        self.recognizer().is_ready()
+    }
+
+    fn takes_unfinished(&self) -> bool {
+        self.recognizer().takes_unfinished()
     }
 
     async fn listen(&self) -> Result<mpsc::UnboundedReceiver<VoiceEvent>, VoiceError> {
+        let recognizer = self.recognizer();
+        recognizer.check().await?;
         let (events, heard) = mpsc::unbounded_channel();
         let microphone = Microphone::open(events).await.map_err(|error| VoiceError(error.to_string()))?;
         microphone.set_assistant_busy(self.assistant_is_busy.load(Ordering::Relaxed));
         *lock(&self.microphone) = Some(Arc::new(microphone));
         // Ready by the time the first sentence ends. If it fails, that sentence reports why.
-        let transcriber = self.transcriber().await.clone();
-        tokio::spawn(async move { transcriber.prepare().await });
+        tokio::spawn(async move { recognizer.prepare().await });
         Ok(heard)
     }
 
@@ -83,7 +79,7 @@ impl Voice for LocalVoice {
     }
 
     async fn transcribe(&self, samples: Arc<[f32]>, cancel: &CancellationToken) -> Result<String, VoiceError> {
-        self.transcriber().await.transcribe(samples, cancel).await.map_err(|error| VoiceError(error.to_string()))
+        self.recognizer().transcribe(samples, cancel).await
     }
 }
 

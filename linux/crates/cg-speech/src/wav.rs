@@ -1,6 +1,7 @@
-//! Reads recordings, for trying the recogniser without a microphone.
+//! Recordings: read to try the recognizer without a microphone, and made for those who take files.
 
 use cg_core::vad::SAMPLE_RATE;
+use std::io::Cursor;
 use std::path::Path;
 
 #[derive(Debug, thiserror::Error)]
@@ -27,4 +28,17 @@ pub fn read(file: &Path) -> Result<Vec<f32>, WavError> {
     };
     let channels = usize::from(format.channels);
     Ok(samples.chunks_exact(channels).map(|frame| frame.iter().sum::<f32>() / channels as f32).collect())
+}
+
+/// The samples as a recording with 16 bits per sample.
+pub fn encode(samples: &[f32]) -> Result<Vec<u8>, WavError> {
+    let format =
+        hound::WavSpec { channels: 1, sample_rate: SAMPLE_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut file = Cursor::new(Vec::new());
+    let mut recording = hound::WavWriter::new(&mut file, format)?;
+    for sample in samples {
+        recording.write_sample((sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16)?;
+    }
+    recording.finalize()?;
+    Ok(file.into_inner())
 }

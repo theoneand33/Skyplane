@@ -14,6 +14,8 @@ const NOTICE_ENDS: f32 = 110.0;
 const CONFIRMATION: f32 = 524.0;
 /// The highest a text gets before it scrolls.
 const MOST_TEXT: f32 = 220.0;
+/// The same for a problem below a question.
+const MOST_PROBLEM: f32 = 60.0;
 
 pub(super) fn view(bar: &Bar, area: (f32, f32), is_still: bool) -> El {
     match bar.face() {
@@ -203,8 +205,9 @@ struct Question {
     title_row: f32,
     text_size: f32,
     width: f32,
-    /// Everything besides the two texts.
+    /// Everything besides the title, the reason and the problem.
     others: f32,
+    gap: f32,
     least: f32,
 }
 
@@ -220,6 +223,7 @@ impl Question {
             text_size: 12.5,
             width,
             others: 22.0 + 2.0 * 8.0 + 30.0,
+            gap: 8.0,
             least: 124.0,
         }
     }
@@ -234,6 +238,7 @@ impl Question {
             text_size: 13.0,
             width,
             others: 2.0 * PAGE_PADDING + 2.0 * 13.0 + 30.0,
+            gap: 13.0,
             least: 212.0,
         }
     }
@@ -253,12 +258,30 @@ impl Question {
             font: look::style(self.text_size, 400.0),
             color: white(0.7),
             width: self.width,
-            most: bar.room(MOST_TEXT, self.others + self.title_height()),
+            most: bar.room(MOST_TEXT, self.others + self.title_height() + self.problem_height(bar)),
         }
     }
 
+    /// Why the spoken answer could not be understood.
+    fn problem<'a>(&self, bar: &'a Bar) -> Option<Passage<'a>> {
+        bar.problem().map(|content| Passage {
+            key: "problem",
+            content,
+            font: look::style(self.text_size, 400.0),
+            color: look::WARNING,
+            width: self.width,
+            most: MOST_PROBLEM,
+        })
+    }
+
+    /// With the space above it.
+    fn problem_height(&self, bar: &Bar) -> f32 {
+        self.problem(bar).map_or(0.0, |problem| self.gap + problem.height())
+    }
+
     fn height(&self, bar: &Bar, confirmation: &Confirmation) -> f32 {
-        (self.others + self.title_height() + self.reason(bar, confirmation).height()).max(self.least)
+        let texts = self.title_height() + self.reason(bar, confirmation).height() + self.problem_height(bar);
+        (self.others + texts).max(self.least)
     }
 }
 
@@ -283,6 +306,7 @@ fn confirmation(bar: &Bar, confirmation: &Confirmation) -> El {
         .justify_between()
         .child(row().w_full().gap(8.0).items_center().child(question.title()).child(space()).child(stop()))
         .child(question.reason(bar, confirmation).view())
+        .children(question.problem(bar).map(|problem| problem.view()))
         .child(answers(bar, confirmation))
 }
 
@@ -302,7 +326,14 @@ pub(super) fn confirmation_page(bar: &Bar) -> El {
         .h_full()
         .padding(PAGE_PADDING)
         .justify_between()
-        .child(col().w_full().gap(13.0).child(question.title()).child(question.reason(bar, confirmation).view()))
+        .child(
+            col()
+                .w_full()
+                .gap(question.gap)
+                .child(question.title())
+                .child(question.reason(bar, confirmation).view())
+                .children(question.problem(bar).map(|problem| problem.view())),
+        )
         .child(answers(bar, confirmation))
 }
 

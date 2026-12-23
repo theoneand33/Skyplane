@@ -59,7 +59,7 @@ pub enum Order {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
-    /// First-run setup. It stays open until there is a voice model.
+    /// First-run setup. It stays open until there is a voice.
     Welcome,
     Composer,
     Agent,
@@ -397,7 +397,7 @@ impl Actor {
         }
     }
 
-    /// Setup cannot be left without a voice model.
+    /// Setup cannot be left without a voice.
     fn may_leave_page(&self) -> bool {
         self.view.page != Some(Page::Welcome) || self.voice.is_ready()
     }
@@ -461,6 +461,10 @@ impl Actor {
 
     fn fail(&mut self, message: &str) {
         self.rest();
+        self.report(message);
+    }
+
+    fn report(&mut self, message: &str) {
         self.log(ActivityKind::Problem, message);
         self.notify(message);
     }

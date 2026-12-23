@@ -107,8 +107,8 @@ impl Actor {
     fn listen(&mut self) {
         self.stop_turn("New instruction");
         self.dismiss_notice();
-        if !self.voice.is_ready() {
-            return self.fail("Voice model missing. Get one in Settings → Access, or type instead.");
+        if let Some(problem) = self.voice.problem() {
+            return self.fail(&problem.0);
         }
         if self.may_leave_page() {
             self.view.page = None;
@@ -134,6 +134,10 @@ impl Actor {
             Ok(events) => {
                 self.hearing.events = Some(events);
                 self.view.microphone = Microphone::On;
+                // The voice may have turned out to work only now.
+                if self.view.page == Some(Page::Welcome) {
+                    self.view.page = None;
+                }
                 self.signal(Signal::Cue(Cue::ListeningStarted));
                 self.observe();
                 if self.request.is_none() && self.turn.is_none() {
@@ -174,6 +178,7 @@ impl Actor {
                 self.fail("Microphone unavailable. Check your audio input.");
             }
             VoiceEvent::Speech(VadEvent::SpeechStarted) => self.speech_started(),
+            VoiceEvent::Speech(VadEvent::Preview(_) | VadEvent::EndpointCandidate(_)) if !self.voice.takes_unfinished() => {}
             VoiceEvent::Speech(VadEvent::Preview(samples)) => self.preview(samples.into()),
             VoiceEvent::Speech(VadEvent::EndpointCandidate(samples)) => {
                 if let Some(speech) = &mut self.hearing.speech {
@@ -266,8 +271,9 @@ impl Actor {
         let asked = self.view.confirmation.is_some();
         let text = match heard.text {
             Ok(text) => text,
-            Err(_) if asked => return,
-            Err(_) => return self.fail("I couldn't hear that clearly. Try again."),
+            // The question stays, and shows this below it.
+            Err(error) if asked => return self.report(&error.0),
+            Err(error) => return self.fail(&error.0),
         };
         // A cough or a click.
         if !text.contains(char::is_alphanumeric) {

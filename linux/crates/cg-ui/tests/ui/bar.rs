@@ -3,7 +3,7 @@ use cg_core::assistant::{Activity, ActivityKind, Microphone, Order, Page, Sharin
 use cg_core::memory::{MemoryScope, Note};
 use cg_ui::bar::{self, Bar, Part, Window};
 use cg_ui::placement::Position;
-use cg_ui::setup::{AgentStatus, NoteKind, SetupOrder, SetupView};
+use cg_ui::setup::{AgentStatus, NoteKind, SetupOrder, SetupView, VoiceKind};
 use rune::{Chord, ChordKey, ElementInfo, Env, Key, KeyEvent, LiveRegion, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
@@ -1187,7 +1187,7 @@ fn menu_opens_from_either_edge_and_accepts_input_immediately() {
 
 fn downloading(value: f32) -> SetupView {
     let mut setup = fixtures::setup();
-    setup.voices[0].installed = false;
+    setup.voices[0].is_ready = false;
     setup.download = cg_ui::setup::Download::Running(value);
     setup
 }
@@ -1259,7 +1259,7 @@ fn readiness_is_not_replayed_on_return_or_model_change() {
     let mut other = fixtures::setup();
     other.voices[0].chosen = false;
     other.voices[1].chosen = true;
-    other.voices[1].installed = true;
+    other.voices[1].is_ready = true;
     screen.set_up(other);
     assert!(!screen.has("voice-ready"));
 }
@@ -1309,4 +1309,122 @@ fn press_feedback_keeps_the_original_hit_area() {
         screen.runtime.frame(0.0);
         assert!(matches!(screen.order(), Order::ToggleVoice));
     }
+}
+
+/// The texts on the screen.
+fn texts(screen: &Screen) -> String {
+    let texts = screen.runtime.elements().into_iter().filter(|element| !element.exiting).filter_map(|element| element.text);
+    texts.collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn the_voice_always_says_where_speech_goes() {
+    let mut own = fixtures::with_voice("other", true);
+    let own_kind = &mut own.voices.iter_mut().find(|voice| voice.id == "other").unwrap().kind;
+    let VoiceKind::Service(service) = own_kind else { panic!("a service") };
+    service.address = Some("http://nas:8000/v1".into());
+    let cases = [
+        (fixtures::setup(), "stays on this computer"),
+        (fixtures::with_voice("small", false), "stays on this computer"),
+        (
+            fixtures::with_voice("superwhisper", true),
+            "goes to Superwhisper, which keeps it in its history. It is in its cloud mode",
+        ),
+        (fixtures::with_voice("openai", false), "goes to https://api.openai.com/v1"),
+        (fixtures::with_voice("groq", true), "goes to https://api.groq.com/openai/v1"),
+        (fixtures::with_voice("other", false), "goes to the address that you enter"),
+        (own, "goes to http://nas:8000/v1"),
+    ];
+    for (setup, destination) in cases {
+        for page in [Page::Access, Page::Welcome] {
+            let mut screen = Screen::new(fixtures::on(page), setup.clone());
+            for step in ["Access", "Voice"].iter().take(if page == Page::Welcome { 2 } else { 0 }) {
+                screen.click(step);
+                assert!(texts(&screen).contains(destination), "{step}: {}", texts(&screen));
+            }
+            assert!(texts(&screen).contains(destination), "{page:?}: {}", texts(&screen));
+        }
+    }
+}
+
+#[test]
+fn a_key_typed_for_one_speech_service_never_goes_to_another() {
+    for page in [Page::Access, Page::Welcome] {
+        let mut screen = Screen::new(fixtures::on(page), fixtures::with_voice("openai", false));
+        if page == Page::Welcome {
+            screen.click("Voice");
+            assert!(screen.element("start").disabled);
+        }
+        assert!(screen.element("connect-voice").disabled);
+        screen.write("voice-key", " made-up ");
+        screen.set_up(fixtures::with_voice("groq", false));
+        assert!(screen.element("connect-voice").disabled, "the key was for OpenAI");
+        screen.set_up(fixtures::with_voice("openai", false));
+        screen.click("connect-voice");
+        let SetupOrder::ConnectVoice { address, model, key } = screen.setup_order() else { panic!("a connection") };
+        assert_eq!((address.as_str(), model.as_str(), key.as_str()), ("", "gpt-transcribe", "made-up"));
+    }
+}
+
+#[test]
+fn a_server_of_ones_own_needs_an_address_but_no_key() {
+    let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::with_voice("other", false));
+    screen.write("voice-key", "made-up");
+    assert!(screen.element("connect-voice").disabled);
+    screen.write("voice-address", "http://nas:8000/v1");
+    screen.click("connect-voice");
+    let SetupOrder::ConnectVoice { address, model, key } = screen.setup_order() else { panic!("a connection") };
+    assert_eq!((address.as_str(), model.as_str(), key.as_str()), ("http://nas:8000/v1", "whisper-1", "made-up"));
+
+    let refused =
+        SetupView { voice_problem: Some("nas:8000 did not answer in time.".into()), ..fixtures::with_voice("other", false) };
+    screen.set_up(refused);
+    assert!(screen.has("problem"));
+    screen.click("connect-voice");
+    assert!(matches!(screen.setup_order(), SetupOrder::ConnectVoice { key, .. } if key == "made-up"), "it can be tried again");
+}
+
+#[test]
+fn a_connected_service_can_change_its_model_or_lose_its_key() {
+    let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::with_voice("groq", true));
+    assert!(!screen.has("voice-key") && !screen.has("use-voice-model"));
+    screen.write("voice-model", "-next");
+    screen.click("use-voice-model");
+    let SetupOrder::UseVoiceModel(model) = screen.setup_order() else { panic!("a model") };
+    assert!(model.contains("-next") && model.contains("whisper"), "{model}");
+
+    let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::with_voice("groq", true));
+    screen.click("voice-disconnect");
+    assert!(screen.setup_orders.try_recv().is_err(), "it asks first");
+    screen.click("voice-keep");
+    assert!(screen.has("voice-disconnect"));
+    screen.click("voice-disconnect");
+    screen.click("voice-remove");
+    assert!(matches!(screen.setup_order(), SetupOrder::DisconnectVoice));
+}
+
+#[test]
+fn a_question_says_why_the_spoken_answer_was_not_understood() {
+    for page in [None, Some(Page::Composer)] {
+        let mut screen = Screen::new(View { page, ..fixtures::confirming() }, fixtures::setup());
+        assert!(!screen.has("problem"));
+        screen.show(View { page, ..fixtures::unheard() });
+        assert!(["reason", "problem", "allow", "cancel"].iter().all(|key| screen.is_in_sight(key)), "{page:?}");
+        let (problem, allow) = (screen.element("problem").rect, screen.element("allow").rect);
+        assert!(problem[1] + problem[3] <= allow[1], "{page:?}: {problem:?} {allow:?}");
+    }
+}
+
+#[test]
+fn every_voice_can_be_chosen_on_a_small_screen() {
+    let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::setup());
+    screen.runtime.set_viewport((480.0, 320.0), 1.0);
+    screen.settle();
+    screen.click("voice-trigger");
+    screen.press(Key::End);
+    let last = screen.runtime.elements().into_iter().find(|element| element.text.as_deref() == Some("Other"));
+    let [_, y, _, height] = last.expect("the last voice").rect;
+    assert!(y >= 0.0 && y + height <= 320.0, "it has scrolled into sight: {y}");
+    screen.press(Key::Enter);
+    assert!(matches!(screen.setup_order(), SetupOrder::UseVoice("other")));
 }

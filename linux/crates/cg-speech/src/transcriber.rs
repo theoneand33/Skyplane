@@ -41,14 +41,6 @@ impl Transcriber {
         Self { folder, state: Arc::new(Mutex::new(State { model, session: None })) }
     }
 
-    /// Changes the model. The old one's memory is freed.
-    pub async fn select(&self, model: &'static VoiceModel) {
-        let mut state = self.state.lock().await;
-        if state.model.id != model.id {
-            *state = State { model, session: None };
-        }
-    }
-
     /// Loads the model ahead of the first clip. Returns what it runs on, such as `CPU`.
     pub async fn prepare(&self) -> Result<String, SpeechError> {
         self.with_session(&CancellationToken::new(), |session, _| Ok(session.model().backend())).await

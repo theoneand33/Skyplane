@@ -11,6 +11,7 @@ use linux as system;
 use macos as system;
 
 use crate::settings::SettingsFile;
+use crate::setup::voices::{AllVoices, Choice};
 use crate::setup::{Parts, Setup};
 use crate::{Failure, folders, registry};
 use cg_core::assistant::{self, Assistant, Order, Page, View};
@@ -21,8 +22,6 @@ use cg_desktop::hotkeys::Hotkey;
 use cg_desktop::session::SharedDesktop;
 use cg_desktop::sounds::Sounds;
 use cg_providers::cli::SUBSCRIPTIONS;
-use cg_speech::models::VoiceModel;
-use cg_speech::voice::LocalVoice;
 use cg_ui::setup::SetupOrder;
 use cg_ui::shell::{self, Links};
 use std::sync::Arc;
@@ -61,7 +60,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     let chosen = settings.get();
     let registry = Arc::new(registry(&chosen)?);
     let memory = Arc::new(MemoryStore::open(&folders::memory())?);
-    let voice = Arc::new(LocalVoice::new(folders::models(), VoiceModel::find(chosen.voice.as_deref())));
+    let voices = Arc::new(AllVoices::new(registry.keys.clone(), &Choice::of(&chosen))?);
     let (local, close_desktop) = system::desktop(&settings);
     // Jump until the first window reports the system preference.
     let (reduced_motion, reduced) = watch::channel(true);
@@ -75,7 +74,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     engine.resume_last_task();
     let (assistant, signals) = Assistant::start(assistant::Setup {
         engine: engine.clone(),
-        voice: voice.clone(),
+        voice: voices.voice(),
         sharing: desktop,
         remembers_sharing: chosen.remembers_sharing,
         page: (!chosen.is_set_up).then_some(Page::Welcome),
@@ -86,7 +85,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     let (mut setup, setup_view) = Setup::new(Parts {
         settings,
         agents: registry,
-        voices: voice,
+        voices,
         memory,
         current_task: Box::new(move || engine.current_task().map(|task| task.id)),
         assistant: assistant.view(),
