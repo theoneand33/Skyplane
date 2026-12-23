@@ -66,7 +66,7 @@ Open the composer with `Command + Shift + J`, or right-click the bar to open **S
 | Smooth zoom | `"zoom in"`, `"zoom out"`, `"acerca"`, `"aleja"` |
 | Tabs & navigation | `"new tab"`, `"close tab"`, `"reload"`, `"go back"`, `"save"`, `"undo"`, `"copy"` |
 
-Routine prompts sent to the active chat execute directly. Sensitive or destructive actions (such as deleting files, sending external mail, broadcasts, or payments) ask for confirmation first (`"yes"`, `"sí, dale"` to allow; `"no"`, `"cancel"` to stop).
+Routine prompts sent to the active chat execute directly. Sensitive or destructive actions (such as deleting files, sending external mail, broadcasts, or payments) ask for confirmation first (`"yes"`, `"sí, dale"` to allow; `"no"`, `"cancel"` to stop). On the keyboard, `Command + Return` allows and `Escape` cancels; on Linux it is `Ctrl + Enter`.
 
 ## On-Device Speech Recognition
 

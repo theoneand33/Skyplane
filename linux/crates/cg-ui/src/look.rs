@@ -117,6 +117,11 @@ pub fn secondary(key: &str, label: &str) -> El {
         .child(text(label.to_owned()).font(style(12.0, 500.0)).color(Color::WHITE))
 }
 
+/// Shows on `button` the keys that do the same.
+pub fn with_keys(button: El, keys: String, color: Color) -> El {
+    button.gap(7.0).shortcut_hint(keys.clone()).child(text(keys).font(style(11.0, 500.0)).color(color).a11y_hidden())
+}
+
 /// A button without a surface.
 pub fn link(key: &str, label: &str) -> El {
     pressable(row().key(key.to_owned()), label)

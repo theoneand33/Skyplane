@@ -11,10 +11,10 @@ use crate::look;
 use crate::mark::{Mark, Mood, SIZE};
 use crate::placement::{self, EDGE, Position, RESTING, Rect};
 use crate::setup::{AgentStatus, Download, NoteKind, SetupOrder, SetupView};
-use cg_core::assistant::{ActivityKind, Microphone, Order, Page, SharingState, View};
+use cg_core::assistant::{ActivityKind, Confirmation, Microphone, Order, Page, SharingState, View};
 use cg_core::models::AssistantState;
 use cg_core::trace::{self, Stage};
-use rune::{Cx, Drag, El, Key, KeyEvent, LiveRegion, Phase, Spring, TextEdit, Tx, canvas, el};
+use rune::{Chord, ChordKey, ChordMod, Cx, Drag, El, Key, KeyEvent, LiveRegion, Phase, Spring, TextEdit, Tx, canvas, el};
 use std::collections::HashMap;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
@@ -32,6 +32,13 @@ const KEYS_LIMIT: Duration = Duration::from_millis(150);
 /// How long the pointer rests on the minimal bar before it opens. A pointer that only passes does not
 /// open it, and neither does a tap, which would then miss what it began on.
 const PEEK: Duration = Duration::from_millis(40);
+
+/// Answer a confirmation. The first is Command and Return on macOS.
+const ALLOW: Chord = Chord::new(ChordKey::Enter).with(ChordMod::Primary);
+const DENY: Chord = Chord::new(ChordKey::Escape);
+/// A confirmation takes the keys while the user may be typing elsewhere. What they press this soon after it
+/// appeared was not meant for it, so it answers nothing.
+const UNREAD: Duration = Duration::from_millis(500);
 
 /// A text keeps this much height on the smallest screen.
 const LEAST_TEXT: f32 = 32.0;
@@ -74,6 +81,12 @@ pub struct Bar {
     has_keys: bool,
     /// When the keys should have come.
     keys_due: Option<f64>,
+    /// When the confirmation was first there in a [`Bar::poll`].
+    asked_at: Option<f64>,
+    /// It has been there for [`UNREAD`].
+    takes_answers: bool,
+    /// The confirmation that the user has allowed with keys they still hold.
+    allowing: Option<String>,
     /// The user hid it. It comes back once there is something to show.
     is_hidden: bool,
     /// The size of its window, which is the part of the screen without panels.
@@ -154,6 +167,9 @@ impl Bar {
             window: None,
             has_keys: false,
             keys_due: None,
+            asked_at: None,
+            takes_answers: false,
+            allowing: None,
             is_hidden: false,
             area: (0.0, 0.0),
             zoom: 1.0,
@@ -180,7 +196,7 @@ impl Bar {
     pub fn attach(&mut self, window: impl Window + 'static) {
         self.window = Some(Box::new(window));
         self.update_window();
-        if self.assistant.page.is_some() {
+        if self.needs_keys(&self.assistant) {
             self.take_keys(true);
         }
     }
@@ -212,6 +228,12 @@ impl Bar {
         }
     }
 
+    /// Whether `view` has something for the keyboard. A confirmation without a page is on the compact bar,
+    /// which can take the keys only where it is all one window.
+    fn needs_keys(&self, view: &View) -> bool {
+        view.page.is_some() || (view.confirmation.is_some() && self.part == Part::Whole)
+    }
+
     fn take_keys(&self, take: bool) {
         if let Some(window) = &self.window {
             window.take_keys(take);
@@ -235,21 +257,32 @@ impl Bar {
         if turns {
             self.hovered = false;
         }
-        if page != before {
+        let asks_anew = self.assistant.confirmation.is_some() && confirmation_id(&self.assistant) != confirmation_id(&previous);
+        if asks_anew {
+            // Not the time of `tx`, which is that of the last poll and can be long ago.
+            (self.asked_at, self.takes_answers) = (None, false);
+            tx.wake_after(look::FRAME);
+        }
+        if page != before || asks_anew {
             self.menu = false;
             self.fields.open_select = None;
             self.fields.removing = None;
         }
-        if page.is_some() != before.is_some() {
-            self.take_keys(page.is_some());
-            let waits = self.part == Part::Whole && page.is_some() && !self.has_keys;
+        if page.is_none() && before.is_some() {
+            // A key that was not saved does not stay behind.
+            self.fields.keys.clear();
+        }
+        let needs_keys = self.needs_keys(&self.assistant);
+        // They may have gone elsewhere while a page is open.
+        let calls_back = asks_anew && needs_keys && !self.has_keys;
+        if needs_keys != self.needs_keys(&previous) || calls_back {
+            self.take_keys(needs_keys);
+            let waits = self.part == Part::Whole && needs_keys && !self.has_keys;
             self.keys_due = waits.then(|| tx.clock() + KEYS_LIMIT.as_secs_f64());
             if waits {
                 tx.wake_after(KEYS_LIMIT);
             }
-            if page.is_none() {
-                // A key that was not saved does not stay behind.
-                self.fields.keys.clear();
+            if !needs_keys {
                 tx.blur();
                 if self.part != Part::Compact {
                     self.set_up(SetupOrder::ReturnFocus);
@@ -285,8 +318,7 @@ impl Bar {
             return;
         }
         let now = &self.assistant;
-        let id = |view: &View| view.confirmation.as_ref().map(|confirmation| confirmation.request.id.clone());
-        if let Some(confirmation) = now.confirmation.as_ref().filter(|_| id(now) != id(before)) {
+        if let Some(confirmation) = now.confirmation.as_ref().filter(|_| confirmation_id(now) != confirmation_id(before)) {
             return tx.announce(compact::question(confirmation), LiveRegion::Assertive);
         }
         let reply = |view: &View| {
@@ -309,8 +341,8 @@ impl Bar {
     fn hover(&mut self, hovered: bool, tx: &mut Tx) {
         self.hovered = hovered;
         tx.animated();
-        // The user may have to type elsewhere while a page is open, for example to sign in to an agent.
-        if self.assistant.page.is_some() && self.window.as_ref().is_some_and(|window| window.keeps_keys()) {
+        // The user may have to type elsewhere meanwhile, for example to sign in to an agent.
+        if self.needs_keys(&self.assistant) && self.window.as_ref().is_some_and(|window| window.keeps_keys()) {
             self.take_keys(hovered);
         }
     }
@@ -426,6 +458,8 @@ impl Bar {
     /// Moves what moves by itself. Returns whether anything did.
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         self.check_keys(now, tx);
+        self.check_question(now, tx);
+        self.allow_once_released(tx);
         let progress = self.progress.poll(now, self.shows_progress(), tx);
         if !self.shows_mark() {
             self.moved_at = None;
@@ -452,7 +486,55 @@ impl Bar {
         }
     }
 
-    pub fn key(&mut self, event: &KeyEvent, _: &mut Tx) -> bool {
+    fn check_question(&mut self, now: f64, tx: &mut Tx) {
+        if self.takes_answers || self.question().is_none() {
+            return;
+        }
+        let left = UNREAD.as_secs_f64() - (now - *self.asked_at.get_or_insert(now));
+        if left > 0.0 {
+            tx.wake_after(Duration::from_secs_f64(left));
+        } else {
+            self.takes_answers = true;
+        }
+    }
+
+    /// What the user presses while they are asked. Whether it was an answer.
+    fn answer_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(id) = self.question().map(|confirmation| confirmation.request.id.clone()) else { return false };
+        // Also with other keys: Control may still be held from allowing it.
+        let (allows, denies) = (ALLOW.matches(event), event.key == Key::Escape);
+        // A key that is still held from before answers nothing.
+        if tx.key_repeat() || !self.takes_answers {
+            return allows || denies;
+        }
+        if denies {
+            self.allowing = None;
+            self.order(Order::Answer { id, approved: false });
+        } else if allows {
+            self.allowing = Some(id);
+            self.allow_once_released(tx);
+        }
+        allows || denies
+    }
+
+    /// The action follows at once, and a key that the user still holds would turn its click or its text into
+    /// something else. So the answer waits until they let go.
+    fn allow_once_released(&mut self, tx: &mut Tx) {
+        if self.allowing.is_none() {
+            return;
+        }
+        if !tx.mods().is_empty() {
+            return tx.wake_after(look::FRAME);
+        }
+        if let Some(id) = self.allowing.take().filter(|id| confirmation_id(&self.assistant) == Some(id)) {
+            self.order(Order::Answer { id, approved: true });
+        }
+    }
+
+    pub fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.answer_key(event, tx) {
+            return true;
+        }
         if event.key != Key::Escape {
             return false;
         }
@@ -571,6 +653,11 @@ impl Bar {
         self.assistant.request.is_some() && !self.is_sharing()
     }
 
+    /// The confirmation the user sees. The first-run setup does not show it.
+    fn question(&self) -> Option<&Confirmation> {
+        self.assistant.confirmation.as_ref().filter(|_| self.assistant.page != Some(Page::Welcome))
+    }
+
     fn face(&self) -> Face<'_> {
         if let Some(page) = self.assistant.page {
             return Face::Page(page);
@@ -678,6 +765,10 @@ impl Bar {
     }
 }
 
+fn confirmation_id(view: &View) -> Option<&String> {
+    view.confirmation.as_ref().map(|confirmation| &confirmation.request.id)
+}
+
 /// Lets the user drag the bar by `element`. A press that stays within [`CLICK`] is still a click.
 fn grip(element: El, area: (f32, f32)) -> El {
     element.click_slop(CLICK).on_drag(move |bar: &mut Bar, drag, tx| bar.drag(drag, area, tx))
@@ -746,7 +837,13 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     if bar.fields.open_select.is_some() {
         root = root.hit();
     }
-    rune_kit::root(root, menus).on_window_focus(|bar: &mut Bar, focused, _| bar.has_keys = focused)
+    rune_kit::root(root, menus).on_window_focus(|bar: &mut Bar, focused, _| {
+        bar.has_keys = focused;
+        if !focused {
+            // Nobody tells any more when the keys are let go.
+            bar.allowing = None;
+        }
+    })
 }
 
 fn page_view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) -> El {

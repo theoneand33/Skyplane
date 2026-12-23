@@ -30,7 +30,7 @@ All need a [desktop with Wayland](#desktops) and PipeWire. A tag such as `linux-
 | Desktop | Also needs | Limits |
 |---|---|---|
 | KDE Plasma 6 | | |
-| GNOME | XWayland, which GNOME brings | Skyplane adds an extension to GNOME Shell the first time you share the screen. Log out and in once after that. The text field and the settings open in a window of their own |
+| GNOME | XWayland, which GNOME brings | Skyplane adds an extension to GNOME Shell the first time you share the screen. Log out and in once after that. The text field and the settings open in a window of their own. Only there can confirmations be answered with the keyboard |
 | COSMIC | | Stop Skyplane before you type the administrator's password: it may not notice that COSMIC asks for it |
 | Sway | `xdg-desktop-portal-wlr` | |
 | Hyprland | `xdg-desktop-portal-hyprland` | Share a whole screen. With an old portal, two screens of the same size cannot be told apart |
