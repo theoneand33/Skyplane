@@ -4,6 +4,10 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ## Unreleased
 
+## [0.1.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.1.0) · 2026-12-23
+
+The first release of Skyplane. Its version numbers start over; the versions below, up to 0.7.0, are those of Cloudglide. The changes are listed against Cloudglide 0.7.0.
+
 ### Added
 
 - Skyplane runs on Windows 11, and on Windows 10 from version 2004. A setup program installs it without asking for an administrator. Voice, the text field, the shortcuts, the pointer, reading the screen and the subscriptions work as on macOS.
