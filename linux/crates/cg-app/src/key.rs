@@ -6,7 +6,13 @@ use cg_providers::registry::Registry;
 use std::io::{IsTerminal, Read};
 
 /// What prints the clipboard.
-const PASTE: &str = if cfg!(target_os = "macos") { "pbpaste" } else { "wl-paste" };
+const PASTE: &str = if cfg!(target_os = "macos") {
+    "pbpaste"
+} else if cfg!(windows) {
+    "powershell -Command Get-Clipboard"
+} else {
+    "wl-paste"
+};
 
 #[derive(clap::Subcommand)]
 pub enum Command {

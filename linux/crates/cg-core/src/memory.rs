@@ -6,6 +6,7 @@
 
 use crate::clock::unix_seconds;
 use crate::models::{ConversationMessage, new_id};
+use crate::private_files;
 use crate::text::pattern;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::path::Path;
@@ -132,11 +133,10 @@ impl MemoryStore {
     /// Opens or creates the database. The folder and the file are readable by the user only.
     pub fn open(path: &Path) -> Result<Self> {
         let failed = |e: std::io::Error| MemoryError::Open(e.to_string());
-        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
         if let Some(folder) = path.parent() {
-            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(folder).map_err(failed)?;
+            private_files::create_folder(folder).map_err(failed)?;
         }
-        std::fs::OpenOptions::new().append(true).create(true).mode(0o600).open(path).map_err(failed)?;
+        private_files::create_file(path).map_err(failed)?;
         Self::start(Connection::open(path))
     }
 

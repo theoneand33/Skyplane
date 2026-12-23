@@ -44,3 +44,10 @@ pub fn has_layers() -> Result<bool, ShellError> {
     let (globals, _) = registry_queue_init::<Probe>(&connection).map_err(|_| ShellError::NoWayland)?;
     Ok(globals.contents().with_list(|list| list.iter().any(|global| global.interface == "zwlr_layer_shell_v1")))
 }
+
+/// Wayland has no way to ask for that.
+pub fn hide_from_pictures<S: 'static>(_: &OverlayHandle<S>, _: bool) {}
+
+pub fn units_per_point(_: &Display) -> f64 {
+    1.0
+}

@@ -69,6 +69,7 @@ const TERMINAL_TERMS: &[&str] = &[
     "tty",
     "vterm",
     "powershell",
+    "command prompt",
     "linea de comandos",
     "command line",
 ];
@@ -91,6 +92,8 @@ const PERMISSION_PHRASES: &[&str] = &[
     "touch id",
     "administrador",
     "administrator password",
+    "make changes to your device",
+    "haga cambios en el dispositivo",
     "llavero",
     "keychain",
     "controlar este ordenador",

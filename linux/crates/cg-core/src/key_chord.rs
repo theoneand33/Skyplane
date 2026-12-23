@@ -8,7 +8,7 @@ pub enum Modifier {
     Shift,
     /// Option on a Mac.
     Alt,
-    /// Command on a Mac.
+    /// Command on a Mac, the Windows key on a PC.
     Meta,
 }
 

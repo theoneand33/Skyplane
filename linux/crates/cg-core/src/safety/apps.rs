@@ -17,17 +17,18 @@ pub enum AppClass {
     Ordinary,
 }
 
-/// Classifies an application by desktop file id, window class or bundle id, and by its display name.
+/// Classifies an application by what the system calls it, such as a desktop file id, a window class, a bundle id
+/// or the name of an `.exe` file, and by its display name.
 pub fn classify(app_id: &str, app_name: &str) -> AppClass {
     let words = fold_words(&format!("{app_id} {app_name}"));
     // Ids join words differently ("org.kde.kwalletd6", "KWalletManager"), so names long enough to
     // be unmistakable match anywhere and short ones only as a whole word.
     let is = |parts: &[&str], whole: &[&str]| parts.iter().any(|p| words.contains(p)) || contains_term(&words, whole);
-    if is(CREDENTIAL_PARTS, &[]) {
+    if is(CREDENTIAL_PARTS, CREDENTIAL_WORDS) {
         AppClass::Credentials
     } else if is(TERMINAL_PARTS, TERMINAL_WORDS) {
         AppClass::Terminal
-    } else if is(SETTINGS_PARTS, &[]) {
+    } else if is(SETTINGS_PARTS, SETTINGS_WORDS) {
         AppClass::SystemSettings
     } else if is(MAIL_PARTS, MAIL_WORDS) {
         AppClass::Mail
@@ -67,6 +68,14 @@ const CREDENTIAL_PARTS: &[&str] = &[
     "coreauthui",
     "localauthentication",
     "authorizationhost",
+    // The same of Windows, and its warning about unknown programs
+    "credentialuibroker",
+    "logonui",
+    "lockapp",
+    "windows security",
+    "sechealthui",
+    "securityhealth",
+    "smartscreen",
     // Password managers
     "keepass",
     "1password",
@@ -82,6 +91,10 @@ const CREDENTIAL_PARTS: &[&str] = &[
     "contrasena",
     "keychain",
     "authenticator",
+];
+const CREDENTIAL_WORDS: &[&str] = &[
+    // The question of Windows whether a program may change the computer
+    "consent",
 ];
 const TERMINAL_PARTS: &[&str] = &[
     "konsole",
@@ -103,8 +116,17 @@ const TERMINAL_PARTS: &[&str] = &[
     "terminology",
     "blackbox",
     "iterm",
+    "powershell",
+    "command prompt",
+    "openconsole",
+    "conhost",
+    "mintty",
+    "git bash",
+    "conemu",
+    "cmder",
 ];
-const TERMINAL_WORDS: &[&str] = &["foot", "footclient", "kitty", "kgx", "warp", "hyper", "tabby", "rio", "st 256color", "guake"];
+const TERMINAL_WORDS: &[&str] =
+    &["foot", "footclient", "kitty", "kgx", "warp", "hyper", "tabby", "rio", "st 256color", "guake", "cmd", "pwsh", "wsl"];
 const SETTINGS_PARTS: &[&str] = &[
     "systemsettings",
     "system settings",
@@ -123,12 +145,24 @@ const SETTINGS_PARTS: &[&str] = &[
     "elementary settings",
     "switchboard",
     "lxqt config",
+    // Windows: Settings, and the tools that change more than it does
+    "immersivecontrolpanel",
+    "control panel",
+    "registry editor",
+    "task manager",
+    "taskmgr",
+    "management console",
+    "system configuration",
+    "configuracion del sistema",
+    "administrador de tareas",
+    "panel de control",
     "ajustes del sistema",
     "preferencias del sistema",
 ];
+const SETTINGS_WORDS: &[&str] = &["regedit", "mmc", "msconfig"];
 const MAIL_PARTS: &[&str] =
     &["thunderbird", "betterbird", "kmail", "mailspring", "claws mail", "protonmail", "proton mail", "tutanota", "outlook"];
-const MAIL_WORDS: &[&str] = &["mail", "email", "evolution", "geary", "correo", "tuta"];
+const MAIL_WORDS: &[&str] = &["mail", "email", "evolution", "geary", "correo", "tuta", "olk"];
 const CHAT_PARTS: &[&str] = &[
     "slack",
     "discord",
@@ -145,4 +179,4 @@ const CHAT_PARTS: &[&str] = &[
 const CHAT_WORDS: &[&str] = &["signal", "element", "teams", "messages"];
 const FILE_PARTS: &[&str] =
     &["dolphin", "nautilus", "org gnome files", "thunar", "pcmanfm", "krusader", "plasmashell", "cosmicfiles", "xfdesktop"];
-const FILE_WORDS: &[&str] = &["nemo", "caja", "files", "finder"];
+const FILE_WORDS: &[&str] = &["nemo", "caja", "files", "finder", "explorer"];

@@ -38,7 +38,8 @@ const ALIASES: &[(&[&str], &[&str])] = &[
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Application {
     /// What the system calls it: the name of its `.desktop` file without the ending, such as
-    /// `org.kde.dolphin`, or on macOS the identifier of its bundle, such as `com.apple.Safari`.
+    /// `org.kde.dolphin`, or on macOS the identifier of its bundle, such as `com.apple.Safari`, or its id in the
+    /// Start menu of Windows, such as `Microsoft.Windows.Explorer`.
     pub id: String,
     /// The name in the user's language, then the plain one if it differs.
     pub names: Vec<String>,

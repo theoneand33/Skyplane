@@ -10,7 +10,18 @@ fn the_instructions_describe_this_desktop() {
         "\"modifiers\": [\"ctrl\"]",
     ];
     let mac = ["macOS desktop assistant", "Spotlight (pressKey \"space\" with [\"cmd\"])", "\"modifiers\": [\"cmd\"]", "Dock"];
-    let (own, other) = if cfg!(target_os = "macos") { (&mac[..], &linux[..]) } else { (&linux[..], &mac[..]) };
+    let windows = [
+        "Windows desktop assistant",
+        "the Start menu and its search (pressKey \"escape\" with [\"ctrl\"])",
+        "\"modifiers\": [\"ctrl\"]",
+    ];
+    let (own, others) = if cfg!(target_os = "macos") {
+        (&mac[..], [&linux[..2], &windows[..2]])
+    } else if cfg!(windows) {
+        (&windows[..], [&linux[..2], &mac[..]])
+    } else {
+        (&linux[..], [&windows[..2], &mac[..]])
+    };
     let everywhere = [
         "Join actions that rest on the screen you see now",
         "ticking five checkboxes (five clicks)",
@@ -29,7 +40,7 @@ fn the_instructions_describe_this_desktop() {
     for part in own.iter().chain(&everywhere) {
         assert!(INSTRUCTIONS.contains(part), "{part}");
     }
-    for part in other.iter().chain(&["{controls}", "{scripts}", "{system}", "{modifier}"]) {
+    for part in others.iter().copied().flatten().chain(&["{controls}", "{scripts}", "{system}", "{modifier}"]) {
         assert!(!INSTRUCTIONS.contains(part), "{part}");
     }
     assert!(

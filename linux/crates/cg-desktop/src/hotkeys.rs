@@ -1,5 +1,5 @@
-//! Global shortcuts. On Linux they come through [`Hotkeys`] or [`receive`]; on macOS the program's window
-//! asks for them.
+//! Global shortcuts. On Linux they come through [`Hotkeys`] or [`receive`]; on macOS and
+//! Windows the program's window asks for them.
 
 mod keys;
 #[cfg(target_os = "linux")]

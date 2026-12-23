@@ -34,6 +34,9 @@ pub fn desktop(settings: &Arc<SettingsFile>) -> (LocalDesktop, impl Future<Outpu
     (local, close)
 }
 
+/// The compositor gives the bar the keyboard.
+pub fn before_keys() {}
+
 pub fn return_focus() {
     // If the desktop refuses, the user clicks on their window.
     tokio::spawn(local::return_focus());

@@ -9,6 +9,8 @@ mod executor;
 mod hotkeys;
 #[cfg(target_os = "linux")]
 mod keymap;
+#[cfg(target_os = "windows")]
+mod keys;
 #[cfg(target_os = "linux")]
 mod kwin;
 #[cfg(target_os = "linux")]
@@ -26,4 +28,6 @@ mod session;
 #[cfg(target_os = "linux")]
 mod sockets;
 mod sounds;
+#[cfg(target_os = "windows")]
+mod start_menu;
 mod support;

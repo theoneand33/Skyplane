@@ -1,4 +1,4 @@
-//! Skyplane's hands and eyes on Linux desktops with Wayland, and on macOS.
+//! Skyplane's hands and eyes on Linux desktops with Wayland, on macOS and on Windows.
 //!
 //! [`executor`] carries out the model's actions and [`capture`] takes the frames it decides on.
 //! The engine uses them through [`session::SharedDesktop`], which has them only while the user shares
@@ -6,13 +6,13 @@
 //!
 //! Both reach the desktop through small traits, so their rules are tested without one:
 //!
-//! | Trait | On Linux | On macOS |
-//! |---|---|---|
-//! | [`windows::Windows`] | One for each kind of compositor: see [`windows`] | `WindowServer`, its list of windows |
-//! | [`input::Input`] | [`input::VirtualInput`], devices that the compositor lets programs add, or [`input::Libei`], events through the RemoteDesktop portal | `Events`, Quartz events |
-//! | [`capture::Screen`] | [`capture::PipeWire`], pictures through the ScreenCast portal | `ScreenCaptureKit` |
-//! | [`capture::Inspector`] | [`accessibility::AtSpi`] | `Ax`, the Accessibility API |
-//! | [`apps::Programs`] | [`apps::System`] | the same |
+//! | Trait | On Linux | On macOS | On Windows |
+//! |---|---|---|---|
+//! | [`windows::Windows`] | One for each kind of compositor: see [`windows`] | `WindowServer`, its list of windows | `WindowManager`, the windows of Win32 |
+//! | [`input::Input`] | [`input::VirtualInput`], devices that the compositor lets programs add, or [`input::Libei`], events through the RemoteDesktop portal | `Events`, Quartz events | `Events`, through `SendInput` |
+//! | [`capture::Screen`] | [`capture::PipeWire`], pictures through the ScreenCast portal | `ScreenCaptureKit` | `GraphicsCapture`, Windows Graphics Capture |
+//! | [`capture::Inspector`] | [`accessibility::AtSpi`] | `Ax`, the Accessibility API | `Uia`, UI Automation |
+//! | [`apps::Programs`] | [`apps::System`] | the same | the same |
 
 pub mod accessibility;
 pub mod apps;
