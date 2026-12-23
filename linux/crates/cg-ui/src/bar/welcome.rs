@@ -154,15 +154,7 @@ fn access(bar: &Bar) -> Vec<El> {
     };
     let content = [
         heading("You decide what it sees", "Nothing is shared until you say so."),
-        item(
-            &icons::SCREEN,
-            "Screen and input",
-            format!(
-                "{} asks before {} can see the screen or use the mouse and keyboard.",
-                crate::words::ASKER,
-                bar.setup.model()
-            ),
-        ),
+        item(&icons::SCREEN, "Screen and input", crate::words::who_asks(bar.setup.model())),
         item(&icons::MIC, "Microphone", format!("It is on only while you talk. {}", bar.setup.destination())),
         item(&icons::KEYBOARD, "Shortcuts", shortcuts),
     ];

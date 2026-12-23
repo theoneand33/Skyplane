@@ -4,7 +4,7 @@
 
 # Skyplane
 
-A desktop assistant for macOS on Apple Silicon and for Linux with Wayland. Control your computer by voice or text with the AI subscriptions you already pay for. It is one program in Rust. Speech is recognized on your computer, unless you choose a speech service. For Linux, see [`linux/README.md`](linux/README.md).
+A desktop assistant for macOS on Apple Silicon, for Windows and for Linux with Wayland. Control your computer by voice or text with the AI subscriptions you already pay for. It is one program in Rust. Speech is recognized on your computer, unless you choose a speech service. For Linux, see [`linux/README.md`](linux/README.md).
 
 ## Installation on macOS
 
@@ -15,7 +15,28 @@ A desktop assistant for macOS on Apple Silicon and for Linux with Wayland. Contr
    - **Permissions:** macOS asks for Screen Recording and Accessibility the first time you share the screen, and for the microphone the first time you talk. Open Skyplane again after you allow Screen Recording.
    - **Voice:** Download **Cohere Transcribe 2 Nano** (default), pick another local model, or use a [speech service](#speech-services) with your own API key.
 
-Skyplane has no Dock icon. Its menu bar icon brings the bar back, and so does opening the app again.
+Skyplane has no Dock icon. Its icon in the menu bar, or on Windows in the notification area, brings the bar back, and so does opening the app again.
+
+## Installation on Windows
+
+For Windows 11, and Windows 10 from version 2004, on x86-64.
+
+1. Open the latest run of [the Windows workflow](https://github.com/theoneand33/Skyplane/actions/workflows/windows.yml) and take the setup program from **Artifacts**, which needs a GitHub account. Or [build it](#on-windows).
+2. Run it. It installs for you alone, so Windows asks for no administrator. The setup program is not signed: SmartScreen warns about it, and **More info → Run anyway** goes on.
+3. Start Skyplane from the Start menu and complete the setup.
+   - **Agent:** as on macOS. Skyplane finds Claude Code, Codex and the others whether they came from an installer or from npm.
+   - **Sharing:** Windows has no question of its own about the screen, the mouse and the keyboard. With **Live screen context** on, talking or sending an instruction shares them. Turn it off in **Settings → Access** to be asked each time.
+   - **Microphone:** if Windows blocks it, allow desktop apps in Settings, Privacy & security, Microphone.
+
+To update, run the new setup program: it ends the running Skyplane first. Remove it in Windows Settings, Installed apps. Your settings, memory and voice models stay in `%LOCALAPPDATA%\Skyplane`, and API keys in Credential Manager.
+
+What Windows keeps from Skyplane:
+
+- Programs that run as an administrator take no input from it. It also stops at the questions of User Account Control and at the lock screen.
+- While the desktop is shared, Skyplane's bar and drawings are missing in screenshots and recordings, your own too. That is how the model does not see them.
+- Windows 10 draws a yellow border around a shared screen.
+
+## Coming from Cloudglide
 
 Nothing is taken over from Cloudglide: settings, memory, voice models and API keys start over. There are no automatic updates.
 
@@ -42,7 +63,7 @@ Skyplane uses your signed-in CLI. Credentials stay with that tool.
 
 #### OpenRouter, Anthropic and Gemini
 
-Open **Settings → Agent**, find your provider, paste its API key and choose **Connect**. After the access check, Skyplane saves the key in the system's keychain. Choose a model from that row to switch agents. **Remove** deletes that provider's saved key. Each connection uses its own Keychain entry.
+Open **Settings → Agent**, find your provider, paste its API key and choose **Connect**. After the access check, Skyplane saves the key in the system's keychain, which on Windows is Credential Manager. Choose a model from that row to switch agents. **Remove** deletes that provider's saved key. Each connection uses its own entry.
 
 These APIs can charge for use separately from a chat subscription. A successful key check does not guarantee access to every model. For a visual task, the selected provider receives a screenshot and context. OpenRouter may route the request to another model host.
 
@@ -52,11 +73,11 @@ Open **Settings → Agent → OpenCode Go** or **Configure manually** in setup. 
 
 The integration uses the Go chat endpoint, identifies Skyplane and keeps a session identifier for each task. Screen-based requests send the selected display and context to the provider. Local commands can run without a model request.
 
-Open the composer with `Command + Shift + J`, or right-click the bar to open **Settings**. The bar can be dragged anywhere on the screen and snaps to the middle. With **Settings → General → Minimal mode** it shows only its mark until you point at it.
+Open the composer with `Command + Shift + J`, or `Ctrl + Shift + J` on Windows, or right-click the bar to open **Settings**. The bar can be dragged anywhere on the screen and snaps to the middle. With **Settings → General → Minimal mode** it shows only its mark until you point at it.
 
 ## Controls & Shortcuts
 
-| Action | Shortcut or Command |
+| Action | Shortcut or command. On Windows Command is Ctrl, and Option is Alt |
 |---|---|
 | Talk | Hold `Control + Space` while you speak: letting go sends it and closes the microphone |
 | Keep listening | Tap `Control + Space` or click the mic button. Tap again to stop |
@@ -69,7 +90,7 @@ Open the composer with `Command + Shift + J`, or right-click the bar to open **S
 
 Skyplane begins while you are still talking: it opens Firefox at "open Firefox and search for", and goes back to the window you were in if you then ask for something else.
 
-Routine prompts sent to the active chat execute directly. Sensitive or destructive actions (such as deleting files, sending external mail, broadcasts, or payments) ask for confirmation first (`"yes"`, `"sí, dale"` to allow; `"no"`, `"cancel"` to stop). On the keyboard, `Command + Return` allows and `Escape` cancels; on Linux it is `Ctrl + Enter`.
+Routine prompts sent to the active chat execute directly. Sensitive or destructive actions (such as deleting files, sending external mail, broadcasts, or payments) ask for confirmation first (`"yes"`, `"sí, dale"` to allow; `"no"`, `"cancel"` to stop). On the keyboard, `Command + Return` allows and `Escape` cancels; on Linux and Windows it is `Ctrl + Enter`.
 
 ## Speech Recognition
 
@@ -77,7 +98,7 @@ Choose who turns your speech into text in **Settings → Access → Voice**. The
 
 ### On this computer
 
-The default. The local models run on Metal on a Mac, through [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0), and your speech does not leave the computer. Only they show your words while you are still speaking. Models are saved in `~/Library/Application Support/Skyplane/Models/` and verified by SHA-256 on download.
+The default. The local models run on Metal on a Mac and on Vulkan on Windows and Linux, through [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0), and your speech does not leave the computer. Only they show your words while you are still speaking. Models are saved in `~/Library/Application Support/Skyplane/Models/`, or `%LOCALAPPDATA%\Skyplane\Models` on Windows, and verified by SHA-256 on download.
 
 | Model | Notes | Size | Languages |
 |---|---|---|---|
@@ -108,6 +129,8 @@ On Linux, Skyplane can also use the [Superwhisper](https://superwhisper.com) you
 
 ## Building From Source
 
+### On macOS
+
 Requires macOS 14+ on Apple Silicon, the Xcode command line tools, [Rust](https://rustup.rs) and [Bun](https://bun.sh). The build script fetches transcribe.cpp by itself.
 
 ```sh
@@ -118,6 +141,19 @@ Requires macOS 14+ on Apple Silicon, the Xcode command line tools, [Rust](https:
 
 For official distribution, set `SKYPLANE_DESKTOP_NOTARY_PROFILE` to an existing notarytool profile when building the DMG. Then run `./scripts/verify-release.sh 0.7.0`. This checks the checksum, bundle, Apple Silicon binary, Developer ID, secure timestamps, stapled ticket and Gatekeeper assessment. A local development build may fail these distribution checks.
 
+### On Windows
+
+Requires [Rust](https://rustup.rs) with the C++ build tools of Visual Studio, [Bun](https://bun.sh), [NASM](https://nasm.us) and [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+```sh
+bun scripts/windows/build-setup.ts
+bun scripts/windows/check-setup.ts dist/skyplane-desktop-0.7.0-windows-x86_64-setup.exe
+```
+
+The second command types on your desktop, and removes the Skyplane you have installed.
+
+### Tests
+
 Run the tests with
 
 ```sh
@@ -126,7 +162,7 @@ export TRANSCRIBE_DIR="$(bun scripts/fetch-transcribe.ts)"
 cargo test
 ```
 
-`SKYPLANE_DESKTOP_TEST_DESKTOP=<folder> cargo test -p cg-desktop --test macos` also uses the real desktop: it writes into TextEdit and keeps pictures in the folder.
+`SKYPLANE_DESKTOP_TEST_DESKTOP=<folder> cargo test -p cg-desktop --test macos` also uses the real desktop: it writes into TextEdit and keeps pictures in the folder. `--test windows` does the same with Notepad.
 
 ## Documentation
 

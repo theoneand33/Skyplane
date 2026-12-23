@@ -130,6 +130,7 @@ fn keys(shortcut: Shortcut) -> (&'static str, &'static [&'static str], &'static 
         Shortcut::ShiftTab => ("Moving focus", &["shift"], "tab"),
         Shortcut::Escape => ("Pressing Escape", &[], "escape"),
         Shortcut::Undo => ("Undoing", &[MAIN], "z"),
+        Shortcut::Redo if cfg!(windows) => ("Redoing", &[MAIN], "y"),
         Shortcut::Redo => ("Redoing", &[MAIN, "shift"], "z"),
         Shortcut::Find => ("Opening Find", &[MAIN], "f"),
     }

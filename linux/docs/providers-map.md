@@ -4,14 +4,14 @@
 
 | Swift | Rust module | Notes |
 |---|---|---|
-| `DecisionPrompt`: the prompt | `prompt`, `prompt/instructions.md` | `prompt/controls` has what differs between macOS and Linux |
+| `DecisionPrompt`: the prompt | `prompt`, `prompt/instructions.md` | `prompt/controls` has what differs between the systems |
 | `DecisionPrompt`: decisions, `StreamingDecisionParser` | `decision`, `decision/stream` | |
-| `DecisionPrompt`: `CancellableProcess` | `cli/process` | |
+| `DecisionPrompt`: `CancellableProcess` | `cli/process` | A process group on Linux and macOS, and a job on Windows. There it also finds the program behind the `.cmd` file of npm, which takes no line breaks |
 | `ClaudeSubscriptionProvider` | `cli`, `cli/claude`, `cli/json_lines` | |
 | `CodexAppServerProvider`, `CodexSubscriptionProvider` | `cli`, `cli/codex`, `cli/rpc` | |
 | `ACPProvider` | `cli`, `cli/acp`, `cli/rpc` | |
 | `DirectAPIProviders`, `OpenAICompatibleProvider`, `OpenCodeGoProvider` | `api`, `api/service`, `api/transport` | One provider with a `Service` for each company |
-| `APIKeyKeychainStore` | `keys` | The Keychain on macOS, Secret Service (KWallet, GNOME Keyring) on Linux |
+| `APIKeyKeychainStore` | `keys` | The Keychain on macOS, Secret Service (KWallet, GNOME Keyring) on Linux, Credential Manager on Windows |
 | Choosing a provider, in `AppViewModel` | `registry` | |
 | Signing in, in `AppViewModel` | `cli/subscription` | OpenCode asks in a terminal, the others open the browser |
 | `STTProviders`, `VoiceModelDownloader` | `cg-speech` | |

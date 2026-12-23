@@ -9,6 +9,7 @@ use cg_desktop::capture::{Capture, Inspector, Outline, Picture, Pictures, PixelO
 use cg_desktop::windows::{Desktop, Window, Windows};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tokio::sync::watch;
 
 #[derive(Default)]
@@ -16,9 +17,13 @@ struct Shared(watch::Sender<Option<Arc<Picture>>>);
 
 impl Shared {
     fn show(&self, brightness: u8) {
+        self.show_from(brightness, monotonic_ms());
+    }
+
+    fn show_from(&self, brightness: u8, taken_at: f64) {
         let pixels = vec![brightness; 192 * 108 * 4];
         let raw = RawPicture { width: 192, height: 108, stride: 192 * 4, order: PixelOrder::Bgrx, pixels: &pixels };
-        self.0.send_replace(Picture::new(raw, monotonic_ms()).map(Arc::new));
+        self.0.send_replace(Picture::new(raw, taken_at).map(Arc::new));
     }
 }
 
@@ -135,7 +140,7 @@ async fn an_old_picture_of_a_password_manager_is_not_used_after_it_closes() {
     desk.show("2", "org.keepassxc.KeePassXC");
     assert!(capture.latest_frame().await.is_err());
     shared.show(80);
-    std::thread::sleep(std::time::Duration::from_millis(2));
+    std::thread::sleep(Duration::from_millis(2));
     desk.show("1", "org.kde.kate");
     let error = capture.latest_frame().await.unwrap_err();
     assert!(error.0.contains("can show a password manager"), "{error}");
@@ -175,6 +180,20 @@ async fn a_screen_without_changes_still_gives_a_fresh_frame() {
     let second = capture.fresh_frame().await.unwrap();
     assert_eq!(second.sequence, first.sequence + 1);
     assert_eq!(second.perceptual_hash, first.perceptual_hash);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_first_picture_may_come_late_and_be_older_than_the_question() {
+    let desk = Arc::new(Desk::new());
+    let (shared, _, capture) = capture(&desk, Reader::default());
+    assert!(capture.fresh_frame().await.unwrap_err().0.contains("no picture"));
+    let taken_at = monotonic_ms();
+    std::thread::sleep(Duration::from_millis(2));
+    let (frame, ()) = tokio::join!(capture.fresh_frame(), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        shared.show_from(80, taken_at);
+    });
+    assert_eq!(frame.unwrap().image_width, 192, "a still screen sends no other");
 }
 
 #[tokio::test(start_paused = true)]

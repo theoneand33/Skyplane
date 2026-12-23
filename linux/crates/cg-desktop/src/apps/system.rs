@@ -2,7 +2,11 @@
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "windows")]
+mod windows;
 
+#[cfg(target_os = "windows")]
+use self::windows as platform;
 #[cfg(target_os = "linux")]
 use linux as platform;
 #[cfg(target_os = "macos")]
@@ -11,7 +15,7 @@ use macos as platform;
 use super::{AppIndex, Application};
 use async_trait::async_trait;
 use cg_core::ports::Installed;
-use std::env::var_os;
+use std::env::home_dir;
 use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -39,7 +43,8 @@ pub trait Programs: Send + Sync {
     /// The default browser. `None` if it is not known or comes to the front by itself.
     async fn browser(&self) -> Option<Application>;
     async fn notify(&self, title: &str, message: &str) -> Result<(), StartError>;
-    /// What the desktop calls itself, such as `KDE`, `ubuntu:GNOME` or `macOS 15.2`.
+    /// What the desktop calls itself, such as `KDE`, `ubuntu:GNOME`, `macOS 15.2` or
+    /// `Windows 11 (build 26100)`.
     fn desktop(&self) -> Option<String>;
 }
 
@@ -82,7 +87,7 @@ impl Programs for System {
     }
 
     async fn open_url(&self, url: &str) -> Result<(), StartError> {
-        spawn(&[platform::OPENER.into(), url.into()])
+        platform::open(url)
     }
 
     async fn browser(&self) -> Option<Application> {
@@ -102,8 +107,11 @@ impl Programs for System {
 /// Starts a program that lives on after Skyplane. The command never goes through a shell.
 fn spawn(command: &[String]) -> Result<(), StartError> {
     let mut child = Command::new(&command[0]);
-    child.args(&command[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
-    if let Some(home) = var_os("HOME") {
+    child.args(&command[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // Ctrl+C in the terminal of Skyplane is not meant for it.
+    #[cfg(unix)]
+    child.process_group(0);
+    if let Some(home) = home_dir() {
         child.current_dir(home);
     }
     // Tokio collects the exit status of a dropped child, so none is left as a zombie.

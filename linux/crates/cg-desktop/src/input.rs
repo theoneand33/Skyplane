@@ -2,12 +2,16 @@
 
 #[cfg(target_os = "macos")]
 mod events;
+#[cfg(target_os = "windows")]
+mod hooks;
 #[cfg(target_os = "linux")]
 mod keymap;
 #[cfg(target_os = "macos")]
 mod layout;
 #[cfg(target_os = "linux")]
 mod libei;
+#[cfg(target_os = "windows")]
+mod send_input;
 #[cfg(target_os = "macos")]
 mod user;
 #[cfg(target_os = "linux")]
@@ -15,10 +19,16 @@ mod virtual_input;
 
 #[cfg(target_os = "macos")]
 pub use events::Events;
+#[cfg(target_os = "windows")]
+pub use hooks::UserInput;
 #[cfg(target_os = "linux")]
 pub use keymap::Keymap;
 #[cfg(target_os = "linux")]
 pub use libei::Libei;
+#[cfg(target_os = "windows")]
+pub use send_input::Events;
+#[cfg(target_os = "windows")]
+pub use send_input::send_nothing;
 #[cfg(target_os = "macos")]
 pub use user::UserInput;
 #[cfg(target_os = "linux")]

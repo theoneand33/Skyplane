@@ -4,7 +4,14 @@
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod signals;
+#[cfg(not(target_os = "linux"))]
+mod window_keys;
+#[cfg(target_os = "windows")]
+mod windows;
 
+#[cfg(target_os = "windows")]
+use self::windows as system;
 #[cfg(target_os = "linux")]
 use linux as system;
 #[cfg(target_os = "macos")]
@@ -27,7 +34,6 @@ use cg_ui::shell::{self, Links};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::runtime::Runtime;
-use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -105,17 +111,17 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
         orders: assistant.orders(),
         setup: setup_view,
         setup_orders,
+        before_keys: Arc::new(system::before_keys),
         global_keys,
     };
     let hotkeys = pass_on(presses, assistant.orders(), assistant.view());
     // The system can wait for the user's answer. Other shortcuts work in the meantime.
     let hotkeys = tokio::spawn(async { tokio::join!(asked, hotkeys) });
-    let (mut terminate, mut interrupt) = (signal(SignalKind::terminate())?, signal(SignalKind::interrupt())?);
+    let asked_to_end = signals::asked_to_end()?;
     let ended = tokio::spawn(async move {
         tokio::select! {
             () = setup.run(&mut inbox) => {}
-            _ = terminate.recv() => {}
-            _ = interrupt.recv() => {}
+            () = asked_to_end => {}
         }
         hotkeys.abort();
         let close = async {

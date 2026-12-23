@@ -348,7 +348,8 @@ async fn the_look_at_a_result_waits_from_the_action_and_not_from_the_end_of_the_
         let clicked = monotonic_ms();
         until(|| world.model.calls() == 2).await;
         let passed = monotonic_ms() - clicked;
-        assert!((at_least - 10.0..at_most).contains(&passed), "{passed}");
+        // The click is noticed late, on Windows by up to 16 ms more than elsewhere.
+        assert!((at_least - 30.0..at_most).contains(&passed), "{passed}");
         assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded);
     }
 }

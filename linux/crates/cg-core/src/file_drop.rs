@@ -5,7 +5,7 @@
 use crate::models::{Point2D, Rect2D};
 use crate::text::fold;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix, is_separator};
 
 pub const MAX_FILES: usize = 20;
 
@@ -42,7 +42,7 @@ pub fn resolve(raw_paths: &[String], home: &Path) -> Result<Vec<PathBuf>, DropEr
     for raw in requested {
         let path = normalize(raw, home).ok_or_else(|| DropError::NotAbsolute(raw.clone()))?;
         // The file the path leads to now, so a symbolic link cannot be changed after this check.
-        let Ok(file) = fs::canonicalize(&path) else {
+        let Ok(file) = real(&path) else {
             return Err(DropError::Missing { path: raw.clone(), suggestions: suggestions(&path) });
         };
         if !file.is_file() {
@@ -75,20 +75,40 @@ pub fn canonical_paths(raw_paths: &[String], home: &Path) -> Vec<String> {
 /// the user's confirmation. A symbolic link is checked at both ends.
 pub fn sensitivity_reason(raw: &str, home: &Path) -> Option<&'static str> {
     let path = normalize(raw, home)?;
-    let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let real = |path: &Path| real(path).unwrap_or_else(|_| path.to_owned());
     sensitivity(&path, home).or_else(|| sensitivity(&real(&path), &real(home)))
 }
 
+/// Where a path leads, written as people write it: Windows puts `\\?\` before it.
+fn real(path: &Path) -> std::io::Result<PathBuf> {
+    let path = fs::canonicalize(path)?;
+    let plain = path.to_str().and_then(|path| path.strip_prefix(r"\\?\")).filter(|path| path.get(1..3) == Some(r":\"));
+    Ok(plain.map(PathBuf::from).unwrap_or(path))
+}
+
+/// The path for comparing it with others. On Windows neither the case nor the drive counts.
+fn comparable(path: &Path) -> PathBuf {
+    if !cfg!(windows) {
+        return path.to_owned();
+    }
+    let below_drive = path.components().filter(|part| !matches!(part, Component::Prefix(_)));
+    below_drive.map(|part| part.as_os_str().to_ascii_lowercase()).collect()
+}
+
 fn sensitivity(path: &Path, home: &Path) -> Option<&'static str> {
+    let (path, home) = (comparable(path), comparable(home));
     if path == home {
         return Some("it is your whole home folder");
     }
-    if let Ok(inside) = path.strip_prefix(home) {
+    if let Ok(inside) = path.strip_prefix(&home) {
         if inside.components().any(|c| c.as_os_str().as_encoded_bytes().starts_with(b".")) {
             return Some("it is a hidden file or inside a hidden folder in your home folder");
         }
         if cfg!(target_os = "macos") && inside.starts_with("Library") {
             return Some("it is inside ~/Library, which holds app data and keychains");
+        }
+        if cfg!(windows) && inside.starts_with("appdata") {
+            return Some("it is inside AppData, which holds app data and credentials");
         }
     } else if SYSTEM_FOLDERS.iter().any(|folder| path.starts_with(folder)) && !path.starts_with("/run/media") {
         return Some("it is a system file");
@@ -101,21 +121,25 @@ fn sensitivity(path: &Path, home: &Path) -> Option<&'static str> {
     SECRET_EXTENSIONS.contains(&extension.as_str()).then_some("its file type usually holds keys or credentials")
 }
 
-const SYSTEM_FOLDERS: &[&str] = &[
-    "/etc",
-    "/var",
-    "/usr",
-    "/root",
-    "/boot",
-    "/proc",
-    "/sys",
-    "/dev",
-    "/run",
-    // macOS
-    "/private",
-    "/System",
-    "/Library/Keychains",
-];
+const SYSTEM_FOLDERS: &[&str] = if cfg!(windows) {
+    &["/windows", "/programdata"]
+} else {
+    &[
+        "/etc",
+        "/var",
+        "/usr",
+        "/root",
+        "/boot",
+        "/proc",
+        "/sys",
+        "/dev",
+        "/run",
+        // macOS
+        "/private",
+        "/System",
+        "/Library/Keychains",
+    ]
+};
 const SECRET_NAMES: &[&str] = &[
     "id_rsa",
     "id_dsa",
@@ -152,7 +176,8 @@ const SECRET_EXTENSIONS: &[&str] = &[
     "asc",
 ];
 
-/// Expands `~`, accepts `file://` URLs and quotes, and removes `.` and `..`. `None` for a relative path.
+/// Expands `~`, accepts `file://` URLs and quotes, and removes `.` and `..`. `None` for a relative path, and on
+/// Windows for one of another computer: only looking for that sends it the user's name and password hash.
 fn normalize(raw: &str, home: &Path) -> Option<PathBuf> {
     let raw = raw.trim();
     let unquoted = ['"', '\''].iter().find_map(|q| raw.strip_prefix(*q)?.strip_suffix(*q)).unwrap_or(raw);
@@ -160,16 +185,23 @@ fn normalize(raw: &str, home: &Path) -> Option<PathBuf> {
         Some(_) => {
             let location = &unquoted[7..];
             let path = &location[location.find('/')?..];
-            percent_encoding::percent_decode_str(path).decode_utf8().ok()?.into_owned()
+            let path = percent_encoding::percent_decode_str(path).decode_utf8().ok()?;
+            // `file:///C:/a.txt`
+            let path = if cfg!(windows) { path.trim_start_matches('/') } else { &path };
+            path.to_owned()
         }
         None => unquoted.to_owned(),
     };
     let path = match path.strip_prefix('~') {
         Some("") => home.to_owned(),
-        Some(rest) => home.join(rest.strip_prefix('/')?),
+        Some(rest) => home.join(rest.strip_prefix(is_separator)?),
         None => PathBuf::from(path),
     };
-    if !path.is_absolute() {
+    let is_elsewhere = match path.components().next() {
+        Some(Component::Prefix(prefix)) => !matches!(prefix.kind(), Prefix::Disk(_)),
+        _ => false,
+    };
+    if !path.is_absolute() || is_elsewhere {
         return None;
     }
     let mut clean = PathBuf::new();

@@ -1,9 +1,9 @@
 //! Where Skyplane keeps its files.
 
-use std::env::var_os;
+use std::env::{home_dir, var_os};
 use std::path::PathBuf;
 
-const MODELS: &str = if cfg!(target_os = "macos") { "Models" } else { "models" };
+const MODELS: &str = if cfg!(target_os = "linux") { "models" } else { "Models" };
 
 /// The voice models: `SKYPLANE_DESKTOP_MODELS_DIR`, or a folder in the user's data.
 pub fn models() -> PathBuf {
@@ -19,7 +19,7 @@ pub fn settings() -> PathBuf {
 }
 
 pub fn home() -> PathBuf {
-    from_environment("HOME").unwrap_or_default()
+    home_dir().filter(|path| path.is_absolute()).unwrap_or_default()
 }
 
 #[cfg(target_os = "macos")]
@@ -27,7 +27,13 @@ fn own_data() -> PathBuf {
     home().join("Library/Application Support/Skyplane")
 }
 
-#[cfg(target_os = "macos")]
+/// Not the folder that follows the user to other computers: the models are large.
+#[cfg(target_os = "windows")]
+fn own_data() -> PathBuf {
+    from_environment("LOCALAPPDATA").unwrap_or_else(|| home().join(r"AppData\Local")).join("Skyplane")
+}
+
+#[cfg(not(target_os = "linux"))]
 fn own_settings() -> PathBuf {
     own_data()
 }
