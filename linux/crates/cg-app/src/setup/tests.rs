@@ -1,5 +1,5 @@
 use super::agents::{Agents, Checked};
-use super::voices::{Progress, Voices};
+use super::voices::{Choice as Voice, Progress, Voices};
 use super::{Parts, Setup};
 use crate::settings::{Agent as Choice, SettingsFile};
 use async_trait::async_trait;
@@ -9,8 +9,10 @@ use cg_core::memory::{MemoryScope, MemoryStore, TaskState};
 use cg_core::models::{ModelDecision, TurnContext};
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError};
 use cg_speech::models::{CATALOG, VoiceModel};
+use cg_speech::services::Service;
+use cg_speech::superwhisper::Mode;
 use cg_ui::placement::Position;
-use cg_ui::setup::{AgentStatus, Download, NoteKind, SetupOrder, SetupView};
+use cg_ui::setup::{AgentStatus, Download, NoteKind, SetupOrder, SetupView, VoiceKind, VoiceService};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -130,7 +132,13 @@ impl Agents for FakeAgents {
 #[derive(Default)]
 struct FakeVoices {
     installed: Mutex<Vec<&'static str>>,
-    selected: Mutex<Option<&'static str>>,
+    selected: Mutex<Option<Voice>>,
+    /// By the names they are stored under.
+    keys: Mutex<HashMap<String, String>>,
+    has_superwhisper: Mutex<bool>,
+    superwhisper_mode: Mutex<Option<Mode>>,
+    /// A key called "slow" waits for this.
+    answers: Notify,
     /// Lets the last half of a download arrive.
     arrives: Notify,
     downloads: Mutex<usize>,
@@ -150,8 +158,34 @@ impl Voices for FakeVoices {
     fn is_installed(&self, model: &VoiceModel) -> bool {
         self.installed.lock().unwrap().contains(&model.id)
     }
-    fn select(&self, model: &'static VoiceModel) {
-        *self.selected.lock().unwrap() = Some(model.id);
+    fn has_superwhisper(&self) -> bool {
+        *self.has_superwhisper.lock().unwrap()
+    }
+    async fn superwhisper_mode(&self) -> Option<Mode> {
+        *self.superwhisper_mode.lock().unwrap()
+    }
+    fn select(&self, choice: &Voice) {
+        *self.selected.lock().unwrap() = Some(choice.clone());
+    }
+    async fn check(&self) -> Result<bool, String> {
+        // Nothing is selected before the user changes what the settings say.
+        let selected = self.selected.lock().unwrap().clone();
+        let Some(Voice::Service { service, .. }) = selected else { return Ok(false) };
+        Ok(!service.needs_key || self.keys.lock().unwrap().contains_key(&service.key_name()))
+    }
+    async fn connect(&self, service: &Service, key: &str) -> Result<(), String> {
+        if key == "slow" {
+            self.answers.notified().await;
+        }
+        if key == "bad" {
+            return Err("Check your key.".into());
+        }
+        self.keys.lock().unwrap().insert(service.key_name(), key.into());
+        Ok(())
+    }
+    async fn disconnect(&self, service: &Service) -> Result<(), String> {
+        self.keys.lock().unwrap().remove(&service.key_name());
+        Ok(())
     }
     async fn download(&self, model: &'static VoiceModel, progress: Progress) -> Result<(), String> {
         let running = Running(&self.downloads);
@@ -239,6 +273,18 @@ impl User {
                 return provider.map(|provider| provider.capabilities().default_model);
             }
         }
+    }
+
+    /// Who gets the speech, and which model there.
+    fn hearer(&self) -> (&'static str, String) {
+        match self.voices.selected.lock().unwrap().as_ref().expect("a voice") {
+            Voice::Service { service, model } => (service.id, model.clone()),
+            choice => (choice.id(), String::new()),
+        }
+    }
+
+    fn connect_voice(&self, address: &str, model: &str, key: &str) {
+        self.order(SetupOrder::ConnectVoice { address: address.into(), model: model.into(), key: key.into() });
     }
 
     fn active(&self) -> Option<String> {
@@ -407,12 +453,106 @@ async fn a_voice_is_downloaded_once_at_a_time() {
     user.until(|view| view.download == Download::Running(0.5)).await;
     user.order(SetupOrder::UseVoice(second));
     user.until(|view| view.download == Download::None && view.voice().unwrap().id == second).await;
-    assert_eq!(*user.voices.selected.lock().unwrap(), Some(second));
+    assert_eq!(user.hearer().0, second);
     user.order(SetupOrder::Download);
     user.until(|view| view.download == Download::Running(0.5)).await;
     user.voices.arrives.notify_one();
     user.until(SetupView::has_voice).await;
     assert_eq!((user.view.borrow().download.clone(), user.settings.get().voice.as_deref()), (Download::None, Some(second)));
+}
+
+fn chosen_service(view: &SetupView) -> &VoiceService {
+    let VoiceKind::Service(service) = &view.voice().unwrap().kind else { panic!("no service is chosen") };
+    service
+}
+
+#[tokio::test]
+async fn a_speech_service_is_used_once_its_key_works_and_not_after_it_is_removed() {
+    let mut user = user(None, |_| {});
+    user.order(SetupOrder::UseVoice("groq"));
+    let is_asked = |view: &SetupView| view.voice().unwrap().id == "groq" && !view.voice_connecting;
+    assert!(!user.until(is_asked).await.has_voice(), "it needs a key");
+    user.connect_voice("", "whisper-large-v3-turbo", "bad");
+    let view = user.until(|view| view.voice_problem.is_some()).await;
+    assert_eq!((view.voice_problem.as_deref(), view.has_voice()), (Some("Check your key."), false));
+    user.connect_voice("", "whisper-large-v3-turbo", "good");
+    let view = user.until(SetupView::has_voice).await;
+    assert_eq!((view.voice_problem, view.voice_connecting), (None, false));
+    assert_eq!(user.hearer(), ("groq", "whisper-large-v3-turbo".into()));
+
+    user.order(SetupOrder::UseVoiceModel(" whisper-large-v3 ".into()));
+    user.until(|view| view.has_voice() && chosen_service(view).model == "whisper-large-v3").await;
+    assert_eq!(user.hearer(), ("groq", "whisper-large-v3".into()));
+    user.order(SetupOrder::UseVoiceModel(String::new()));
+    user.until(|view| view.has_voice() && chosen_service(view).model == "whisper-large-v3-turbo").await;
+
+    user.order(SetupOrder::DisconnectVoice);
+    let view = user.until(|view| !view.has_voice() && !view.voice_connecting).await;
+    assert_eq!(view.voice().unwrap().id, "groq", "speech never goes to another one by itself");
+    assert_eq!((user.hearer().0, user.voices.keys.lock().unwrap().len()), ("groq", 0));
+}
+
+#[tokio::test]
+async fn a_connection_ends_when_another_voice_is_chosen() {
+    let mut user = user(None, |_| {});
+    user.order(SetupOrder::UseVoice("openai"));
+    user.connect_voice("", "", "slow");
+    user.until(|view| view.voice_connecting && view.voice().unwrap().id == "openai").await;
+    user.order(SetupOrder::UseVoice("mistral"));
+    user.until(|view| !view.voice_connecting && view.voice().unwrap().id == "mistral").await;
+    user.voices.answers.notify_waiters();
+    user.connect_voice("", "", "good");
+    user.until(SetupView::has_voice).await;
+    let names: Vec<_> = user.voices.keys.lock().unwrap().keys().cloned().collect();
+    assert_eq!(names, ["voice-mistral https://api.mistral.ai/v1"]);
+}
+
+#[tokio::test]
+async fn a_speech_server_of_ones_own_is_kept_by_its_address() {
+    let mut user = user(None, |_| {});
+    user.order(SetupOrder::UseVoice("other"));
+    let view = user.until(|view| view.voice().unwrap().id == "other").await;
+    assert_eq!((chosen_service(&view).address.as_deref(), view.has_voice()), (None, false));
+    user.connect_voice("nas", "", "");
+    user.until(|view| view.voice_problem.is_some()).await;
+    user.connect_voice("http://nas:8000/v1/", "parakeet", "good");
+    let view = user.until(SetupView::has_voice).await;
+    assert_eq!(chosen_service(&view).address.as_deref(), Some("http://nas:8000/v1"));
+    assert_eq!(user.hearer(), ("other", "parakeet".into()));
+    let settings = user.settings.get();
+    assert_eq!((settings.voice.as_deref(), settings.voice_address.as_deref()), (Some("other"), Some("http://nas:8000/v1")));
+
+    user.order(SetupOrder::DisconnectVoice);
+    user.until(|view| !view.has_voice() && chosen_service(view).address.is_none()).await;
+    for _ in 0..500 {
+        if user.voices.keys.lock().unwrap().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the key is still there");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn superwhisper_is_offered_once_it_is_installed_and_says_its_mode() {
+    let mut user = user(None, |_| {});
+    let offers = |view: &SetupView| view.voices.iter().any(|voice| voice.id == "superwhisper");
+    assert!(!offers(&user.view.borrow()));
+    *user.voices.has_superwhisper.lock().unwrap() = true;
+    *user.voices.superwhisper_mode.lock().unwrap() = Some(Mode::Cloud);
+    user.assistant.send_modify(|view| view.page = Some(Page::Access));
+    user.until(offers).await;
+    user.order(SetupOrder::UseVoice("superwhisper"));
+    let is_cloud = |view: &SetupView| match view.voice().unwrap().kind {
+        VoiceKind::Superwhisper { is_cloud } => is_cloud,
+        _ => None,
+    };
+    let view = user.until(|view| is_cloud(view) == Some(true)).await;
+    assert!(view.has_voice() && user.hearer().0 == "superwhisper");
+    // The user changes it in Superwhisper while the page is open.
+    *user.voices.superwhisper_mode.lock().unwrap() = Some(Mode::Offline);
+    user.until(|view| is_cloud(view) == Some(false)).await;
 }
 
 #[tokio::test]

@@ -2,7 +2,7 @@
 
 use crate::support::*;
 use crate::world::*;
-use cg_core::assistant::{Cue, Microphone, Order, Page, SharingState, Signal};
+use cg_core::assistant::{Cue, Microphone, Order, Page, SharingState, Signal, View};
 use cg_core::key_chord::Modifier;
 use cg_core::models::{AssistantState, DesktopActionKind as Kind};
 use cg_core::ports::VoiceEvent;
@@ -76,6 +76,38 @@ async fn a_preview_does_not_hold_up_the_end_of_the_speech() {
     until(|| user.voice.transcriptions() == 1).await;
     user.voice.send(VoiceEvent::Speech(VadEvent::EndpointCandidate(user.voice.sound("Open the door"))));
     until(|| user.voice.cancelled() == 1).await;
+}
+
+#[tokio::test]
+async fn a_sentence_is_sent_once_to_those_who_charge_for_it() {
+    let mut user = user(world(Model::script(vec![done(vec![])])));
+    user.voice.take_only_finished();
+    user.starts_listening().await;
+    user.voice.starts_speaking();
+    let sound = user.voice.sound("Open the door");
+    user.voice.send(VoiceEvent::Speech(VadEvent::Preview(sound.clone())));
+    user.voice.send(VoiceEvent::Speech(VadEvent::EndpointCandidate(sound.clone())));
+    user.voice.finishes(sound);
+    user.signal(|signal| *signal == Signal::Cue(Cue::Done)).await;
+    assert_eq!(user.voice.transcriptions(), 1);
+}
+
+#[tokio::test]
+async fn the_user_learns_why_there_is_no_text() {
+    let user = user(quitting_twice());
+    user.starts_listening().await;
+    user.says("Quit both");
+    let question = user.view_until(|view| view.confirmation.is_some()).await.confirmation;
+    user.voice.fail("Groq does not accept the API key.");
+    let is_told = |view: &View| view.notice.as_deref() == Some("Groq does not accept the API key.");
+    user.says("Yes");
+    assert_eq!(user.view_until(is_told).await.confirmation, question);
+    user.order(Order::Answer { id: question.unwrap().request.id, approved: false });
+    user.view_until(|view| view.confirmation.is_none() && is_listening(&view.state)).await;
+    user.order(Order::DismissNotice);
+    user.view_until(|view| view.notice.is_none()).await;
+    user.says("Open my calendar");
+    assert!(is_listening(&user.view_until(is_told).await.state));
 }
 
 #[tokio::test]

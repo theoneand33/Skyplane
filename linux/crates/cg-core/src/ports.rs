@@ -147,11 +147,20 @@ pub struct VoiceError(pub String);
 
 #[async_trait]
 pub trait Voice: Send + Sync {
-    /// Whether there is a model that turns speech into text.
-    fn is_ready(&self) -> bool;
+    /// Why speech cannot be turned into text, as far as that is known at once.
+    fn problem(&self) -> Option<VoiceError>;
+    /// Whether it is known to work. Until that is known there may be no problem to name either.
+    fn is_ready(&self) -> bool {
+        self.problem().is_none()
+    }
+    /// Whether a sentence may be transcribed before it is complete, and then again. Some charge for each time.
+    fn takes_unfinished(&self) -> bool;
     async fn listen(&self) -> Result<mpsc::UnboundedReceiver<VoiceEvent>, VoiceError>;
+    /// Closes the microphone. The channel of [`Voice::listen`] then ends, after everything that was heard
+    /// until now, and transcriptions go on.
     fn stop_listening(&self);
-    /// Ends the current utterance without waiting for silence. False if nothing was being said.
+    /// Ends the current utterance without waiting for silence. False if nothing was being said. The
+    /// utterance itself is reported like any other, perhaps after this returns.
     async fn finish_utterance(&self) -> bool;
     /// While the assistant is busy only clear speech counts, so noise does not interrupt it.
     fn set_assistant_busy(&self, busy: bool);

@@ -35,6 +35,8 @@ pub struct Element {
     /// It says that it gets the keys.
     pub has_focus: bool,
     pub children: Vec<usize>,
+    /// It has parts that were not read.
+    pub is_cut: bool,
 }
 
 /// Lists the controls below the first element, the way the model sees them:
@@ -80,7 +82,8 @@ pub fn named(elements: &[Element]) -> Vec<Control> {
 }
 
 /// Whether the middle of an element lies within everything around it, and under nothing else. The
-/// data does not say what is on top, so whatever else is there counts as covering it.
+/// data does not say what is on top, so whatever else is there counts as covering it, and so do unread
+/// parts inside it.
 fn is_in_reach(elements: &[Element], parents: &[Option<usize>], index: usize) -> bool {
     let Some(middle) = elements[index].place.map(|place| place.center()) else { return false };
     let is_inside = |outer: usize, inner: usize| {
@@ -89,7 +92,7 @@ fn is_in_reach(elements: &[Element], parents: &[Option<usize>], index: usize) ->
     elements.iter().enumerate().all(|(other, element)| {
         let is_there = element.place.is_none_or(|place| place.contains(middle));
         if is_inside(other, index) { is_there } else { element.place.is_none() || !is_there || is_inside(index, other) }
-    })
+    }) && !elements.iter().enumerate().any(|(other, element)| element.is_cut && is_inside(index, other))
 }
 
 fn describe(elements: &[Element], picture: ImageMapping<'_>, index: usize, depth: usize, lines: &mut Vec<String>) {

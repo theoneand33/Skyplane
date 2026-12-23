@@ -19,7 +19,7 @@ The Swift files in `Sources/CloudglideCore`, which are in the history up to comm
 | `SpeechVAD` | `vad` | |
 | `StrokeTrajectory` | `stroke`, `key_chord` | |
 | `TurnEngine` | `engine` and `engine/{turn,direct,perform,fence,repeats,observer}`, `ports`, `clock` | `direct` carries out a `desktop_request` without the model |
-| `AppViewModel` in `CloudglideUI`: listening, sharing, consent, turns | `assistant`, `assistant/{hearing,sharing,spoken,turns}` | One task owns the state. The interface sends orders and reads a view. What it shows in the settings is in `cg-app`, `setup` |
+| `AppViewModel` in `CloudglideUI`: listening, sharing, consent, turns | `assistant`, `assistant/{hearing,hold,sharing,spoken,turns}` | One task owns the state. The interface sends orders and reads a view. What it shows in the settings is in `cg-app`, `setup` |
 
 ## Dropped
 

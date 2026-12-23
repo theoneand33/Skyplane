@@ -11,18 +11,17 @@ use linux as system;
 use macos as system;
 
 use crate::settings::SettingsFile;
+use crate::setup::voices::{AllVoices, Choice};
 use crate::setup::{Parts, Setup};
 use crate::{Failure, folders, registry};
 use cg_core::assistant::{self, Assistant, Order, Page, View};
 use cg_core::engine::{EngineConfig, TurnEngine};
 use cg_core::memory::MemoryStore;
 use cg_core::safety::SafetyPolicy;
-use cg_desktop::hotkeys::Hotkey;
+use cg_desktop::hotkeys::{Edge, Hotkey};
 use cg_desktop::session::SharedDesktop;
 use cg_desktop::sounds::Sounds;
 use cg_providers::cli::SUBSCRIPTIONS;
-use cg_speech::models::VoiceModel;
-use cg_speech::voice::LocalVoice;
 use cg_ui::setup::SetupOrder;
 use cg_ui::shell::{self, Links};
 use std::sync::Arc;
@@ -61,7 +60,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     let chosen = settings.get();
     let registry = Arc::new(registry(&chosen)?);
     let memory = Arc::new(MemoryStore::open(&folders::memory())?);
-    let voice = Arc::new(LocalVoice::new(folders::models(), VoiceModel::find(chosen.voice.as_deref())));
+    let voices = Arc::new(AllVoices::new(registry.keys.clone(), &Choice::of(&chosen))?);
     let (local, close_desktop) = system::desktop(&settings);
     // Jump until the first window reports the system preference.
     let (reduced_motion, reduced) = watch::channel(true);
@@ -75,7 +74,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     engine.resume_last_task();
     let (assistant, signals) = Assistant::start(assistant::Setup {
         engine: engine.clone(),
-        voice: voice.clone(),
+        voice: voices.voice(),
         sharing: desktop,
         remembers_sharing: chosen.remembers_sharing,
         page: (!chosen.is_set_up).then_some(Page::Welcome),
@@ -86,7 +85,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     let (mut setup, setup_view) = Setup::new(Parts {
         settings,
         agents: registry,
-        voices: voice,
+        voices,
         memory,
         current_task: Box::new(move || engine.current_task().map(|task| task.id)),
         assistant: assistant.view(),
@@ -133,13 +132,15 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
 }
 
 async fn pass_on(
-    mut presses: mpsc::UnboundedReceiver<Hotkey>,
+    mut presses: mpsc::UnboundedReceiver<(Hotkey, Edge)>,
     orders: mpsc::UnboundedSender<Order>,
     view: watch::Receiver<View>,
 ) {
-    while let Some(key) = presses.recv().await {
+    while let Some((key, edge)) = presses.recv().await {
         let page = view.borrow().page;
-        if orders.send(order(key, page)).is_err() {
+        if let Some(order) = order(key, edge, page)
+            && orders.send(order).is_err()
+        {
             return;
         }
     }
@@ -153,17 +154,22 @@ fn name(key: Hotkey) -> &'static str {
     }
 }
 
-fn order(key: Hotkey, page: Option<Page>) -> Order {
-    match key {
-        Hotkey::Voice => Order::ToggleVoice,
-        Hotkey::Composer if page == Some(Page::Composer) => Order::CloseFromKeyboard,
-        Hotkey::Composer => Order::Open(Page::Composer),
-        Hotkey::Stop => Order::Stop,
-    }
+/// Only the voice key does something when it goes up.
+fn order(key: Hotkey, edge: Edge, page: Option<Page>) -> Option<Order> {
+    Some(match (key, edge) {
+        (Hotkey::Voice, Edge::Pressed { release_follows }) => Order::PressTalk { release_follows },
+        (Hotkey::Voice, Edge::Released { held }) => Order::ReleaseTalk { held },
+        (_, Edge::Released { .. }) => return None,
+        (Hotkey::Composer, _) if page == Some(Page::Composer) => Order::CloseFromKeyboard,
+        (Hotkey::Composer, _) => Order::Open(Page::Composer),
+        (Hotkey::Stop, _) => Order::Stop,
+    })
 }
 
 #[test]
 fn composer_shortcut_dismisses_only_the_composer() {
-    assert!(matches!(order(Hotkey::Composer, Some(Page::Composer)), Order::CloseFromKeyboard));
-    assert!(matches!(order(Hotkey::Composer, Some(Page::Memory)), Order::Open(Page::Composer)));
+    let press = |page| order(Hotkey::Composer, Edge::Pressed { release_follows: true }, Some(page));
+    assert!(matches!(press(Page::Composer), Some(Order::CloseFromKeyboard)));
+    assert!(matches!(press(Page::Memory), Some(Order::Open(Page::Composer))));
+    assert!(order(Hotkey::Composer, Edge::Released { held: Duration::ZERO }, Some(Page::Composer)).is_none());
 }

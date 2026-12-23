@@ -9,6 +9,10 @@
 //! - for a click, that the same control is still at that place, on a screen that looks as it did,
 //! - for a click after a click, also that the first one opened, closed and moved nothing.
 //!
+//! Of a large window, such as a web page, only a part is read: the upper levels first, and with everything the
+//! number of its own parts. So the read part shows that a control is still there, and what opens changes that
+//! part or the number of parts that were not read.
+//!
 //! Where that cannot be shown, the model looks again. A password field, a password manager or a system
 //! prompt blocks the look itself.
 
@@ -21,6 +25,8 @@ use crate::models::{DesktopAction, DesktopActionKind as Kind, Field, ScreenFrame
 
 /// Roles that a click opens something with, perhaps only after the look between two actions.
 const OPENERS: &[&str] = &["combo box", "link", "list item", "menu", "menu item", "page tab", "push button menu"];
+
+const UNREAD: &str = "the controls of the window could not be read";
 
 /// Whether `next` can rest on the same screen as `last`, going by what the two are.
 pub(super) fn can_follow(last: &DesktopAction, next: &DesktopAction) -> bool {
@@ -88,12 +94,17 @@ pub(super) fn objection(
         return (is.is_none() || was != is).then(|| "its target cannot be told for certain".to_owned());
     }
     if last.action.kind == Kind::TypeText {
-        // Enter or Tab could take a suggestion that nobody has read. Without all controls one may be missing.
-        if last.on.controls.is_none() || now.controls.is_none() {
-            return because("not everything in the window could be read");
+        // Enter or Tab could take a suggestion that nobody has read.
+        let (Some(was), Some(is)) = (&last.on.controls, &now.controls) else { return because(UNREAD) };
+        // Suggestions open next to the field, so that has to be in the part that was read.
+        if !is.is_whole() && !focused(now).is_some_and(|field| is.named.iter().any(|named| named.place == Some(field.place))) {
+            return because("the field is in a part of the window that was not read");
         }
         let lists = |frame: &ScreenFrame| frame.ground.as_ref().map_or(0, |ground| ground.lists);
-        if lists(now) > lists(last.on) || hash_distance(last.on.perceptual_hash, now.perceptual_hash) > config.max_hash_delta {
+        if lists(now) > lists(last.on)
+            || is.unread != was.unread
+            || hash_distance(last.on.perceptual_hash, now.perceptual_hash) > config.max_hash_delta
+        {
             return because("more than the text appeared, such as suggestions");
         }
     }
@@ -107,16 +118,14 @@ pub(super) fn objection(
 
 /// What shows that a click opened, closed or moved something, or may still do so.
 fn rearranged(click: &Step<'_>, now: &ScreenFrame) -> Option<&'static str> {
-    let (Some(was), Some(is)) = (&click.on.controls, &now.controls) else {
-        return Some("not everything in the window could be read");
-    };
+    let (Some(was), Some(is)) = (&click.on.controls, &now.controls) else { return Some(UNREAD) };
     let Some(clicked) = control_at(click.on, click.action) else { return Some("it is not known what was clicked") };
     if OPENERS.contains(&clicked.role.as_str()) {
         return Some("what was clicked can open something");
     }
     let open = |frame: &ScreenFrame| frame.ground.as_ref().map(|ground| (ground.popups, ground.lists));
     // Names may change, as from "Play" to "Pause", and so may texts such as "2 selected".
-    let same = open(click.on) == open(now) && was.places().eq(is.places());
+    let same = open(click.on) == open(now) && was.unread == is.unread && was.places().eq(is.places());
     (!same).then_some("something opened, closed or moved")
 }
 

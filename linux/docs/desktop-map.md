@@ -11,7 +11,7 @@
 | `AccessibilityService` | `accessibility`, `accessibility/outline` | AT-SPI2 |
 | `NSWorkspace` and the window list | `windows`, and one module there for each kind of compositor | See the table in `windows.rs` |
 | `PermissionsManager` | `portal` | One consent for screen, pointer and keyboard, remembered until revoked where the portal can |
-| `GlobalHotkeyManager` | `hotkeys` | GlobalShortcuts portal, or `skyplane-desktop press` over D-Bus |
+| `GlobalHotkeyManager` | `hotkeys` | GlobalShortcuts portal, or `skyplane-desktop press` and `release` over D-Bus. `hotkeys/keys` makes clean presses and releases of what each desktop reports |
 | Giving the focus back after the bar | `windows` | A script that KWin runs once; elsewhere the window that was in front is activated again |
 | Putting it together, in `AppViewModel` | `session`, `local` | `local` finds out what the desktop offers and opens everything at once; `session` is what the engine gets, and refuses when nothing is shared |
 | `PhysicalInputMonitor` | `executor`: `user_takes_over` | Pointer only, see below |

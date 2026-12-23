@@ -10,9 +10,15 @@
 | `STTProviders`: `ProviderRegistry` | `cg-providers`, `registry` | |
 | `VoiceModelDownloader` | `download` | |
 | Choosing a model, in `AppViewModel` | `voice` | What the assistant listens with. A new model counts from the next sentence |
+| — | `recognizer` | What everyone who turns speech into text has in common, and the local models as one of them |
+| — | `services`, `online` | The speech services: their addresses and formats, and the requests |
+| — | `superwhisper` | The user's own Superwhisper on Linux, through its command |
 
 ## Differences from Swift
 
+- Speech services and Superwhisper get finished sentences only. Previews would send each sentence about once a second, and services charge for every request or allow only a few.
+- The connection to a speech service is opened with the microphone, by a request without the key.
+- No request is repeated, redirected or sent to another service or model. A failure says why.
 - PipeWire converts the sound to 16 kHz mono and moves the stream when the user picks another microphone. The converter and the retries after a device change are gone.
 - The voice detector runs where the sound arrives, so there is no queue between them that could overflow.
 - The language is always detected by the model. The hint is dropped.

@@ -1,6 +1,6 @@
 [package]
 name = "cg-speech"
-description = "Skyplane's hearing: microphone, voice models and transcription, all on this computer"
+description = "Skyplane's hearing: the microphone, voice models on this computer, speech services and Superwhisper"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -19,11 +19,14 @@ path = "tests/speech/main.rs"
 [dependencies]
 async-trait.workspace = true
 cg-core.workspace = true
+cg-providers.workspace = true
 hound = "3"
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["multipart"] }
+serde_json.workspace = true
 sha2 = "0.10"
+tempfile.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["process"] }
 tokio-util.workspace = true
 # Built from source with CMake, or taken ready-made from TRANSCRIBE_DIR (see linux/README.md).
 transcribe-cpp = { version = "0.6", default-features = false }
@@ -40,4 +43,4 @@ objc2-core-audio-types = "0.3"
 objc2-core-foundation = "0.3"
 
 [dev-dependencies]
-tempfile.workspace = true
+tokio = { workspace = true, features = ["io-util", "net"] }

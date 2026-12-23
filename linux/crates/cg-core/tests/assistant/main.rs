@@ -1,6 +1,7 @@
 //! The assistant with the real turn engine, a scripted model and a user made of code.
 
 mod consent;
+mod hold;
 mod support;
 mod voice;
 #[path = "../engine/support.rs"]
@@ -125,6 +126,22 @@ async fn an_instruction_needs_a_connected_model() {
     user.order(Order::UseProvider(Some(user.world.model.clone())));
     user.order(Order::Submit("Hello".into()));
     user.signal(|signal| *signal == Signal::Say("Hi".into())).await;
+}
+
+#[tokio::test]
+async fn setup_closes_only_for_a_voice_that_turns_out_to_work() {
+    for works in [false, true] {
+        let user = user(world(Model::script(vec![done(vec![])])));
+        user.order(Order::Open(Page::Welcome));
+        user.voice.set_unchecked();
+        if !works {
+            user.voice.break_down();
+        }
+        user.order(Order::Close);
+        user.order(Order::ToggleVoice);
+        let view = user.view_until(|view| view.notice.is_some() || view.microphone == Microphone::On).await;
+        assert_eq!(view.page, (!works).then_some(Page::Welcome));
+    }
 }
 
 #[tokio::test]

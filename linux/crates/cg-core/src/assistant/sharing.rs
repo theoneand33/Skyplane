@@ -133,7 +133,23 @@ impl Actor {
         self.expiry = Some(Instant::now() + REQUEST);
     }
 
+    /// Starts what waited for the screen, unless the user is saying what may replace it.
+    pub(super) fn start_request(&mut self) {
+        if self.request.is_some() && self.is_sharing() && !self.hearing.is_held() {
+            self.resume_request();
+        }
+    }
+
     fn resume_request(&mut self) {
+        if self.request.is_some() && self.hearing.is_held() {
+            self.view.notice = None;
+            self.expiry = None;
+            if self.view.microphone == Microphone::On {
+                self.rest();
+                self.show_words("");
+            }
+            return;
+        }
         let request = self.request.take();
         self.dismiss_notice();
         match request {

@@ -12,7 +12,7 @@ pub struct Control {
     /// Global screen points, if it says where it is.
     pub place: Option<Rect2D>,
     /// Whether a click on the middle of it gets there: it is switched on, not scrolled out of view
-    /// and not covered.
+    /// and not covered, and has no part that was not read and could get the click instead.
     pub is_reachable: bool,
 }
 
@@ -23,13 +23,14 @@ impl Control {
     }
 }
 
-/// Every named part of the front window. It is only made when none is missing, because a label
-/// counts as unique only then.
+/// The named parts of the front window: all of them, or those that were read of a large one.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Controls {
     /// The window's own place, in global screen points.
     pub window: Rect2D,
     pub named: Vec<Control>,
+    /// How many further parts the window is known to have. They were not read, and may have more inside.
+    pub unread: usize,
 }
 
 /// Roles that a click works on.
@@ -49,6 +50,9 @@ const CLICKABLE: &[&str] = &[
     "toggle button",
 ];
 
+/// Roles of plain text.
+const TEXTS: &[&str] = &["label", "static"];
+
 /// Words that say what kind of control is meant, and the roles of that kind.
 const KINDS: &[(&[&str], &[&str])] = &[
     (&["button", "boton"], &["button", "push button", "push button menu", "toggle button"]),
@@ -67,13 +71,22 @@ const ARTICLES: &[&str] = &["the", "el", "la", "los", "las"];
 type Reading = (String, &'static [&'static str]);
 
 impl Controls {
-    /// What a click at this place reaches, if that is certain: the smallest named thing there, and
-    /// something that a click is for.
+    /// What a click at this place reaches, if that is certain: the smallest named thing there that a click
+    /// is for. Something smaller may only be its own text, which many web pages have as a part of a control.
     pub fn at(&self, point: Point2D) -> Option<&Control> {
         let area = |control: &Control| control.place.map_or(f64::INFINITY, |place| place.width * place.height);
-        let there = self.named.iter().filter(|control| control.place.is_some_and(|place| place.contains(point)));
-        let target = there.min_by(|a, b| area(a).total_cmp(&area(b)))?;
-        (target.is_reachable && target.takes_clicks()).then_some(target)
+        let mut there: Vec<_> =
+            self.named.iter().filter(|control| control.place.is_some_and(|place| place.contains(point))).collect();
+        there.sort_by(|a, b| area(a).total_cmp(&area(b)));
+        let target = there.iter().position(|control| control.takes_clicks())?;
+        let (smaller, target) = (&there[..target], there[target]);
+        let is_its_text = |other: &&Control| TEXTS.contains(&other.role.as_str()) && target.label.contains(other.label.trim());
+        (target.is_reachable && smaller.iter().all(is_its_text)).then_some(target)
+    }
+
+    /// Whether nothing is missing.
+    pub fn is_whole(&self) -> bool {
+        self.unread == 0
     }
 
     /// What there is to click, and where, whatever it is called.
@@ -83,7 +96,11 @@ impl Controls {
 
     /// The one control called `name`. `None` if there is none that a click reaches, or if another
     /// control fits any reading of the name: which one is meant is not for this function to guess.
+    /// `None` as well if a part is missing, since that may be such a control.
     pub fn only(&self, name: &str) -> Option<&Control> {
+        if !self.is_whole() {
+            return None;
+        }
         let readings = readings(name);
         let alike: Vec<_> = self
             .named

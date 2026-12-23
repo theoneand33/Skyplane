@@ -335,8 +335,16 @@ for a password field and for a button.
 A click may also follow a click on another control. It needs everything that a click after a text needs, and
 the first click must have opened, closed and moved nothing: as many dialogs, menus and lists as before, and
 everything that can be clicked in its old place. After a click on a link, menu, tab, list item or drop-down
-the model always looks again, since what they open may come later than the 220 ms. This was tested with a
-simulated desktop only and is not part of the measurements above.
+the model always looks again, since what they open may come later than the 220 ms. This is not part of the measurements above.
+
+On a web page this needs two more things. The controls are read down to 60 levels, not 14, because the
+checkboxes of W3C's [example](https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/examples/checkbox/) are on
+the 15th; 500 elements remain the limit. And a window of which only a part is read says how many more parts
+it has: if that number and the part that was read stay the same, nothing opened. In Chromium under a headless
+sway, with a scripted model, the three empty boxes of that page were ticked from one answer, where before
+only the first was. So were four boxes on a page with 58 unread parts. A popup, and a button added among the
+unread ones, each stopped the next click. One look at the page took 93 to 161 ms, before 76 to 140 ms, on a
+busy machine. macOS has the same limits, but was not tried.
 
 **The age of the picture.** The message says "Taken 0.3 s after your last action", and that a missing effect
 may still come. That alone was right in 2 of 4 live cases. What helped was to name the purpose of the

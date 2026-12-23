@@ -42,7 +42,10 @@ enum Command {
     Ask(ask::Args),
     #[cfg(target_os = "linux")]
     /// Press a shortcut of the running Skyplane, for a key that the desktop's own settings bind.
-    Press(press::Args),
+    Press(press::Press),
+    #[cfg(target_os = "linux")]
+    /// Let go of a shortcut that `press` holds.
+    Release(press::Key),
     /// List the model providers and whether they are ready.
     Providers,
     #[command(subcommand, about = format!("Store or remove an API key in the system {}", system::KEYRING))]
@@ -80,7 +83,9 @@ async fn run(command: Command) -> Result<(), Failure> {
     match command {
         Command::Ask(args) => ask::run(&registry()?, args).await,
         #[cfg(target_os = "linux")]
-        Command::Press(args) => press::run(args).await,
+        Command::Press(args) => press::press(args).await,
+        #[cfg(target_os = "linux")]
+        Command::Release(key) => press::release(key).await,
         Command::Providers => providers::run(&registry()?).await,
         Command::Key(command) => key::run(&registry()?, command).await,
         Command::Voice(command) => voice::run(command).await,

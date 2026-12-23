@@ -1,4 +1,4 @@
-use super::{Element, lists, named, outline, popups};
+use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups};
 use crate::capture::{Inspector, Outline};
 use crate::windows::Window;
 use ::atspi::connection::set_session_accessibility;
@@ -25,12 +25,6 @@ use ::atspi::zbus::{fdo::DBusProxy, names::BusName};
 /// A slow application must not hold up the model.
 const OUTLINE_LIMIT: Duration = Duration::from_millis(400);
 const FOCUS_LIMIT: Duration = Duration::from_millis(100);
-/// Toolkits put many containers between a window and its controls.
-const MAX_DEPTH: usize = 14;
-const MAX_CHILDREN: usize = 32;
-const MAX_ELEMENTS: usize = 500;
-/// Between a field and its window. Web pages nest deeper than what is read of them.
-const MAX_PARENTS: usize = 60;
 
 /// Watches the keyboard focus and reads windows.
 pub struct AtSpi {
@@ -40,6 +34,16 @@ pub struct AtSpi {
     /// Whatever got the focus last.
     focused: Arc<Mutex<Option<ObjectRefOwned>>>,
     follower: JoinHandle<()>,
+}
+
+struct Reading {
+    elements: Vec<Element>,
+    /// How many more there are, as far as is known.
+    unread: usize,
+    /// Whether this is the window that was asked for.
+    is_certain: bool,
+    /// The text field that has the keyboard.
+    field: Option<Field>,
 }
 
 impl AtSpi {
@@ -53,24 +57,25 @@ impl AtSpi {
         Ok(Self { connection, password, focused, follower })
     }
 
-    /// Reads the window and all its visible controls, level by level. Also returns whether that is
-    /// really all of them, and the text field that has the keyboard.
-    async fn read(&self, window: &Window) -> Option<(Vec<Element>, bool, Option<Field>)> {
+    /// Reads the window and its visible controls, level by level.
+    async fn read(&self, window: &Window) -> Option<Reading> {
         let (frame, is_certain) = self.frame(window).await?;
-        let (mut is_all, top) = (is_certain, frame.clone());
+        let (mut unread, top) = (0, frame.clone());
         let mut elements: Vec<Element> = Vec::new();
         let mut level = vec![(None, frame)];
         for _ in 0..MAX_DEPTH {
-            is_all &= level.len() <= MAX_ELEMENTS - elements.len();
-            level.truncate(MAX_ELEMENTS - elements.len());
+            let room = MAX_ELEMENTS - elements.len();
+            unread += level.len().saturating_sub(room);
+            cut(&mut elements, level.drain(room.min(level.len())..));
             let read = join_all(level.iter().map(|(_, object)| self.element(object, window))).await;
             let mut next = Vec::new();
             for ((parent, object), read) in level.iter().zip(read) {
-                let (element, children, is_complete) = match read {
+                let (mut element, children, is_complete) = match read {
                     Ok(Some(read)) => read,
                     Ok(None) => continue,
                     Err(_) => {
-                        is_all = false;
+                        unread += 1;
+                        cut(&mut elements, [(*parent, object.clone())]);
                         continue;
                     }
                 };
@@ -81,24 +86,27 @@ impl AtSpi {
                     // An event is more exact, since a container can say that it has the focus as well.
                     lock(&self.focused).get_or_insert_with(|| object.clone());
                 }
+                element.is_cut = !is_complete || children.len() > MAX_CHILDREN;
                 let index = elements.len();
                 elements.push(element);
                 if let Some(parent) = parent {
                     let parent: &mut Element = &mut elements[*parent];
                     parent.children.push(index);
                 }
-                is_all &= is_complete && children.len() <= MAX_CHILDREN;
+                unread += usize::from(!is_complete) + children.len().saturating_sub(MAX_CHILDREN);
                 next.extend(children.into_iter().take(MAX_CHILDREN).map(|child| (Some(index), child)));
             }
             level = next;
-            if level.is_empty() || elements.len() >= MAX_ELEMENTS {
+            if level.is_empty() {
                 break;
             }
         }
         // Without this answer nothing follows on another action, but the outline is still good.
         let field = async { if is_certain { self.field(window, &top).await } else { None } };
         let field = timeout(FOCUS_LIMIT, field).await.ok().flatten();
-        Some((elements, is_all && level.is_empty(), field))
+        unread += level.len();
+        cut(&mut elements, level);
+        Some(Reading { elements, unread, is_certain, field })
     }
 
     /// The text field that has the keyboard, if it is one in this window and nothing about it must stay
@@ -125,7 +133,7 @@ impl AtSpi {
             return None;
         }
         let mut around = object.clone();
-        for _ in 0..MAX_PARENTS {
+        for _ in 0..MAX_DEPTH {
             around = around.as_accessible_proxy(bus).await.ok()?.parent().await.ok()?;
             if around == *top {
                 return Some(Field { id: format!("{}{}", object.name()?, object.path()), place: place? });
@@ -237,11 +245,13 @@ impl Inspector for AtSpi {
     }
 
     async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline {
-        // A part would look like a change of the window at the next frame, so it is all or nothing.
-        let Some((elements, is_all, field)) = timeout(OUTLINE_LIMIT, self.read(window)).await.ok().flatten() else {
+        // What was read until then would look like a change of the window at the next frame.
+        let Some(Reading { elements, unread, is_certain, field }) =
+            timeout(OUTLINE_LIMIT, self.read(window)).await.ok().flatten()
+        else {
             return Outline::default();
         };
-        let controls = window.content.filter(|_| is_all).map(|window| Controls { window, named: named(&elements) });
+        let controls = window.content.filter(|_| is_certain).map(|window| Controls { window, named: named(&elements), unread });
         Outline { text: outline(&elements, picture), controls, popups: popups(&elements), lists: lists(&elements), field }
     }
 }
@@ -249,6 +259,13 @@ impl Inspector for AtSpi {
 impl Drop for AtSpi {
     fn drop(&mut self) {
         self.follower.abort();
+    }
+}
+
+/// Marks what `unread` belongs to, each given with its parent.
+fn cut(elements: &mut [Element], unread: impl IntoIterator<Item = (Option<usize>, ObjectRefOwned)>) {
+    for parent in unread.into_iter().filter_map(|(parent, _)| parent) {
+        elements[parent].is_cut = true;
     }
 }
 

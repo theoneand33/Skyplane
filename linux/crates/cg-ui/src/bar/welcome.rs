@@ -2,8 +2,8 @@
 
 use super::settings::scroll;
 use super::{Bar, PAGE_PADDING, agents, handle, voice};
-use crate::look::{heading, line, link, primary, quiet, reachable, round, secondary, space, strong, white};
-use crate::setup::{Download, SetupOrder};
+use crate::look::{enabled, heading, line, link, primary, quiet, reachable, round, secondary, space, strong, white};
+use crate::setup::{Download, SetupOrder, VoiceKind};
 use crate::{icons, look, mark};
 use cg_core::assistant::Order;
 use cg_core::onboarding::DetectedAgent;
@@ -163,7 +163,7 @@ fn access(bar: &Bar) -> Vec<El> {
                 bar.setup.model()
             ),
         ),
-        item(&icons::MIC, "Microphone", "It is on only while you talk. Speech is recognized on this computer.".into()),
+        item(&icons::MIC, "Microphone", format!("It is on only while you talk. {}", bar.setup.destination())),
         item(&icons::KEYBOARD, "Shortcuts", shortcuts),
     ];
     vec![
@@ -202,20 +202,23 @@ fn picture(bar: &Bar, is_still: bool) -> El {
 
 fn voice_step(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) -> El {
     let Some(chosen) = bar.setup.voice() else { return el() };
-    let is_ready = chosen.installed;
+    let is_ready = chosen.is_ready;
+    let destination = || quiet(chosen.kind.destination(), 13.0).key("destination").wrap();
+    let (short_name, badge, size) = match chosen.kind {
+        VoiceKind::Model { short_name, badge, size } => (short_name, badge, size),
+        VoiceKind::Superwhisper { .. } | VoiceKind::Service(_) => {
+            return other_voice(chosen.name.clone(), destination(), is_ready, voice::menu(bar, menus), voice::form(bar));
+        }
+    };
     let detail = match &bar.setup.download {
         Download::Running(share) => col()
             .items_center()
             .gap(4.0)
-            .child(quiet(format!("Downloading {} · {}", chosen.short_name, voice::percent(*share)), 13.0))
+            .child(quiet(format!("Downloading {} · {}", short_name, voice::percent(*share)), 13.0))
             .child(voice::track(bar, 160.0, is_still)),
-        _ if is_ready => quiet(format!("{} is ready on this computer.", chosen.short_name), 13.0),
+        _ if is_ready => col().items_center().gap(2.0).child(quiet(format!("{short_name} is ready."), 13.0)).child(destination()),
         Download::Failed(message) => voice::problem(message),
-        Download::None => col()
-            .items_center()
-            .gap(2.0)
-            .child(quiet(format!("{} ({})", chosen.badge, chosen.size), 13.0))
-            .child(quiet("Required to finish the setup. Audio stays on this computer.", 13.0)),
+        Download::None => col().items_center().gap(2.0).child(quiet(format!("{badge} ({size})"), 13.0)).child(destination()),
     };
     let action = match bar.setup.download {
         Download::Running(_) => voice::cancel(),
@@ -230,8 +233,21 @@ fn voice_step(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) 
         .gap(8.0)
         .items_center()
         .child(el().grow(1.0).center().children(picture))
-        .child(strong(chosen.name, 21.0))
+        .child(strong(chosen.name.clone(), 21.0))
         .child(detail)
         .child(el().h(6.0))
         .child(row().gap(10.0).items_center().child(voice::menu(bar, menus)).child(action))
+}
+
+/// A speech service or Superwhisper. Its form needs the room of the picture.
+fn other_voice(name: String, destination: El, is_ready: bool, menu: El, form: Option<El>) -> El {
+    let start = enabled(primary("start", "Start using Skyplane"), is_ready, Bar::finish);
+    let content = col().w_full().gap(14.0).child(col().w_full().gap(6.0).child(strong(name, 21.0)).child(destination));
+    col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(14.0)
+        .child(scroll("voice-service", content.children(form)))
+        .child(row().w_full().gap(10.0).items_center().child(menu).child(space()).child(start))
 }
