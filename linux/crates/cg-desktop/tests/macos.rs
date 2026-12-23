@@ -33,11 +33,12 @@ mod desktop {
     use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
     use objc2_core_graphics::{CGEvent, CGEventTapLocation};
     use std::path::PathBuf;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use tokio::time::{sleep, timeout};
     use tokio_util::sync::CancellationToken;
 
     const TEXT: &str = "Grüße, Señor 😀 1+1=2";
+    const LOOK_LIMIT: Duration = Duration::from_secs(10);
 
     pub fn run_main_loop() {
         let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
@@ -57,6 +58,20 @@ mod desktop {
             println!("== {name}: {} \"{}\"\n{}", frame.frontmost_app_id, frame.window_title, frame.ax_summary);
             println!("   {} controls", frame.controls.as_ref().map_or(0, |controls| controls.named.len()));
             frame
+        }
+
+        /// Looks until it `shows` what it has to. An application that has just started is slow to describe its
+        /// window, and a frame does not wait for that.
+        async fn look_for(&self, name: &str, what: &str, shows: impl Fn(&ScreenFrame) -> bool) -> ScreenFrame {
+            let deadline = Instant::now() + LOOK_LIMIT;
+            loop {
+                let frame = self.look(name).await;
+                if shows(&frame) {
+                    return frame;
+                }
+                assert!(Instant::now() < deadline, "{what}");
+                sleep(Duration::from_millis(250)).await;
+            }
         }
 
         async fn act(&self, action: DesktopAction, frame: &ScreenFrame) {
@@ -87,9 +102,8 @@ mod desktop {
         test.press("n", &[Modifier::MAIN_NAME], &start).await;
         sleep(Duration::from_secs(1)).await;
         test.write(TEXT, &start).await;
-        let written = test.look("written").await;
+        let written = test.look_for("written", "the text is in the window", |frame| frame.ax_summary.contains(TEXT)).await;
         assert_eq!(written.frontmost_app_id, "com.apple.TextEdit");
-        assert!(written.ax_summary.contains(TEXT), "the text is in the window");
         assert_ne!(written.perceptual_hash, start.perceptual_hash, "the picture shows it");
         let field = |frame: &ScreenFrame| frame.ground.as_ref().and_then(|ground| ground.field.clone());
         let has_keys = field(&written).expect("the document has the keyboard");
@@ -101,7 +115,7 @@ mod desktop {
         // Shortcuts select and replace it, which also shows that Command is held and released.
         test.press("a", &["cmd"], &written).await;
         test.write("b", &written).await;
-        let replaced = test.look("replaced").await;
+        let replaced = test.look_for("replaced", "the field still has the keyboard", |frame| field(frame).is_some()).await;
         assert!(!replaced.ax_summary.contains(TEXT), "all of it was selected");
         assert_eq!(field(&replaced).map(|field| field.id), Some(has_keys.id), "it is still the same field");
 
@@ -113,8 +127,8 @@ mod desktop {
         let scale = f64::from(replaced.image_width) / bounds.width;
         let (x, y) = (Some((place.x - bounds.x) * scale), Some((place.y - bounds.y) * scale));
         test.act(DesktopAction { x, y, ..DesktopAction::new(Kind::Click) }, &replaced).await;
-        let opened = test.look("menu").await;
-        assert!(opened.ax_summary.contains("menu item \"Font\""), "the menu is open");
+        let is_open = |frame: &ScreenFrame| frame.ax_summary.contains("menu item \"Font\"");
+        let opened = test.look_for("menu", "the menu is open", is_open).await;
         let popups = |frame: &ScreenFrame| frame.ground.as_ref().map(|ground| ground.popups);
         println!("menus and dialogs before and after it opened: {:?} {:?}", popups(&replaced), popups(&opened));
         test.press("escape", &[], &opened).await;

@@ -47,6 +47,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - Messages about the screen, the keyring and notes say what to do next.
 - With reduced motion the level meter and the working mark no longer change their shape.
 - KDE and Hyprland: pressing a global shortcut again works. Before, presses after the first could be ignored, as these desktops do not give usable times for them.
+- macOS: Skyplane still sees the window you write in while the bubble with a correction is over it.
 - An action you allow after thinking about it for a while is carried out. Before, Linux took Skyplane's own bar for a change on the screen, and you were asked again.
 - Sway: clicks in the text field and the settings are no longer lost, and the text field always has the keyboard when it opens.
 - Escape closes an open list, and one press closes the text field while you write.
