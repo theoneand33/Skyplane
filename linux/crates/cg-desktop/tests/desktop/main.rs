@@ -23,6 +23,7 @@ mod outline;
 mod picture;
 #[cfg(target_os = "linux")]
 mod presses;
+mod scripts;
 mod session;
 #[cfg(target_os = "linux")]
 mod sockets;

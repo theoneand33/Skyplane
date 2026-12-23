@@ -36,6 +36,8 @@ pub struct Desk {
     pub pointer_is_stuck: bool,
     /// Another window comes to the front after this many keys.
     pub interrupt_after_keys: Option<usize>,
+    /// Another window comes to the front as soon as the pointer moves.
+    pub interrupt_on_move: bool,
     pub text_use: TextUse,
 }
 
@@ -114,6 +116,9 @@ impl Input for Desk {
         self.moves.lock().unwrap().push(to);
         if !self.pointer_is_stuck {
             self.pointer.send_replace(Some(to));
+        }
+        if self.interrupt_on_move {
+            self.show("other", "org.kde.dolphin");
         }
         Ok(())
     }

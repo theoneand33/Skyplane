@@ -431,6 +431,23 @@ typing, and Tab instead of a click to get to the password field, where Skyplane 
 now. The two slow applications, wrong in every pass before, were right in every pass. In one pass the model
 chose for "search" and "password" ways that did not count, which is why it shows 16 inputs.
 
+## Scripts
+
+How fast a script of the model (`runScript`) reacts, **real**: Skyplane's capture and executor in headless sway 1080p, with a small game in Chromium, without a graphics card. Load 7 to 14. The game measures from the frame in which it changes until it gets the click, so its own drawing is part of the time. Without the first click of each run, which waits for the script to start.
+
+| Game | Clicks | Median | p90 | Longest |
+|---|---:|---:|---:|---:|
+| A panel turns green | 37 | 28 ms | 59 ms | 111 ms |
+| A target of 60 px appears anywhere | 28 | 30 ms | 37 ms | 38 ms |
+
+Hits on a target of 60 px that moves and bounces off the edges, 20 s each:
+
+| Speed | `moving=true` | Hits |
+|---|---|---:|
+| 466 px/s | yes | 89 of 89 |
+| 466 px/s | no | 36 of 114 |
+| 933 px/s | yes | 78 of 108 |
+
 ## To confirm on a Plasma laptop
 
 `SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop` prints the stages of every request when it ends.

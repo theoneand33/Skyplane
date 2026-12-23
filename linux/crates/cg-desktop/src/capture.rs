@@ -38,7 +38,7 @@ pub const PICTURES_PER_SECOND: u32 = 30;
 const REUSE_MS: f64 = 250.0;
 /// Pictures come only when something on the screen changes. When none comes in the time between two of
 /// them, and a little for its way here, the last one still shows the screen.
-const NEXT_PICTURE: Duration = Duration::from_millis(1_000 / PICTURES_PER_SECOND as u64 + 17);
+pub(crate) const NEXT_PICTURE: Duration = Duration::from_millis(1_000 / PICTURES_PER_SECOND as u64 + 17);
 /// How long to wait for a picture without the secrets that were on the screen.
 const CLEAN_PICTURE: Duration = Duration::from_secs(1);
 const FIRST_PICTURE: Duration = Duration::from_secs(3);
@@ -81,7 +81,7 @@ pub struct Capture {
     screen: Arc<dyn Screen>,
     inspector: Arc<dyn Inspector>,
     programs: Arc<dyn Programs>,
-    windows: Arc<dyn Windows>,
+    pub(crate) windows: Arc<dyn Windows>,
     pointer: Pointer,
     front: Arc<Mutex<Front>>,
     last: Mutex<Last>,
@@ -135,7 +135,7 @@ impl Capture {
                 || CaptureError("This screen is not shared with Skyplane. Share it in the screen sharing request.".into());
             let mut pictures = self.screen.pictures(display.bounds).ok_or_else(closed)?;
             let asked_at = monotonic_ms();
-            let picture = self.current_picture(&mut pictures, fresh).await?;
+            let picture = self.current_picture(&mut pictures, if fresh { asked_at } else { 0.0 }).await?;
             trace::mark_since(Stage::ScreenCaptured, asked_at);
             if !fresh && let Some(frame) = self.reusable(&picture, &desktop, &display) {
                 return Ok(frame);
@@ -196,8 +196,13 @@ impl Capture {
         Err(CaptureError("The screen could not be read because the front window kept changing.".into()))
     }
 
+    /// The pictures of one screen, as they come. `None` if it is not shared.
+    pub(crate) fn pictures(&self, bounds: Rect2D) -> Option<Pictures> {
+        self.screen.pictures(bounds)
+    }
+
     /// The desktop, if it shows nothing that must stay private.
-    async fn guarded(&self) -> Result<Desktop, CaptureError> {
+    pub(crate) async fn guarded(&self) -> Result<Desktop, CaptureError> {
         let reports = self.windows.desktop();
         if !still_reports(&reports) {
             return Err(CaptureError("The desktop no longer reports its windows. Start sharing again.".into()));
@@ -222,9 +227,8 @@ impl Capture {
         desktop.display_at(pointer).ok_or_else(|| CaptureError("The desktop reports no screen.".into()))
     }
 
-    /// The newest picture, or with `next` one taken after this call.
-    async fn current_picture(&self, pictures: &mut Pictures, next: bool) -> Result<Arc<Picture>, CaptureError> {
-        let asked_at = monotonic_ms();
+    /// The newest picture. If something changes on the screen, one that was taken after `from`.
+    pub(crate) async fn current_picture(&self, pictures: &mut Pictures, from: f64) -> Result<Arc<Picture>, CaptureError> {
         let (since, after_secrets) = {
             let front = lock(&self.front);
             (front.since, front.after_secrets)
@@ -235,7 +239,7 @@ impl Capture {
         let first = timeout(FIRST_PICTURE, pictures.wait_for(Option::is_some)).await.map_err(|_| none())?;
         let newest = first.map_err(ended)?.clone().ok_or_else(none)?;
         let is_clean = newest.taken_at > since || !after_secrets;
-        let wanted_from = if next { asked_at.max(since) } else { since };
+        let wanted_from = from.max(since);
         let awaited = pictures.wait_for(|picture| picture.as_ref().is_some_and(|picture| picture.taken_at > wanted_from));
         match timeout(if is_clean { NEXT_PICTURE } else { CLEAN_PICTURE }, awaited).await {
             Ok(picture) => picture.map_err(ended)?.clone().ok_or_else(none),

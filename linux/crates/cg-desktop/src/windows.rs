@@ -75,15 +75,23 @@ impl Desktop {
 
     /// Whether another window lies over a part of the front one, or could.
     pub fn front_is_covered(&self) -> bool {
-        let is_front = |window: &&Window| Some(&window.id) == self.front.as_ref();
-        let first_above =
-            if self.hides_stacking { 0 } else { self.windows.iter().position(|window| is_front(&window)).unwrap_or(0) };
-        let above = self.windows[first_above..].iter().filter(|window| !is_front(window));
         let covers = |front: &Window, window: &Window| match (window.content, front.content) {
             (Some(window), Some(front)) => window.overlaps(front),
             _ => true,
         };
-        self.front().is_some_and(|front| above.clone().any(|window| covers(front, window)))
+        self.front().is_some_and(|front| self.above_front().any(|window| covers(front, window)))
+    }
+
+    /// Whether another window lies over the front one at `point`, or could.
+    pub fn is_covered_at(&self, point: Point2D) -> bool {
+        self.above_front().any(|window| window.content.is_none_or(|content| content.contains(point)))
+    }
+
+    /// The windows that lie above the front one, or could.
+    fn above_front(&self) -> impl Iterator<Item = &Window> {
+        let is_front = |window: &Window| Some(&window.id) == self.front.as_ref();
+        let first = if self.hides_stacking { 0 } else { self.windows.iter().position(is_front).unwrap_or(0) };
+        self.windows[first..].iter().filter(move |window| !is_front(window))
     }
 
     pub fn displays(&self) -> Vec<DisplayDescriptor> {

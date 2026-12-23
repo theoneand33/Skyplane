@@ -17,6 +17,20 @@
 | `PhysicalInputMonitor` | `executor`: `user_takes_over` | Pointer only, see below |
 | `AudioServices` | `cg-speech` | [speech-map.md](speech-map.md) |
 
+New, with no Swift file before it: `scripts`, `scripts/{sandbox,hands,sight}`. See [Scripts](#scripts).
+
+## Scripts
+
+The action `runScript` holds a short Luau program of the model, for what has to be quicker than the model. `session` runs it, since it needs both `capture` and `executor`.
+
+- `sandbox` runs the code on a thread of its own, with the crate `mlua`. It keeps a short list of Luau's own functions and removes the rest, such as `require`, which reads files. A script gets 32 MB of memory. Machine code (`luau-jit`) is off, because the signed macOS app may not make any.
+- `hands` answers what the script asks for. Before each look and each input it checks that the window which the model saw is still in front and that nothing asks for a secret, and it checks both again at least every 100 ms. A click has to be inside that window. Where the desktop does not tell a window's place (niri, labwc, Wayfire), no script runs. The windows are checked once more after the pointer has arrived, right before the button goes down. Where the desktop hides which window lies on top (COSMIC), a script does not click where any other window could be. Notifications and overlays are only known where the desktop reports them as windows, as KWin does. Elsewhere a click can meet one that appears over the window: GNOME draws them in the shell, Sway and Hyprland keep them apart from their windows, and on macOS only windows, menus and password prompts are read. A key that would need the user's yes is refused.
+- `sight` finds colours, on the same small pictures that the model gets.
+
+A script ends with its code, at its time limit (30 s unless the model sets one, 120 s at most), after 1000 clicks and key presses, or when the turn is stopped. Then it has no hands any more, and whatever is held down is released.
+
+What the engine checks before each normal click, that the screen still looks as the model saw it, does not hold for a script: a game changes all the time.
+
 ## On macOS
 
 The rules and traits are the same. These modules reach the system:

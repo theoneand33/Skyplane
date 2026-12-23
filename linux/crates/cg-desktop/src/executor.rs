@@ -178,6 +178,8 @@ impl Executor {
                 self.programs.notify(title, message).await.map_err(|error| DesktopError::Failed(error.0))?;
                 done(format!("Showed the notification: {message}"))
             }
+            // It needs eyes as well, so `SharedDesktop` runs it.
+            Kind::RunScript => Err(DesktopError::Failed("A script needs a shared screen".into())),
             Kind::Annotate | Kind::ClearAnnotations | Kind::Finish => done("Handled by the engine".into()),
         }
     }
@@ -262,7 +264,7 @@ impl Executor {
         .map_err(failed)
     }
 
-    fn release_all(&self) {
+    pub(crate) fn release_all(&self) {
         for input in self.held.drain() {
             // Nothing is left to try if the desktop took the devices away. It releases them itself.
             let _ = self.send(input, false);

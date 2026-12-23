@@ -157,7 +157,8 @@ impl SafetyPolicy {
                 SafetyAssessment::new(Reversible, "Typing text into focused field.")
             }
 
-            Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Drag | Kind::DrawPath => {
+            // A script is judged as the clicks that it makes.
+            Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Drag | Kind::DrawPath | Kind::RunScript => {
                 if let Some(reason) = self.private_files(action) {
                     return SafetyAssessment::new(Consequential, reason);
                 }
@@ -260,6 +261,7 @@ fn sends_input(kind: Kind) -> bool {
             | Kind::Scroll
             | Kind::TypeText
             | Kind::PressKey
+            | Kind::RunScript
     )
 }
 
