@@ -1,0 +1,266 @@
+//! Several actions in one answer: which may follow each other, and what stops them.
+
+use crate::support::*;
+use cg_core::engine::TurnEnd;
+use cg_core::key_chord::Modifier;
+use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, Ground, ModelDecision, ScreenFrame};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn search() -> Option<Field> {
+    field("Search", 100.0, 100.0)
+}
+
+fn city() -> Option<Field> {
+    field("City", 300.0, 100.0)
+}
+
+fn set_focus(screen: &mut ScreenFrame, focused: Option<Field>) {
+    screen.ground.as_mut().unwrap().field = focused;
+}
+
+/// Clicks give the keyboard to the field under them, as an application does.
+fn click_focuses(action: &DesktopAction, screen: &mut ScreenFrame) {
+    match action.start().filter(|_| action.kind == Kind::Click) {
+        Some(at) if at.x < 200.0 => set_focus(screen, search()),
+        Some(at) if at.x < 400.0 => set_focus(screen, city()),
+        _ => {}
+    }
+}
+
+fn click_search() -> DesktopAction {
+    click(140.0, 112.0)
+}
+
+fn enter() -> DesktopAction {
+    press("Return", &[])
+}
+
+/// Runs the answer. Afterwards the model only looks.
+async fn run(actions: Vec<DesktopAction>, effect: fn(&DesktopAction, &mut ScreenFrame)) -> (World, Vec<String>) {
+    let model = Model::script(vec![check(actions), say("Seen.", done(vec![]))]);
+    let (world, result) = world(model).showing(form(None)).on_action(effect).run("Do it").await;
+    assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 2));
+    let deferred = result.outcomes.iter().filter(|outcome| outcome.skipped_due_to_stale_frame);
+    let deferred = deferred.map(|outcome| outcome.detail.clone()).collect();
+    (world, deferred)
+}
+
+#[tokio::test]
+async fn a_search_and_a_form_need_one_answer() {
+    let searching = vec![click_search(), type_text("report"), enter()];
+    let replacing = vec![click_search(), press("a", &[Modifier::MAIN_NAME]), type_text("report"), press("tab", &[])];
+    let filling = vec![click_search(), type_text("report"), click(340.0, 112.0), type_text("London"), click(540.0, 112.0)];
+    let select = || press("a", &[Modifier::MAIN_NAME]);
+    let replacing_two = vec![click_search(), select(), type_text("report"), click(340.0, 112.0), select(), type_text("London")];
+    for actions in [searching, replacing, filling, replacing_two] {
+        let kinds: Vec<_> = actions.iter().map(|action| action.kind).collect();
+        let (world, deferred) = run(actions, click_focuses).await;
+        assert_eq!((world.desktop.kinds(), deferred.len()), (kinds, 0));
+    }
+}
+
+#[tokio::test]
+async fn a_text_goes_on_in_the_field_that_the_model_saw_with_the_keyboard() {
+    for (now, runs) in [(search(), 2), (city(), 1), (None, 1)] {
+        let model = Model::script(vec![check(vec![type_text("report"), enter()]), done(vec![])]);
+        let moved = now.clone();
+        let (world, _) =
+            world(model).showing(form(search())).on_action(move |_, screen| set_focus(screen, moved.clone())).run("Search").await;
+        assert_eq!(world.desktop.kinds().len(), runs, "{now:?}");
+    }
+}
+
+#[tokio::test]
+async fn whatever_cannot_be_shown_to_hold_leads_to_a_new_look() {
+    type Change = fn(&DesktopAction, &mut ScreenFrame);
+    let cases: [(&str, Change); 9] = [
+        ("a dialog or a menu opened", |action, screen| {
+            click_focuses(action, screen);
+            screen.ground.as_mut().unwrap().popups = 1;
+        }),
+        ("another window came to the front", |action, screen| {
+            click_focuses(action, screen);
+            screen.ground.as_mut().unwrap().window = "2".into();
+        }),
+        ("another window came to the front", |action, screen| {
+            click_focuses(action, screen);
+            screen.frontmost_app_id = "org.kde.kate".into();
+        }),
+        ("the display changed", |action, screen| {
+            click_focuses(action, screen);
+            screen.image_width = 1_000;
+        }),
+        ("the front window is not known", |_, screen| screen.ground = None),
+        ("no text field is known to have the keyboard", |_, _| {}),
+        ("another field has the keyboard", |_, screen| set_focus(screen, city())),
+        // Something else than what the model saw has opened, such as a page.
+        ("the front window is not known", |_, screen| {
+            screen.ground = None;
+            screen.perceptual_hash = !0;
+        }),
+        ("no text field is known to have the keyboard", |action, screen| {
+            click_focuses(action, screen);
+            screen.ground = Some(Ground { field: None, ..screen.ground.clone().unwrap() });
+        }),
+    ];
+    for (reason, effect) in cases {
+        let (world, deferred) = run(vec![click_search(), type_text("secret"), enter()], effect).await;
+        assert_eq!(world.desktop.kinds(), [Kind::Click], "{reason}");
+        assert_eq!(deferred.len(), 2, "{reason}");
+        assert!(deferred[0].ends_with(reason), "{reason}: {}", deferred[0]);
+    }
+}
+
+#[tokio::test]
+async fn a_password_field_or_dialog_that_blocks_the_look_blocks_the_input() {
+    let model = Model::script(vec![check(vec![click_search(), type_text("secret"), enter()])]);
+    let world = world(model).showing(form(None)).on_action(click_focuses).start();
+    let blocked = || Err(cg_core::ports::CaptureError("Screen capture blocked: a password field has the keyboard.".into()));
+    // Before the click everything is right. Then one look comes between the actions, and one after them.
+    world.screen.fresh.lock().unwrap().extend([Ok(form(None)), blocked(), blocked()]);
+    let result = world.engine.submit("Sign in", None).await;
+    assert_eq!((result.end, result.reply.as_str()), (TurnEnd::Failed, "Could not verify the result."));
+    assert_eq!(world.desktop.kinds(), [Kind::Click]);
+}
+
+#[tokio::test]
+async fn only_what_rests_on_the_same_field_follows() {
+    let go = || click(540.0, 112.0);
+    let double = DesktopAction { kind: Kind::DoubleClick, ..click_search() };
+    for (first, second) in [
+        (go(), go()),
+        (go(), enter()),
+        (click_search(), enter()),
+        (click_search(), press("delete", &[])),
+        (double, type_text("a")),
+        (enter(), type_text("a")),
+        (press("l", &[Modifier::MAIN_NAME]), type_text("a")),
+        (press("tab", &[]), type_text("a")),
+        (type_text("a"), type_text("b")),
+        (type_text("a\n"), enter()),
+        (type_text("a\t"), enter()),
+        (type_text("a\n"), go()),
+        (type_text("a"), press("w", &[Modifier::MAIN_NAME])),
+        (type_text("a"), press("return", &[Modifier::MAIN_NAME])),
+        (type_text("a"), press("escape", &[])),
+    ] {
+        let what = format!("{:?} {:?} then {:?} {:?}", first.key, first.text, second.key, second.text);
+        let model = Model::script(vec![check(vec![first, second]), done(vec![])]);
+        let (world, _) = world(model).showing(form(search())).on_action(click_focuses).run("Do both").await;
+        assert_eq!(world.desktop.kinds().len(), 1, "{what}");
+    }
+}
+
+#[tokio::test]
+async fn a_click_after_a_text_needs_its_target_in_the_same_place() {
+    type Change = fn(&mut ScreenFrame);
+    let cases: [(&str, Change); 5] = [
+        ("moved", |screen| screen.controls = with_controls(vec![control("push button", "Go", 500.0, 105.0)]).controls),
+        ("another label", |screen| screen.controls = with_controls(vec![control("push button", "Buy", 500.0, 100.0)]).controls),
+        ("gone", |screen| screen.controls = with_controls(vec![control("entry", "Search", 100.0, 100.0)]).controls),
+        ("unknown", |screen| screen.controls = None),
+        ("another picture", |screen| screen.perceptual_hash = !0),
+    ];
+    for (case, change) in cases {
+        let model = Model::script(vec![check(vec![type_text("report"), click(540.0, 112.0)]), done(vec![])]);
+        let (world, _) = world(model).showing(form(search())).on_action(move |_, screen| change(screen)).run("Search").await;
+        assert_eq!(world.desktop.kinds(), [Kind::TypeText], "{case}");
+    }
+}
+
+#[tokio::test]
+async fn each_action_is_judged_on_its_own() {
+    // In a chat, Enter sends. The user only asked for a draft.
+    let model = Model::script(vec![check(vec![type_text("On my way"), enter()])]);
+    let chat = ScreenFrame { frontmost_app: "Slack".into(), frontmost_app_id: "com.slack.Slack".into(), ..form(search()) };
+    let world = world(model).showing(chat).start();
+    let turn = world.submit("Draft a message to Anna");
+    let pending = world.confirmation().await;
+    assert_eq!((pending.action.kind, world.desktop.kinds()), (Kind::PressKey, vec![Kind::TypeText]));
+    world.engine.respond_to_confirmation(&pending.id, false);
+    assert_eq!(turn.await.unwrap().reply, "Action denied.");
+    assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
+}
+
+#[tokio::test]
+async fn an_answer_to_a_joined_action_counts_only_for_the_same_field() {
+    for moves in [false, true] {
+        let model = Model::script(vec![check(vec![type_text("On my way"), enter()]), done(vec![])]);
+        let chat = ScreenFrame { frontmost_app: "Slack".into(), frontmost_app_id: "com.slack.Slack".into(), ..form(search()) };
+        let world = world(model).showing(chat).start();
+        let turn = world.submit("Draft a message to Anna");
+        let pending = world.confirmation().await;
+        if moves {
+            world.screen.change(|now| set_focus(now, city()));
+        }
+        world.engine.respond_to_confirmation(&pending.id, true);
+        assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded);
+        assert_eq!(world.desktop.count(Kind::PressKey), usize::from(!moves));
+    }
+}
+
+#[tokio::test]
+async fn a_click_that_pays_waits_for_the_user_also_after_a_text() {
+    let pay = DesktopAction { reason: "Pay now".into(), ..click(540.0, 112.0) };
+    let world = world(Model::script(vec![check(vec![type_text("London"), pay])])).showing(form(city())).start();
+    let turn = world.submit("Fill in London");
+    let pending = world.confirmation().await;
+    assert_eq!((pending.action.kind, world.desktop.kinds()), (Kind::Click, vec![Kind::TypeText]));
+    world.engine.respond_to_confirmation(&pending.id, false);
+    turn.await.unwrap();
+    assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
+}
+
+#[tokio::test]
+async fn stopping_between_two_actions_stops_the_second() {
+    let model = Model::script(vec![check(vec![click_search(), type_text("report")])]);
+    let world = world(model).showing(form(None)).on_action(click_focuses).config(|c| c.settle = ms(500)).start();
+    let turn = world.submit("Search");
+    until(|| world.desktop.kinds() == [Kind::Click]).await;
+    world.engine.interrupt("Stop").await;
+    assert_eq!(turn.await.unwrap().end, TurnEnd::Cancelled);
+    tokio::time::sleep(ms(20)).await;
+    assert_eq!(world.desktop.kinds(), [Kind::Click]);
+}
+
+#[tokio::test]
+async fn the_next_action_waits_as_long_as_every_look_at_a_result() {
+    let started = std::time::Instant::now();
+    let model = Model::script(vec![done(vec![click_search(), type_text("report"), enter()])]);
+    let (world, _) = world(model).showing(form(None)).on_action(click_focuses).config(|c| c.settle = ms(60)).run("Search").await;
+    assert_eq!(world.desktop.kinds().len(), 3);
+    assert!(started.elapsed() >= ms(180), "twice between the actions and once at the end");
+}
+
+#[tokio::test]
+async fn a_broken_action_ends_the_answer_and_is_told_to_the_model() {
+    let looks = AtomicUsize::new(0);
+    let model = Model::answering(move |_| {
+        let first = looks.fetch_add(1, Ordering::SeqCst) == 0;
+        Ok(if first { ModelDecision { is_cut: true, ..check(vec![type_text("report")]) } } else { done(vec![]) })
+    });
+    let (world, result) = world(model).showing(form(search())).run("Search").await;
+    assert_eq!((result.end, result.steps, world.desktop.kinds().len()), (TurnEnd::Succeeded, 2, 1));
+    let contexts = world.model.contexts.lock().unwrap();
+    let told = contexts[1].previous_outcomes.last().unwrap();
+    assert!(!told.succeeded && told.detail.contains("could not be understood"), "{told:?}");
+}
+
+#[tokio::test]
+async fn enter_does_not_take_a_suggestion_that_the_model_has_not_seen() {
+    type Change = fn(&mut ScreenFrame);
+    let cases: [(Change, usize); 5] = [
+        (|_| {}, 2),
+        (|screen| screen.controls = None, 1),
+        (|screen| screen.perceptual_hash = 1, 2),
+        (|screen| screen.ground.as_mut().unwrap().lists = 1, 1),
+        (|screen| screen.perceptual_hash = !0, 1),
+    ];
+    for (suggest, runs) in cases {
+        for key in ["return", "tab"] {
+            let model = Model::script(vec![check(vec![type_text("report"), press(key, &[])]), done(vec![])]);
+            let (world, _) = world(model).showing(form(search())).on_action(move |_, screen| suggest(screen)).run("Search").await;
+            assert_eq!(world.desktop.kinds().len(), runs, "{key}");
+        }
+    }
+}

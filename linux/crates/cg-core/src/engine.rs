@@ -8,7 +8,10 @@
 //! - Risky actions wait for the user's answer, and forbidden ones never run.
 
 mod direct;
+mod early;
 mod fence;
+mod hand;
+mod join;
 mod observer;
 mod perform;
 mod repeats;

@@ -6,6 +6,7 @@ use cg_desktop::executor::Executor;
 use cg_desktop::input::{LEFT_BUTTON, RIGHT_BUTTON, TextUse};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 fn on(desk: Desk) -> (Arc<Desk>, Arc<Executor>) {
@@ -191,6 +192,48 @@ async fn text_the_layout_cannot_type_is_refused_as_a_whole() {
     let typing = DesktopAction { text: Some("caf\u{e9}".into()), ..DesktopAction::new(Kind::TypeText) };
     assert!(error(run(&executor, &typing).await).contains("Nothing was typed"));
     assert_eq!(desk.sent(), []);
+}
+
+async fn type_pieces(executor: &Executor, pieces: &[&str]) -> (usize, Result<(), DesktopError>) {
+    let (sender, receiver) = mpsc::unbounded_channel();
+    pieces.iter().for_each(|piece| sender.send((*piece).to_owned()).unwrap());
+    drop(sender);
+    executor.type_pieces(receiver, &CancellationToken::new()).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_text_is_typed_as_it_comes_and_counted() {
+    let (desk, executor) = on(Desk { text_use: TextUse::Always, ..Desk::new() });
+    let (typed, result) = type_pieces(&executor, &["ab", "", "\u{e9}"]).await;
+    assert_eq!((typed, result.is_ok()), (3, true));
+    assert_eq!(desk.sent(), ["a", "b", "\u{e9}"].map(|text| Sent::Text(text.into())));
+
+    // It tells how much of it is there, whatever stopped it.
+    let (_, executor) = on(Desk::new());
+    let (typed, result) = type_pieces(&executor, &["ab", "c\u{e9}", "d"]).await;
+    assert_eq!(typed, 2);
+    assert!(result.unwrap_err().to_string().ends_with("Only the first 2 characters were typed."));
+
+    let (_, executor) = on(Desk { interrupt_after_keys: Some(2), ..Desk::new() });
+    let (typed, result) = type_pieces(&executor, &["ab", "cd"]).await;
+    assert_eq!((typed, matches!(result, Err(DesktopError::Cancelled))), (2, true));
+}
+
+#[tokio::test(start_paused = true)]
+async fn typing_that_waits_for_more_text_can_be_stopped() {
+    let (desk, executor) = on(Desk { text_use: TextUse::Always, ..Desk::new() });
+    let ((sender, receiver), cancel) = (mpsc::unbounded_channel(), CancellationToken::new());
+    sender.send("a".to_owned()).unwrap();
+    let (stop, end) = (cancel.clone(), executor.type_pieces(receiver, &cancel));
+    let (_, (typed, result)) = tokio::join!(
+        async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            stop.cancel();
+        },
+        end
+    );
+    assert_eq!((typed, matches!(result, Err(DesktopError::Cancelled))), (1, true));
+    assert_eq!(desk.sent().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]

@@ -89,6 +89,32 @@ pub struct ScreenFrame {
     pub ax_summary: String,
     /// What the front window consists of, if all of it could be read. It never leaves the machine.
     pub controls: Option<Arc<Controls>>,
+    /// What input that follows on another action rests on. `None` if no window is in front.
+    pub ground: Option<Ground>,
+}
+
+/// What an action leaves behind for the next one of the same answer, which gets no new look by the
+/// model. It never leaves the machine.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Ground {
+    /// The desktop's own id of the front window.
+    pub window: String,
+    /// How many dialogs and menus are open in it, as far as it tells.
+    pub popups: usize,
+    /// How many lists it shows. One that suggests how to go on changes what Enter does.
+    pub lists: usize,
+    /// `None` if something else than a text field has the keyboard, or if that is not certain.
+    pub field: Option<Field>,
+}
+
+/// A text field that has the keyboard. Never one that holds a password, a code or a card number, and
+/// never a terminal.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Field {
+    /// The same for as long as the field exists, and no other field has it.
+    pub id: String,
+    /// Global screen points.
+    pub place: Rect2D,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -336,6 +362,8 @@ pub struct ModelDecision {
     pub memory_updates: Vec<MemoryUpdate>,
     pub needs_verification: bool,
     pub done: bool,
+    /// Set if an action could not be understood. It and everything after it is missing in `actions`.
+    pub is_cut: bool,
     pub usage: Option<TokenUsage>,
 }
 
@@ -350,6 +378,7 @@ impl Default for ModelDecision {
             memory_updates: Vec::new(),
             needs_verification: false,
             done: false,
+            is_cut: false,
             usage: None,
         }
     }
@@ -359,6 +388,8 @@ impl Default for ModelDecision {
 pub struct ActionOutcome {
     pub action_id: String,
     pub kind: DesktopActionKind,
+    /// What the model wanted with it, in its own words.
+    pub reason: String,
     pub succeeded: bool,
     pub detail: String,
     pub duration_ms: f64,
@@ -374,6 +405,7 @@ impl ActionOutcome {
         Self {
             action_id: action.id.clone(),
             kind: action.kind,
+            reason: action.reason.clone(),
             succeeded,
             detail: detail.into(),
             duration_ms: 0.0,
@@ -463,6 +495,8 @@ pub struct TurnContext {
     pub step_index: usize,
     pub max_steps: usize,
     pub display_changed_since_last_step: bool,
+    /// How long after the turn's last action the frame was captured. `None` before the first one.
+    pub ms_since_last_action: Option<f64>,
 }
 
 #[derive(Debug, Clone)]

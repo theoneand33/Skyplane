@@ -1,9 +1,10 @@
 //! The `cloudglide-bench` command. See `linux/docs/performance.md`.
 
+mod cases;
 mod live;
 mod stages;
 
-use cg_bench::report::{Measured, table};
+use cg_bench::report::{Measured, percentile, table};
 use cg_bench::run::{SCENARIOS, Scenario};
 use clap::{Parser, Subcommand};
 use std::collections::HashMap;
@@ -57,6 +58,20 @@ enum Task {
         #[arg(long)]
         show: bool,
     },
+    /// Gives made-up requests to the Claude Code you are signed in to, and scores what its first answer to
+    /// each does to a made-up desktop. Every case counts as one question against your subscription.
+    Cases {
+        #[arg(long, default_value_t = 1)]
+        runs: usize,
+        /// Only cases whose name contains this.
+        #[arg(long)]
+        only: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        /// Only lists them, and asks nobody.
+        #[arg(long)]
+        list: bool,
+    },
     /// Asks the Claude Code you are signed in to. Every question counts against your subscription.
     Model {
         #[arg(long, default_value_t = 3)]
@@ -79,6 +94,9 @@ fn main() -> ExitCode {
         #[cfg(target_os = "linux")]
         Task::Outline { pid, title, runs, show } => {
             runtime().and_then(|runtime| runtime.block_on(stages::outline(pid, title, runs, show)))
+        }
+        Task::Cases { runs, only, model, list } => {
+            runtime().and_then(|runtime| runtime.block_on(cases::run(runs, only.as_deref(), model.as_deref(), list)))
         }
         Task::Model { questions, model, show } => {
             runtime().and_then(|runtime| runtime.block_on(live::run(questions, model.as_deref(), show)))
@@ -143,6 +161,8 @@ async fn all(runs: usize, only: Option<&str>, at_once: usize) -> Result<(), Fail
         let bad = runs.iter().filter(|run| !run.is_right).count();
         wrong += bad;
         println!("\n{}: {}. {bad} of {} did something else than asked.", scenario.name, scenario.about, runs.len());
+        let asked: Vec<f64> = runs.iter().map(|run| run.asked as f64).collect();
+        println!("  The model was asked {} times (median).", percentile(&asked, 0.5));
         print!("{}", table(&runs));
     }
     println!("\nload after {}", load()?);

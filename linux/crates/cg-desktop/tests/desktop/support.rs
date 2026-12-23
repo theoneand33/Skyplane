@@ -91,6 +91,7 @@ pub fn frame() -> ScreenFrame {
         window_title: String::new(),
         ax_summary: String::new(),
         controls: None,
+        ground: None,
     }
 }
 

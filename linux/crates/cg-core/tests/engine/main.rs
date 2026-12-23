@@ -2,8 +2,10 @@
 
 mod confirmation;
 mod direct;
+mod early;
 mod fence;
 mod interruption;
+mod join;
 mod observation;
 mod support;
 mod turns;

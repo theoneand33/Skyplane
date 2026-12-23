@@ -15,7 +15,7 @@ use cg_core::clock::monotonic_ms;
 use cg_core::coordinates::ImageMapping;
 use cg_core::held_input::{HeldInput, HeldInputs};
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Point2D, ScreenFrame};
-use cg_core::ports::{DesktopError, DesktopExecutor};
+use cg_core::ports::{DesktopError, DesktopExecutor, Pieces};
 use cg_core::trace::{self, Stage};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -297,6 +297,14 @@ impl DesktopExecutor for Executor {
         self.glide(target, cancel).await?;
         *self.prepared() = Some((action.id.clone(), target, Instant::now()));
         Ok(true)
+    }
+
+    async fn type_pieces(&self, pieces: Pieces, cancel: &CancellationToken) -> (usize, Result<(), DesktopError>) {
+        let (typed, result) = self.type_as_it_comes(pieces, cancel).await;
+        if result.is_err() {
+            self.release_all();
+        }
+        (typed, result)
     }
 }
 

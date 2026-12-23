@@ -27,11 +27,10 @@ pub(crate) fn invalid(what: &str) -> ProviderError {
 /// Reads the first JSON object in the answer, so code fences and remarks around it do no harm.
 pub fn parse(answer: Answer) -> Result<ModelDecision, ProviderError> {
     let fields = first_object(&answer.text).ok_or_else(|| invalid("no JSON object"))?;
-    let proposed = objects(&fields, "actions");
-    let actions: Vec<_> = proposed.iter().filter_map(|fields| action(fields)).collect();
-    if actions.is_empty() && !proposed.is_empty() {
-        return Err(invalid("it holds only unknown actions"));
-    }
+    let proposed = fields.get("actions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    // What follows an action that cannot be understood may rest on it.
+    let actions: Vec<_> = proposed.iter().map_while(action).collect();
+    let is_cut = actions.len() < proposed.len();
     let needs_verification = flag(&fields, "needsVerification").unwrap_or(false);
     Ok(ModelDecision {
         task_title: string(&fields, "taskTitle"),
@@ -41,7 +40,8 @@ pub fn parse(answer: Answer) -> Result<ModelDecision, ProviderError> {
         annotations: objects(&fields, "annotations").into_iter().filter_map(annotation).collect(),
         memory_updates: objects(&fields, "memoryUpdates").into_iter().filter_map(memory_update).collect(),
         needs_verification,
-        done: flag(&fields, "done").unwrap_or(!needs_verification),
+        done: flag(&fields, "done").unwrap_or(!needs_verification) && !is_cut,
+        is_cut,
         usage: answer.usage,
     })
 }
@@ -56,9 +56,45 @@ fn first_object(text: &str) -> Option<Fields> {
     serde_json::Deserializer::from_str(from).into_iter().next()?.ok()
 }
 
+/// The values that follow the kind of a short action, before its reason.
+fn short_form(kind: &str) -> Option<&'static [&'static str]> {
+    Some(match kind {
+        "click" | "doubleClick" | "rightClick" | "move" => &["x", "y"],
+        "drag" => &["x", "y", "toX", "toY"],
+        "scroll" => &["x", "y", "deltaY"],
+        "typeText" => &["text"],
+        "pressKey" => &["key", "modifiers"],
+        "openApp" | "focusApp" => &["appName"],
+        "wait" => &["durationMs"],
+        _ => return None,
+    })
+}
+
+/// An action as `{"kind": "click", "x": 1, "y": 2, "reason": "Click Save"}` or as
+/// `["click", 1, 2, "Click Save"]`. The short form counts only with exactly its values and a reason.
+fn action(item: &Value) -> Option<DesktopAction> {
+    let items = match item {
+        Value::Object(fields) => return long_action(fields),
+        Value::Array(items) => items,
+        _ => return None,
+    };
+    let names = short_form(items.first()?.as_str()?)?;
+    let is_right = |(name, value): (&&str, &Value)| match *name {
+        "text" | "key" | "appName" => value.is_string(),
+        "modifiers" => value.is_array(),
+        _ => value.is_number(),
+    };
+    let (values, reason) = (items.get(1..items.len() - 1)?, items.last()?.as_str()?);
+    if values.len() != names.len() || !names.iter().zip(values).all(is_right) || reason.trim().is_empty() {
+        return None;
+    }
+    let named = ["kind"].iter().chain(names).chain(&["reason"]).zip(items);
+    long_action(&named.map(|(name, value)| ((*name).to_owned(), value.clone())).collect())
+}
+
 /// `None` for an unknown kind, and for one with a malformed list of files or modifiers: dropping
 /// only some files, or pressing a key without its modifier, would be a different action.
-fn action(fields: &Fields) -> Option<DesktopAction> {
+fn long_action(fields: &Fields) -> Option<DesktopAction> {
     Some(DesktopAction {
         x: number(fields, "x"),
         y: number(fields, "y"),

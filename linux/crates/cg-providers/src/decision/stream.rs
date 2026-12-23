@@ -1,9 +1,11 @@
 //! Finds the finished parts of an answer that is still being written.
 
-use super::{Fields, action, annotation};
+use super::{action, annotation};
+use cg_core::models::{DesktopAction, DesktopActionKind};
 use cg_core::ports::DecisionChunk;
 use cg_core::trace::{self, Stage};
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 /// Collects an answer as it streams in. The pointer can start to move as soon as the first action
 /// is complete, well before the model has finished its reply.
@@ -13,6 +15,9 @@ pub struct DecisionStream {
     actions: List,
     annotations: List,
     status_label: Option<Key>,
+    /// How much of the unfinished action's text was reported.
+    typed: usize,
+    has_aimed: bool,
 }
 
 impl Default for DecisionStream {
@@ -22,6 +27,8 @@ impl Default for DecisionStream {
             actions: List::named("actions"),
             annotations: List::named("annotations"),
             status_label: Some(Key::named("statusLabel")),
+            typed: 0,
+            has_aimed: false,
         }
     }
 }
@@ -35,16 +42,34 @@ impl DecisionStream {
         self.text.push_str(delta);
         let mut chunks = Vec::new();
         while let Some(item) = self.actions.next(&self.text) {
-            if let Some(action) = action(&item) {
-                if self.actions.used == 0 {
-                    trace::mark(Stage::FirstActionParsed);
-                }
-                chunks.push(DecisionChunk::Action { action, index: self.actions.used });
-                self.actions.used += 1;
+            let Some(action) = action(&item) else {
+                // What follows may rest on it, so nothing after it counts. The finished decision ends there too.
+                self.actions.ended = true;
+                break;
+            };
+            if self.actions.used == 0 {
+                trace::mark(Stage::FirstActionParsed);
             }
+            chunks.push(DecisionChunk::Action { action, index: self.actions.used });
+            self.actions.used += 1;
+            self.typed = 0;
+        }
+        // Only the first one: the pointer moves for the others once the one before them is done.
+        if !self.has_aimed
+            && self.actions.used == 0
+            && let Some(action) = self.actions.unfinished(&self.text).and_then(aim)
+        {
+            self.has_aimed = true;
+            chunks.push(DecisionChunk::Aim(action));
+        }
+        if let Some(text) = self.actions.unfinished(&self.text).and_then(text_so_far)
+            && text.len() > self.typed
+        {
+            self.typed = text.len();
+            chunks.push(DecisionChunk::Text { text, index: self.actions.used });
         }
         while let Some(item) = self.annotations.next(&self.text) {
-            chunks.extend(annotation(&item).map(DecisionChunk::Annotation));
+            chunks.extend(item.as_object().and_then(annotation).map(DecisionChunk::Annotation));
         }
         if let Some(at) = self.status_label.as_mut().and_then(|key| key.value_start(&self.text))
             && let Read::Complete(label, _) = read::<String>(&self.text[at..])
@@ -86,7 +111,7 @@ impl Key {
     }
 }
 
-/// A list of objects that is read one by one.
+/// A list that is read item by item.
 #[derive(Debug)]
 struct List {
     key: Key,
@@ -102,7 +127,13 @@ impl List {
         Self { key: Key::named(name), at: None, ended: false, used: 0 }
     }
 
-    fn next(&mut self, text: &str) -> Option<Fields> {
+    /// The item that is still being written.
+    fn unfinished<'t>(&self, text: &'t str) -> Option<&'t str> {
+        let at = self.at.filter(|_| !self.ended)?;
+        Some(text[at..].trim_start_matches(is_between_items))
+    }
+
+    fn next(&mut self, text: &str) -> Option<Value> {
         if self.ended {
             return None;
         }
@@ -118,11 +149,11 @@ impl List {
             return None;
         }
         self.at = Some(at);
-        let item = text[at..].trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+        let item = text[at..].trim_start_matches(is_between_items);
         match read(item) {
-            Read::Complete(fields, length) => {
+            Read::Complete(item_read, length) => {
                 self.at = Some(text.len() - item.len() + length);
-                Some(fields)
+                Some(item_read)
             }
             Read::Incomplete => None,
             Read::Other => {
@@ -131,6 +162,68 @@ impl List {
             }
         }
     }
+}
+
+/// What follows `start` at the beginning of an action.
+fn after<'t>(item: &'t str, start: &[&str]) -> Option<&'t str> {
+    start.iter().try_fold(item, |rest, expected| rest.trim_start().strip_prefix(expected))
+}
+
+/// A click whose place is written already. `None` unless it begins with its kind and both coordinates.
+fn aim(item: &str) -> Option<DesktopAction> {
+    let is_short = item.starts_with('[');
+    let mut rest = item.strip_prefix(['{', '['])?;
+    let mut value = |name: &str| {
+        let value = if is_short { rest } else { after(rest, &[name, ":"])? };
+        // Without the comma after it, a number may still go on.
+        let (value, after) = value.split_once(',')?;
+        rest = after;
+        Some(value.trim())
+    };
+    let kind = match value("\"kind\"")? {
+        "\"click\"" => DesktopActionKind::Click,
+        "\"doubleClick\"" => DesktopActionKind::DoubleClick,
+        "\"rightClick\"" => DesktopActionKind::RightClick,
+        _ => return None,
+    };
+    let (x, y): (f64, f64) = (value("\"x\"")?.parse().ok()?, value("\"y\"")?.parse().ok()?);
+    (x.is_finite() && y.is_finite()).then(|| DesktopAction { x: Some(x), y: Some(y), ..DesktopAction::new(kind) })
+}
+
+fn is_between_items(c: char) -> bool {
+    c.is_whitespace() || c == ','
+}
+
+/// The text of a `typeText` action that is still being written, as far as it can be read for certain.
+/// `None` unless the action begins with its kind and its text, in this order.
+fn text_so_far(item: &str) -> Option<String> {
+    let inside = after(item, &["{", "\"kind\"", ":", "\"typeText\"", ",", "\"text\"", ":", "\""])
+        .or_else(|| after(item, &["[", "\"typeText\"", ",", "\""]))?;
+    serde_json::from_str(&format!("\"{}\"", &inside[..whole_characters(inside)])).ok()
+}
+
+/// How many bytes of the inside of a JSON string hold only whole characters. Ends at its closing quote.
+fn whole_characters(inside: &str) -> usize {
+    let bytes = inside.as_bytes();
+    let hex = |at: usize| u32::from_str_radix(inside.get(at..at + 4)?, 16).ok();
+    let mut at = 0;
+    while let Some(byte) = bytes.get(at) {
+        let length = match (byte, bytes.get(at + 1)) {
+            (b'"', _) => break,
+            (b'\\', None) => break,
+            (b'\\', Some(b'u')) => match hex(at + 2) {
+                None => break,
+                // The first half of a character, which only counts with the second one.
+                Some(0xD800..=0xDBFF) if bytes.len() < at + 12 => break,
+                Some(0xD800..=0xDBFF) => 12,
+                Some(_) => 6,
+            },
+            (b'\\', Some(_)) => 2,
+            _ => 1,
+        };
+        at += length;
+    }
+    at
 }
 
 enum Read<T> {

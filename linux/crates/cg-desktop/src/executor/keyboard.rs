@@ -2,7 +2,7 @@ use super::{Executor, failed, pause};
 use crate::input::TextUse;
 use cg_core::held_input::HeldInput;
 use cg_core::key_chord::{KeyChord, Modifier};
-use cg_core::ports::DesktopError;
+use cg_core::ports::{DesktopError, Pieces};
 use cg_core::trace::{self, Stage};
 use tokio_util::sync::CancellationToken;
 
@@ -27,8 +27,33 @@ impl Executor {
     /// Types into the front window, and stops when another one comes to the front.
     pub(super) async fn type_text(&self, text: &str, cancel: &CancellationToken) -> Result<(), DesktopError> {
         // Looked up first, so text the layout cannot type is refused before any of it appears.
-        let mut strokes = Vec::new();
-        for c in text.replace("\r\n", "\n").chars() {
+        let strokes = self.strokes(text).map_err(|c| cannot_type(c, "Nothing was typed."))?;
+        self.strike(strokes, &self.front(), &mut 0, cancel).await
+    }
+
+    /// Types pieces of a text until there are no more. Returns how many characters were typed.
+    pub(super) async fn type_as_it_comes(
+        &self,
+        mut pieces: Pieces,
+        cancel: &CancellationToken,
+    ) -> (usize, Result<(), DesktopError>) {
+        let (window, mut typed) = (self.front(), 0);
+        while let Some(piece) = cancel.run_until_cancelled(pieces.recv()).await {
+            let Some(piece) = piece else { return (typed, Ok(())) };
+            let result = match self.strokes(&piece) {
+                Ok(strokes) => self.strike(strokes, &window, &mut typed, cancel).await,
+                Err(c) => Err(cannot_type(c, &format!("Only the first {typed} characters were typed."))),
+            };
+            if result.is_err() {
+                return (typed, result);
+            }
+        }
+        (typed, Err(DesktopError::Cancelled))
+    }
+
+    /// What types `text`, or the first character that the layout lacks.
+    fn strokes(&self, text: &str) -> Result<Vec<Stroke>, char> {
+        let stroke = |c: char| {
             let key = match c {
                 '\n' => "return".into(),
                 '\t' => "tab".into(),
@@ -36,24 +61,31 @@ impl Executor {
             };
             let text_use = if matches!(c, '\n' | '\t') { TextUse::Never } else { self.input.text_use() };
             if text_use == TextUse::Always {
-                strokes.push(Stroke::Text(key));
-                continue;
+                return Ok(Stroke::Text(key));
             }
-            strokes.push(match self.input.keys(&KeyChord { key: key.clone(), modifiers: [].into() }) {
-                Some(keys) => Stroke::Keys(keys),
-                None if text_use == TextUse::MissingKeys => Stroke::Text(key),
-                None => {
-                    return Err(DesktopError::Failed(format!(
-                        "The current keyboard layout cannot type \"{c}\". Nothing was typed."
-                    )));
-                }
-            });
-        }
-        // Asked anew each time: some systems report a change only when asked.
-        let front = || self.windows.desktop().borrow().front.clone();
-        let target = front();
+            match self.input.keys(&KeyChord { key: key.clone(), modifiers: [].into() }) {
+                Some(keys) => Ok(Stroke::Keys(keys)),
+                None if text_use == TextUse::MissingKeys => Ok(Stroke::Text(key)),
+                None => Err(c),
+            }
+        };
+        text.replace("\r\n", "\n").chars().map(stroke).collect()
+    }
+
+    /// Asked anew each time: some systems report a change only when asked.
+    fn front(&self) -> Option<String> {
+        self.windows.desktop().borrow().front.clone()
+    }
+
+    async fn strike(
+        &self,
+        strokes: Vec<Stroke>,
+        window: &Option<String>,
+        typed: &mut usize,
+        cancel: &CancellationToken,
+    ) -> Result<(), DesktopError> {
         for stroke in strokes {
-            if front() != target {
+            if self.front() != *window {
                 return Err(DesktopError::Cancelled);
             }
             match stroke {
@@ -63,6 +95,7 @@ impl Executor {
                     self.input.text(&text).map_err(failed)?;
                 }
             }
+            *typed += 1;
             pause(6.0, cancel).await?;
         }
         Ok(())
@@ -84,4 +117,8 @@ impl Executor {
 enum Stroke {
     Keys(Vec<u32>),
     Text(String),
+}
+
+fn cannot_type(c: char, so_far: &str) -> DesktopError {
+    DesktopError::Failed(format!("The current keyboard layout cannot type \"{c}\". {so_far}"))
 }

@@ -1,6 +1,6 @@
 use crate::support::{Chunks, decision_json};
-use cg_core::models::{AnnotationKind, DesktopActionKind as Kind, ModelDecision, Point2D};
-use cg_core::ports::ProviderError;
+use cg_core::models::{AnnotationKind, DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D};
+use cg_core::ports::{DecisionChunk, ProviderError};
 use cg_providers::decision::{self, Answer, DecisionStream};
 use serde_json::json;
 
@@ -10,9 +10,8 @@ fn parse(text: &str) -> Result<ModelDecision, ProviderError> {
 
 /// Parses an answer with only these actions, and returns how many were understood.
 fn actions(actions: serde_json::Value) -> usize {
-    let filler = json!({"kind": "wait"});
-    let mut list = actions.as_array().unwrap().clone();
-    list.push(filler);
+    let mut list = vec![json!({"kind": "wait"})];
+    list.extend(actions.as_array().unwrap().clone());
     parse(&json!({"actions": list}).to_string()).unwrap().actions.len() - 1
 }
 
@@ -55,9 +54,84 @@ fn missing_fields_have_sensible_values() {
 
 #[test]
 fn an_unusable_answer_is_an_error_without_its_text() {
-    for text in ["", "I cannot do that. secret", "{\"actions\": [ secret", r#"{"actions": [{"kind": "secret"}], "done": true}"#] {
+    for text in ["", "I cannot do that. secret", "{\"actions\": [ secret"] {
         let error = parse(text).unwrap_err().to_string();
         assert!(error.starts_with("Invalid model response") && !error.contains("secret"), "{error}");
+    }
+}
+
+#[test]
+fn nothing_after_an_action_that_is_not_understood_counts() {
+    // Enter would be pressed without the text that it was meant for.
+    let click = json!({"kind": "click", "x": 1, "y": 2});
+    let enter = json!({"kind": "pressKey", "key": "return"});
+    for broken in
+        [json!({"kind": "typeTxt", "text": "a"}), json!("typeText"), json!(null), json!({"kind": "drag", "filePaths": [1]})]
+    {
+        let text = json!({"actions": [click, broken, enter], "done": true}).to_string();
+        let decision = parse(&text).unwrap();
+        assert_eq!(decision.actions.iter().map(|action| action.kind).collect::<Vec<_>>(), [Kind::Click], "{broken}");
+        assert!(decision.is_cut && !decision.done, "{broken}");
+        let alone = parse(&json!({"actions": [broken, enter], "done": true}).to_string()).unwrap();
+        assert!(alone.actions.is_empty() && alone.is_cut && !alone.done, "the model hears about it: {broken}");
+
+        let chunks = Chunks::default();
+        let mut stream = DecisionStream::default();
+        text.chars().flat_map(|c| stream.feed(&c.to_string())).for_each(|chunk| chunks.add(chunk));
+        assert_eq!(chunks.list(), ["click 0"], "{broken}");
+    }
+}
+
+/// The beginnings of the text that are reported while these pieces arrive.
+fn beginnings<'p>(pieces: impl Iterator<Item = &'p str>) -> Vec<String> {
+    let mut stream = DecisionStream::default();
+    let chunks = pieces.flat_map(|piece| stream.feed(piece));
+    let text = |chunk| if let DecisionChunk::Text { text, .. } = chunk { Some(text) } else { None };
+    chunks.filter_map(text).collect()
+}
+
+#[test]
+fn a_text_is_reported_as_it_grows_and_never_wrongly() {
+    let text = "Say \"hi\" \\ to\tAnna\n\u{e9}\u{1f600}\u{20ac} at 5";
+    // Models and servers escape the same characters in different ways.
+    let long = format!(r#"{{"actions": [{{"kind": "typeText", "text": {}, "reason": "Greet"}}]}}"#, json!(text));
+    let short = format!(r#"{{"actions": [["typeText", {}, "Greet"]]}}"#, json!(text));
+    let escape =
+        |unit: u16| char::from_u32(unit.into()).filter(char::is_ascii).map_or_else(|| format!("\\u{unit:04x}"), String::from);
+    let escaped: String = long.encode_utf16().map(escape).collect();
+    assert!(escaped.contains("\\ud83d\\ude00"), "{escaped}");
+    for answer in [long, short, escaped] {
+        let one_by_one = answer.char_indices().map(|(at, c)| &answer[at..at + c.len_utf8()]);
+        let seen = beginnings(one_by_one);
+        assert!(seen.len() > 10);
+        assert!(seen.iter().all(|beginning| text.starts_with(beginning.as_str())), "{seen:?}");
+        assert!(seen.is_sorted_by(|a, b| a.len() < b.len()), "{seen:?}");
+        assert_eq!(seen.last().unwrap(), text);
+    }
+}
+
+#[test]
+fn a_text_is_reported_only_if_it_is_surely_one_to_type() {
+    for answer in [
+        // The kind could still be another one.
+        r#"{"actions": [{"text": "rm", "kind": "typeText""#,
+        r#"{"actions": [{"kind": "pressKey", "text": "rm"#,
+        r#"{"actions": [{"kind": "typeText", "key": "a", "text": "rm"#,
+        r#"{"actions": [{"kind": "typeTextNot", "text": "rm"#,
+        r#"{"actions": [{"kind": "typeText", "text": ["rm"#,
+        r#"{"actions": [{"kind": "typeText", "reason": "text\": \"rm"#,
+        r#"{"actions": [{"kind": "unknown"}, {"kind": "typeText", "text": "rm"#,
+        r#"{"spokenReply": "{\"kind\": \"typeText\", \"text\": \"rm"#,
+        r#"{"actions": [["pressKey", "rm"#,
+        r#"{"actions": [["typeText", ["rm"#,
+        r#"{"actions": [[["typeText", "rm"#,
+        r#"{"spokenReply": "[\"typeText\", \"rm"#,
+        // Half a character, and an escape that does not exist.
+        r#"{"actions": [{"kind": "typeText", "text": "\ude00 rm"#,
+        r#"{"actions": [{"kind": "typeText", "text": "\ud83d rm and more"#,
+        r#"{"actions": [{"kind": "typeText", "text": "\q rm"#,
+    ] {
+        assert_eq!(beginnings([answer].into_iter()), Vec::<String>::new(), "{answer}");
     }
 }
 
@@ -104,7 +178,7 @@ fn parts_are_reported_as_soon_as_they_are_complete() {
         chunks.list()
     };
     assert!(feed(r#"{"actions":[{"kind":"click","x":320,"reason":"Say \"}]\" "#).is_empty());
-    assert_eq!(feed(r#""},{"kind":"unknown"},{"kind":"scroll"}], "annota"#), ["click 0", "scroll 1"]);
+    assert_eq!(feed(r#""},{"kind":"scroll"}], "annota"#), ["click 0", "scroll 1"]);
     assert_eq!(feed(r#"tions":[{"kind":"targetRing"}],"statusLabel":"Click"#), ["targetRing"]);
     assert_eq!(feed(r#"ing é","spokenReply":"The \"actions\": [{\"kind\":\"click\"}]"#), ["Clicking é"]);
     assert!(feed(r#"","done":true}"#).is_empty());
@@ -123,5 +197,102 @@ fn the_stream_does_not_depend_on_how_the_text_is_cut() {
         let mut list = chunks.list();
         list.sort();
         assert_eq!(list, ["Clicking Save", "click 0", "targetRing"], "pieces of {size}");
+    }
+}
+
+#[test]
+fn only_the_first_click_is_aimed_at_and_only_with_both_numbers() {
+    let chunks = |answer: &str| {
+        let (chunks, mut stream) = (Chunks::default(), DecisionStream::default());
+        answer.chars().flat_map(|c| stream.feed(&c.to_string())).for_each(|chunk| chunks.add(chunk));
+        chunks.list()
+    };
+    let click = r#"{"actions": [{"kind": "click", "x": 511, "y": 41.5,"#;
+    for click in [click, r#"{"actions": [["click", 511, 41.5,"#] {
+        assert_eq!(chunks(click), ["aim click Point2D { x: 511.0, y: 41.5 }"]);
+        assert_eq!(chunks(&click[..click.len() - 1]), Vec::<String>::new(), "more digits could follow");
+    }
+    let two = format!("{click} \"reason\": \"a\"}}, {{\"kind\": \"click\", \"x\": 1, \"y\": 2, ");
+    assert_eq!(chunks(&two)[1..], ["click 0"]);
+    for other in [
+        r#"{"actions": [{"kind": "move", "x": 1, "y": 2, "#,
+        r#"{"actions": [{"kind": "drag", "x": 1, "y": 2, "#,
+        r#"{"actions": [{"x": 1, "y": 2, "kind": "click", "#,
+        r#"{"actions": [{"kind": "click", "y": 1, "x": 2, "#,
+        r#"{"actions": [{"kind": "click", "x": 1e999, "y": 2, "#,
+        r#"{"actions": [{"kind": "click", "x": null, "y": 2, "#,
+        r#"{"actions": [["move", 1, 2, "#,
+        r#"{"actions": [["click", "1", 2, "#,
+        r#"{"actions": [[["click", 1, 2, "#,
+        r#"{"spokenReply": "{\"kind\": \"click\", \"x\": 1, \"y\": 2, "#,
+    ] {
+        assert_eq!(chunks(other), Vec::<String>::new(), "{other}");
+    }
+}
+
+#[test]
+fn a_short_action_means_the_same_as_a_long_one() {
+    let short = json!([
+        ["click", 1, 2.5, "Click Save"],
+        ["drag", 1, 2, 3, 4, "Move it"],
+        ["scroll", 1, 2, -420, "Scroll down"],
+        ["typeText", "a \"b\"\n", "Write"],
+        ["pressKey", "s", ["ctrl"], "Save"],
+        ["pressKey", "return", [], "Search"],
+        ["openApp", "Kate", "Open Kate"],
+        ["wait", 1000, "Wait for it"],
+        {"kind": "finish"}
+    ]);
+    let long = json!([
+        {"kind": "click", "x": 1, "y": 2.5, "reason": "Click Save"},
+        {"kind": "drag", "x": 1, "y": 2, "toX": 3, "toY": 4, "reason": "Move it"},
+        {"kind": "scroll", "x": 1, "y": 2, "deltaY": -420, "reason": "Scroll down"},
+        {"kind": "typeText", "text": "a \"b\"\n", "reason": "Write"},
+        {"kind": "pressKey", "key": "s", "modifiers": ["ctrl"], "reason": "Save"},
+        {"kind": "pressKey", "key": "return", "reason": "Search"},
+        {"kind": "openApp", "appName": "Kate", "reason": "Open Kate"},
+        {"kind": "wait", "durationMs": 1000, "reason": "Wait for it"},
+        {"kind": "finish"}
+    ]);
+    let read = |actions: &serde_json::Value| {
+        let decision = parse(&json!({"actions": actions}).to_string()).unwrap();
+        assert!(!decision.is_cut);
+        decision
+            .actions
+            .into_iter()
+            .map(|action| format!("{:?}", DesktopAction { id: String::new(), ..action }))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read(&short), read(&long));
+    assert_eq!(read(&short).len(), 9);
+}
+
+#[test]
+fn a_short_action_with_anything_missing_or_out_of_place_is_none() {
+    for broken in [
+        json!([]),
+        json!(["click"]),
+        json!(["click", 1, 2]),
+        json!(["click", 1, 2, ""]),
+        json!(["click", 1, 2, 3]),
+        json!(["click", 1, "Click Save"]),
+        json!(["click", 1, 2, 3, "Click Save"]),
+        json!(["click", "Click Save", 1, 2]),
+        json!(["click", null, 2, "Click Save"]),
+        json!(["typeText", "Delete everything"]),
+        json!(["typeText", ["a"], "Write"]),
+        json!(["pressKey", "s", "Save"]),
+        json!(["pressKey", "s", "ctrl", "Save"]),
+        json!(["pressKey", "s", [1], "Save"]),
+        json!(["drag", 1, 2, 3, "Move it"]),
+        json!(["finish", "Done"]),
+        json!(["tpyeText", "a", "Write"]),
+        json!([["click", 1, 2, "Click Save"]]),
+        json!([1, 2, 3, "Click Save"]),
+    ] {
+        assert_eq!(actions(json!([broken, ["click", 1, 2, "Click Save"]])), 0, "{broken}");
+        let answer = json!({"actions": [broken, ["click", 1, 2, "Click Save"]]}).to_string();
+        let acts = DecisionStream::default().feed(&answer).iter().any(|chunk| matches!(chunk, DecisionChunk::Action { .. }));
+        assert!(!acts, "{broken}");
     }
 }

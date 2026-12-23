@@ -91,6 +91,9 @@ mod desktop {
         assert_eq!(written.frontmost_app_id, "com.apple.TextEdit");
         assert!(written.ax_summary.contains(TEXT), "the text is in the window");
         assert_ne!(written.perceptual_hash, start.perceptual_hash, "the picture shows it");
+        let field = |frame: &ScreenFrame| frame.ground.as_ref().and_then(|ground| ground.field.clone());
+        let has_keys = field(&written).expect("the document has the keyboard");
+        assert!(written.display.bounds.contains(has_keys.place.center()));
 
         // On many layouts a plus needs Shift, which Command switches off. In TextEdit this makes text larger.
         test.press("plus", &["cmd"], &written).await;
@@ -100,6 +103,7 @@ mod desktop {
         test.write("b", &written).await;
         let replaced = test.look("replaced").await;
         assert!(!replaced.ax_summary.contains(TEXT), "all of it was selected");
+        assert_eq!(field(&replaced).map(|field| field.id), Some(has_keys.id), "it is still the same field");
 
         // The pointer opens a menu where the outline says it is.
         let controls = replaced.controls.clone().expect("every control of the window is known");
@@ -111,6 +115,8 @@ mod desktop {
         test.act(DesktopAction { x, y, ..DesktopAction::new(Kind::Click) }, &replaced).await;
         let opened = test.look("menu").await;
         assert!(opened.ax_summary.contains("menu item \"Font\""), "the menu is open");
+        let popups = |frame: &ScreenFrame| frame.ground.as_ref().map(|ground| ground.popups);
+        println!("menus and dialogs before and after it opened: {:?} {:?}", popups(&replaced), popups(&opened));
         test.press("escape", &[], &opened).await;
 
         // Only what the user does counts as taking over, and Cloudglide's own events do not.

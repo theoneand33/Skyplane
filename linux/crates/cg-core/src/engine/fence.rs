@@ -1,5 +1,6 @@
 //! Checks, right before input is sent, that the screen is still the one the model decided on.
 
+use super::join;
 use super::{EngineConfig, Shared};
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
@@ -18,7 +19,16 @@ pub(super) enum Stale {
 impl Shared {
     /// Compares the decision's frame with a new capture. `target` is the control that was chosen by
     /// its label: no picture is precise enough to show that it is still there.
-    pub(super) async fn check_frame(&self, decided_on: &ScreenFrame, target: Option<&Control>) -> Result<(), Stale> {
+    /// `keeps_field` also asks that the same text field has the keyboard.
+    pub(super) async fn check_frame(
+        &self,
+        decided_on: &ScreenFrame,
+        target: Option<&Control>,
+        keeps_field: bool,
+    ) -> Result<(), Stale> {
+        let lost_field = |now: &ScreenFrame| {
+            (keeps_field && !join::keeps_field(decided_on, now)).then(|| "Another field has the keyboard".to_owned())
+        };
         let age_ms = monotonic_ms() - decided_on.monotonic_ms;
         let limit_ms = millis(self.config.max_frame_age.max(self.config.max_revalidated_frame_age));
         let (seen, stale) = if age_ms > limit_ms {
@@ -27,7 +37,10 @@ impl Shared {
         } else {
             match self.screen.fresh_frame().await {
                 Err(_) => (decided_on.sequence, Stale::Changed("No recent screen capture available".into())),
-                Ok(now) => match difference(decided_on, &now, age_ms, &self.config).or_else(|| moved(target?, &now)) {
+                Ok(now) => match difference(decided_on, &now, age_ms, &self.config)
+                    .or_else(|| lost_field(&now))
+                    .or_else(|| moved(target?, &now))
+                {
                     None => return Ok(()),
                     Some(reason) => (now.sequence, Stale::Changed(reason)),
                 },
@@ -47,7 +60,7 @@ impl Shared {
 
 /// What makes `now` a different screen from `then`, a frame `age_ms` old. For an old frame every
 /// detail has to match, and there must be details to match.
-fn difference(then: &ScreenFrame, now: &ScreenFrame, age_ms: f64, config: &EngineConfig) -> Option<String> {
+pub(super) fn difference(then: &ScreenFrame, now: &ScreenFrame, age_ms: f64, config: &EngineConfig) -> Option<String> {
     let max_age_ms = millis(config.max_frame_age);
     let old = age_ms > max_age_ms;
     if old {
@@ -86,7 +99,7 @@ fn same_window(a: &ScreenFrame, b: &ScreenFrame) -> bool {
     a.frontmost_app == b.frontmost_app && a.frontmost_app_id == b.frontmost_app_id && a.window_title == b.window_title
 }
 
-fn same_geometry(a: &ScreenFrame, b: &ScreenFrame) -> bool {
+pub(super) fn same_geometry(a: &ScreenFrame, b: &ScreenFrame) -> bool {
     a.display == b.display && a.image_width == b.image_width && a.image_height == b.image_height
 }
 

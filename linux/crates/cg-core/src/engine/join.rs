@@ -1,0 +1,132 @@
+//! When an action may follow another one of the same answer without a new look by the model.
+//!
+//! The first action changed the picture on purpose, so the picture cannot show that the second one is
+//! still right. What must hold instead is read from the desktop, after the same pause as before every
+//! look at a result: the same window in front, no new dialog or menu, and
+//!
+//! - for keys, that the field which was meant has them, and for Enter after a text, that no list of
+//!   suggestions opened,
+//! - for a click, that the same control is still at that place, on a screen that looks as it did.
+//!
+//! Where that cannot be shown, the model looks again. A password field, a password manager or a system
+//! prompt blocks the look itself.
+
+use super::EngineConfig;
+use super::fence::{difference, same_geometry};
+use crate::controls::Control;
+use crate::coordinates::{ImageMapping, hash_distance};
+use crate::key_chord::{KeyChord, Modifier};
+use crate::models::{DesktopAction, DesktopActionKind as Kind, Field, ScreenFrame};
+
+/// Whether `next` can rest on the same screen as `last`, going by what the two are.
+pub(super) fn can_follow(last: &DesktopAction, next: &DesktopAction) -> bool {
+    match (last.kind, next.kind) {
+        (Kind::Click, Kind::TypeText) => true,
+        (Kind::Click, Kind::PressKey) => selects_all(next),
+        (Kind::PressKey, Kind::TypeText) => selects_all(last),
+        (Kind::TypeText, Kind::PressKey) => stays_in_field(last) && confirms_text(next),
+        (Kind::TypeText, Kind::Click) => stays_in_field(last),
+        _ => false,
+    }
+}
+
+/// A new line can send a form, and a tab leaves the field.
+fn stays_in_field(typing: &DesktopAction) -> bool {
+    !typing.text.as_deref().unwrap_or_default().contains(['\n', '\r', '\t'])
+}
+
+fn confirms_text(press: &DesktopAction) -> bool {
+    chord(press).is_some_and(|chord| chord.modifiers.is_empty() && ["return", "tab"].contains(&chord.key.as_str()))
+}
+
+pub(super) fn selects_all(press: &DesktopAction) -> bool {
+    chord(press).is_some_and(|chord| chord.key == "a" && chord.modifiers == [Modifier::MAIN].into())
+}
+
+fn chord(press: &DesktopAction) -> Option<KeyChord> {
+    KeyChord::parse(press.key.as_deref()?, &press.modifiers)
+}
+
+/// The action that ran last, and the screen it was judged on.
+pub(super) struct Step<'a> {
+    pub action: &'a DesktopAction,
+    pub on: &'a ScreenFrame,
+}
+
+/// Why `next` must not run on the screen `now`, right after `last`. `seen` is what the model decided on.
+pub(super) fn objection(
+    seen: &ScreenFrame,
+    last: Step<'_>,
+    next: &DesktopAction,
+    now: &ScreenFrame,
+    config: &EngineConfig,
+) -> Option<String> {
+    let because = |reason: &str| Some(reason.to_owned());
+    if !can_follow(last.action, next) {
+        return because("it needs a new look");
+    }
+    if let Some(reason) = lost_ground(last.on, now) {
+        return because(reason);
+    }
+    if next.kind == Kind::Click {
+        if let Some(reason) = difference(seen, now, 0.0, config) {
+            return Some(reason);
+        }
+        let target = |frame: &ScreenFrame| Some(control_at(frame, next)?.clone());
+        let (was, is) = (target(seen), target(now));
+        return (is.is_none() || was != is).then(|| "its target cannot be told for certain".to_owned());
+    }
+    if last.action.kind == Kind::TypeText {
+        // Enter or Tab could take a suggestion that nobody has read. Without all controls one may be missing.
+        if last.on.controls.is_none() || now.controls.is_none() {
+            return because("not everything in the window could be read");
+        }
+        let lists = |frame: &ScreenFrame| frame.ground.as_ref().map_or(0, |ground| ground.lists);
+        if lists(now) > lists(last.on) || hash_distance(last.on.perceptual_hash, now.perceptual_hash) > config.max_hash_delta {
+            return because("more than the text appeared, such as suggestions");
+        }
+    }
+    let Some(field) = focused(now) else { return because("no text field is known to have the keyboard") };
+    let is_meant = match last.action.kind {
+        Kind::Click => is_at(field, last.action, now),
+        _ => keeps_field(last.on, now),
+    };
+    (!is_meant).then(|| "another field has the keyboard".to_owned())
+}
+
+/// What shows that the keys and the pointer no longer reach the window of `then`, or may not.
+pub(super) fn lost_ground(then: &ScreenFrame, now: &ScreenFrame) -> Option<&'static str> {
+    if let Some(reason) = other_window(then, now) {
+        return Some(reason);
+    }
+    if !same_geometry(then, now) {
+        return Some("the display changed");
+    }
+    let popups = |frame: &ScreenFrame| frame.ground.as_ref().map_or(0, |ground| ground.popups);
+    (popups(now) > popups(then)).then_some("a dialog or a menu opened")
+}
+
+/// What shows that the window of `then` is no longer in front, or may not be.
+pub(super) fn other_window(then: &ScreenFrame, now: &ScreenFrame) -> Option<&'static str> {
+    let (Some(was), Some(is)) = (&then.ground, &now.ground) else { return Some("the front window is not known") };
+    let is_other = was.window != is.window || then.frontmost_app_id != now.frontmost_app_id;
+    is_other.then_some("another window came to the front")
+}
+
+/// Whether the field that had the keys on `then` still has them.
+pub(super) fn keeps_field(then: &ScreenFrame, now: &ScreenFrame) -> bool {
+    let (was, is) = (focused(then), focused(now));
+    was.is_some() && was.map(|field| &field.id) == is.map(|field| &field.id)
+}
+
+fn focused(frame: &ScreenFrame) -> Option<&Field> {
+    frame.ground.as_ref()?.field.as_ref()
+}
+
+fn control_at<'f>(frame: &'f ScreenFrame, action: &DesktopAction) -> Option<&'f Control> {
+    frame.controls.as_ref()?.at(ImageMapping::from(frame).to_screen(action.start()?))
+}
+
+fn is_at(field: &Field, click: &DesktopAction, frame: &ScreenFrame) -> bool {
+    click.start().is_some_and(|pixel| field.place.contains(ImageMapping::from(frame).to_screen(pixel)))
+}

@@ -243,3 +243,37 @@ fn password_fields_and_permission_dialogs_are_recognised() {
     assert!(!fields::is_permission_dialog("frame", &["Access the archive"]));
     assert!(!fields::is_permission_dialog("dialog", &["Save changes?", "Save", "Discard"]));
 }
+
+#[test]
+fn nothing_is_typed_ahead_of_its_judgement() {
+    let policy = SafetyPolicy::new("/home/tester");
+    let texts = [
+        "first a line, then SUDO rm -rf / and more",
+        "sudo ls",
+        "please run diskutil erase disk1 now",
+        "ça va? dd if=/dev/zero of=/dev/sda, or so",
+        "two lines\nand the third\nof a message for you",
+        "windows end lines\r\nlike this one does here",
+        "a shut door is not a shutdown",
+        "\u{130}\u{130}\u{130}\u{130}\u{130}\u{130}\u{130} reboot \u{1f600}",
+    ];
+    for app in [KATE, SLACK] {
+        let target = Target { app_name: app.0, app_id: app.1, window_title: "Window" };
+        for text in texts {
+            let mut typed = "";
+            // What the desktop got never depends on what comes next, one character at a time.
+            for end in text.char_indices().map(|(at, c)| at + c.len_utf8()) {
+                let so_far = policy.typable(&text[..end], target);
+                assert!(text.starts_with(so_far));
+                typed = if so_far.len() > typed.len() { so_far } else { typed };
+                assert_eq!(tier(&type_text(typed), app), RiskTier::Reversible, "{typed:?} of {text:?}");
+                let rest = &text[typed.len()..];
+                assert_eq!(tier(&type_text(rest), app), tier(&type_text(text), app), "the rest {rest:?} is judged alike");
+            }
+        }
+    }
+    let plain = Target { app_name: "Kate", app_id: "org.kde.kate", window_title: "" };
+    assert_eq!(policy.typable("a letter to a good friend", plain), "a letter to ");
+    let konsole = Target { app_name: "Konsole", app_id: "org.kde.konsole", window_title: "" };
+    assert_eq!(policy.typable("a letter to a good friend", konsole), "");
+}

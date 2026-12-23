@@ -11,6 +11,7 @@
 mod fixtures;
 
 use cg_bench::desk::Desk;
+use cg_bench::scene::Scene;
 use cg_bench::voice::Recorded;
 use cg_core::assistant::{Assistant, Order, Setup, SharingState};
 use cg_core::engine::{EngineConfig, TurnEngine};
@@ -40,7 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let model = std::env::current_exe()?.with_file_name("../scripted-claude");
     let provider = Arc::new(CliProvider::new(Claude::new(Program(model), None)));
     runtime.block_on(provider.warm_up());
-    let desk = Desk::new();
+    let desk = Desk::new(Scene::editor());
     let (reduced_motion, reduced) = watch::channel(true);
     let desktop = Arc::new(SharedDesktop::new(desk.clone()).with_reduced_motion(reduced));
     let engine = TurnEngine::new(

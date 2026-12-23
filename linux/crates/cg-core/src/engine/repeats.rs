@@ -2,6 +2,7 @@
 //! submitted twice and a stuck model does not scroll forever.
 
 use super::fence::is_unchanged;
+use super::join::selects_all;
 use crate::file_drop;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ScreenFrame};
 use std::collections::HashSet;
@@ -56,7 +57,7 @@ impl Fingerprint {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Repeats {
     /// Actions that change something; each runs once per turn.
     done: HashSet<Fingerprint>,
@@ -101,6 +102,12 @@ impl Repeats {
         }
     }
 
+    /// Whether this beginning of a text could become one that was typed already.
+    pub(super) fn may_be_typed_again(&self, beginning: &str, frame: &ScreenFrame) -> bool {
+        let app = app_key(frame);
+        self.done.iter().any(|done| done.kind == Kind::TypeText && done.app == app && done.detail.starts_with(beginning))
+    }
+
     pub(super) fn record(&mut self, action: &DesktopAction, seen: Fingerprint, frame: &ScreenFrame) {
         match action.kind {
             // Waiting between two scrolls does not make the second one new.
@@ -143,6 +150,8 @@ fn is_repeatable(action: &DesktopAction) -> bool {
     ];
     match action.kind {
         Kind::Scroll | Kind::Move | Kind::Annotate | Kind::ClearAnnotations | Kind::SystemNotify => true,
+        // Each field that gets another text needs it.
+        Kind::PressKey if selects_all(action) => true,
         Kind::PressKey => {
             action.modifiers.iter().all(|m| m.trim().is_empty())
                 && NAVIGATION_KEYS.contains(&normal(action.key.as_deref().unwrap_or_default()).as_str())

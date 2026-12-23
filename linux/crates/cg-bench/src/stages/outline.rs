@@ -18,8 +18,12 @@ pub async fn outline(pid: u32, title: String, runs: usize, shows: bool) -> Resul
     let (mut outlines, mut checks, mut seen) = (Vec::new(), Vec::new(), Outline::default());
     for _ in 0..runs {
         let start = monotonic_ms();
-        seen = inspector.outline(&window, picture).await;
+        let now = inspector.outline(&window, picture).await;
         outlines.push(monotonic_ms() - start);
+        if shows && (now.popups, &now.field) != (seen.popups, &seen.field) {
+            println!("{} dialogs and menus, the keyboard is in {:?}", now.popups, now.field);
+        }
+        seen = now;
         let start = monotonic_ms();
         inspector.password_has_focus().await;
         checks.push(monotonic_ms() - start);

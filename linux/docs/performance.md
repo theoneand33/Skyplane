@@ -1,7 +1,8 @@
 # Where the time goes
 
 How long Cloudglide takes from the end of a request to its first action, and for each step after
-that, before and after the work on the `linux-perf` branch.
+that, before and after the work on the `linux-perf` branch. The part [Fewer steps](#fewer-steps) is
+newer: it is about tasks of several steps, and has a baseline of its own.
 
 Every number says how it was made:
 
@@ -18,6 +19,7 @@ cargo run --release -p cg-bench --bin cloudglide-bench -- loop      # whole requ
 cargo run --release -p cg-bench --bin cloudglide-bench -- stages    # pictures and speech, real
 cargo run --release -p cg-bench --bin cloudglide-bench -- outline --pid PID --title TITLE
 cargo run --release -p cg-bench --bin cloudglide-bench -- model     # asks your Claude Code
+cargo run --release -p cg-bench --bin cloudglide-bench -- cases     # 16 questions to it, right or wrong
 CLOUDGLIDE_TRACE=1 cloudglide                                       # the stages of your own requests
 ```
 
@@ -25,7 +27,9 @@ CLOUDGLIDE_TRACE=1 cloudglide                                       # the stages
   developing. Its numbers do not belong in this file.
 - `stages` and the `dictation` scenario need `CLOUDGLIDE_MODELS_DIR`, a folder with
   `moonshine-streaming-small`.
-- `model` counts against your Claude subscription.
+- `model` and `cases` count against your Claude subscription. `cases` asks once for each case, and
+  `--only NAME` picks some of them.
+- Both `loop` and `cases` fail if anything but the expected input reaches the desktop.
 - A trace holds the names of the stages and their times, and nothing else. It goes to the standard
   error output. Switched off it costs one read of a flag at each stage.
 
@@ -247,6 +251,172 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 | Voice and screen in one live connection (Gemini Live, OpenAI Realtime) | paper only | **propose** | It would replace the 541 ms for the transcript and part of the 1250 ms. It needs a paid key, sends the microphone and the screen out all the time, and the safety check would have to stay on our side |
 | Point with a local model (Dexter-1) | paper only | **drop** | It needs a GPU. The model writes a click in 134 to 212 ms, and that is all it could save beside the first token |
 
+## Fewer steps
+
+Ideas for tasks of several steps, taken from what FlashCUA does (its code has no licence, so none of it
+was used).
+
+### Baseline
+
+`main` at 0e9fae8 with the new scenarios and cases. 6 runs each, one at a time, load 3.0 before and
+5.4 after. Medians in milliseconds, with the p90 in brackets. No run did anything else than asked.
+
+| Scenario | Model asked | Request to first action | Request to last input | Whole request | How |
+|---|---:|---:|---:|---:|---|
+| **one-screen**: click a field, type, press Enter, then one more click | 5 times | 1798 (1812) | 7632 (7702) | 9426 (9545) | stand-in |
+| **form**: click and fill in two fields | 5 times | 1786 (1834) | 7474 (7559) | 9394 (9494) | stand-in |
+| **long-text**: write 120 words | 2 times | 3126 (3171) | 7520 (7621) | 9318 (9423) | stand-in |
+| **slow-app**: two clicks, the window answers the first after 1 s | 4 times | 1811 (1840) | 5489 (5509) | 7302 (7343) | stand-in |
+| typed | 3 times | 1769 (1796) | 3686 (3725) | 5502 (5521) | stand-in |
+| spoken | 3 times | 2236 (2250) | 4147 (4183) | 5920 (5957) | stand-in |
+| scroll | never | 386 (436) | 493 (544) | 754 (792) | stand-in |
+| label | never | 408 (445) | 408 (445) | 713 (753) | stand-in |
+| after-stop | 3 times | 1768 (1805) | 3683 (3738) | 5472 (5539) | stand-in |
+| long-talk | 3 times | 1776 (1809) | 3676 (3710) | 5477 (5496) | stand-in |
+| dictation, until the transcript 1454 (1536) | 2 times | | | 2992 (3065) | real speech recognition, the rest stand-in |
+| Any of it with real applications under Plasma | | | | | laptop only |
+
+One more step costs 1800 to 1920 ms, and 1250 of them are the wait for the model's first token. In
+**long-text** the model writes for 1633 ms, and only then Cloudglide starts to type, for about 4400 ms.
+In **slow-app** the scripted model asks for the same click again, because the picture 300 ms after it
+shows no change yet. The live model does the same (below). Cloudglide refuses to click twice, which costs a step.
+
+16 live cases, each one question to Claude Code 2.1.356 with `sonnet` at one step of a task, through the
+whole engine on the made-up desktop. The simulated user denies every confirmation. Two passes:
+
+| | Baseline | How |
+|---|---:|---|
+| Right | 28 of 32 | real model, stand-in desktop |
+| Input done in all cases | 21 | real model, stand-in desktop |
+| First token | 1325 (2703) | real |
+| First action written after it | 184 (246) | real |
+| Whole answer written after it | 425 (548) | real |
+| Tokens of an answer | 127 (285) | real |
+
+Wrong are only the two cases with a slow application, both times: the model repeats the click that it did
+0.3 s before. (`location` was counted wrong once at first, because it pressed Ctrl+L, a good way that the
+case did not know yet.) The answers hold one action each, as the instructions ask.
+
+### Ideas, one at a time
+
+6 runs each, one at a time, right after each change, in milliseconds. Live cases: right of all asked,
+against 28 of 32 before.
+
+| Idea | Measured | Before | After | Live cases | Verdict |
+|---|---|---:|---:|---:|---|
+| Several actions in one answer when they rest on the same screen | one-screen, whole request | 9426 | 6510 | 14 of 16 | **built** |
+| | one-screen, until the last input | 7632 | 4687 | | |
+| | form, whole request | 9394 | 5239 | | |
+| | form, until the last input | 7474 | 3451 | | |
+| The model hears how old the picture is, and what its earlier clicks were for | slow-app, whole request | 7302 | 7428, no change | 6 of 6 with a slow application, before 0 of 6 | **built**, for what it gets right |
+| Typing while the model still writes | long-text, whole request | 9318 | 8238 | 16 of 16, together with the pointer | **built** |
+| | long-text, until the last input | 7520 | 6388 | | |
+| | form, whole request (before: joined actions) | 5239 | 4817 | | |
+| | one-screen, whole request (before: joined actions) | 6510 | 6150 | | |
+| The pointer starts as soon as the place is written, and the pause before a look counts from the action | typed, whole request (side by side with the version before) | 5751 | 5588 | 16 of 16 | **built** |
+| | typed, until the last input | 3870 | 3693 | | |
+| | one-screen, whole request | 6484 | 6283 | | |
+| Actions as short lists | live, first action after the first token | 191 | 143 | 16 of 16, before 16 of 16 | **built** |
+| | live, whole answer after the first token | 594 | 522 | | |
+| | live, tokens of an answer | 135 | 100 | | |
+| | typed, whole request (side by side with the version before) | 5385 | 5316 | | |
+
+**Several actions in one answer.** Allowed are a click on a text field and then text, Ctrl+A (Cmd+A on
+macOS) between the two, text and then Enter or Tab, and text and then a click on another control that the
+model saw. Before each of them Cloudglide takes the usual 220 ms and a new picture, and goes on only if the
+same window is in front, no dialog or menu opened, and the expected text field has the keyboard, or, for a
+click, the same control is still in its place. Enter and Tab also wait for a new look if a list appeared or
+the picture changed by more than the text, since they could take a suggestion that the model has not seen,
+and in windows that are too large to be read completely, such as many web pages. All of that comes from AT-SPI or the Accessibility API of
+macOS. If it is not certain, the rest of the answer waits for a new look, as before. Checked with real
+GTK 3 and GTK 4 windows under Xvfb: the field with the keyboard was named each time, and nothing was named
+for a password field and for a button.
+
+**The age of the picture.** The message says "Taken 0.3 s after your last action", and that a missing effect
+may still come. That alone was right in 2 of 4 live cases. What helped was to name the purpose of the
+earlier actions as well ("Click Export: Clicked (847, 82)"): then the model waited in 6 of 6. It is not
+faster when the window opens after 1 s, because refusing the second click took just as long. It counts
+when the window needs longer than two answers of the model: with one that opens after 4 s, the version before
+gave up in 20 of 20 runs, and now all 20 are right. A wait for an effect
+starts with the picture, not with the end of the answer: otherwise slow-app took 8546 ms.
+
+**Typing while the model writes.** The answer's text goes to the keyboard as it is written, from 12
+characters on. Held back are the last 13 characters (one less than the longest destructive command), so that every destructive command is read in full
+before any part of it is typed, and in mail and chat everything from the first line break on. Nothing is
+typed early into a terminal, a password manager or the system settings, nor where nobody can tell which
+field has the keyboard. If the answer breaks off, the model hears what was typed already and goes on from
+there. In long-text the model needs 1.7 s for the text and the keyboard 4.4 s, about 6 ms a character, so
+now typing itself is the longest part. These runs had a load of 24 to 32 from other work on this machine,
+the runs before them 3 to 5.
+
+**The pointer starts early.** Once the first click's kind and both numbers are written, the pointer sets
+off. The press waits for the whole action, its reason, its safety check and the last look at the screen.
+Nothing moves for a click that would need a yes or is forbidden. That took "check, aim and act" from 229 to
+167 ms, but the whole request was no faster at first (5562 and 5586): the 220 ms before the look at a result
+began only when the model had written its last word. Now they count from the end of the action, so the
+application still gets all of them. 10 runs each of the old and the new version at the same time, load 21
+to 24. Two equal versions, compared in the same way with 6 runs, differed by up to 104 ms.
+
+**Shorter answers.** The model now writes `["click",511,413,"Click Save"]` instead of
+`{"kind":"click","x":511,"y":413,"reason":"Click Save"}`. The reason stays, and it is stricter: a short action
+with a value too many or too few, a value of the wrong type or an empty reason does nothing, and neither does
+anything after it. Rare actions such as drawings are still objects, and any action may be. Live, one pass of
+the 16 cases each: the whole answer was written faster in 14 of them.
+
+**Proposed, not built.**
+
+- *Faster keys.* 6 ms a character is most of long-text by now (4.4 of 6.4 s until the last input). How short
+  the pause may get, only real applications can show. A paste is quicker still, but needs the clipboard.
+- *Text after a shortcut that puts the keyboard into a field*, such as Ctrl+L in a browser. It could follow
+  like a text after a click. It is left out because nothing shows where the focus was meant to go: only the
+  model knows what the shortcut does in this application.
+
+### Before and after
+
+`main` at aa6a14e and this branch at a5a2f0c, each scenario 20 times before and right after that 20 times
+after, one run at a time. Medians in milliseconds, with the p90 in brackets. The load was 0.6 to 2.8, except
+for long-text (before 1.4 to 11, after 11 to 5), slow-app (5 to 10, 10 to 14) and very-slow-app (14 to 7,
+7 to 3).
+
+| Scenario | How | Model asked | Whole request before | after | | Until the last input before | after |
+|---|---|---:|---:|---:|---:|---:|---:|
+| one-screen: click a field, type, press Enter, then one more click | stand-in | 5, now 3 times | 9434 (9451) | 6008 (6052) | -36 % | 7653 | 4216 |
+| form: click and fill in two fields | stand-in | 5, now 2 | 9436 (9470) | 4712 (4756) | -50 % | 7504 | 2914 |
+| long-text: write 120 words | stand-in | 2 | 9334 (9652) | 7971 (8051) | -15 % | 7536 | 6174 |
+| slow-app: the window answers after 1 s | stand-in | 4 | 7363 (7455) | 7135 (7177) | -3 % | 5540 | 5294 |
+| very-slow-app: the window answers after 4 s | stand-in | 3, now 6 | gave up in 20 of 20 | 11617 (11666), right in 20 of 20 | | never | 9805 |
+| typed: two clicks in two steps | stand-in | 3 | 5498 (5542) | 5318 (5352) | -3 % | 3711 | 3531 |
+| spoken: the same by voice | stand-in | 3 | 5895 (5963) | 5737 (5797) | -3 % | 4110 | 3946 |
+| after-stop | stand-in | 3 | 5460 (5487) | 5288 (5304) | -3 % | 3672 | 3499 |
+| long-talk | stand-in | 3 | 5494 (5528) | 5313 (5343) | -3 % | 3702 | 3521 |
+| scroll | stand-in | never | 759 (785) | 761 (797) | same | 494 | 500 |
+| label | stand-in | never | 691 (727) | 693 (744) | same | 395 | 393 |
+| dictation | real speech recognition, the rest stand-in | 2 | 2982 (3024) | 2983 (3029) | same | | |
+| Any of it with real applications under Plasma | laptop only | | | | | | |
+
+The first action of long-text comes after 1615 ms instead of 3146. Apart from very-slow-app before, no run did
+anything else than asked.
+
+Later `main` at fd0e2d5 was merged (interface only). one-screen, form, long-text and typed took the same time
+with and without it, within 11 ms (6 runs each, side by side).
+
+The live cases, two passes each. The desktop is a stand-in, the model is real:
+
+| | Before | After | How |
+|---|---:|---:|---|
+| Right | 28 of 32 | 30 of 32 | real model |
+| Input done in all cases of a pass | 21 | 16 and 21 | real model |
+| First token | 1325 (2703) | 1302 (2282) and 1254 (2671) | real |
+| First action written after it | 184 (246) | 136 (202) and 143 (205) | real |
+| Whole answer written after it | 425 (548) | 614 (822) and 628 (826) | real |
+| Tokens of an answer | 127 (285) | 92 (217) and 105 (301) | real |
+
+An answer takes longer now because it holds up to four actions instead of one. The two that were counted wrong
+reached the same result in a way that the cases did not know yet: Ctrl+A in the empty search field before
+typing, and Tab instead of a click to get to the password field, where Cloudglide stopped. The cases know both
+now. The two slow applications, wrong in every pass before, were right in every pass. In one pass the model
+chose for "search" and "password" ways that did not count, which is why it shows 16 inputs.
+
 ## To confirm on a Plasma laptop
 
 `CLOUDGLIDE_TRACE=1 cloudglide` prints the stages of every request when it ends.
@@ -267,3 +437,14 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 5. **Places in the picture's pixels.** On a scaled display, a click by the model should land in the
    middle of small buttons. Before, the places it was given did not match its picture there.
 6. **Stopping.** Escape, then another request: "first token" should be like that of any other request.
+7. **Joined actions.** "Search for ... and press Enter" and a form of two fields should need one answer of
+   the model ("model request sent" once, and once more to look) in Dolphin, Kate and Firefox. Where it
+   asks again after each action, the application does not name its focused field.
+   Watch that Enter waits when suggestions open.
+8. **Text while the model writes.** A dictated paragraph should start to appear in Kate about a second
+   before the answer is complete, with nothing missing, doubled or in the wrong order. Escape in the middle has
+   to stop it at once.
+9. **The pointer starts early.** It should set off for the first button while the bar still thinks, and must
+   not press before the bar names the click. Nothing should move for a click in a mail or chat window.
+10. **Waiting.** After a click on something that opens slowly, such as LibreOffice from Dolphin, the model
+    should wait and not click again.

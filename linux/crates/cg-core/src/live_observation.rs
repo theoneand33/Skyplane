@@ -130,6 +130,7 @@ pub fn context(frame: &ScreenFrame, display_changed: bool) -> TurnContext {
         step_index: 0,
         max_steps: 1,
         display_changed_since_last_step: display_changed,
+        ms_since_last_action: None,
     }
 }
 

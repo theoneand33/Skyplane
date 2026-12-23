@@ -12,8 +12,9 @@ fn the_instructions_describe_this_desktop() {
     let mac = ["macOS desktop assistant", "Spotlight (pressKey \"space\" with [\"cmd\"])", "\"modifiers\": [\"cmd\"]", "Dock"];
     let (own, other) = if cfg!(target_os = "macos") { (&mac[..], &linux[..]) } else { (&linux[..], &mac[..]) };
     let everywhere = [
-        "one reversible action per fresh observation",
-        "Do not chain dependent follow-up input",
+        "Join actions that rest on the screen you see now",
+        "Never plan input for a dialog, menu, page or field that you cannot see yet",
+        "if the user only dictates or asks to draft text, ONLY type it",
         "Answer in the user's language",
         "\"filePaths\": null",
         "Cloudglide cannot drop files by their path on this desktop",
@@ -43,8 +44,10 @@ fn a_step_tells_how_earlier_actions_ended() {
     let step = TurnContext {
         step_index: 1,
         display_changed_since_last_step: true,
+        ms_since_last_action: Some(310.0),
         previous_outcomes: vec![
             ActionOutcome::success(&action(Kind::OpenApp), "Opened Kate"),
+            ActionOutcome::success(&DesktopAction { reason: "Click Export".into(), ..action(Kind::Click) }, "Clicked (8, 9)"),
             ActionOutcome::stale(&action(Kind::TypeText), "Waiting for a new look"),
             ActionOutcome::failure(&action(Kind::Click), "Not clickable"),
             ActionOutcome::cancelled(&action(Kind::Scroll)),
@@ -58,7 +61,9 @@ fn a_step_tells_how_earlier_actions_ended() {
         "Frontmost app: Kate (org.kde.kate) | Window: notes.txt",
         "Step 2 of 3. Active task: Save the file",
         "NOTICE: The display changed",
+        "Taken 0.3 s after your last action. If its effect does not show yet, wait 1000 ms and do not repeat it.",
         "- openApp: ok (Opened Kate)",
+        "- click: ok (Click Export: Clicked (8, 9))",
         "- typeText: deferred (Waiting for a new look)",
         "- click: failed (Not clickable)",
         "- scroll: cancelled",
@@ -69,11 +74,18 @@ fn a_step_tells_how_earlier_actions_ended() {
 }
 
 #[test]
+fn an_old_picture_shows_what_an_action_did() {
+    let text = for_step(&TurnContext { ms_since_last_action: Some(2_340.0), ..context() });
+    assert!(text.contains("Taken 2.3 s after your last action.\n"), "{text}");
+}
+
+#[test]
 fn long_context_is_cut_to_its_latest_part() {
     let say = |n: usize| ConversationMessage { role: "user".into(), text: format!("message {n}."), timestamp: 0.0 };
     let mut step = TurnContext { recent_history: (0..9).map(say).collect(), ..context() };
     step.frame.ax_summary = "é".repeat(5_000);
     let text = for_step(&step);
+    assert!(!text.contains("your last action"), "there was none");
     assert!(text.contains("message 8.") && text.contains("message 5.") && !text.contains("message 4."));
     assert_eq!(text.matches('é').count(), 1_600);
 }

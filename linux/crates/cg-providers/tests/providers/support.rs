@@ -28,6 +28,7 @@ pub fn context() -> TurnContext {
             window_title: "notes.txt".into(),
             ax_summary: "[0] Button \"Save\"".into(),
             controls: None,
+            ground: None,
         },
         recent_history: Vec::new(),
         memory_context: String::new(),
@@ -35,6 +36,7 @@ pub fn context() -> TurnContext {
         step_index: 0,
         max_steps: 3,
         display_changed_since_last_step: false,
+        ms_since_last_action: None,
     }
 }
 
@@ -60,7 +62,9 @@ impl Chunks {
     pub fn add(&self, chunk: DecisionChunk) {
         self.0.lock().unwrap().push(match chunk {
             DecisionChunk::Action { action, index } => format!("{} {index}", action.kind.as_str()),
+            DecisionChunk::Aim(action) => format!("aim {} {:?}", action.kind.as_str(), action.start().unwrap()),
             DecisionChunk::Annotation(annotation) => annotation.kind.as_str().into(),
+            DecisionChunk::Text { text, index } => format!("text {index} {text}"),
             DecisionChunk::StatusLabel(label) => label,
         });
     }

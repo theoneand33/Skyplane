@@ -19,13 +19,16 @@ pub struct Part {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Measured {
     pub parts: Vec<Part>,
+    /// How often the model was asked.
+    pub asked: usize,
     /// Whether exactly the right input reached the desktop.
     pub is_right: bool,
 }
 
 impl From<&Run> for Measured {
     fn from(run: &Run) -> Self {
-        Self { parts: parts(run), is_right: run.is_right }
+        let asked = run.marks.iter().filter(|mark| mark.stage == Stage::RequestSent).count();
+        Self { parts: parts(run), asked, is_right: run.is_right }
     }
 }
 
@@ -78,6 +81,9 @@ fn parts(run: &Run) -> Vec<Part> {
             from = at;
         }
         parts.push(part("2  ACTION TO NEXT ACTION".into(), *first, *second));
+    }
+    if let Some(at) = run.last_input_at.filter(|at| *at > start) {
+        parts.push(part("   UNTIL THE LAST INPUT".into(), start, at));
     }
     if let Some(end) = marks.iter().find(|mark| mark.stage == Stage::TurnEnded) {
         parts.push(part("   WHOLE REQUEST".into(), start, end.at_ms));
@@ -204,7 +210,7 @@ mod tests {
 
     fn run(marks: &[(Stage, f64)], delays: &[(f64, f64)]) -> Run {
         let marks = marks.iter().map(|&(stage, at_ms)| Mark { stage, at_ms, took_ms: None }).collect();
-        Run { marks, delays: delays.to_vec(), is_right: true }
+        Run { marks, delays: delays.to_vec(), last_input_at: None, is_right: true }
     }
 
     #[test]

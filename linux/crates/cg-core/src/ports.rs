@@ -16,7 +16,17 @@ use tokio_util::sync::CancellationToken;
 /// A part of a decision that is already complete while the rest still streams in.
 #[derive(Debug, Clone)]
 pub enum DecisionChunk {
-    Action { action: DesktopAction, index: usize },
+    Action {
+        action: DesktopAction,
+        index: usize,
+    },
+    /// Where the first action will click. The click itself follows, with its reason.
+    Aim(DesktopAction),
+    /// The text of a `typeText` action, as much of it as was written. The action itself follows with all of it.
+    Text {
+        text: String,
+        index: usize,
+    },
     Annotation(ScreenAnnotation),
     StatusLabel(String),
 }
@@ -93,7 +103,16 @@ pub trait DesktopExecutor: Send + Sync {
     ) -> Result<bool, DesktopError> {
         Ok(false)
     }
+
+    /// Types a text that is still being written, piece by piece, until the sender is gone. Returns how
+    /// many characters were typed, however it ended. An executor that cannot do this types nothing.
+    async fn type_pieces(&self, _pieces: Pieces, _cancel: &CancellationToken) -> (usize, Result<(), DesktopError>) {
+        (0, Ok(()))
+    }
 }
+
+/// The parts of a text in order, each of them judged already.
+pub type Pieces = mpsc::UnboundedReceiver<String>;
 
 /// What the microphone reports.
 #[derive(Debug, Clone, PartialEq)]

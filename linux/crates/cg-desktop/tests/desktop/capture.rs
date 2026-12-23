@@ -45,7 +45,7 @@ impl Inspector for Reader {
         if let Some(meanwhile) = &self.meanwhile {
             meanwhile();
         }
-        Outline { text: format!("[0] frame \"{}\"", window.title), controls: Some(Controls::default()) }
+        Outline { text: format!("[0] frame \"{}\"", window.title), controls: Some(Controls::default()), ..Outline::default() }
     }
 }
 

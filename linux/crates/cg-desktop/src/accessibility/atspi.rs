@@ -1,4 +1,4 @@
-use super::{Element, named, outline};
+use super::{Element, lists, named, outline, popups};
 use crate::capture::{Inspector, Outline};
 use crate::windows::Window;
 use ::atspi::connection::set_session_accessibility;
@@ -11,10 +11,11 @@ use ::atspi::{AccessibilityConnection, AtspiError, CoordType, Event, ObjectEvent
 use async_trait::async_trait;
 use cg_core::controls::Controls;
 use cg_core::coordinates::ImageMapping;
-use cg_core::models::Rect2D;
+use cg_core::models::{Field, Rect2D};
+use cg_core::safety::fields::{is_credential, is_embedded_terminal};
 use futures_util::StreamExt;
 use futures_util::future::join_all;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -28,12 +29,16 @@ const FOCUS_LIMIT: Duration = Duration::from_millis(100);
 const MAX_DEPTH: usize = 14;
 const MAX_CHILDREN: usize = 32;
 const MAX_ELEMENTS: usize = 500;
+/// Between a field and its window. Web pages nest deeper than what is read of them.
+const MAX_PARENTS: usize = 60;
 
 /// Watches the keyboard focus and reads windows.
 pub struct AtSpi {
     connection: Arc<AccessibilityConnection>,
     /// The password field that got the focus last.
     password: Arc<Mutex<Option<ObjectRefOwned>>>,
+    /// Whatever got the focus last.
+    focused: Arc<Mutex<Option<ObjectRefOwned>>>,
     follower: JoinHandle<()>,
 }
 
@@ -43,15 +48,16 @@ impl AtSpi {
         set_session_accessibility(true).await?;
         let connection = Arc::new(AccessibilityConnection::new().await?);
         connection.register_event::<StateChangedEvent>().await?;
-        let password = Arc::new(Mutex::new(None));
-        let follower = tokio::spawn(follow_focus(connection.clone(), password.clone()));
-        Ok(Self { connection, password, follower })
+        let (password, focused) = (Arc::new(Mutex::new(None)), Arc::new(Mutex::new(None)));
+        let follower = tokio::spawn(follow_focus(connection.clone(), password.clone(), focused.clone()));
+        Ok(Self { connection, password, focused, follower })
     }
 
     /// Reads the window and all its visible controls, level by level. Also returns whether that is
-    /// really all of them.
-    async fn read(&self, window: &Window) -> Option<(Vec<Element>, bool)> {
-        let (frame, mut is_all) = self.frame(window).await?;
+    /// really all of them, and the text field that has the keyboard.
+    async fn read(&self, window: &Window) -> Option<(Vec<Element>, bool, Option<Field>)> {
+        let (frame, is_certain) = self.frame(window).await?;
+        let (mut is_all, top) = (is_certain, frame.clone());
         let mut elements: Vec<Element> = Vec::new();
         let mut level = vec![(None, frame)];
         for _ in 0..MAX_DEPTH {
@@ -68,8 +74,12 @@ impl AtSpi {
                         continue;
                     }
                 };
-                if element.has_password_focus {
-                    *self.password.lock().unwrap_or_else(PoisonError::into_inner) = Some(object.clone());
+                if element.has_focus && element.role == Role::PasswordText.name() {
+                    *lock(&self.password) = Some(object.clone());
+                }
+                if element.has_focus {
+                    // An event is more exact, since a container can say that it has the focus as well.
+                    lock(&self.focused).get_or_insert_with(|| object.clone());
                 }
                 let index = elements.len();
                 elements.push(element);
@@ -85,7 +95,43 @@ impl AtSpi {
                 break;
             }
         }
-        Some((elements, is_all && level.is_empty()))
+        // Without this answer nothing follows on another action, but the outline is still good.
+        let field = async { if is_certain { self.field(window, &top).await } else { None } };
+        let field = timeout(FOCUS_LIMIT, field).await.ok().flatten();
+        Some((elements, is_all && level.is_empty(), field))
+    }
+
+    /// The text field that has the keyboard, if it is one in this window and nothing about it must stay
+    /// private.
+    async fn field(&self, window: &Window, top: &ObjectRefOwned) -> Option<Field> {
+        let object = lock(&self.focused).clone()?;
+        let bus = self.connection.connection();
+        let proxy = object.as_accessible_proxy(bus).await.ok()?;
+        let (role, states) = tokio::try_join!(proxy.get_role(), proxy.get_state()).ok()?;
+        if !states.contains(State::Focused) {
+            // Something else may have it without having said so.
+            lock(&self.focused).take_if(|last| *last == object);
+            return None;
+        }
+        let takes_text = states.contains(State::Editable) && states.contains(State::Showing) && !states.contains(State::ReadOnly);
+        if !takes_text || role == Role::PasswordText {
+            return None;
+        }
+        let (name, description, text, place) =
+            tokio::join!(proxy.name(), proxy.description(), self.text(&object), self.place(&object, window));
+        let labels = [name.ok()?, description.ok()?];
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        if is_credential(role.name(), &labels, &text.unwrap_or_default()) || is_embedded_terminal(role.name(), &labels) {
+            return None;
+        }
+        let mut around = object.clone();
+        for _ in 0..MAX_PARENTS {
+            around = around.as_accessible_proxy(bus).await.ok()?.parent().await.ok()?;
+            if around == *top {
+                return Some(Field { id: format!("{}{}", object.name()?, object.path()), place: place? });
+            }
+        }
+        None
     }
 
     /// The accessible object of `window`. Nothing connects the two for certain, so it is the one
@@ -127,8 +173,8 @@ impl AtSpi {
             return Ok(None);
         }
         if role == Role::PasswordText {
-            let has_password_focus = states.contains(State::Focused);
-            let element = Element { role: role.name().into(), has_password_focus, ..Element::default() };
+            let has_focus = states.contains(State::Focused);
+            let element = Element { role: role.name().into(), has_focus, ..Element::default() };
             return Ok(Some((element, Vec::new(), true)));
         }
         let (name, description, children, place, value) = tokio::join!(
@@ -142,7 +188,8 @@ impl AtSpi {
         let label = [name, description].into_iter().flatten().find(|text| !text.trim().is_empty()).unwrap_or_default();
         // Toolkits set one or both of them.
         let is_disabled = !states.contains(State::Enabled) && !states.contains(State::Sensitive);
-        let element = Element { role: role.name().into(), label, value, place, is_disabled, ..Element::default() };
+        let has_focus = states.contains(State::Focused);
+        let element = Element { role: role.name().into(), label, value, place, is_disabled, has_focus, ..Element::default() };
         Ok(Some((element, children.unwrap_or_default(), is_complete)))
     }
 
@@ -177,7 +224,7 @@ impl AtSpi {
 #[async_trait]
 impl Inspector for AtSpi {
     async fn password_has_focus(&self) -> bool {
-        let Some(field) = self.password.lock().unwrap_or_else(PoisonError::into_inner).clone() else { return false };
+        let Some(field) = lock(&self.password).clone() else { return false };
         // Applications may not say when they lose the focus, so the field itself is asked.
         let states =
             async { field.as_accessible_proxy(self.connection.connection()).await?.get_state().await.map_err(AtspiError::from) };
@@ -191,11 +238,11 @@ impl Inspector for AtSpi {
 
     async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline {
         // A part would look like a change of the window at the next frame, so it is all or nothing.
-        let Some((elements, is_all)) = timeout(OUTLINE_LIMIT, self.read(window)).await.ok().flatten() else {
+        let Some((elements, is_all, field)) = timeout(OUTLINE_LIMIT, self.read(window)).await.ok().flatten() else {
             return Outline::default();
         };
         let controls = window.content.filter(|_| is_all).map(|window| Controls { window, named: named(&elements) });
-        Outline { text: outline(&elements, picture), controls }
+        Outline { text: outline(&elements, picture), controls, popups: popups(&elements), lists: lists(&elements), field }
     }
 }
 
@@ -205,7 +252,15 @@ impl Drop for AtSpi {
     }
 }
 
-async fn follow_focus(connection: Arc<AccessibilityConnection>, password: Arc<Mutex<Option<ObjectRefOwned>>>) {
+fn lock(object: &Mutex<Option<ObjectRefOwned>>) -> MutexGuard<'_, Option<ObjectRefOwned>> {
+    object.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+async fn follow_focus(
+    connection: Arc<AccessibilityConnection>,
+    password: Arc<Mutex<Option<ObjectRefOwned>>>,
+    focused: Arc<Mutex<Option<ObjectRefOwned>>>,
+) {
     let events = connection.event_stream();
     tokio::pin!(events);
     while let Some(event) = events.next().await {
@@ -213,11 +268,12 @@ async fn follow_focus(connection: Arc<AccessibilityConnection>, password: Arc<Mu
         if change.state != State::Focused || !change.enabled {
             continue;
         }
+        *lock(&focused) = Some(change.item.clone());
         let role = async {
             let proxy: AccessibleProxy<'_> = change.item.as_accessible_proxy(connection.connection()).await.ok()?;
             proxy.get_role().await.ok()
         };
         let is_password = timeout(FOCUS_LIMIT, role).await.ok().flatten() == Some(Role::PasswordText);
-        *password.lock().unwrap_or_else(PoisonError::into_inner) = is_password.then(|| change.item.clone());
+        *lock(&password) = is_password.then(|| change.item.clone());
     }
 }

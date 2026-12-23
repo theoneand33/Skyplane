@@ -373,3 +373,18 @@ async fn input_follows_the_pointer_and_is_delayed_when_none_moves() {
         assert_eq!(started.elapsed() >= ms(200), glide.is_none(), "the preview needs time only without a real pointer");
     }
 }
+
+#[tokio::test]
+async fn the_model_hears_how_old_the_picture_is_and_waits_from_then_on() {
+    for (thinking, waits) in [(0, true), (150, false)] {
+        let model = Model::script(vec![check(vec![click(10.0, 10.0)]), check(vec![wait(100)]), done(vec![])]);
+        let (world, result) = world(model.delay(ms(thinking))).run("Click it").await;
+        assert_eq!(result.end, TurnEnd::Succeeded);
+        let ages: Vec<_> = world.model.contexts.lock().unwrap().iter().map(|context| context.ms_since_last_action).collect();
+        assert_eq!(ages[0], None);
+        assert!(ages[1].unwrap() < 90.0, "{ages:?}");
+        // Waiting is no action, so it makes the picture older. The time that the model took counts.
+        assert!(ages[2].unwrap() >= 95.0, "{ages:?}");
+        assert_eq!(world.desktop.count(Kind::Wait), usize::from(waits));
+    }
+}

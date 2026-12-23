@@ -3,12 +3,13 @@
 
 use crate::delays::{self, ANIMATION, OUTLINE, PASSWORD_CHECK, POINTER_REPORT, REACTION};
 use crate::picture::Canvas;
+use crate::scene::{Cause, Did, Part, Scene, WINDOW};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
-use cg_core::controls::{Control, Controls};
+use cg_core::controls::Controls;
 use cg_core::coordinates::ImageMapping;
 use cg_core::key_chord::KeyChord;
-use cg_core::models::{Point2D, Rect2D};
+use cg_core::models::{Field, Point2D, Rect2D};
 use cg_core::ports::SharingError;
 use cg_desktop::accessibility::{self, Element};
 use cg_desktop::apps::{Application, Programs, StartError};
@@ -22,22 +23,6 @@ use tokio::runtime::Handle;
 use tokio::sync::{Notify, watch};
 
 const SIZE: (u32, u32) = (1920, 1080);
-const WINDOW: Rect2D = Rect2D { x: 96.0, y: 54.0, width: 1728.0, height: 918.0 };
-const TOOLS: [&str; 6] = ["Save", "Bold", "Italic", "Underline", "Undo change", "Print"];
-
-/// Where a tool's button is, in points.
-pub fn tool(name: &str) -> Rect2D {
-    let index = TOOLS.iter().position(|tool| *tool == name).expect("a tool of the window");
-    Rect2D::new(120.0 + index as f64 * 110.0, 62.0, 96.0, 40.0)
-}
-
-/// What Cloudglide did to the desktop, and when.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Did {
-    Click(Point2D),
-    Scroll(f64),
-    Key,
-}
 
 #[derive(Clone)]
 pub struct Desk(Arc<Inner>);
@@ -51,7 +36,13 @@ struct Inner {
     canvas: Mutex<Canvas>,
     pictures: watch::Sender<Option<Arc<Picture>>>,
     damaged: Notify,
+    scene: Mutex<Scene>,
+    /// What was typed into each part.
+    typed: Mutex<Vec<(&'static str, String)>>,
+    /// The chords that `keys` was asked for. The code of each is its place here, plus one.
+    chords: Mutex<Vec<String>>,
     did: Mutex<Vec<Did>>,
+    last_input_at: Mutex<Option<f64>>,
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -60,11 +51,11 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Desk {
     /// Must be called within a Tokio runtime.
-    pub fn new() -> Self {
+    pub fn new(scene: Scene) -> Self {
         let bounds = Rect2D::new(0.0, 0.0, f64::from(SIZE.0), f64::from(SIZE.1));
         let content = Some(WINDOW);
-        let window =
-            Window { id: "editor".into(), app_id: "org.kde.kwrite".into(), title: "Draft".into(), pid: Some(1), content };
+        let (app_id, title) = (scene.app_id.into(), scene.title.into());
+        let window = Window { id: "editor".into(), app_id, title, pid: Some(1), content };
         let desktop = Desktop {
             screens: vec![Monitor { bounds, scale: 1.0, name: None }],
             windows: vec![window],
@@ -73,8 +64,8 @@ impl Desk {
         };
         let start = Point2D::new(960.0, 700.0);
         let mut canvas = Canvas::screen(SIZE.0, SIZE.1);
-        for tool in TOOLS.map(tool) {
-            canvas.fill(share(tool), 160);
+        for part in scene.parts.iter().filter(|part| part.is_shown) {
+            canvas.fill(share(part.place), shade(part));
         }
         let desk = Self(Arc::new(Inner {
             runtime: Handle::current(),
@@ -84,7 +75,11 @@ impl Desk {
             canvas: Mutex::new(canvas),
             pictures: watch::Sender::new(None),
             damaged: Notify::new(),
+            scene: Mutex::new(scene),
+            typed: Mutex::default(),
+            chords: Mutex::default(),
             did: Mutex::default(),
+            last_input_at: Mutex::default(),
         }));
         desk.0.damaged.notify_one();
         tokio::spawn(show(Arc::downgrade(&desk.0)));
@@ -94,6 +89,55 @@ impl Desk {
     /// What was done since the last call.
     pub fn did(&self) -> Vec<Did> {
         std::mem::take(&mut *lock(&self.0.did))
+    }
+
+    /// When the last input came, on [`monotonic_ms`].
+    pub fn last_input_at(&self) -> Option<f64> {
+        *lock(&self.0.last_input_at)
+    }
+
+    fn note(&self, new: Did) {
+        *lock(&self.0.last_input_at) = Some(monotonic_ms());
+        lock(&self.0.did).push(new);
+    }
+
+    /// Letters that follow each other into the same part are one text.
+    fn note_text(&self, text: &str) {
+        let into = lock(&self.0.scene).focused;
+        *lock(&self.0.last_input_at) = Some(monotonic_ms());
+        if let Some(part) = into {
+            let mut typed = lock(&self.0.typed);
+            match typed.iter_mut().find(|(name, _)| *name == part) {
+                Some((_, before)) => before.push_str(text),
+                None => typed.push((part, text.into())),
+            }
+        }
+        let mut did = lock(&self.0.did);
+        match did.last_mut() {
+            Some(Did::Text(before, letters)) if *before == into => letters.push_str(text),
+            _ => did.push(Did::Text(into, text.into())),
+        }
+    }
+
+    /// The application does what the input asks for, after the time it needs.
+    fn answer(&self, cause: Option<Cause>) {
+        let (reaction, area) = {
+            let scene = lock(&self.0.scene);
+            // A field shows its cursor, a button does something in the window.
+            let field = match cause {
+                Some(Cause::Click(name)) => Some(scene.part(name)).filter(|part| part.takes_text()),
+                _ => None,
+            };
+            (scene.reaction, field.map_or([0.55, 0.12, 0.3, 0.3], |field| share(field.place)))
+        };
+        if let Some(cause) = cause {
+            let inner = self.0.clone();
+            self.0.runtime.spawn(async move {
+                tokio::time::sleep(reaction).await;
+                inner.change(cause);
+            });
+        }
+        self.react(area, reaction);
     }
 
     /// A stream begins with a picture, and a window that comes to the front is drawn anew.
@@ -106,12 +150,12 @@ impl Desk {
     }
 
     /// The application answers with something that moves for a moment.
-    fn react(&self, area: [f64; 4]) {
+    fn react(&self, area: [f64; 4], reaction: Duration) {
         let inner = self.0.clone();
         let asked_at = monotonic_ms();
         self.0.runtime.spawn(async move {
             const FRAMES: u32 = 9;
-            tokio::time::sleep(REACTION).await;
+            tokio::time::sleep(reaction).await;
             for frame in 1..=FRAMES {
                 {
                     let [x, y, width, height] = area;
@@ -128,9 +172,41 @@ impl Desk {
     }
 }
 
-impl Default for Desk {
-    fn default() -> Self {
-        Self::new()
+impl Inner {
+    fn change(&self, cause: Cause) {
+        let mut scene = lock(&self.scene);
+        if let Cause::Click(name) = cause
+            && scene.part(name).takes_text()
+        {
+            scene.focused = Some(name);
+        }
+        let effects: Vec<_> = scene.effects.iter().filter(|effect| effect.on == cause).copied().collect();
+        for effect in effects {
+            for name in effect.shows {
+                let index = scene.parts.iter().position(|part| part.name == *name).expect("a part of the window");
+                scene.parts[index].is_shown = true;
+                lock(&self.canvas).fill(share(scene.parts[index].place), shade(&scene.parts[index]));
+            }
+            scene.focused = effect.focuses.or(scene.focused);
+        }
+        drop(scene);
+        self.damaged.notify_one();
+    }
+
+    /// The part on top at a point. What a dialog holds comes after the dialog.
+    fn at(&self, point: Point2D) -> Option<&'static str> {
+        let scene = lock(&self.scene);
+        scene.parts.iter().rfind(|part| part.is_shown && part.place.contains(point)).map(|part| part.name)
+    }
+}
+
+fn shade(part: &Part) -> u8 {
+    if part.role == "dialog" {
+        245
+    } else if part.takes_text() {
+        254
+    } else {
+        160
     }
 }
 
@@ -199,32 +275,46 @@ impl Screen for Desk {
 impl Inspector for Desk {
     async fn password_has_focus(&self) -> bool {
         delays::take(PASSWORD_CHECK).await;
-        false
+        let scene = lock(&self.0.scene);
+        scene.focused.is_some_and(|name| scene.part(name).role == "password text")
     }
 
     async fn outline(&self, _: &Window, picture: ImageMapping<'_>) -> Outline {
         delays::take(OUTLINE).await;
-        let button =
-            |name: &str| Control { role: "push button".into(), label: name.into(), place: Some(tool(name)), is_reachable: true };
-        let controls = Controls { window: WINDOW, named: TOOLS.map(button).into() };
-        Outline { text: outline(picture), controls: Some(controls) }
+        let scene = lock(&self.0.scene);
+        let elements = elements(&scene, &lock(&self.0.typed));
+        let focused = scene.focused.map(|name| scene.part(name));
+        let field = focused.filter(|part| part.takes_text() && part.role != "password text");
+        let field = field.map(|part| Field { id: part.name.into(), place: part.place });
+        let controls = Controls { window: WINDOW, named: accessibility::named(&elements) };
+        let (popups, lists) = (accessibility::popups(&elements), accessibility::lists(&elements));
+        Outline { text: accessibility::outline(&elements, picture), controls: Some(controls), popups, lists, field }
     }
 }
 
-/// What the window's controls look like to the model.
-pub fn outline(picture: ImageMapping<'_>) -> String {
-    let element =
-        |role: &str, label: String, place: Rect2D| Element { role: role.into(), label, place: Some(place), ..Element::default() };
-    let tools = TOOLS.iter().map(|name| element("push button", (*name).into(), tool(name)));
-    let chapter = |number: u8| {
-        let place = Rect2D::new(100.0, 130.0 + f64::from(number) * 44.0, 330.0, 40.0);
-        element("list item", format!("Chapter {number}"), place)
-    };
-    let inside: Vec<_> = tools.chain((1..=18).map(chapter)).collect();
-    let mut elements = vec![element("frame", "Draft".into(), WINDOW)];
-    elements[0].children = (1..=inside.len()).collect();
-    elements.extend(inside);
-    accessibility::outline(&elements, picture)
+/// What the window's controls look like to the model before anything happened.
+pub fn outline(scene: &Scene, picture: ImageMapping<'_>) -> String {
+    accessibility::outline(&elements(scene, &[]), picture)
+}
+
+fn elements(scene: &Scene, typed: &[(&'static str, String)]) -> Vec<Element> {
+    let window = Element { role: "frame".into(), label: scene.title.into(), place: Some(WINDOW), ..Element::default() };
+    let mut elements = vec![window];
+    let shown: Vec<&Part> = scene.parts.iter().filter(|part| part.is_shown).collect();
+    for (index, part) in shown.iter().enumerate() {
+        let written = typed.iter().find(|(name, _)| *name == part.name).map(|(_, text)| text.as_str()).unwrap_or_default();
+        elements.push(Element {
+            role: part.role.into(),
+            label: part.name.into(),
+            value: format!("{}{written}", part.value),
+            place: Some(part.place),
+            has_focus: scene.focused == Some(part.name),
+            ..Element::default()
+        });
+        let parent = part.within.and_then(|within| shown.iter().position(|part| part.name == within)).map_or(0, |at| at + 1);
+        elements[parent].children.push(index + 1);
+    }
+    elements
 }
 
 #[async_trait]
@@ -251,39 +341,52 @@ impl Input for Desk {
     }
 
     fn button(&self, _: u32, pressed: bool) -> Result<(), InputError> {
+        let at = *lock(&self.0.place);
         if pressed {
-            lock(&self.0.did).push(Did::Click(*lock(&self.0.place)));
+            self.note(Did::Click(at));
         } else {
-            self.react([0.55, 0.12, 0.3, 0.3]);
+            self.answer(self.0.at(at).map(Cause::Click));
         }
         Ok(())
     }
 
     fn scroll(&self, _: f64, y: f64) -> Result<(), InputError> {
-        lock(&self.0.did).push(Did::Scroll(y));
-        self.react([0.25, 0.14, 0.4, 0.5]);
+        self.note(Did::Scroll(y));
+        self.react([0.25, 0.14, 0.4, 0.5], REACTION);
         Ok(())
     }
 
-    fn key(&self, _: u32, pressed: bool) -> Result<(), InputError> {
+    fn key(&self, key: u32, pressed: bool) -> Result<(), InputError> {
+        let chord = lock(&self.0.chords)[key as usize - 1].clone();
         if pressed {
-            lock(&self.0.did).push(Did::Key);
+            self.note(Did::Key(chord));
         } else {
-            self.react([0.25, 0.14, 0.4, 0.5]);
+            let effects = lock(&self.0.scene).effects.clone();
+            let does = effects.iter().map(|effect| effect.on).find(|on| matches!(on, Cause::Key(key) if *key == chord));
+            self.answer(does);
         }
         Ok(())
     }
 
+    /// One key for each chord.
     fn keys(&self, chord: &KeyChord) -> Option<Vec<u32>> {
-        Some((0..=chord.modifiers.len() as u32).map(|key| key + 1).collect())
+        let modifiers = chord.modifiers.iter().map(|modifier| format!("{modifier:?}+").to_lowercase());
+        let name = modifiers.collect::<String>() + &chord.key;
+        let mut chords = lock(&self.0.chords);
+        let index = chords.iter().position(|known| *known == name).unwrap_or_else(|| {
+            chords.push(name);
+            chords.len() - 1
+        });
+        Some(vec![index as u32 + 1])
     }
 
     fn text_use(&self) -> TextUse {
         TextUse::Always
     }
 
-    fn text(&self, _: &str) -> Result<(), InputError> {
-        lock(&self.0.did).push(Did::Key);
+    fn text(&self, text: &str) -> Result<(), InputError> {
+        self.note_text(text);
+        self.0.damaged.notify_one();
         Ok(())
     }
 }
@@ -291,18 +394,20 @@ impl Input for Desk {
 #[async_trait]
 impl Programs for Desk {
     async fn find(&self, name: &str) -> Option<Application> {
-        (name == "KWrite").then(editor)
+        (name == lock(&self.0.scene).app).then(|| self.application())
     }
 
     async fn owner(&self, _: &str) -> Option<Application> {
-        Some(editor())
+        Some(self.application())
     }
 
-    async fn start(&self, _: &Application) -> Result<(), StartError> {
+    async fn start(&self, app: &Application) -> Result<(), StartError> {
+        self.note(Did::Open(app.id.clone()));
         Ok(())
     }
 
-    async fn open_url(&self, _: &str) -> Result<(), StartError> {
+    async fn open_url(&self, url: &str) -> Result<(), StartError> {
+        self.note(Did::Open(url.into()));
         Ok(())
     }
 
@@ -315,6 +420,9 @@ impl Programs for Desk {
     }
 }
 
-fn editor() -> Application {
-    Application { id: "org.kde.kwrite".into(), names: vec!["KWrite".into()], command: vec!["kwrite".into()], window_class: None }
+impl Desk {
+    fn application(&self) -> Application {
+        let scene = lock(&self.0.scene);
+        Application { id: scene.app_id.into(), names: vec![scene.app.into()], command: Vec::new(), window_class: None }
+    }
 }
