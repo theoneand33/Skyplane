@@ -7,9 +7,11 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 ### Changed
 
 - macOS and Linux now share one program, written in Rust. It replaces the Swift app. The memory, voice models and API keys of 0.7.0 are kept; other settings start over.
+- Tasks of several steps are faster: one answer of the model can fill in a field and press Enter, or fill in a form, and text is typed while the model is still writing it. Every action is still checked on its own right before its input.
 
 ### Fixed
 
+- When an application is slow to react, Cloudglide waits for it instead of trying the same click again.
 - Hyprland: clicks no longer fail with "Could not complete the action" at targets that lie between two whole screen points.
 
 ### Removed on macOS

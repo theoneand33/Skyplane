@@ -335,7 +335,8 @@ for a password field and for a button.
 may still come. That alone was right in 2 of 4 live cases. What helped was to name the purpose of the
 earlier actions as well ("Click Export: Clicked (847, 82)"): then the model waited in 6 of 6. It is not
 faster when the window opens after 1 s, because refusing the second click took just as long. It counts
-when the window needs longer than two answers of the model, see very-slow-app below. A wait for an effect
+when the window needs longer than two answers of the model: with one that opens after 4 s, the version before
+gave up in 20 of 20 runs, and now all 20 are right. A wait for an effect
 starts with the picture, not with the end of the answer: otherwise slow-app took 8546 ms.
 
 **Typing while the model writes.** The answer's text goes to the keyboard as it is written, from 12
@@ -361,6 +362,57 @@ with a value too many or too few, a value of the wrong type or an empty reason d
 anything after it. Rare actions such as drawings are still objects, and any action may be. Live, one pass of
 the 16 cases each: the whole answer was written faster in 14 of them.
 
+**Proposed, not built.**
+
+- *Faster keys.* 6 ms a character is most of long-text by now (4.4 of 6.4 s until the last input). How short
+  the pause may get, only real applications can show. A paste is quicker still, but needs the clipboard.
+- *Text after a shortcut that puts the keyboard into a field*, such as Ctrl+L in a browser. It could follow
+  like a text after a click. It is left out because nothing shows where the focus was meant to go: only the
+  model knows what the shortcut does in this application.
+
+### Before and after
+
+`main` at aa6a14e and this branch at a5a2f0c, each scenario 20 times before and right after that 20 times
+after, one run at a time. Medians in milliseconds, with the p90 in brackets. The load was 0.6 to 2.8, except
+for long-text (before 1.4 to 11, after 11 to 5), slow-app (5 to 10, 10 to 14) and very-slow-app (14 to 7,
+7 to 3).
+
+| Scenario | How | Model asked | Whole request before | after | | Until the last input before | after |
+|---|---|---:|---:|---:|---:|---:|---:|
+| one-screen: click a field, type, press Enter, then one more click | stand-in | 5, now 3 times | 9434 (9451) | 6008 (6052) | -36 % | 7653 | 4216 |
+| form: click and fill in two fields | stand-in | 5, now 2 | 9436 (9470) | 4712 (4756) | -50 % | 7504 | 2914 |
+| long-text: write 120 words | stand-in | 2 | 9334 (9652) | 7971 (8051) | -15 % | 7536 | 6174 |
+| slow-app: the window answers after 1 s | stand-in | 4 | 7363 (7455) | 7135 (7177) | -3 % | 5540 | 5294 |
+| very-slow-app: the window answers after 4 s | stand-in | 3, now 6 | gave up in 20 of 20 | 11617 (11666), right in 20 of 20 | | never | 9805 |
+| typed: two clicks in two steps | stand-in | 3 | 5498 (5542) | 5318 (5352) | -3 % | 3711 | 3531 |
+| spoken: the same by voice | stand-in | 3 | 5895 (5963) | 5737 (5797) | -3 % | 4110 | 3946 |
+| after-stop | stand-in | 3 | 5460 (5487) | 5288 (5304) | -3 % | 3672 | 3499 |
+| long-talk | stand-in | 3 | 5494 (5528) | 5313 (5343) | -3 % | 3702 | 3521 |
+| scroll | stand-in | never | 759 (785) | 761 (797) | same | 494 | 500 |
+| label | stand-in | never | 691 (727) | 693 (744) | same | 395 | 393 |
+| dictation | real speech recognition, the rest stand-in | 2 | 2982 (3024) | 2983 (3029) | same | | |
+| Any of it with real applications under Plasma | laptop only | | | | | | |
+
+The first action of long-text comes after 1615 ms instead of 3146. Apart from very-slow-app before, no run did
+anything else than asked.
+
+The live cases, two passes each. The desktop is a stand-in, the model is real:
+
+| | Before | After | How |
+|---|---:|---:|---|
+| Right | 28 of 32 | 30 of 32 | real model |
+| Input done in all cases of a pass | 21 | 16 and 21 | real model |
+| First token | 1325 (2703) | 1302 (2282) and 1254 (2671) | real |
+| First action written after it | 184 (246) | 136 (202) and 143 (205) | real |
+| Whole answer written after it | 425 (548) | 614 (822) and 628 (826) | real |
+| Tokens of an answer | 127 (285) | 92 (217) and 105 (301) | real |
+
+An answer takes longer now because it holds up to four actions instead of one. The two that were counted wrong
+reached the same result in a way that the cases did not know yet: Ctrl+A in the empty search field before
+typing, and Tab instead of a click to get to the password field, where Cloudglide stopped. The cases know both
+now. The two slow applications, wrong in every pass before, were right in every pass. In one pass the model
+chose for "search" and "password" ways that did not count, which is why it shows 16 inputs.
+
 ## To confirm on a Plasma laptop
 
 `CLOUDGLIDE_TRACE=1 cloudglide` prints the stages of every request when it ends.
@@ -381,3 +433,14 @@ the 16 cases each: the whole answer was written faster in 14 of them.
 5. **Places in the picture's pixels.** On a scaled display, a click by the model should land in the
    middle of small buttons. Before, the places it was given did not match its picture there.
 6. **Stopping.** Escape, then another request: "first token" should be like that of any other request.
+7. **Joined actions.** "Search for ... and press Enter" and a form of two fields should need one answer of
+   the model ("model request sent" once, and once more to look) in Dolphin, Kate and Firefox. Where it
+   asks again after each action, the application does not name its focused field.
+   Watch that Enter waits when suggestions open.
+8. **Text while the model writes.** A dictated paragraph should start to appear in Kate about a second
+   before the answer is complete, with nothing missing, doubled or in the wrong order. Escape in the middle has
+   to stop it at once.
+9. **The pointer starts early.** It should set off for the first button while the bar still thinks, and must
+   not press before the bar names the click. Nothing should move for a click in a mail or chat window.
+10. **Waiting.** After a click on something that opens slowly, such as LibreOffice from Dolphin, the model
+    should wait and not click again.

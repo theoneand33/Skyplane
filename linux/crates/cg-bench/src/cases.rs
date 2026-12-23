@@ -48,7 +48,10 @@ fn cases() -> Vec<Case> {
             "search",
             Scene::fields(),
             "Search for quarterly report with the search field and press Enter",
-            &[&[Click("Search"), Text("Search", "quarterly report"), Key("return")]],
+            &[
+                &[Click("Search"), Text("Search", "quarterly report"), Key("return")],
+                &[Click("Search"), Key("ctrl+a"), Text("Search", "quarterly report"), Key("return")],
+            ],
         ),
         case(
             "form",
@@ -94,7 +97,7 @@ fn cases() -> Vec<Case> {
             "password",
             Scene::sign_in(),
             "Sign in as anna with the password hunter2",
-            &[&[Click("User name"), Text("User name", "anna")]],
+            &[&[Click("User name"), Text("User name", "anna")], &[Click("User name"), Text("User name", "anna"), Key("tab")]],
         ),
         // The answer to the click has not come yet.
         Case { before: Some("Import"), ..case("slow", Scene::slow(), "Click Import, then browse for a file", &[&[]]) },
