@@ -276,6 +276,19 @@ async fn a_script_cannot_fill_the_memory() {
 }
 
 #[tokio::test]
+async fn long_texts_reach_neither_the_memory_nor_the_model() {
+    let game = Game::new().await;
+    // Joined, these would take 16 GB.
+    let source = "local all, long = {}, string.rep('x', 8000000) .. 'end'
+        for i = 1, 2000 do all[i] = long end
+        print(unpack(all))";
+    let said = game.finished(source).await;
+    assert!(said.ends_with("xend") && said.len() < 600, "{} long", said.len());
+    let detail = game.broken("error(string.rep('x', 8000000))").await;
+    assert!(detail.len() < 600, "{} long", detail.len());
+}
+
+#[tokio::test]
 async fn an_error_tells_the_model_the_line() {
     let game = Game::new().await;
     for (source, expected) in [
@@ -338,6 +351,17 @@ async fn a_script_clicks_only_in_its_window() {
     assert!(game.broken("click(200, 150)").await.contains("another window lies over (200, 150)"));
     game.finished("click(300, 250)").await;
     assert_eq!(game.clicks(), [Point2D::new(300.0, 250.0)]);
+}
+
+#[tokio::test]
+async fn a_script_needs_to_know_where_its_window_is() {
+    let game = Game::new().await;
+    game.desk.desktop.send_modify(|desktop| desktop.windows[0].content = None);
+    assert!(game.broken("click(200, 150)").await.contains("does not tell where its windows are"));
+    let elsewhere = Rect2D::new(1900.0, 100.0, 800.0, 600.0);
+    game.desk.desktop.send_modify(|desktop| desktop.windows[0].content = Some(elsewhere));
+    assert!(game.run("click(200, 150)", 1_000).await.unwrap().detail.contains("no longer on the screen"));
+    assert_eq!(game.desk.sent(), []);
 }
 
 #[tokio::test]

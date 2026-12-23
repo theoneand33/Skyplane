@@ -19,7 +19,7 @@ use crate::executor::Executor;
 use cg_core::clock::monotonic_ms;
 use cg_core::models::{ActionOutcome, DesktopAction, Point2D, ScreenFrame};
 use cg_core::ports::DesktopError;
-use hands::{Ground, Hands};
+use hands::{Ground, Hands, NO_PLACE};
 use sandbox::Script;
 use sight::{Area, Color, Target};
 use std::time::Duration;
@@ -79,6 +79,10 @@ pub(crate) async fn run(
     let source = action.text.clone().filter(|source| !source.trim().is_empty());
     let source = source.ok_or_else(|| DesktopError::Failed("runScript needs its source as text".into()))?;
     let limit_ms = action.duration_ms.unwrap_or(DEFAULT_LIMIT_MS).clamp(1, MAX_LIMIT_MS);
+    // This does not change with another look, so the model must not wait for one.
+    if capture.windows.desktop().borrow().front().is_some_and(|front| front.content.is_none()) {
+        return Ok(ActionOutcome { safe_to_replan: true, ..ActionOutcome::failure(action, NO_PLACE) });
+    }
     let ground = match Ground::new(capture, frame).await {
         Ok(ground) => ground,
         Err(reason) => return Ok(ActionOutcome::stale(action, format!("The script was not started: {reason}"))),

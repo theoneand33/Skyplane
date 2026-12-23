@@ -27,6 +27,10 @@ const NEXT_LOOK: Duration = Duration::from_millis(5);
 /// How long the pointer takes to a target, until it has been measured.
 const FIRST_TAP_MS: f64 = 10.0;
 
+/// Then nothing keeps a script inside its window.
+pub(super) const NO_PLACE: &str =
+    "This desktop does not tell where its windows are, so scripts cannot run on it. Use normal actions.";
+
 /// The window that a script was written for, on the screen that the model saw.
 pub(super) struct Ground<'a> {
     capture: &'a Capture,
@@ -60,31 +64,25 @@ impl<'a> Ground<'a> {
         }
     }
 
-    /// The desktop, if the script may still see and use it.
-    async fn desktop(&self) -> Result<Desktop, String> {
+    /// The desktop and the window's place in the pictures, if the script may still see and use them.
+    async fn desktop(&self) -> Result<(Desktop, Rect2D), String> {
         let desktop = self.capture.guarded().await.map_err(|error| error.0)?;
-        self.check(&desktop).map(|()| desktop)
+        self.check(&desktop).map(|place| (desktop, place))
     }
 
-    fn check(&self, desktop: &Desktop) -> Result<(), String> {
-        if desktop.front().is_none_or(|front| front.id != self.window) {
-            return Err("Another window came to the front.".into());
-        }
+    fn check(&self, desktop: &Desktop) -> Result<Rect2D, String> {
+        let front = desktop.front().filter(|front| front.id == self.window);
+        let front = front.ok_or("Another window came to the front.")?;
         if !desktop.screens.iter().any(|screen| screen.bounds == self.frame.display.bounds) {
             return Err("The screen changed its size or place.".into());
         }
-        Ok(())
+        let content = front.content.ok_or(NO_PLACE)?;
+        let place = self.mapping().rect_from_screen(content);
+        place.ok_or_else(|| "The window is no longer on the screen that the script was written for.".into())
     }
 
     fn mapping(&self) -> ImageMapping<'a> {
         self.frame.into()
-    }
-
-    /// Where the pictures show the window. All of the picture if the desktop does not tell.
-    fn place(&self, desktop: &Desktop) -> Rect2D {
-        let content = desktop.front().and_then(|front| front.content);
-        let whole = Rect2D::new(0.0, 0.0, f64::from(self.frame.image_width), f64::from(self.frame.image_height));
-        content.and_then(|content| self.mapping().rect_from_screen(content)).unwrap_or(whole)
     }
 }
 
@@ -196,7 +194,7 @@ impl<'a> Hands<'a> {
     async fn find(&mut self, wanted: Color, area: Option<Area>, until: Instant, is_moving: bool) -> Done<Option<Sighting>> {
         let area = match area {
             Some(area) => area,
-            None => Area::new(self.ground.place(&self.desktop().await?)),
+            None => Area::new(self.desktop().await?.1),
         };
         let mut picture = self.look().await?;
         loop {
@@ -231,9 +229,8 @@ impl<'a> Hands<'a> {
     }
 
     async fn click(&mut self, sighting: Sighting) -> Done<()> {
-        let desktop = self.desktop().await?;
+        let (desktop, place) = self.desktop().await?;
         let mapping = self.ground.mapping();
-        let place = self.ground.place(&desktop);
         let mut at = sighting.target.at;
         if sighting.velocity != Point2D::default() {
             at = ahead(sighting, self.tap_ms, place);
@@ -294,7 +291,7 @@ impl<'a> Hands<'a> {
         mistake(format!("({:.0}, {:.0}) is outside the picture, which is {image_width} x {image_height}", at.x, at.y))
     }
 
-    async fn desktop(&self) -> Done<Desktop> {
+    async fn desktop(&self) -> Done<(Desktop, Rect2D)> {
         self.ground.desktop().await.map_err(stopped)
     }
 

@@ -19,6 +19,7 @@ const ALLOWED: &[&str] = &[
 const MEMORY_LIMIT: usize = 32 * 1024 * 1024;
 /// How much of what a script prints reaches the model. The end is kept, where a result usually is.
 const MAX_SAID: usize = 400;
+const MAX_ERROR: usize = 300;
 const MAX_HOLD_MS: f64 = 5_000.0;
 const DEFAULT_HOLD_MS: f64 = 25.0;
 /// How much a colour channel must differ to count as a change.
@@ -165,9 +166,26 @@ fn is_over() -> Error {
 }
 
 fn say(said: &Mutex<String>, words: &MultiValue) -> mlua::Result<()> {
-    let words = words.iter().map(Value::to_string).collect::<mlua::Result<Vec<_>>>()?;
+    // From the end and no more than is kept: these copies do not count towards the memory limit.
+    let (mut line, mut length) = (Vec::new(), 0);
+    for word in words.iter().rev() {
+        if length > MAX_SAID {
+            break;
+        }
+        let word = match word {
+            Value::String(word) => {
+                let bytes = word.as_bytes();
+                // A character takes at most four bytes.
+                String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(MAX_SAID * 4)..]).into_owned()
+            }
+            word => word.to_string()?,
+        };
+        length += word.chars().count() + 1;
+        line.push(word);
+    }
+    line.reverse();
     let mut said = lock(said);
-    said.push_str(&words.join(" "));
+    said.push_str(&line.join(" "));
     said.push('\n');
     if let Some((cut, _)) = said.char_indices().rev().nth(MAX_SAID) {
         said.drain(..cut);
@@ -262,7 +280,8 @@ fn explain(error: &Error) -> String {
         Error::RuntimeError(text) | Error::MemoryError(text) | Error::SyntaxError { message: text, .. } => text.clone(),
         cause => cause.to_string(),
     };
-    let text = text.lines().next().unwrap_or_default().to_owned();
+    // A script can make an error of any length.
+    let text: String = text.lines().next().unwrap_or_default().chars().take(MAX_ERROR).collect();
     let place = traceback.lines().find_map(|line| line.trim().strip_prefix("script:")?.split([':', ' ']).next());
     match place {
         Some(line) if !text.starts_with("script:") => format!("script:{line}: {text}"),
