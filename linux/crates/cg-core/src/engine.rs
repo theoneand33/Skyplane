@@ -61,7 +61,8 @@ pub struct EngineConfig {
     /// Pause between looks at something that is still in progress.
     pub progress_poll: Duration,
     /// How often the model may be asked before the user has finished one instruction. Each answer that is
-    /// thrown away was paid for all the same. 0 turns it off.
+    /// thrown away was paid for all the same, and one that is used saves time only if the talk key is held for
+    /// a while after the last word. 0 turns it off.
     pub max_questions_ahead: usize,
     pub observation: ObservationConfig,
 }
@@ -93,7 +94,7 @@ impl Default for EngineConfig {
             max_first_frame_age: Duration::from_millis(250),
             max_wait: Duration::from_secs(300),
             progress_poll: Duration::from_secs(1),
-            max_questions_ahead: 2,
+            max_questions_ahead: 0,
             observation: ObservationConfig::default(),
         }
     }

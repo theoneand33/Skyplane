@@ -14,7 +14,9 @@ const OPENING: &str = "Open Firefox and search for";
 
 /// Types which application it sees.
 fn witness() -> Setup {
-    world(Model::answering(|context| Ok(done(vec![type_text(&context.frame.frontmost_app)])))).with_apps()
+    world(Model::answering(|context| Ok(done(vec![type_text(&context.frame.frontmost_app)]))))
+        .with_apps()
+        .config(|config| config.max_questions_ahead = 2)
 }
 
 async fn holds_the_key(user: &User) {
@@ -220,7 +222,11 @@ async fn a_speech_service_that_charges_for_each_text_gets_none_more() {
 
 #[tokio::test]
 async fn an_answer_to_a_question_starts_nothing() {
-    let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])).with_apps());
+    let user = user(
+        world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]))
+            .with_apps()
+            .config(|config| config.max_questions_ahead = 2),
+    );
     user.order(Order::Submit("Quit".into()));
     user.view_until(|view| view.confirmation.is_some()).await;
     holds_the_key(&user).await;

@@ -6,7 +6,7 @@ use cg_core::models::*;
 use tokio_util::sync::CancellationToken;
 
 fn scene(model: Model) -> Setup {
-    world(model).with_apps()
+    world(model).with_apps().config(|config| config.max_questions_ahead = 2)
 }
 
 /// Types which application it sees.

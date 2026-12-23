@@ -49,7 +49,7 @@ Any other desktop works if it has the layer-shell protocol or XWayland for the b
 
 If the desktop does not notice that you let go, press the key once more: that sends off what you said.
 
-Skyplane begins before you have finished. At "open Firefox and search for" it opens Firefox, and goes back to the window you were in if you then ask for something else. At a pause it already asks the model, up to twice for one instruction, and throws the answer away if you go on. Those requests count against your subscription or are charged to your API key.
+Skyplane begins before you have finished. At "open Firefox and search for" it opens Firefox, and goes back to the window you were in if you then ask for something else.
 
 **KDE and GNOME** (48 or later) ask whether Skyplane may have its shortcuts. Before Plasma 6.8.4, KDE takes any key that goes up for the end of the hold ([bug 484525](https://bugs.kde.org/show_bug.cgi?id=484525)), so type nothing while you talk.
 

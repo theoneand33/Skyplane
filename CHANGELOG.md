@@ -10,9 +10,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - Confirmations can be answered with the keyboard: Ctrl+Enter (Command+Return on macOS) allows the action and Escape cancels it. The confirmation takes the keyboard while it is open. On GNOME this works only while the text field or the settings are open.
 - Choose who turns your speech into text, in the Access settings: a local voice model as before, OpenAI, Groq, Mistral, OpenRouter, Deepgram, ElevenLabs or a server of your own, each with your own API key, or on Linux your installed Superwhisper. The setting says where your speech goes.
 - Push to talk: hold the Voice shortcut (Ctrl+Space), speak, and let go. Everything you said, pauses included, is one instruction, and the microphone closes. A tap still starts and stops listening. On Hyprland and Sway you bind the keys yourself: see [the bindings](linux/README.md#shortcuts).
-
 - Skyplane begins while you are still talking. At “open Firefox and search for” Firefox already opens. If you end up asking for something else, or stop, the window you were in comes back to the front; what was started stays open.
-- When you pause, Skyplane already sends the request with a picture of the screen to the model, and uses the answer if you say no more. If you go on, the answer is thrown away, so one spoken instruction can cost up to two more requests of your subscription or API key. It does nothing and shows nothing before you have finished, and private screens are not sent.
 
 ### Changed
 
