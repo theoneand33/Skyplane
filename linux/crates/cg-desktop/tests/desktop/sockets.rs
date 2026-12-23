@@ -182,6 +182,33 @@ async fn hyprland_reports_the_open_workspace_and_brings_a_window_to_the_front() 
     assert_eq!(next(&mut reports).await.front.as_deref(), Some("0xb"));
 }
 
+#[tokio::test]
+async fn hyprland_tells_where_the_pointer_is_without_drawing_a_picture() {
+    let folder = tempfile::tempdir().unwrap();
+    let answers = UnixListener::bind(folder.path().join(".socket.sock")).unwrap();
+    let place = Arc::new(Mutex::new("10, 20"));
+    tokio::spawn({
+        let place = place.clone();
+        async move {
+            loop {
+                let (mut socket, _) = answers.accept().await.unwrap();
+                let mut question = [0; 64];
+                let length = socket.read(&mut question).await.unwrap();
+                assert_eq!(&question[..length], b"cursorpos");
+                let answer = *place.lock().unwrap();
+                socket.write_all(answer.as_bytes()).await.unwrap();
+            }
+        }
+    });
+
+    let kept = Hyprland::pointer(folder.path().into()).await.unwrap();
+    assert_eq!(*kept.borrow(), Some(Point2D::new(10.5, 20.5)), "known before the first move");
+    let mut pointer = kept.clone();
+    *place.lock().unwrap() = "400, 200";
+    let moved = pointer.wait_for(|at| *at == Some(Point2D::new(400.5, 200.5)));
+    tokio::time::timeout(std::time::Duration::from_secs(5), moved).await.expect("a report").unwrap();
+}
+
 #[test]
 fn hyprland_rounding_the_pointer_down_does_not_hide_that_it_arrived() {
     for (x, y) in [(400.0, 200.0), (400.5, 200.5), (400.99, 200.99), (400.0, 200.99), (-399.01, -199.01)] {

@@ -25,6 +25,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - Messages about the screen, the keyring and notes say what to do next.
 - With reduced motion the level meter and the working mark no longer change their shape.
 - Hyprland: clicks no longer fail with "Could not complete the action" at targets that lie between two whole screen points.
+- Hyprland: clicks no longer fail with "Could not complete the action" after the pointer has moved to its target on a screen where nothing else changes.
 
 ### Removed on macOS
 
