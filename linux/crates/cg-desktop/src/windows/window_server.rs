@@ -20,6 +20,9 @@ use tokio::sync::watch;
 /// Below the Dock, which is 20. Dialogs and panels are above ordinary windows, which are 0.
 const WINDOW_LAYERS: std::ops::Range<i64> = 0..20;
 const MENU_LAYER: i64 = 101;
+/// The bubble with the correction of a word, which lies over the text while the user writes, is a window like
+/// a dialog to the window server. But it is lower than any dialog, with its shadow too, and has no title.
+const BUBBLE_HEIGHT: f64 = 48.0;
 /// The programs that ask the user for a password or a permission. They never become the front application,
 /// yet take the keys, so their windows count as the front one.
 const PROMPTS: &[&str] =
@@ -163,13 +166,19 @@ struct Entry {
     place: Rect2D,
 }
 
-/// What is on the screen, the topmost first. Invisible windows are left out.
+impl Entry {
+    fn is_bubble(&self) -> bool {
+        self.layer == 0 && self.title.is_empty() && self.place.height < BUBBLE_HEIGHT
+    }
+}
+
+/// What is on the screen, the topmost first. Invisible windows and bubbles are left out.
 fn entries() -> Vec<Entry> {
     let wanted = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
     let Some(list) = CGWindowListCopyWindowInfo(wanted, kCGNullWindowID) else { return Vec::new() };
     // SAFETY: the system documents the list and its dictionaries to have these types.
     let list = unsafe { list.cast_unchecked::<CFDictionary<CFString, CFType>>() };
-    list.iter().filter_map(|info| entry(&info)).collect()
+    list.iter().filter_map(|info| entry(&info)).filter(|entry| !entry.is_bubble()).collect()
 }
 
 fn entry(info: &CFDictionary<CFString, CFType>) -> Option<Entry> {

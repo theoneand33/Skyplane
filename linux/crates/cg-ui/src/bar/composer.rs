@@ -4,7 +4,7 @@ use super::{Bar, PAGE_PADDING, compact, handle};
 use crate::look::{MIC, Passage, SCREEN, primary, round, space, white};
 use crate::{icons, look, mark};
 use cg_core::assistant::{ActivityKind, Microphone, Order, Page};
-use rune::{El, canvas, col, el, icon, row};
+use rune::{El, Key, canvas, col, el, icon, row};
 use rune_kit::{TextArea, TextAreaMetrics};
 
 pub(super) const FIELD: &str = "draft";
@@ -123,6 +123,8 @@ pub(super) fn view(bar: &Bar, area: (f32, f32)) -> El {
         .build(&kit)
         .key(FIELD);
     col()
+        // The text field would only let go of the keys.
+        .on_key_preview(|bar: &mut Bar, event, tx| event.key == Key::Escape && bar.key(event, tx))
         .w_full()
         .h_full()
         .px(PAGE_PADDING)

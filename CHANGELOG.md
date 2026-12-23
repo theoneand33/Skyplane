@@ -43,6 +43,8 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - Messages about the screen, the keyring and notes say what to do next.
 - With reduced motion the level meter and the working mark no longer change their shape.
 - KDE and Hyprland: pressing a global shortcut again works. Before, presses after the first could be ignored, as these desktops do not give usable times for them.
+- Escape closes the text field with one press while you write.
+- macOS: Skyplane still sees the window you write in while the bubble with a correction is over it.
 - Hyprland: clicks no longer fail with "Could not complete the action" at targets that lie between two whole screen points.
 - Hyprland: clicks no longer fail with "Could not complete the action" after the pointer has moved to its target on a screen where nothing else changes.
 

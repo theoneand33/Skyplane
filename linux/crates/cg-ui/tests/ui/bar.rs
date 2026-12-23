@@ -1127,6 +1127,15 @@ fn escape_snaps_the_composer_closed_but_collapse_resizes() {
 }
 
 #[test]
+fn escape_closes_the_composer_while_the_user_writes() {
+    let mut screen = resting();
+    screen.show(fixtures::on(Page::Composer));
+    assert_eq!(screen.focused().as_deref(), Some("input"));
+    screen.press(Key::Escape);
+    assert!(matches!(screen.order(), Order::CloseFromKeyboard));
+}
+
+#[test]
 fn the_session_mark_travels_only_with_motion() {
     for reduced in [false, true] {
         let mut screen = Screen::new(fixtures::listening(), fixtures::setup());
