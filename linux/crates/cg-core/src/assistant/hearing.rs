@@ -1,5 +1,6 @@
 //! From the microphone to an instruction.
 
+use super::hold::Hold;
 use super::spoken::{self, Command};
 use super::{Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
 use crate::confirmation::{ConfirmationReply, classify};
@@ -19,20 +20,25 @@ type Transcript = Result<String, VoiceError>;
 /// What the microphone reports, and the work on what is being said.
 #[derive(Default)]
 pub(super) struct Hearing {
-    events: Option<mpsc::UnboundedReceiver<VoiceEvent>>,
+    /// They outlast the microphone until all it heard has been read.
+    pub(super) events: Option<mpsc::UnboundedReceiver<VoiceEvent>>,
     /// The attempt to start listening.
-    attempt: u64,
-    speech: Option<Speech>,
+    pub(super) attempt: u64,
+    pub(super) speech: Option<Speech>,
+    /// While the talk key is held, and until what was said has been sent off.
+    pub(super) hold: Option<Hold>,
 }
 
 /// One thing the user says. Its work is cancelled when it is dropped.
-struct Speech {
+pub(super) struct Speech {
     id: u64,
     cancel: CancellationToken,
     _work: DropGuard,
     preview: Option<DropGuard>,
     /// The text of what may turn out to be the whole of it.
     candidate: Option<Candidate>,
+    /// Whether the user has finished it.
+    is_over: bool,
 }
 
 struct Candidate {
@@ -42,11 +48,11 @@ struct Candidate {
 }
 
 pub(super) struct Heard {
-    text: Transcript,
+    pub(super) text: Transcript,
     /// When the user stopped speaking.
-    end_ms: f64,
+    pub(super) end_ms: f64,
     /// The confirmation that was pending then.
-    question: Option<String>,
+    pub(super) question: Option<String>,
 }
 
 impl Hearing {
@@ -57,8 +63,14 @@ impl Hearing {
         }
     }
 
-    pub(super) fn forget_speech(&mut self) {
-        self.speech = None;
+    /// Whether what is said is kept for the release of the talk key.
+    pub(super) fn is_held(&self) -> bool {
+        self.hold.as_ref().is_some_and(Hold::waits)
+    }
+
+    /// Leaves only what the user is still saying.
+    pub(super) fn forget_finished_speech(&mut self) {
+        self.speech.take_if(|speech| speech.is_over);
     }
 
     fn current(&mut self, id: u64) -> Option<&mut Speech> {
@@ -69,7 +81,11 @@ impl Hearing {
 impl Speech {
     fn new(id: u64) -> Self {
         let cancel = CancellationToken::new();
-        Self { id, _work: cancel.clone().drop_guard(), cancel, preview: None, candidate: None }
+        Self { id, _work: cancel.clone().drop_guard(), cancel, preview: None, candidate: None, is_over: false }
+    }
+
+    pub(super) fn id(&self) -> u64 {
+        self.id
     }
 }
 
@@ -88,25 +104,31 @@ impl Actor {
 
     pub(super) fn toggle_voice(&mut self) {
         match self.view.microphone {
-            Microphone::On => {
-                // Right after the last word this sends it off; in silence it stops.
-                let (attempt, voice, messages) = (self.hearing.attempt, self.voice.clone(), self.messages.clone());
-                tokio::spawn(async move { messages.send(Message::Finished(attempt, voice.finish_utterance().await)) });
-            }
+            // Right after the last word this sends it off; in silence it stops.
+            Microphone::On => self.finish_utterance(),
             Microphone::Starting => self.stop(),
-            Microphone::Off => self.listen(),
+            Microphone::Off => self.listen(false),
         }
     }
 
     pub(super) fn finished(&mut self, attempt: u64, was_speaking: bool) {
-        if !was_speaking && attempt == self.hearing.attempt && self.view.microphone == Microphone::On {
+        if attempt != self.hearing.attempt || self.view.microphone != Microphone::On {
+            return;
+        }
+        if self.hearing.hold.as_ref().is_some_and(Hold::is_released) {
+            // The events go on until everything it heard is there.
+            self.close_microphone();
+        } else if !was_speaking {
             self.stop();
         }
     }
 
-    fn listen(&mut self) {
-        self.stop_turn("New instruction");
-        self.dismiss_notice();
+    /// `spares_question` leaves open what the user was asked, so that they can answer it.
+    pub(super) fn listen(&mut self, spares_question: bool) {
+        if !spares_question {
+            self.stop_turn("New instruction");
+            self.dismiss_notice();
+        }
         if let Some(problem) = self.voice.problem() {
             return self.fail(&problem.0);
         }
@@ -114,13 +136,19 @@ impl Actor {
             self.view.page = None;
         }
         self.view.microphone = Microphone::Starting;
-        self.set_state(AssistantState::Thinking { label: "Starting microphone".into() });
+        if !spares_question {
+            self.starting_microphone();
+        }
         self.hearing.attempt = self.next_attempt();
         let (attempt, voice, messages) = (self.hearing.attempt, self.voice.clone(), self.messages.clone());
         tokio::spawn(async move { messages.send(Message::Listening(attempt, voice.listen().await)) });
         if self.view.remembers_sharing && self.has_provider {
             self.share();
         }
+    }
+
+    pub(super) fn starting_microphone(&mut self) {
+        self.set_state(AssistantState::Thinking { label: "Starting microphone".into() });
     }
 
     pub(super) fn listening(&mut self, attempt: u64, result: Result<mpsc::UnboundedReceiver<VoiceEvent>, VoiceError>) {
@@ -140,12 +168,13 @@ impl Actor {
                 }
                 self.signal(Signal::Cue(Cue::ListeningStarted));
                 self.observe();
-                if self.request.is_none() && self.turn.is_none() {
+                if self.view.state == AssistantState::Idle || (self.request.is_none() && self.turn.is_none()) {
                     self.rest();
                 }
             }
             Err(error) => {
                 self.view.microphone = Microphone::Off;
+                self.hearing.hold = None;
                 self.unshare("Stopped");
                 self.fail(&error.0);
             }
@@ -153,7 +182,14 @@ impl Actor {
     }
 
     pub(super) fn stop_listening(&mut self) {
-        self.hearing.forget_speech();
+        self.hearing.speech = None;
+        self.hearing.hold = None;
+        self.hearing.events = None;
+        self.close_microphone();
+    }
+
+    /// What was said until now is still worked on.
+    fn close_microphone(&mut self) {
         if self.view.microphone == Microphone::Off {
             return;
         }
@@ -161,15 +197,18 @@ impl Actor {
             self.signal(Signal::Cue(Cue::ListeningStopped));
         }
         self.view.microphone = Microphone::Off;
-        self.hearing.events = None;
         self.voice.stop_listening();
+        self.engine.stop_observing();
         self.level.send_replace(0.0);
     }
 
     // Speech
 
     pub(super) fn hear(&mut self, event: VoiceEvent) {
+        let is_closed = self.view.microphone == Microphone::Off;
         match event {
+            VoiceEvent::Level(_) if is_closed => {}
+            VoiceEvent::Lost if is_closed => self.all_heard(),
             VoiceEvent::Level(level) => {
                 self.level.send_replace(if level < MIN_LEVEL { 0.0 } else { level });
             }
@@ -210,6 +249,7 @@ impl Actor {
         self.dismiss_notice();
         self.signal(Signal::Clear);
         self.rest();
+        self.show_words("");
     }
 
     /// Shows what was said so far. One at a time: the next one covers more anyway.
@@ -230,20 +270,17 @@ impl Actor {
     pub(super) fn previewed(&mut self, id: u64, text: String) {
         let Some(speech) = self.hearing.current(id) else { return };
         speech.preview = None;
-        // In any other state the whole of it is already being worked on.
-        if !text.is_empty()
-            && let AssistantState::Listening { partial_transcript } = &mut self.view.state
-        {
-            *partial_transcript = text;
+        if !text.is_empty() {
+            self.show_words(&text);
         }
     }
 
     fn transcribe(&mut self, samples: Arc<[f32]>, end_ms: f64) {
-        let Some(speech) = &mut self.hearing.speech else { return };
+        let Some(mut speech) = self.hearing.speech.take() else { return };
         let question = self.view.confirmation.as_ref().map(|confirmation| confirmation.request.id.clone());
-        let asked = question.is_some();
         let id = speech.id;
         speech.preview = None;
+        speech.is_over = true;
         let early = speech.candidate.take().filter(|candidate| candidate.samples == samples);
         let (cancel, voice, messages) = (speech.cancel.clone(), self.voice.clone(), self.messages.clone());
         tokio::spawn(async move {
@@ -257,17 +294,42 @@ impl Actor {
             };
             messages.send(Message::Heard(id, Heard { text, end_ms, question }))
         });
-        if !asked {
+        if let Some(hold) = self.hearing.hold.as_mut().filter(|hold| hold.waits()) {
+            return hold.add(speech);
+        }
+        self.hearing.speech = Some(speech);
+        self.transcribing();
+    }
+
+    /// A question stays while its answer is being worked on.
+    pub(super) fn transcribing(&mut self) {
+        if self.view.confirmation.is_none() {
             self.set_state(AssistantState::Thinking { label: "Transcribing".into() });
         }
     }
 
     pub(super) fn heard(&mut self, id: u64, heard: Heard) {
-        if self.hearing.current(id).is_none() {
-            return;
+        let heard = match &mut self.hearing.hold {
+            Some(hold) => match hold.hear(id, heard) {
+                Ok(()) => {
+                    if self.hearing.speech.is_none() {
+                        self.show_words("");
+                    }
+                    return self.send_hold();
+                }
+                Err(heard) => heard,
+            },
+            None => heard,
+        };
+        if self.hearing.current(id).is_some() {
+            self.hearing.speech = None;
+            self.understand(heard);
         }
+    }
+
+    /// Does what the user said.
+    pub(super) fn understand(&mut self, heard: Heard) {
         trace::mark(Stage::TranscriptReady);
-        self.hearing.forget_speech();
         let asked = self.view.confirmation.is_some();
         let text = match heard.text {
             Ok(text) => text,
@@ -307,7 +369,8 @@ impl Actor {
                 self.rest();
                 if self.request.is_some() {
                     self.dismiss_notice();
-                    self.notify("Canceled. Still listening.");
+                    let listening = self.view.microphone == Microphone::On;
+                    self.notify(if listening { "Canceled. Still listening." } else { "Canceled." });
                 }
                 return;
             }

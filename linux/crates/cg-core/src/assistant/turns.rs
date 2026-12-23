@@ -73,7 +73,11 @@ impl Actor {
             // The answer to the one before may still be there.
             self.signal(Signal::Clear);
         }
-        self.hearing.forget_speech();
+        if self.hearing.is_held() {
+            // Without what was said so far, the rest could mean something else.
+            self.stop_listening();
+        }
+        self.hearing.speech = None;
         self.dismiss_notice();
         self.view.page = None;
         if !self.has_provider {

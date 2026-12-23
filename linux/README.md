@@ -41,18 +41,47 @@ Any other desktop works if it has the layer-shell protocol or XWayland for the b
 
 ### Shortcuts
 
-KDE and GNOME ask whether Skyplane may have its shortcuts. On other desktops, bind keys to these commands in the desktop's settings:
+| Key | What it does |
+|---|---|
+| Voice, `Ctrl+Space` | **Tap** it to start listening. Each pause sends off what you said, and another tap stops. **Hold** it to talk: everything until you let go is one instruction, pauses included, and the microphone closes |
+| Type, `Ctrl+Shift+J` | Opens or closes the text field |
+| Stop, `Ctrl+Alt+Space` | Stops Skyplane |
+
+If the desktop does not notice that you let go, press the key once more: that sends off what you said.
+
+**KDE and GNOME** (48 or later) ask whether Skyplane may have its shortcuts. Before Plasma 6.8.4, KDE takes any key that goes up for the end of the hold ([bug 484525](https://bugs.kde.org/show_bug.cgi?id=484525)), so type nothing while you talk.
+
+**Hyprland** leaves the keys to you. While Skyplane runs, `hyprctl globalshortcuts` shows the names to bind. In `hyprland.conf`:
+
+```
+bind = CTRL, SPACE, global, io.github.theoneand33.Skyplane:voice
+bind = CTRL SHIFT, J, global, io.github.theoneand33.Skyplane:composer
+bind = CTRL ALT, SPACE, global, io.github.theoneand33.Skyplane:stop
+```
+
+In `hyprland.lua`:
+
+```lua
+hl.bind("F9", hl.dsp.global("io.github.theoneand33.Skyplane:voice"))
+hl.bind("CTRL + SHIFT + J", hl.dsp.global("io.github.theoneand33.Skyplane:composer"))
+hl.bind("CTRL + ALT + SPACE", hl.dsp.global("io.github.theoneand33.Skyplane:stop"))
+```
+
+The voice key has no modifier there because Hyprland 0.56 does not report the end of a hold if you let go of Ctrl before Space. One line for each key is enough: it reports both the press and the release.
+
+**Sway** binds keys to commands:
+
+```
+bindsym --no-repeat Ctrl+Space exec skyplane-desktop press voice --hold
+bindsym --release Ctrl+Space exec skyplane-desktop release voice
+bindsym --no-repeat Ctrl+Shift+j exec skyplane-desktop press composer
+bindsym --no-repeat Ctrl+Mod1+Space exec skyplane-desktop press stop
+```
+
+**Other desktops** without the GlobalShortcuts portal can run the same commands. If yours binds only presses, leave out `--hold`; the voice key then starts and stops listening:
 
 ```sh
-skyplane-desktop press composer  # open or close the text field
-skyplane-desktop press voice     # start or stop listening
-skyplane-desktop press stop      # stop Skyplane
-```
-
-For example in Sway:
-
-```
-bindsym --no-repeat Ctrl+Shift+j exec skyplane-desktop press composer
+skyplane-desktop press voice
 ```
 
 ## Build

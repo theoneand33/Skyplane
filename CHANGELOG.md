@@ -9,6 +9,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - Minimal mode, in the General settings: at rest the bar is only its mark, and opens when you point at it.
 - Confirmations can be answered with the keyboard: Ctrl+Enter (Command+Return on macOS) allows the action and Escape cancels it. The confirmation takes the keyboard while it is open. On GNOME this works only while the text field or the settings are open.
 - Choose who turns your speech into text, in the Access settings: a local voice model as before, OpenAI, Groq, Mistral, OpenRouter, Deepgram, ElevenLabs or a server of your own, each with your own API key, or on Linux your installed Superwhisper. The setting says where your speech goes.
+- Push to talk: hold the Voice shortcut (Ctrl+Space), speak, and let go. Everything you said, pauses included, is one instruction, and the microphone closes. A tap still starts and stops listening. On Hyprland and Sway you bind the keys yourself: see [the bindings](linux/README.md#shortcuts).
 
 ### Changed
 
@@ -38,6 +39,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - An API key or a note that could not be saved stays in its field, so it can be corrected.
 - Messages about the screen, the keyring and notes say what to do next.
 - With reduced motion the level meter and the working mark no longer change their shape.
+- KDE and Hyprland: pressing a global shortcut again works. Before, presses after the first could be ignored, as these desktops do not give usable times for them.
 - Hyprland: clicks no longer fail with "Could not complete the action" at targets that lie between two whole screen points.
 - Hyprland: clicks no longer fail with "Could not complete the action" after the pointer has moved to its target on a screen where nothing else changes.
 

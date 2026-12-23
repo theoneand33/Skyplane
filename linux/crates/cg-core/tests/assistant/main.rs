@@ -1,6 +1,7 @@
 //! The assistant with the real turn engine, a scripted model and a user made of code.
 
 mod consent;
+mod hold;
 mod support;
 mod voice;
 #[path = "../engine/support.rs"]

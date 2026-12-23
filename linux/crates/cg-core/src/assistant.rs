@@ -6,6 +6,7 @@
 //! turn they belong to, so late ones are dropped.
 
 mod hearing;
+mod hold;
 mod sharing;
 mod spoken;
 mod turns;
@@ -34,6 +35,16 @@ const MAX_ACTIVITY: usize = 40;
 pub enum Order {
     /// Starts listening, ends the current sentence, or stops.
     ToggleVoice,
+    /// The talk key went down: `ToggleVoice` if it is tapped; if it is held, all that is said until
+    /// `ReleaseTalk` is one instruction.
+    PressTalk {
+        /// Whether the desktop is known to report the release. Without it a press acts at once.
+        release_follows: bool,
+    },
+    /// The talk key went up.
+    ReleaseTalk {
+        held: Duration,
+    },
     /// Ends everything: the turn, listening and sharing.
     Stop,
     Submit(String),
@@ -321,6 +332,7 @@ impl Actor {
                 Some(event) = self.hearing.next() => self.hear(event),
                 () = expiry => self.expire(),
             }
+            self.start_request();
             self.publish();
         }
         self.stop();
@@ -330,7 +342,13 @@ impl Actor {
 
     fn obey(&mut self, order: Order) {
         match order {
-            Order::ToggleVoice => self.toggle_voice(),
+            Order::ToggleVoice => {
+                if !self.ends_hold() {
+                    self.toggle_voice();
+                }
+            }
+            Order::PressTalk { release_follows } => self.press_talk(release_follows),
+            Order::ReleaseTalk { held } => self.release_talk(held),
             Order::Stop => self.stop(),
             Order::Submit(text) => self.submit(text.trim()),
             Order::Answer { id, approved } => self.answer(&id, approved),

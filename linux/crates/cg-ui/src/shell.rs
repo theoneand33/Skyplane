@@ -32,9 +32,9 @@ use cg_core::assistant::{Cue, Order, Page, Signal, View};
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::{Point2D, Rect2D};
 use rune::{
-    App, AppHandle, AppSpec, Availability, Display, DisplayTarget, ExclusiveZone, KeyPolicy, OverlayHandle, OverlayInput,
-    OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx, WindowHandle,
-    WindowOptions, WindowSpec,
+    App, AppHandle, AppSpec, Availability, Display, DisplayTarget, ExclusiveZone, GlobalShortcutEvent, KeyPolicy, OverlayHandle,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, ShortcutPhase, Tray, TrayEvent, TrayIcon, TrayItem,
+    TraySpec, Tx, WindowHandle, WindowOptions, WindowSpec,
 };
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{mpsc, watch};
@@ -64,7 +64,8 @@ pub struct GlobalKeys {
 pub struct GlobalKey {
     /// As Rune writes them, such as "ctrl+space".
     pub keys: &'static str,
-    pub pressed: Box<dyn Fn() + Send + Sync>,
+    /// Told true when the key goes down, and false when it goes up.
+    pub changed: Box<dyn Fn(bool) + Send + Sync>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -197,8 +198,9 @@ fn follow(links: Links, bar: Bars, stage: Stage, host: AppHandle<Option<Bars>>) 
 /// Runs on the interface's own thread once it is going.
 fn ask_for(keys: GlobalKeys, host: &AppHandle<Option<Bars>>) {
     let mut given = Vec::new();
-    for (place, GlobalKey { keys, pressed }) in keys.wanted.into_iter().enumerate() {
-        let registered = keys.parse().and_then(|shortcut| host.register_shortcut(shortcut, move |_, _| pressed()));
+    for (place, GlobalKey { keys, changed }) in keys.wanted.into_iter().enumerate() {
+        let told = move |event: GlobalShortcutEvent| changed(event.phase == ShortcutPhase::Pressed);
+        let registered = keys.parse().and_then(|shortcut| host.register_hold_shortcut(shortcut, move |_, event, _| told(event)));
         match registered {
             Ok(_) => given.push(place),
             Err(error) => eprintln!("The system does not give the shortcut {keys}: {error}"),

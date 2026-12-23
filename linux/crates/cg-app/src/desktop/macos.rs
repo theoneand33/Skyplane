@@ -1,15 +1,14 @@
 use super::name;
 use crate::settings::SettingsFile;
 use crate::setup::ShortcutsSender;
-use cg_core::clock::monotonic_ms;
-use cg_desktop::hotkeys::{Debounce, Hotkey};
+use cg_desktop::hotkeys::{Edge, Hotkey, Keys};
 use cg_desktop::local::{self, LocalDesktop};
 use cg_ui::setup::Shortcut;
 use cg_ui::shell::{GlobalKey, GlobalKeys};
 use std::future::ready;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
 /// As in the application's Info.plist. The user's permissions belong to it.
 pub const APP_ID: &str = "io.github.theoneand33.skyplane-desktop";
@@ -37,20 +36,17 @@ pub fn return_focus() {
 
 /// The interface asks for the shortcuts once it is running.
 pub fn hotkeys(
-    pressed: mpsc::UnboundedSender<Hotkey>,
+    pressed: mpsc::UnboundedSender<(Hotkey, Edge)>,
     shortcuts: ShortcutsSender,
 ) -> (Option<GlobalKeys>, impl Future<Output = ()> + Send) {
-    let bounces = Arc::new(Mutex::new(Debounce::default()));
+    let reported = Arc::new(Mutex::new(Keys::new(pressed)));
     let wanted = KEYS.map(|(key, keys, _)| {
-        let (pressed, bounces) = (pressed.clone(), bounces.clone());
-        let pressed = Box::new(move || {
-            let now = Duration::from_secs_f64(monotonic_ms() / 1000.0);
-            if bounces.lock().unwrap_or_else(PoisonError::into_inner).accepts(key, now) {
-                // Nobody listens while the program ends.
-                let _ = pressed.send(key);
-            }
+        let reported = reported.clone();
+        let changed = Box::new(move |is_down| {
+            let mut reported = reported.lock().unwrap_or_else(PoisonError::into_inner);
+            if is_down { reported.press(key, true, Instant::now()) } else { reported.release(key, Instant::now()) }
         });
-        GlobalKey { keys, pressed }
+        GlobalKey { keys, changed }
     });
     let granted = Box::new(move |given: Vec<usize>| {
         let shown = given.into_iter().map(|place| KEYS[place]);

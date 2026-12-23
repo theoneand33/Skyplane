@@ -58,7 +58,8 @@ Open the composer with `Command + Shift + J`, or right-click the bar to open **S
 
 | Action | Shortcut or Command |
 |---|---|
-| Talk | `Control + Space` or click the mic button |
+| Talk | Hold `Control + Space` while you speak: letting go sends it and closes the microphone |
+| Keep listening | Tap `Control + Space` or click the mic button. Tap again to stop |
 | Type | `Command + Shift + J` or click the bar |
 | Stop or interrupt | `Control + Option + Space`, any key, move the mouse, or speak again |
 | Turn off voice mode | `"stop listening"`, `"turn off"`, `"apágate"`, `"deja de escuchar"` |
