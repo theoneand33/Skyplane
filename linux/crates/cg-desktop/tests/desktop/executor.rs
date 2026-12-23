@@ -1,4 +1,4 @@
-use crate::support::{CTRL, Desk, Sent, frame};
+use crate::support::{CTRL, Desk, Sent, app, frame, window};
 use cg_core::key_chord::Modifier;
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Point2D};
 use cg_core::ports::{DesktopError, DesktopExecutor};
@@ -308,6 +308,19 @@ async fn web_addresses_open_in_the_browser() {
     let (desk, executor) = on(Desk::new());
     run(&executor, &open("https://kde.org")).await.unwrap();
     assert_eq!(*desk.opened.lock().unwrap(), ["https://kde.org"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_web_address_brings_the_browser_to_the_front() {
+    let browser = || Desk { browser: Some(app("org.mozilla.firefox", "Firefox")), ..Desk::new() };
+    let (desk, executor) = on(browser());
+    desk.desktop.send_modify(|desktop| desktop.windows.insert(0, window("web", "org.mozilla.firefox")));
+    run(&executor, &open("https://kde.org")).await.unwrap();
+    assert_eq!(desk.desktop.borrow().front().unwrap().id, "web");
+
+    let (_, executor) = on(browser());
+    let error = error(run(&executor, &open("https://kde.org")).await);
+    assert_eq!(error, "Opened URL https://kde.org, but Firefox did not come to the front");
 }
 
 #[tokio::test(start_paused = true)]

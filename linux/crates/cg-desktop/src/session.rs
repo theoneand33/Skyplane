@@ -7,7 +7,9 @@ use crate::input::Input;
 use crate::windows::{Pointer, Windows};
 use async_trait::async_trait;
 use cg_core::models::{ActionOutcome, DesktopAction, ScreenFrame};
-use cg_core::ports::{CaptureError, DesktopError, DesktopExecutor, Pieces, ScreenCapture, Sharing, SharingError, SharingEvent};
+use cg_core::ports::{
+    CaptureError, DesktopError, DesktopExecutor, Installed, Pieces, ScreenCapture, Sharing, SharingError, SharingEvent,
+};
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -139,6 +141,13 @@ impl DesktopExecutor for SharedDesktop {
     async fn release_all_held_inputs(&self) {
         if let Some(open) = self.open() {
             open.executor.release_all_held_inputs().await;
+        }
+    }
+
+    async fn installed(&self, name: &str) -> Installed {
+        match self.open() {
+            Some(open) => open.executor.installed(name).await,
+            None => Installed::Unclear,
         }
     }
 

@@ -10,7 +10,7 @@ use cg_core::controls::Controls;
 use cg_core::coordinates::ImageMapping;
 use cg_core::key_chord::KeyChord;
 use cg_core::models::{Field, Point2D, Rect2D};
-use cg_core::ports::SharingError;
+use cg_core::ports::{Installed, SharingError};
 use cg_desktop::accessibility::{self, Element};
 use cg_desktop::apps::{Application, Programs, StartError};
 use cg_desktop::capture::{Inspector, Outline, PICTURES_PER_SECOND, Picture, Pictures, Screen};
@@ -397,6 +397,10 @@ impl Programs for Desk {
         (name == lock(&self.0.scene).app).then(|| self.application())
     }
 
+    async fn installed(&self, name: &str) -> Installed {
+        self.find(name).await.map_or(Installed::None, |app| Installed::One(app.name().to_owned()))
+    }
+
     async fn owner(&self, _: &str) -> Option<Application> {
         Some(self.application())
     }
@@ -409,6 +413,10 @@ impl Programs for Desk {
     async fn open_url(&self, url: &str) -> Result<(), StartError> {
         self.note(Did::Open(url.into()));
         Ok(())
+    }
+
+    async fn browser(&self) -> Option<Application> {
+        None
     }
 
     async fn notify(&self, _: &str, _: &str) -> Result<(), StartError> {

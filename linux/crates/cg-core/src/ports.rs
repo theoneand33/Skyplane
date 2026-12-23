@@ -81,6 +81,17 @@ pub enum DesktopError {
     Failed(String),
 }
 
+/// What a name that the user said means among the installed applications.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Installed {
+    /// The application's own name, which opens it.
+    One(String),
+    /// Several could be meant, or one only perhaps.
+    Unclear,
+    /// Nothing here is called anything like it.
+    None,
+}
+
 #[async_trait]
 pub trait DesktopExecutor: Send + Sync {
     async fn execute(
@@ -91,6 +102,11 @@ pub trait DesktopExecutor: Send + Sync {
     ) -> Result<ActionOutcome, DesktopError>;
 
     async fn release_all_held_inputs(&self);
+
+    /// Which application the user means by `name`. An executor that does not know them is never certain.
+    async fn installed(&self, _name: &str) -> Installed {
+        Installed::Unclear
+    }
 
     /// Moves the real pointer to where `action` will act and returns once it is there. Returns
     /// `false` when this executor moves no pointer for the action; the engine then waits a fixed

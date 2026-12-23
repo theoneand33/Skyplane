@@ -6,7 +6,7 @@
 |---|---|---|
 | `InputController`: actions | `executor`, `executor/{pointer,gestures,keyboard}` | |
 | `InputController`: events | `input`, `input/{libei,virtual_input,keymap}` | libei through the RemoteDesktop portal, or the virtual devices of wlroots |
-| `InstalledApplicationIndex`, `BrowserLauncher` | `apps`, `apps/{desktop_entry,system}` | `.desktop` files; web addresses go to the default browser |
+| `InstalledApplicationIndex`, `BrowserLauncher` | `apps`, `apps/{desktop_entry,system}` | `.desktop` files; web addresses go to the default browser, which is then brought to the front |
 | `ScreenCaptureService` | `capture`, `capture/{picture,pipewire}` | ScreenCast portal and PipeWire |
 | `AccessibilityService` | `accessibility`, `accessibility/outline` | AT-SPI2 |
 | `NSWorkspace` and the window list | `windows`, and one module there for each kind of compositor | See the table in `windows.rs` |

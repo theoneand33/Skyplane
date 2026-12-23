@@ -15,7 +15,7 @@ use cg_core::clock::monotonic_ms;
 use cg_core::coordinates::ImageMapping;
 use cg_core::held_input::{HeldInput, HeldInputs};
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Point2D, ScreenFrame};
-use cg_core::ports::{DesktopError, DesktopExecutor, Pieces};
+use cg_core::ports::{DesktopError, DesktopExecutor, Installed, Pieces};
 use cg_core::trace::{self, Stage};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -99,8 +99,7 @@ impl Executor {
                 let name = named(action)?;
                 trace::mark(Stage::InputDispatched);
                 if name.starts_with("https://") || name.starts_with("http://") {
-                    self.programs.open_url(name).await.map_err(|error| DesktopError::Failed(error.0))?;
-                    pause(350.0, cancel).await?;
+                    self.open_url(name, cancel).await?;
                     return done(format!("Opened URL {name}"));
                 }
                 self.open(name, cancel).await?;
@@ -201,6 +200,20 @@ impl Executor {
         self.wait_for_front(&app, limit, cancel).await
     }
 
+    /// Opens a web address and brings the browser to the front, which a running one often does not do itself.
+    async fn open_url(&self, url: &str, cancel: &CancellationToken) -> Result<(), DesktopError> {
+        self.programs.open_url(url).await.map_err(|error| DesktopError::Failed(error.0))?;
+        let (browser, paused) = tokio::join!(self.programs.browser(), pause(350.0, cancel));
+        paused?;
+        let Some(browser) = browser else { return Ok(()) };
+        let is_running = self.windows.desktop().borrow().windows.iter().any(|window| browser.owns(&window.app_id));
+        let limit = if is_running { FOCUS_LIMIT } else { LAUNCH_LIMIT };
+        self.wait_for_front(&browser, limit, cancel).await.map_err(|error| match error {
+            DesktopError::Failed(detail) => DesktopError::Failed(format!("Opened URL {url}, but {detail}")),
+            DesktopError::Cancelled => DesktopError::Cancelled,
+        })
+    }
+
     async fn wait_for_front(&self, app: &Application, limit: Duration, cancel: &CancellationToken) -> Result<(), DesktopError> {
         let mut desktop = self.windows.desktop();
         let deadline = tokio::time::sleep(limit);
@@ -276,6 +289,10 @@ impl DesktopExecutor for Executor {
 
     async fn release_all_held_inputs(&self) {
         self.release_all();
+    }
+
+    async fn installed(&self, name: &str) -> Installed {
+        self.programs.installed(name).await
     }
 
     async fn prepare_pointer(

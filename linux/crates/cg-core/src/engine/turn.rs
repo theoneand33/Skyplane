@@ -277,7 +277,9 @@ impl Turn {
     }
 
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early) -> Step<(ModelDecision, f64)> {
-        let direct = super::direct::decide(&self.hand.instruction, self.rounds, frame);
+        let desktop = &*self.hand.shared.desktop;
+        let direct = super::direct::decide(&self.hand.instruction, self.rounds, frame, desktop).await;
+        self.hand.live()?;
         self.target = direct.as_ref().and_then(|direct| direct.target.clone());
         if let Some(direct) = direct {
             return Ok((direct.decision, 0.0));

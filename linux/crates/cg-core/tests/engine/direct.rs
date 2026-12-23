@@ -4,7 +4,8 @@ use crate::support::*;
 use cg_core::controls::{Control, Controls};
 use cg_core::engine::TurnEnd;
 use cg_core::key_chord::Modifier;
-use cg_core::models::{DesktopActionKind as Kind, Rect2D, ScreenFrame};
+use cg_core::models::{ActionOutcome, DesktopActionKind as Kind, Rect2D, ScreenFrame};
+use cg_core::ports::{DesktopError, Installed};
 use std::sync::Arc;
 
 fn silent() -> Model {
@@ -133,4 +134,78 @@ async fn shortcuts_keep_to_the_safety_rules() {
     let (world, result) = world(silent()).showing(in_app("Konsole", "org.kde.konsole")).run("copy").await;
     assert_eq!(result.end, TurnEnd::Failed);
     assert!(world.desktop.kinds().is_empty(), "Ctrl+C would stop the program in the terminal");
+}
+
+fn apps(name: &str) -> Installed {
+    match name {
+        "chrome" => Installed::One("Google Chrome".into()),
+        "Dolphin" => Installed::One("Dolphin".into()),
+        "KeePass" => Installed::One("KeePassXC".into()),
+        "Google" | "Writer" => Installed::Unclear,
+        _ => Installed::None,
+    }
+}
+
+fn opened(world: &World) -> Vec<(Kind, String)> {
+    let executed = world.desktop.executed.lock().unwrap();
+    executed.iter().map(|(action, _)| (action.kind, action.app_name.clone().unwrap_or_default())).collect()
+}
+
+#[tokio::test]
+async fn applications_and_websites_open_without_the_model() {
+    for (said, kind, name) in [
+        ("open chrome", Kind::OpenApp, "Google Chrome"),
+        ("switch to Dolphin", Kind::FocusApp, "Dolphin"),
+        ("Abre YouTube, por favor", Kind::OpenApp, "https://www.youtube.com"),
+        ("go to github.com", Kind::OpenApp, "https://github.com"),
+        ("go to Google", Kind::OpenApp, "https://www.google.com"),
+    ] {
+        let (world, result) = world(silent()).installed(apps).run(said).await;
+        assert_eq!((result.end, opened(&world)), (TurnEnd::Succeeded, vec![(kind, name.to_owned())]), "{said}");
+    }
+}
+
+#[tokio::test]
+async fn a_name_that_is_not_clear_goes_to_the_model() {
+    for said in
+        ["open Google", "open Writer", "open Photoshop", "switch to YouTube", "open settings", "open Dolphin and paste this"]
+    {
+        let (world, _) = world(Model::script(vec![done(vec![])])).installed(apps).run(said).await;
+        assert_eq!((world.model.calls(), opened(&world)), (1, vec![]), "{said}");
+    }
+}
+
+#[tokio::test]
+async fn the_model_goes_on_after_something_was_opened() {
+    let setup = world(Model::script(vec![done(vec![type_text("cats")])])).installed(apps);
+    let (world, result) = setup
+        .on_action(|action, screen| {
+            if action.kind == Kind::OpenApp {
+                screen.frontmost_app = "Google Chrome".into();
+            }
+        })
+        .run("open chrome and search for cats")
+        .await;
+    assert_eq!(result.end, TurnEnd::Succeeded);
+    assert_eq!(world.desktop.kinds(), [Kind::OpenApp, Kind::TypeText]);
+    let contexts = world.model.contexts.lock().unwrap();
+    assert_eq!((contexts.len(), contexts[0].frame.frontmost_app.as_str()), (1, "Google Chrome"));
+    assert_eq!(contexts[0].user_instruction, "open chrome and search for cats");
+    assert_eq!(contexts[0].previous_outcomes.len(), 1);
+}
+
+#[tokio::test]
+async fn the_model_takes_over_when_nothing_opened() {
+    let setup = world(Model::script(vec![done(vec![])])).installed(apps).outcome(|action| match action.kind {
+        Kind::OpenApp => Err(DesktopError::Failed("It did not come to the front".into())),
+        _ => Ok(ActionOutcome::success(action, "ok")),
+    });
+    let (world, _) = setup.run("open chrome").await;
+    assert_eq!((world.model.calls(), world.desktop.kinds()), (1, vec![Kind::OpenApp]));
+}
+
+#[tokio::test]
+async fn opening_keeps_to_the_safety_rules() {
+    let (world, result) = world(silent()).installed(apps).run("open KeePass").await;
+    assert_eq!((result.end, opened(&world)), (TurnEnd::Failed, vec![]));
 }

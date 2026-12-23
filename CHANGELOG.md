@@ -17,6 +17,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
   - Change your own key bindings to `skyplane-desktop press ...` and your own `CLOUDGLIDE_*` variables to `SKYPLANE_DESKTOP_*`.
 - macOS and Linux now share one program, written in Rust. It replaces the Swift app.
 - Tasks of several steps are faster: one answer of the model can fill in a field and press Enter, fill in a form, or tick several checkboxes, and text is typed while the model is still writing it. Every action is still checked on its own right before its input.
+- “Open Firefox”, “switch to Dolphin”, “open YouTube” or “go to github.com”, in English or Spanish, run at once without asking the model. With “open Firefox and search for cats” the model goes on once Firefox is open. Names that are not clear still go to the model.
 - Removing an API key asks first, and deleted notes can be brought back with Undo until you leave the Memory page.
 - The text field keeps the last answer, and a long answer stays on the screen for up to a minute.
 - The bar follows the system's text size, up to twice as large.
@@ -25,6 +26,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Fixed
 
+- Linux: opening a web address brings a browser that is already running to the front.
 - When an application is slow to react, Skyplane waits for it instead of trying the same click again.
 - With reduced motion, the pointer goes straight to its target and drawings appear with their labels.
 - Closing the text field with Escape or its shortcut is immediate. The working mark no longer spins backwards after a long task.
