@@ -1,7 +1,7 @@
 // Makes the .tar.gz, .deb, .rpm and .AppImage from a release build, in linux/dist:
 //
 //   export TRANSCRIBE_DIR="$(bun scripts/fetch-transcribe.ts)"
-//   cargo build --release && bun scripts/package.ts
+//   CARGO_INCREMENTAL=0 cargo build --release && bun scripts/package.ts
 //
 // Needs patchelf and objdump. The packages work on systems with the C library of this one or newer.
 

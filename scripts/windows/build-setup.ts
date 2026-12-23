@@ -19,7 +19,7 @@ const compilers = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles, j
 const compiler = compilers.map((folder) => join(folder!, "Inno Setup 6", "ISCC.exe")).find(existsSync);
 if (!compiler) throw new Error("Install Inno Setup 6 from https://jrsoftware.org/isinfo.php");
 
-await $`cargo build --release --locked -p cg-app`.cwd(linux).env({ ...process.env, TRANSCRIBE_DIR: libraries });
+await $`cargo build --release --locked -p cg-app`.cwd(linux).env({ ...process.env, TRANSCRIBE_DIR: libraries, CARGO_INCREMENTAL: "0" });
 const program = join(process.env.CARGO_TARGET_DIR ?? join(linux, "target"), "release", "skyplane-desktop.exe");
 
 /**

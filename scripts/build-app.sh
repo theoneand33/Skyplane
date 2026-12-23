@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Skyplane"
 BUILD_CONFIG="${1:-release}"
 case "$BUILD_CONFIG" in
-  release) PROFILE=release ;;
+  release) PROFILE=release; export CARGO_INCREMENTAL=0 ;;
   debug) PROFILE=dev ;;
   *) echo "Error: the build is either release or debug." >&2; exit 2 ;;
 esac

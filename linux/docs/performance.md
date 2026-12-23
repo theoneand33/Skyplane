@@ -15,11 +15,11 @@ Every number says how it was made:
 
 ```sh
 cd linux
-cargo run --release -p cg-bench --bin skyplane-desktop-bench -- loop      # whole requests, stand-in
-cargo run --release -p cg-bench --bin skyplane-desktop-bench -- stages    # pictures and speech, real
-cargo run --release -p cg-bench --bin skyplane-desktop-bench -- outline --pid PID --title TITLE
-cargo run --release -p cg-bench --bin skyplane-desktop-bench -- model     # asks your Claude Code
-cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 16 questions to it, right or wrong
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- loop      # whole requests, stand-in
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- stages    # pictures and speech, real
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- outline --pid PID --title TITLE
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- model     # asks your Claude Code
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 16 questions to it, right or wrong
 SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the stages of your own requests
 ```
 

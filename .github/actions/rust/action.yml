@@ -1,0 +1,27 @@
+name: Rust
+description: Installs Rust, Bun and the ready-made speech library, and brings back the dependencies that main has compiled
+
+inputs:
+  components:
+    description: What else to install of Rust, separated by commas
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+    - shell: bash
+      env:
+        VERSION: 1.100.1
+        COMPONENTS: ${{ inputs.components }}
+      run: |
+        rustup toolchain install "$VERSION" --profile minimal ${COMPONENTS:+--component "$COMPONENTS"}
+        rustup default "$VERSION"
+        echo "TRANSCRIBE_DIR=$(bun linux/scripts/fetch-transcribe.ts)" >> "$GITHUB_ENV"
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: linux
+        # All branches can read what main saves. GitHub keeps 10 GB in all, and the jobs of main fill most of that.
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+        # A failed test says nothing about the dependencies.
+        cache-on-failure: true
