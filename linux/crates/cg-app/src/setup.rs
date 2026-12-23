@@ -248,7 +248,10 @@ impl Setup {
                 });
             }
             SetupOrder::UseVoice(id) => {
-                self.cancel_download();
+                // The menu also takes the voice that is chosen already.
+                if id != self.voice().id() {
+                    self.cancel_download();
+                }
                 self.parts.settings.change(|settings| settings.voice = Some(id.into()));
                 self.service_ready = false;
                 self.select_voice();

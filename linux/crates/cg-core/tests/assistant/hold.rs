@@ -2,7 +2,7 @@
 
 use crate::support::*;
 use crate::world::*;
-use cg_core::assistant::{Cue, Microphone, Order, SharingState, Signal, View};
+use cg_core::assistant::{Cue, Microphone, Order, Page, SharingState, Signal, View};
 use cg_core::engine::EngineConfig;
 use cg_core::key_chord::Modifier;
 use cg_core::models::{AssistantState, DesktopActionKind as Kind};
@@ -362,4 +362,30 @@ async fn a_subscription_model_stops_looking_at_the_screen_with_the_release() {
     user.world.screen.change(|now| now.window_title = "Another document".into());
     tokio::time::sleep(ms(300)).await;
     assert_eq!(user.world.model.calls(), calls);
+}
+
+#[tokio::test]
+async fn a_microphone_that_breaks_in_the_middle_of_a_word_ends_the_hold() {
+    let user = user(answer());
+    user.order(PRESS);
+    user.view_until(is_listening).await;
+    user.voice.send(VoiceEvent::Speech(VadEvent::SpeechStarted));
+    user.order(RELEASE);
+    let view = user.view_until(|view| view.microphone == Microphone::Off && view.state == AssistantState::Idle).await;
+    assert_eq!(view.notice, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hold_without_words_leaves_a_request_from_the_text_field_only_for_a_while() {
+    let user = careful_user(answer());
+    user.order(Order::Submit("Summarise this".into()));
+    user.view_until(|view| view.request.is_some()).await;
+    user.order(Order::Open(Page::Composer));
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    presses(&user).await;
+    user.order(RELEASE);
+    user.view_until(|view| view.microphone == Microphone::Off).await;
+    assert!(user.view().request.is_some());
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    assert_eq!((user.view().request, user.view().notice), (None, None));
 }

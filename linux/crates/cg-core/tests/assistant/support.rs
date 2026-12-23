@@ -159,6 +159,7 @@ pub struct FakeDesktop {
     events: tokio::sync::Mutex<mpsc::UnboundedReceiver<SharingEvent>>,
     look: Mutex<Option<Box<dyn Fn() -> usize + Send>>>,
     seen: AtomicUsize,
+    is_shared: AtomicBool,
 }
 
 impl FakeDesktop {
@@ -172,6 +173,10 @@ impl FakeDesktop {
 
     pub fn log(&self) -> Vec<&'static str> {
         self.log.lock().unwrap().clone()
+    }
+
+    pub fn is_shared(&self) -> bool {
+        self.is_shared.load(SeqCst)
     }
 
     pub fn stops(&self) -> usize {
@@ -192,13 +197,16 @@ impl FakeDesktop {
 impl Sharing for FakeDesktop {
     async fn start(&self) -> Result<(), SharingError> {
         self.log.lock().unwrap().push("start");
-        self.answers.lock().unwrap().pop_front().unwrap_or(Ok(()))
+        let answer = self.answers.lock().unwrap().pop_front().unwrap_or(Ok(()));
+        self.is_shared.store(answer.is_ok(), SeqCst);
+        answer
     }
 
     async fn stop(&self) {
         if let Some(look) = &*self.look.lock().unwrap() {
             self.seen.store(look(), SeqCst);
         }
+        self.is_shared.store(false, SeqCst);
         self.log.lock().unwrap().push("stop");
     }
 
@@ -251,6 +259,7 @@ pub fn start(scene: Scene, remembers_sharing: bool) -> User {
         events: events.into(),
         look: Mutex::default(),
         seen: 0.into(),
+        is_shared: false.into(),
     });
     let setup =
         Setup { engine: world.engine.clone(), voice: voice.clone(), sharing: desktop.clone(), remembers_sharing, page: None };

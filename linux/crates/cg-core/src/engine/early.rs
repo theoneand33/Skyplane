@@ -228,6 +228,7 @@ impl Worker {
             check_frame: needs_same_screen(action.kind) && (is_first || aims),
             target: None,
             keeps_field: false,
+            approved: false,
         };
         let performed = self.hand.shared.perform(&action, &on, lead, &self.hand.cancel).await;
         Some(Ran { action, on, performed, part: None, ended_ms: monotonic_ms() })
@@ -341,7 +342,7 @@ impl Worker {
     async fn changed(&self, on: &ScreenFrame, has_begun: bool) -> Option<&'static str> {
         let shared = &self.hand.shared;
         if !has_begun && self.ran.is_empty() {
-            return shared.check_frame(on, None, true).await.is_err().then_some("the screen changed");
+            return shared.check_frame(on, None, true, false).await.is_err().then_some("the screen changed");
         }
         if !has_begun && monotonic_ms() - on.monotonic_ms < PAUSE_MS {
             return None;

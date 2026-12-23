@@ -237,7 +237,7 @@ async fn open(hand: &Hand, action: DesktopAction) -> Option<Opened> {
     }
     let way_back = shared.desktop.way_back(&action).await?;
     hand.live().ok()?;
-    let lead = Lead { approach: false, check_frame: false, target: None, keeps_field: false };
+    let lead = Lead { approach: false, check_frame: false, target: None, keeps_field: false, approved: false };
     let performed = shared.perform(&action, &on, lead, cancel).await;
     Some(Opened { ran: Ran { action, on, performed, part: None, ended_ms: monotonic_ms() }, way_back })
 }
@@ -327,7 +327,7 @@ impl Question {
         let age_ms = monotonic_ms() - seen.monotonic_ms;
         // The model may need a while yet, and then its actions need a screen that is not too old.
         let is_young = age_ms <= millis(shared.config.max_frame_age);
-        (is_young && difference(&seen, now, age_ms, &shared.config).is_none()).then_some(seen)
+        (is_young && difference(&seen, now, age_ms, false, &shared.config).is_none()).then_some(seen)
     }
 
     /// Hands on what was held back, and then the rest as it comes.

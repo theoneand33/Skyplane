@@ -1,6 +1,6 @@
 //! Sharing the screen, and instructions that wait for it.
 
-use super::{Actor, AssistantState, Instruction, Message, Microphone, Page, REQUEST, SharingState};
+use super::{Actor, AssistantState, Instruction, Message, Microphone, Page, REQUEST, SharingState, Signal};
 use crate::ports::{SharingError, SharingEvent};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -154,7 +154,12 @@ impl Actor {
         let request = self.request.take();
         self.dismiss_notice();
         match request {
-            Some(instruction) => self.instruct(instruction),
+            Some(instruction) => {
+                if instruction.spoken_ms.is_none() {
+                    self.signal(Signal::Sent(instruction.text.clone()));
+                }
+                self.instruct(instruction);
+            }
             None => {
                 if self.view.page == Some(Page::Composer) {
                     self.view.page = None;
