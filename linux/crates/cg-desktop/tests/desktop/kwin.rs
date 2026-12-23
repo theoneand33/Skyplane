@@ -2,7 +2,7 @@
 
 use crate::bus::Bus;
 use cg_core::models::Point2D;
-use cg_desktop::windows::{KWin, Windows, return_focus};
+use cg_desktop::windows::{KWin, Window, Windows, return_focus};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zbus::Connection;
@@ -102,7 +102,11 @@ async fn kwin_and_nobody_else_reports_the_desktop() {
     end(&compositor).await.unwrap();
     assert!(reports.has_changed().is_err(), "an extension of GNOME Shell can be turned off");
 
-    windows.activate(desktop.front().unwrap()).await;
+    let front = desktop.front().unwrap();
+    assert!(
+        !windows.is_backdrop(front) && windows.is_backdrop(&Window { app_id: "org.kde.plasmashell".into(), ..front.clone() })
+    );
+    windows.activate(front).await;
     assert!(scripts.sources.lock().unwrap()[1].contains("=== \"{a}\""));
     return_focus(&own).await.unwrap();
     let source = scripts.sources.lock().unwrap()[2].clone();

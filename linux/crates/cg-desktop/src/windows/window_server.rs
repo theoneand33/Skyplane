@@ -61,7 +61,14 @@ impl Windows for WindowServer {
         })
         .await;
     }
+
+    fn is_backdrop(&self, window: &Window) -> bool {
+        window.id.starts_with(WITHOUT_WINDOW)
+    }
 }
+
+/// Begins the id of an application that is in front without a window.
+const WITHOUT_WINDOW: &str = "app-";
 
 /// Brings the application whose window is on top of the others to the front, in place of Skyplane's own.
 pub fn return_focus() {
@@ -116,7 +123,7 @@ impl Reader {
         if let (None, Some(pid), Some(app)) = (&front, front_pid, front_app) {
             let name = app.localizedName().map(|name| name.to_string()).unwrap_or_default();
             let window = Window {
-                id: format!("app-{pid}"),
+                id: format!("{WITHOUT_WINDOW}{pid}"),
                 app_id: app.bundleIdentifier().map_or(name, |id| id.to_string()),
                 title: String::new(),
                 pid: Some(pid.cast_unsigned()),

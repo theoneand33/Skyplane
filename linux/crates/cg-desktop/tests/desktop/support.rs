@@ -109,6 +109,10 @@ impl Windows for Desk {
     async fn activate(&self, window: &Window) {
         self.desktop.send_modify(|desktop| desktop.front = Some(window.id.clone()));
     }
+
+    fn is_backdrop(&self, window: &Window) -> bool {
+        window.app_id == "backdrop"
+    }
 }
 
 impl Input for Desk {

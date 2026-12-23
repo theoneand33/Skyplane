@@ -356,6 +356,8 @@ async fn there_is_no_way_back_from_what_is_in_front_or_not_known() {
     desk.show("1", "org.kde.kate");
     assert_eq!(executor.way_back(&open("Kate")).await, None, "its next window would look like the one to go back from");
     assert_eq!(executor.way_back(&open("Photoshop")).await, None);
+    desk.show("empty", "backdrop");
+    assert_eq!(executor.way_back(&open("Dolphin")).await, None, "the desktop cannot cover it again");
     desk.desktop.send_modify(|desktop| desktop.front = None);
     assert_eq!(executor.way_back(&open("Dolphin")).await, None, "nobody knows what was in front");
     let (_, executor) = on(Desk::new());

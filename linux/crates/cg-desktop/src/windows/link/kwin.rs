@@ -47,6 +47,11 @@ impl Windows for KWin {
         let _ = run_once(&self.bus, "skyplane-desktop-activate", &script).await;
     }
 
+    /// Plasma's desktop and its panels.
+    fn is_backdrop(&self, window: &Window) -> bool {
+        ["org.kde.plasmashell", "plasmashell"].contains(&window.app_id.as_str())
+    }
+
     async fn disconnect(&self) {
         let _ = unload(&self.bus, REPORT_SCRIPT).await;
     }
