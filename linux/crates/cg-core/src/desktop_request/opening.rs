@@ -92,10 +92,10 @@ fn begins_alone(rest: &str) -> bool {
         && ![SECOND_THOUGHTS, POINTING, DEFERRING].iter().any(|words| contains_term(rest, words))
 }
 
-/// "The title" is likely the one on the screen, while "the weather" is not there.
+/// "The title" and "the second link" are likely the ones on the screen, while "the weather" is not there.
 fn names_part_of_window(rest: &str) -> bool {
     pattern!(
-        r#"\b(?:the (?:title|heading|text|sentence|paragraph|line|quote|name|number|address|link|url|error|message|e ?mail|document|file|article|author|image|picture|photo|video|window|tab|table)s?|(?:el|la|los|las) (?:titulo|encabezado|texto|frase|parrafo|linea|cita|nombre|numero|direccion|enlace|url|error|mensaje|correo|documento|archivo|fichero|articulo|autor|imagen|foto|video|ventana|pestana|tabla)(?:e?s)?)\b"#
+        r#"\b(?:the (?:(?:first|second|third|last|next|previous|current|whole|full|exact) )?(?:title|heading|text|sentence|paragraph|line|quote|name|number|address|link|url|error|message|e ?mail|document|file|article|author|image|picture|photo|video|window|tab|table)s?|(?:el|la|los|las) (?:(?:primer|segund|tercer|ultim|proxim|siguiente|anterior|actual)(?:[oa]?s?|es) )?(?:titulo|encabezado|texto|frase|parrafo|linea|cita|nombre|numero|direccion|enlace|url|error|mensaje|correo|documento|archivo|fichero|articulo|autor|imagen|foto|video|ventana|pestana|tabla)(?:e?s)?)\b"#
     )
     .is_match(rest)
 }
