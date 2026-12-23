@@ -1,6 +1,16 @@
-//! Recognises instructions that are one keyboard shortcut, a search on the page, one scroll or one
-//! click on something named, in English and Spanish, so they run at once and without a model. Anything compound, negated or unclear gives
-//! `None` and goes to the model.
+//! Recognises instructions that are one keyboard shortcut, a search on the page, one scroll, one
+//! click on something named or one thing to open, in English and Spanish, so they run at once and without a
+//! model. Anything negated or unclear gives `None` and goes to the model, and so does anything compound,
+//! except that something can be opened before the model does the rest.
+//!
+//! The beginning of a sentence can be a request of its own: "open Notes" is one, and "open Notes and paste
+//! this" is none.
+
+mod opening;
+mod websites;
+
+pub use opening::{Openable, Opening};
+pub use websites::{Website, called as website};
 
 use crate::text::{collapse_spaces, fold_words, pattern, patterns};
 
@@ -41,6 +51,7 @@ pub enum DesktopRequest {
     Click {
         label: String,
     },
+    Open(Opening),
 }
 
 const MAX_LENGTH: usize = 260;
@@ -60,19 +71,27 @@ pub fn parse(input: &str) -> Option<DesktopRequest> {
     let compound = pattern!(
         r#"(?i)(?:(?:\s+y\s+|,\s*)(?:luego|despu[eé]s|despues|entonces|ahora)\b|(?:\s+and\s+|,\s*)(?:then|after|afterwards)\b|(?:\s+y\s+|,\s*)(?:haz\s+clic|haz\s+click|hacer\s+clic|clica|clickea|clic|click|pulsa|pulsar|presiona|presionar|toca|escribe|escribir|dicta|teclea|se[ñn]ala|apunta|sube|baja|despl[aá]zate|desplazate|haz\s+scroll|copia|copiar|pega|pegar|corta|selecciona|seleccionar|abre|abrir|cierra|cerrar|env[ií]a|envia|enviar|manda|mandar|borra|borrar|elimina|eliminar|confirma|confirmar|paga|pagar|compra|comprar|busca|buscar|guarda|guardar|dale|cambia|pasa|ve\s+a|deshaz|rehaz)\b|(?:\s+and\s+|,\s*)(?:click|press|tap|hit|type|write|dictate|point|hover|scroll|copy|paste|cut|select|open|close|send|submit|delete|remove|erase|confirm|pay|buy|search|find|save|switch|go\s+to|undo|redo)\b|\b(?:antes\s+de|despu[eé]s\s+de|despues\s+de|para\s+luego)\s+|\b(?:before|after)\s+(?:clicking|pressing|typing|sending|deleting|opening|closing|scrolling|that)\b)"#
     );
-    if negated_or_deferred.is_match(&text) || compound.is_match(&text) || [";", "&&", "||"].iter().any(|s| text.contains(s)) {
+    if negated_or_deferred.is_match(&text) {
         return None;
     }
+    let is_compound = compound.is_match(&text) || [";", "&&", "||"].iter().any(|s| text.contains(s));
     let request = pattern!(
         r#"(?i)^(?:(?:me\s+)?(?:puedes|podr[ií]as|pod[eé]s)\s+|(?:quiero|quisiera|necesito|me\s+gustar[ií]a)\s+(?:que\s+(?:me\s+)?)?|(?:hazme\s+el\s+favor\s+de|te\s+importa)\s+|(?:can|could|would)\s+you\s+(?:please\s+)?|i\s+(?:want|would\s+like|need)\s+(?:you\s+)?to\s+)"#
     )
     .strip(&text);
     let request = request.trim();
+    // The user has not finished: "Open Mail," or "Open Visual Studio..."
+    let breaks_off = input.trim_end().ends_with([',', '…', '-', ':']) || input.trim_end().ends_with("..");
+    let opening = || if breaks_off { None } else { opening::parse(request).map(DesktopRequest::Open) };
+    if is_compound {
+        return opening();
+    }
     find_query(request)
         .map(|query| DesktopRequest::FindInPage { query })
         .or_else(|| shortcut(&fold_words(request)).map(DesktopRequest::Shortcut))
         .or_else(|| scroll(&fold_words(request)).map(|delta_y| DesktopRequest::Scroll { delta_y }))
         .or_else(|| click_label(request).map(|label| DesktopRequest::Click { label }))
+        .or_else(opening)
 }
 
 fn without_politeness(input: &str) -> String {

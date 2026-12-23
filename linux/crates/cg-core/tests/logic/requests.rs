@@ -1,5 +1,5 @@
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
-use cg_core::desktop_request::{DesktopRequest, Shortcut, parse};
+use cg_core::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, parse, website};
 use cg_core::onboarding::{AgentStep, CatalogEntry, agent_step};
 use cg_core::ports::ProviderError;
 
@@ -60,6 +60,87 @@ fn a_click_keeps_the_name_as_it_was_said() {
 fn scrolling_has_a_direction() {
     for (said, delta_y) in [("scroll down", -420.0), ("Scroll up, please", 420.0), ("desplázate hacia abajo", -420.0)] {
         assert_eq!(parse(said), Some(DesktopRequest::Scroll { delta_y }), "{said}");
+    }
+}
+
+fn opening(said: &str) -> Option<(Openable, bool)> {
+    match parse(said)? {
+        DesktopRequest::Open(Opening { what, goes_on }) => Some((what, goes_on)),
+        other => panic!("{said}: {other:?}"),
+    }
+}
+
+#[test]
+fn something_to_open_keeps_its_name() {
+    let named = |name: &str| Openable::Named(name.into());
+    let site = |name| Openable::Website(website(name).unwrap());
+    for (said, what) in [
+        ("open Firefox", named("Firefox")),
+        ("Hey Skyplane, could you open up Visual Studio Code?", named("Visual Studio Code")),
+        ("Ábreme Spotify, por favor", named("Spotify")),
+        ("quiero que abras Spotify", named("Spotify")),
+        ("open the app Dolphin", named("the app Dolphin")),
+        ("open system settings", named("system settings")),
+        ("open YouTube", named("YouTube")),
+        ("switch to Dolphin", Openable::App("Dolphin".into())),
+        ("cambia a Dolphin", Openable::App("Dolphin".into())),
+        ("go to github.com", site("GitHub")),
+        ("open https://www.youtube.com/", site("YouTube")),
+        ("ve a Gmail", site("Gmail")),
+    ] {
+        assert_eq!(opening(said), Some((what, false)), "{said}");
+    }
+}
+
+#[test]
+fn something_can_be_opened_before_the_model_goes_on() {
+    for said in [
+        "open Firefox and search for cats",
+        "Open Firefox, then go to example.com",
+        "open Firefox and then search for cats and dogs",
+        "abre Firefox y busca gatos",
+        "abre Firefox y luego ve a github.com",
+    ] {
+        assert_eq!(opening(said), Some((Openable::Named("Firefox".into()), true)), "{said}");
+    }
+}
+
+#[test]
+fn an_opening_that_is_not_clear_goes_to_the_model() {
+    for said in [
+        "open settings",
+        "open the settings",
+        "abre la configuración",
+        "open Terminal",
+        "open Mail, no, wait",
+        "open Mail no wait",
+        "open Mail, actually Calendar",
+        "open Notes and paste this",
+        "open Notes and write down the address",
+        "open Notes and write a summary",
+        "open Firefox and search for this",
+        "open Firefox and search for the title",
+        "open Firefox and search for cats, no, dogs",
+        "open Firefox and search for cats in five minutes",
+        "abre Firefox y busca eso",
+        "don't open Firefox",
+        "no abras Firefox",
+        "quiero que no abras Firefox",
+        "if it rains open Firefox",
+        "open Firefox; close Spotify",
+        "open Firefox and Spotify",
+        "go to Downloads",
+        "go to github.com/theoneand33",
+        "go to notes.md",
+        // Not finished
+        "open",
+        "open Mail,",
+        "open Visual Studio...",
+        "open Firefox and",
+        "open Firefox and search for",
+        "go to",
+    ] {
+        assert_eq!(parse(said), None, "{said}");
     }
 }
 

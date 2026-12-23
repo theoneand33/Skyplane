@@ -3,6 +3,9 @@ use crate::apps::AppIndex;
 use std::collections::HashMap;
 use std::env::{split_paths, var, var_os};
 use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::process::Command;
 use zbus::Variant;
 
 /// Opens an address with the application for it.
@@ -10,6 +13,15 @@ pub const OPENER: &str = "xdg-open";
 
 pub fn installed() -> AppIndex {
     AppIndex::read(&application_folders(), &locale(), &desktops())
+}
+
+/// The id of the default browser.
+pub async fn browser() -> Option<String> {
+    const LIMIT: Duration = Duration::from_secs(3);
+    let mut command = Command::new("xdg-settings");
+    command.args(["get", "default-web-browser"]).stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
+    let answer = tokio::time::timeout(LIMIT, command.output()).await.ok()?.ok()?;
+    Some(String::from_utf8(answer.stdout).ok()?.trim().strip_suffix(".desktop")?.to_owned())
 }
 
 pub fn desktop() -> Option<String> {

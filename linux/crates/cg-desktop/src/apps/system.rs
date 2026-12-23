@@ -10,6 +10,7 @@ use macos as platform;
 
 use super::{AppIndex, Application};
 use async_trait::async_trait;
+use cg_core::ports::Installed;
 use std::env::var_os;
 use std::process::Stdio;
 use std::sync::Mutex;
@@ -28,11 +29,15 @@ pub struct StartError(pub String);
 pub trait Programs: Send + Sync {
     /// The installed application a person means by `name`.
     async fn find(&self, name: &str) -> Option<Application>;
+    /// What a person means by `name`, if it is certain.
+    async fn installed(&self, name: &str) -> Installed;
     /// The installed application that opens windows with this application id.
     async fn owner(&self, window_app_id: &str) -> Option<Application>;
     async fn start(&self, app: &Application) -> Result<(), StartError>;
     /// Opens a web address in the default browser.
     async fn open_url(&self, url: &str) -> Result<(), StartError>;
+    /// The default browser. `None` if it is not known or comes to the front by itself.
+    async fn browser(&self) -> Option<Application>;
     async fn notify(&self, title: &str, message: &str) -> Result<(), StartError>;
     /// What the desktop calls itself, such as `KDE`, `ubuntu:GNOME` or `macOS 15.2`.
     fn desktop(&self) -> Option<String>;
@@ -64,6 +69,10 @@ impl Programs for System {
         self.index().find(name).cloned()
     }
 
+    async fn installed(&self, name: &str) -> Installed {
+        self.index().installed(name)
+    }
+
     async fn owner(&self, window_app_id: &str) -> Option<Application> {
         self.index().owner(window_app_id).cloned()
     }
@@ -74,6 +83,11 @@ impl Programs for System {
 
     async fn open_url(&self, url: &str) -> Result<(), StartError> {
         spawn(&[platform::OPENER.into(), url.into()])
+    }
+
+    async fn browser(&self) -> Option<Application> {
+        let id = platform::browser().await?;
+        self.index().owner(&id).cloned()
     }
 
     async fn notify(&self, title: &str, message: &str) -> Result<(), StartError> {

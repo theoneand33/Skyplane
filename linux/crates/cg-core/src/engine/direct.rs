@@ -1,11 +1,13 @@
-//! Instructions that need no model: one keyboard shortcut, a search on the page, one scroll, or a
-//! click on the only control with that label. They go through the same checks as a model's decision.
+//! Instructions that need no model: one keyboard shortcut, a search on the page, one scroll, a
+//! click on the only control with that label, or an application or a website to open. They go through the
+//! same checks as a model's decision.
 
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
-use crate::desktop_request::{DesktopRequest, Shortcut, parse};
+use crate::desktop_request::{DesktopRequest, Openable, Shortcut, parse, website};
 use crate::key_chord::Modifier;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D, ScreenFrame};
+use crate::ports::{DesktopExecutor, Installed};
 
 pub(super) struct Direct {
     pub decision: ModelDecision,
@@ -15,7 +17,12 @@ pub(super) struct Direct {
 
 /// What to do in this round of the turn. `None` leaves it to the model, also when the first
 /// attempt did not work out.
-pub(super) fn decide(instruction: &str, round: usize, frame: &ScreenFrame) -> Option<Direct> {
+pub(super) async fn decide(
+    instruction: &str,
+    round: usize,
+    frame: &ScreenFrame,
+    desktop: &dyn DesktopExecutor,
+) -> Option<Direct> {
     if round > 1 {
         return None;
     }
@@ -44,11 +51,34 @@ pub(super) fn decide(instruction: &str, round: usize, frame: &ScreenFrame) -> Op
             target = Some(control.clone());
             (reason.clone(), DesktopAction { reason, ..action }, true)
         }
+        (DesktopRequest::Open(opening), 0) => {
+            let (status, action) = open(opening.what, desktop).await?;
+            (status, action, !opening.goes_on)
+        }
         _ => return None,
     };
     let decision =
         ModelDecision { status_label, actions: vec![action], done, needs_verification: !done, ..ModelDecision::default() };
     Some(Direct { decision, target })
+}
+
+/// Opens what has this name, if it is certain what that is.
+async fn open(what: Openable, desktop: &dyn DesktopExecutor) -> Option<(String, DesktopAction)> {
+    let action = |kind, name: &str| DesktopAction { app_name: Some(name.to_owned()), ..DesktopAction::new(kind) };
+    // An application is opened by its own name, which the safety rules read, and not by what the user called it.
+    let site = match what {
+        Openable::App(said) => match desktop.installed(&said).await {
+            Installed::One(name) => return Some((format!("Switching to {name}"), action(Kind::FocusApp, &name))),
+            Installed::Unclear | Installed::None => return None,
+        },
+        Openable::Named(said) => match desktop.installed(&said).await {
+            Installed::One(name) => return Some((format!("Opening {name}"), action(Kind::OpenApp, &name))),
+            Installed::Unclear => return None,
+            Installed::None => website(&said)?,
+        },
+        Openable::Website(site) => site,
+    };
+    Some((format!("Opening {}", site.name), action(Kind::OpenApp, site.url)))
 }
 
 /// An action at a global screen point, if the picture shows it.

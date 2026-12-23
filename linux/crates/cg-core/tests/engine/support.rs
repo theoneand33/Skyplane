@@ -173,6 +173,7 @@ pub struct Desktop {
     /// Every character that reached the desktop.
     pub typed: Mutex<String>,
     pub released: Mutex<usize>,
+    installed: fn(&str) -> Installed,
 }
 
 impl Desktop {
@@ -218,6 +219,10 @@ impl DesktopExecutor for Desktop {
         }
         self.screen.change(|now| (self.effect)(action, now));
         (self.outcome)(action)
+    }
+
+    async fn installed(&self, name: &str) -> Installed {
+        (self.installed)(name)
     }
 
     async fn release_all_held_inputs(&self) {
@@ -391,6 +396,7 @@ pub struct Setup {
     effect: Effect,
     outcome: Outcome,
     glide: Option<Duration>,
+    installed: fn(&str) -> Installed,
     pub config: EngineConfig,
 }
 
@@ -401,6 +407,7 @@ pub fn world(model: Model) -> Setup {
         effect: Box::new(|_, _| {}),
         outcome: Box::new(|action| Ok(ActionOutcome::success(action, "ok"))),
         glide: Some(Duration::ZERO),
+        installed: |_| Installed::None,
         config: EngineConfig { settle: Duration::ZERO, progress_poll: ms(5), ..EngineConfig::default() },
     }
 }
@@ -423,6 +430,11 @@ impl Setup {
 
     pub fn glide(self, glide: Option<Duration>) -> Self {
         Self { glide, ..self }
+    }
+
+    /// What the desktop says about the name of an application.
+    pub fn installed(self, installed: fn(&str) -> Installed) -> Self {
+        Self { installed, ..self }
     }
 
     /// A model that is billed for each request, so it is not shown the screen between turns.
@@ -457,6 +469,7 @@ impl Setup {
             executed: Mutex::default(),
             typed: Mutex::default(),
             released: Mutex::default(),
+            installed: self.installed,
         });
         let model = Arc::new(self.model);
         let safety = SafetyPolicy::new("/home/user");

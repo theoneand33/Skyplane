@@ -3,6 +3,7 @@
 use async_trait::async_trait;
 use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::models::{DisplayDescriptor, Point2D, Rect2D, ScreenFrame};
+use cg_core::ports::Installed;
 use cg_desktop::apps::{Application, Programs, StartError};
 use cg_desktop::input::{Input, InputError, TextUse};
 use cg_desktop::windows::{Desktop, Screen, Window, Windows};
@@ -25,6 +26,8 @@ pub struct Desk {
     pub desktop: watch::Sender<Desktop>,
     pub pointer: watch::Sender<Option<Point2D>>,
     pub installed: Vec<Application>,
+    /// The default browser, if the desktop tells.
+    pub browser: Option<Application>,
     /// Where the pointer was at each input other than moves.
     pub sent: Mutex<Vec<(Sent, Option<Point2D>)>>,
     pub moves: Mutex<Vec<Point2D>>,
@@ -159,6 +162,10 @@ impl Programs for Desk {
         self.installed.iter().find(|app| app.name() == name).cloned()
     }
 
+    async fn installed(&self, name: &str) -> Installed {
+        self.find(name).await.map_or(Installed::None, |app| Installed::One(app.name().to_owned()))
+    }
+
     async fn owner(&self, window_app_id: &str) -> Option<Application> {
         self.installed.iter().find(|app| app.owns(window_app_id)).cloned()
     }
@@ -172,6 +179,10 @@ impl Programs for Desk {
     async fn open_url(&self, url: &str) -> Result<(), StartError> {
         self.opened.lock().unwrap().push(url.into());
         Ok(())
+    }
+
+    async fn browser(&self) -> Option<Application> {
+        self.browser.clone()
     }
 
     async fn notify(&self, _: &str, message: &str) -> Result<(), StartError> {

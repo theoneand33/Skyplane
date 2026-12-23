@@ -1,3 +1,4 @@
+use cg_core::ports::Installed;
 use cg_desktop::apps::AppIndex;
 use std::path::PathBuf;
 
@@ -115,5 +116,39 @@ fn settings_are_found_under_the_name_of_each_desktop() {
         for said in ["settings", "system settings", "ajustes"] {
             assert_eq!(found(&index, said).as_deref(), Some("settings"), "{said}: {name}");
         }
+    }
+}
+
+#[test]
+fn only_a_name_that_is_clearly_one_application_opens_without_the_model() {
+    let files = [
+        ("shared/org.kde.dolphin.desktop", "Name=Dolphin\nExec=a"),
+        ("shared/org.mozilla.firefox.desktop", "Name=Firefox Web Browser\nName[es]=Navegador web Firefox\nExec=a"),
+        ("shared/chromium-browser.desktop", "Name=Chromium Web Browser\nExec=a"),
+        ("shared/google-chrome.desktop", "Name=Google Chrome\nExec=a"),
+        ("shared/t3.desktop", "Name=T3 Code (Nightly)\nExec=a"),
+        ("shared/viewer.desktop", "Name=Document Viewer\nExec=a"),
+        ("shared/calendar.desktop", "Name=Calendar\nExec=a"),
+        ("shared/writer.desktop", "Name=LibreOffice Writer\nExec=a"),
+        ("shared/notes1.desktop", "Name=Notes\nExec=a"),
+        ("shared/notes2.desktop", "Name=Notes\nExec=b"),
+    ];
+    let (_folder, index) = index(&files, "es_ES");
+    for (said, name) in [
+        ("dolphin", "Dolphin"),
+        ("the app Dolphin", "Dolphin"),
+        ("Firefox", "Navegador web Firefox"),
+        ("Chromium", "Chromium Web Browser"),
+        ("chrome", "Google Chrome"),
+        ("T3 Code", "T3 Code (Nightly)"),
+        ("calendar", "Calendar"),
+    ] {
+        assert_eq!(index.installed(said), Installed::One(name.into()), "{said}");
+    }
+    for said in ["document", "Writer", "Google", "Notes", "../dolphin", ""] {
+        assert_eq!(index.installed(said), Installed::Unclear, "{said}");
+    }
+    for said in ["the document", "the calendar", "YouTube"] {
+        assert_eq!(index.installed(said), Installed::None, "{said}");
     }
 }

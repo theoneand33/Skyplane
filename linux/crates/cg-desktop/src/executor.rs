@@ -15,7 +15,7 @@ use cg_core::clock::monotonic_ms;
 use cg_core::coordinates::ImageMapping;
 use cg_core::held_input::{HeldInput, HeldInputs};
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Point2D, ScreenFrame};
-use cg_core::ports::{DesktopError, DesktopExecutor, Pieces};
+use cg_core::ports::{DesktopError, DesktopExecutor, Installed, Pieces};
 use cg_core::trace::{self, Stage};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -25,6 +25,8 @@ use tokio_util::sync::CancellationToken;
 
 /// How long a new program may take to show its window.
 const LAUNCH_LIMIT: Duration = Duration::from_secs(10);
+/// How long to look for the browser after a web address was opened.
+const BROWSER_LIMIT: Duration = Duration::from_secs(3);
 /// How long a window may take to come to the front.
 const FOCUS_LIMIT: Duration = Duration::from_millis(1500);
 /// How far the pointer must be from where Skyplane left it before that is the user's doing.
@@ -99,9 +101,7 @@ impl Executor {
                 let name = named(action)?;
                 trace::mark(Stage::InputDispatched);
                 if name.starts_with("https://") || name.starts_with("http://") {
-                    self.programs.open_url(name).await.map_err(|error| DesktopError::Failed(error.0))?;
-                    pause(350.0, cancel).await?;
-                    return done(format!("Opened URL {name}"));
+                    return done(self.open_url(name, cancel).await?);
                 }
                 self.open(name, cancel).await?;
                 done(format!("Opened {name}"))
@@ -201,6 +201,21 @@ impl Executor {
         self.wait_for_front(&app, limit, cancel).await
     }
 
+    /// Opens a web address and brings the browser to the front, which a running one often does not do itself.
+    /// The address is open even if the browser is not seen there: another program may have taken it, or its
+    /// windows have a name that is not known. Opening it again would not help, so that is no failure.
+    async fn open_url(&self, url: &str, cancel: &CancellationToken) -> Result<String, DesktopError> {
+        self.programs.open_url(url).await.map_err(|error| DesktopError::Failed(error.0))?;
+        let (browser, paused) = tokio::join!(self.programs.browser(), pause(350.0, cancel));
+        paused?;
+        let Some(browser) = browser else { return Ok(format!("Opened URL {url}")) };
+        match self.wait_for_front(&browser, BROWSER_LIMIT, cancel).await {
+            Ok(()) => Ok(format!("Opened URL {url}")),
+            Err(DesktopError::Failed(detail)) => Ok(format!("Opened URL {url}, but {detail}")),
+            Err(DesktopError::Cancelled) => Err(DesktopError::Cancelled),
+        }
+    }
+
     async fn wait_for_front(&self, app: &Application, limit: Duration, cancel: &CancellationToken) -> Result<(), DesktopError> {
         let mut desktop = self.windows.desktop();
         let deadline = tokio::time::sleep(limit);
@@ -276,6 +291,10 @@ impl DesktopExecutor for Executor {
 
     async fn release_all_held_inputs(&self) {
         self.release_all();
+    }
+
+    async fn installed(&self, name: &str) -> Installed {
+        self.programs.installed(name).await
     }
 
     async fn prepare_pointer(

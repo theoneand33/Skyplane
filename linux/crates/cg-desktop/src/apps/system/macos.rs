@@ -23,6 +23,11 @@ pub fn installed() -> AppIndex {
     AppIndex::read(&own.into_iter().chain(FOLDERS.iter().map(PathBuf::from)).collect::<Vec<_>>())
 }
 
+/// `open` brings the browser to the front by itself.
+pub async fn browser() -> Option<String> {
+    None
+}
+
 pub fn desktop() -> Option<String> {
     let version = NSProcessInfo::processInfo().operatingSystemVersion();
     Some(format!("macOS {}.{}", version.majorVersion, version.minorVersion))

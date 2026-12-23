@@ -8,8 +8,9 @@ mod system;
 
 pub use system::{Programs, StartError, System};
 
+use cg_core::ports::Installed;
 use cg_core::safety::apps::{AppClass, classify};
-use cg_core::text::{Pattern, fold, fold_words};
+use cg_core::text::{Pattern, contains_term, fold, fold_words};
 use std::sync::LazyLock;
 
 /// Words around a name: "the app Dolphin", "la aplicación de Dolphin", "die Anwendung Dolphin".
@@ -31,6 +32,7 @@ const ALIASES: &[(&[&str], &[&str])] = &[
         &["system settings", "settings", "cosmic settings", "settings manager"],
     ),
     (&["chrome"], &["google chrome"]),
+    (&["brave"], &["brave browser"]),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,16 +74,8 @@ impl AppIndex {
 
     /// The application meant by `spoken`, or `None` when no or several applications fit.
     pub fn find(&self, spoken: &str) -> Option<&Application> {
-        let name = spoken.trim();
-        let is_name = !name.is_empty()
-            && name.chars().count() <= 128
-            && !name.contains("..")
-            && !name.chars().any(|c| c.is_control() || "/\\:".contains(c));
-        if !is_name {
-            return None;
-        }
         // The full name first, since an article or "app" can be part of it.
-        let full = fold(name);
+        let full = folded_name(spoken)?;
         let bare = WRAPPER.strip(&full).into_owned();
         let bare = ARTICLE.strip(&bare).into_owned();
         for name in [&full, &bare] {
@@ -95,19 +89,36 @@ impl AppIndex {
         names.iter().find_map(|name| only(&self.named(name))).or_else(|| names.iter().find_map(|name| self.resembling(name)))
     }
 
+    /// What `spoken` means, for opening it without asking the model. Stricter than [`Self::find`]: a part of
+    /// a name is not enough, because "the document" is not the Document Viewer.
+    pub fn installed(&self, spoken: &str) -> Installed {
+        let Some(full) = folded_name(spoken) else { return Installed::Unclear };
+        // An article alone stays: "the calendar" can be a part of the window in front.
+        let bare = WRAPPER.strip(&full).into_owned();
+        let aliases = ALIASES.iter().find(|(said, _)| said.contains(&bare.as_str())).map_or(&[][..], |(_, names)| names);
+        let names = [full.as_str(), bare.as_str()].into_iter().chain(aliases.iter().copied());
+        let called = names.map(|name| self.named(name)).find(|found| !found.is_empty());
+        let found = called.unwrap_or_else(|| {
+            let channel = self.matching(|name| is_without_channel(name, &bare));
+            if channel.is_empty() { self.matching(|name| is_browser(name, &bare)) } else { channel }
+        });
+        match found[..] {
+            // Two applications can share the name in one of their languages.
+            [app] if self.find(app.name()) == Some(app) => Installed::One(app.name().to_owned()),
+            [] if self.matching(|name| holds_words(name, &bare) || begins(name, &bare)).is_empty() => Installed::None,
+            _ => Installed::Unclear,
+        }
+    }
+
     /// The only application whose name has `meant` as a part.
     fn resembling(&self, meant: &str) -> Option<&Application> {
-        let words = fold_words(meant);
-        if words.chars().count() < 2 {
+        if fold_words(meant).chars().count() < 2 {
             return None;
         }
         // "T3 Code" for "T3 Code (Nightly)", then "Writer" for "LibreOffice Writer", then "Libre".
-        let without_channel = |name: &str| fold(name).split_once('(').is_some_and(|(before, _)| before.trim() == meant);
-        let holds_words = |name: &str| format!(" {} ", fold_words(name)).contains(&format!(" {words} "));
-        let begins = |name: &str| words.chars().count() >= 4 && fold_words(name).starts_with(&words);
-        only(&self.matching(without_channel)).or_else(|| {
-            let found = self.matching(holds_words);
-            only(&if found.is_empty() { self.matching(begins) } else { found })
+        only(&self.matching(|name| is_without_channel(name, meant))).or_else(|| {
+            let found = self.matching(|name| holds_words(name, meant));
+            only(&if found.is_empty() { self.matching(|name| begins(name, meant)) } else { found })
         })
     }
 
@@ -122,6 +133,35 @@ impl AppIndex {
     fn matching(&self, fits: impl Fn(&str) -> bool) -> Vec<&Application> {
         self.apps.iter().filter(|app| app.names.iter().any(|name| fits(name))).collect()
     }
+}
+
+/// `spoken` folded, if it can be a name and is no path.
+fn folded_name(spoken: &str) -> Option<String> {
+    let name = spoken.trim();
+    let is_name = !name.is_empty()
+        && name.chars().count() <= 128
+        && !name.contains("..")
+        && !name.chars().any(|c| c.is_control() || "/\\:".contains(c));
+    is_name.then(|| fold(name))
+}
+
+fn is_without_channel(name: &str, meant: &str) -> bool {
+    fold(name).split_once('(').is_some_and(|(before, _)| before.trim() == meant)
+}
+
+/// Whether `name` is `meant` and what kind of browser that is: "Firefox Web Browser", "Firefox ESR".
+fn is_browser(name: &str, meant: &str) -> bool {
+    let name = fold(name);
+    [" web browser", " esr"].iter().any(|kind| name.strip_suffix(kind) == Some(meant))
+}
+
+fn holds_words(name: &str, meant: &str) -> bool {
+    contains_term(&fold_words(name), &[&fold_words(meant)])
+}
+
+fn begins(name: &str, meant: &str) -> bool {
+    let words = fold_words(meant);
+    words.chars().count() >= 4 && fold_words(name).starts_with(&words)
 }
 
 fn only<'a>(found: &[&'a Application]) -> Option<&'a Application> {
