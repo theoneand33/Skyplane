@@ -39,7 +39,7 @@ fn confirms_text(press: &DesktopAction) -> bool {
     chord(press).is_some_and(|chord| chord.modifiers.is_empty() && ["return", "tab"].contains(&chord.key.as_str()))
 }
 
-fn selects_all(press: &DesktopAction) -> bool {
+pub(super) fn selects_all(press: &DesktopAction) -> bool {
     chord(press).is_some_and(|chord| chord.key == "a" && chord.modifiers == [Modifier::MAIN].into())
 }
 
@@ -77,7 +77,10 @@ pub(super) fn objection(
         return (is.is_none() || was != is).then(|| "its target cannot be told for certain".to_owned());
     }
     if last.action.kind == Kind::TypeText {
-        // Enter or Tab could take a suggestion that nobody has read. A list that cannot be read shows in the picture.
+        // Enter or Tab could take a suggestion that nobody has read. Without all controls one may be missing.
+        if last.on.controls.is_none() || now.controls.is_none() {
+            return because("not everything in the window could be read");
+        }
         let lists = |frame: &ScreenFrame| frame.ground.as_ref().map_or(0, |ground| ground.lists);
         if lists(now) > lists(last.on) || hash_distance(last.on.perceptual_hash, now.perceptual_hash) > config.max_hash_delta {
             return because("more than the text appeared, such as suggestions");
@@ -93,14 +96,21 @@ pub(super) fn objection(
 
 /// What shows that the keys and the pointer no longer reach the window of `then`, or may not.
 pub(super) fn lost_ground(then: &ScreenFrame, now: &ScreenFrame) -> Option<&'static str> {
-    let (Some(was), Some(is)) = (&then.ground, &now.ground) else { return Some("the front window is not known") };
-    if was.window != is.window || then.frontmost_app_id != now.frontmost_app_id {
-        return Some("another window came to the front");
+    if let Some(reason) = other_window(then, now) {
+        return Some(reason);
     }
     if !same_geometry(then, now) {
         return Some("the display changed");
     }
-    (is.popups > was.popups).then_some("a dialog or a menu opened")
+    let popups = |frame: &ScreenFrame| frame.ground.as_ref().map_or(0, |ground| ground.popups);
+    (popups(now) > popups(then)).then_some("a dialog or a menu opened")
+}
+
+/// What shows that the window of `then` is no longer in front, or may not be.
+pub(super) fn other_window(then: &ScreenFrame, now: &ScreenFrame) -> Option<&'static str> {
+    let (Some(was), Some(is)) = (&then.ground, &now.ground) else { return Some("the front window is not known") };
+    let is_other = was.window != is.window || then.frontmost_app_id != now.frontmost_app_id;
+    is_other.then_some("another window came to the front")
 }
 
 /// Whether the field that had the keys on `then` still has them.

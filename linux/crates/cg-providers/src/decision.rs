@@ -31,9 +31,6 @@ pub fn parse(answer: Answer) -> Result<ModelDecision, ProviderError> {
     // What follows an action that cannot be understood may rest on it.
     let actions: Vec<_> = proposed.iter().map_while(action).collect();
     let is_cut = actions.len() < proposed.len();
-    if actions.is_empty() && !proposed.is_empty() {
-        return Err(invalid("it holds only unknown actions"));
-    }
     let needs_verification = flag(&fields, "needsVerification").unwrap_or(false);
     Ok(ModelDecision {
         task_title: string(&fields, "taskTitle"),

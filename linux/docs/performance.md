@@ -326,7 +326,8 @@ macOS) between the two, text and then Enter or Tab, and text and then a click on
 model saw. Before each of them Cloudglide takes the usual 220 ms and a new picture, and goes on only if the
 same window is in front, no dialog or menu opened, and the expected text field has the keyboard, or, for a
 click, the same control is still in its place. Enter and Tab also wait for a new look if a list appeared or
-the picture changed by more than the text, since they could take a suggestion that the model has not seen. All of that comes from AT-SPI or the Accessibility API of
+the picture changed by more than the text, since they could take a suggestion that the model has not seen,
+and in windows that are too large to be read completely, such as many web pages. All of that comes from AT-SPI or the Accessibility API of
 macOS. If it is not certain, the rest of the answer waits for a new look, as before. Checked with real
 GTK 3 and GTK 4 windows under Xvfb: the field with the keyboard was named each time, and nothing was named
 for a password field and for a button.

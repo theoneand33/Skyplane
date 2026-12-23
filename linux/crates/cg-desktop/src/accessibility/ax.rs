@@ -61,8 +61,10 @@ impl Inspector for Ax {
         self.ask(pid);
         // A part would look like a change of the window at the next frame, so it is all or nothing.
         let read = tokio::task::spawn_blocking(move || {
-            let (elements, is_all) = read(pid, content, Instant::now() + OUTLINE_LIMIT)?;
-            Some((elements, is_all, field(pid, content)))
+            let until = Instant::now() + OUTLINE_LIMIT;
+            let (elements, is_all) = read(pid, content, until)?;
+            let field = if Instant::now() < until { field(pid, content) } else { None };
+            Some((elements, is_all, field))
         });
         let Some((elements, is_all, field)) = read.await.ok().flatten() else { return Outline::default() };
         let controls = is_all.then(|| Controls { window: content, named: named(&elements) });

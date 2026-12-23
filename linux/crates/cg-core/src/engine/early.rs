@@ -20,7 +20,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-/// Pieces of a text that come further apart than this need another look at the field.
+/// How long a look at the field counts while a text is being written.
 const PAUSE_MS: f64 = 500.0;
 /// A shorter beginning is not worth typing early, and too short to recognise when the text comes again.
 const MIN_START: usize = 12;
@@ -268,7 +268,7 @@ impl Worker {
         pieces: mpsc::UnboundedSender<String>,
     ) -> Fed {
         let Part { index, mut action, mut is_open } = first;
-        let (mut given, mut given_ms) = (0, None);
+        let (mut given, mut looked_ms) = (0, None);
         loop {
             let text = action.text.clone().unwrap_or_default();
             let ready = if is_open { self.typable(&text, on, given > 0) } else { self.rest(&action, on, given > 0) };
@@ -276,10 +276,11 @@ impl Worker {
                 return Fed { action, whole: false, reason: "the rest needs a check of its own" };
             }
             if let Some(end) = ready.filter(|end| *end > given) {
-                if given_ms.is_none_or(|last| monotonic_ms() - last > PAUSE_MS) {
+                if looked_ms.is_none_or(|last| monotonic_ms() - last > PAUSE_MS) {
                     if let Some(reason) = self.changed(on, given > 0).await {
                         return Fed { action, whole: false, reason };
                     }
+                    looked_ms = Some(monotonic_ms());
                     if given == 0 {
                         trace::mark(Stage::SafetyChecked);
                         if self.hand.announce(&action, on, action.kind.as_str()).is_err() {
@@ -290,7 +291,7 @@ impl Worker {
                 if pieces.send(text[given..end].to_owned()).is_err() {
                     return Fed { action, whole: false, reason: "it was stopped" };
                 }
-                (given, given_ms) = (end, Some(monotonic_ms()));
+                given = end;
             }
             if !is_open {
                 return Fed { action, whole: given == text.len(), reason: "" };
@@ -346,7 +347,9 @@ impl Worker {
             return None;
         }
         let Ok(now) = shared.screen.fresh_frame().await else { return Some("the screen could not be seen") };
-        join::lost_ground(on, &now).or_else(|| (!join::keeps_field(on, &now)).then_some("another field may have the keyboard"))
+        // Completions may open below a text. As long as the field has the keys they change nothing.
+        let lost = if has_begun { join::other_window(on, &now) } else { join::lost_ground(on, &now) };
+        lost.or_else(|| (!join::keeps_field(on, &now)).then_some("another field may have the keyboard"))
     }
 }
 

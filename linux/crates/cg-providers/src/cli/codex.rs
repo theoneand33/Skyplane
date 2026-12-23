@@ -174,7 +174,8 @@ impl Agent for Codex {
     /// Codex sometimes ends a turn without an answer. Only after a step that did something can
     /// "done" with nothing else mean that the step worked.
     fn check(&self, text: &str, decision: &ModelDecision, context: &TurnContext) -> Result<(), ProviderError> {
-        let says_something = !decision.actions.is_empty()
+        let says_something = decision.is_cut
+            || !decision.actions.is_empty()
             || !decision.annotations.is_empty()
             || !decision.spoken_reply.trim().is_empty()
             || !decision.memory_updates.is_empty();

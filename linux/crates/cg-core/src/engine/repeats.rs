@@ -2,6 +2,7 @@
 //! submitted twice and a stuck model does not scroll forever.
 
 use super::fence::is_unchanged;
+use super::join::selects_all;
 use crate::file_drop;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ScreenFrame};
 use std::collections::HashSet;
@@ -149,6 +150,8 @@ fn is_repeatable(action: &DesktopAction) -> bool {
     ];
     match action.kind {
         Kind::Scroll | Kind::Move | Kind::Annotate | Kind::ClearAnnotations | Kind::SystemNotify => true,
+        // Each field that gets another text needs it.
+        Kind::PressKey if selects_all(action) => true,
         Kind::PressKey => {
             action.modifiers.iter().all(|m| m.trim().is_empty())
                 && NAVIGATION_KEYS.contains(&normal(action.key.as_deref().unwrap_or_default()).as_str())

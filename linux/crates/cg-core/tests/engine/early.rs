@@ -4,9 +4,11 @@
 use crate::support::*;
 use cg_core::clock::monotonic_ms;
 use cg_core::engine::TurnEnd;
+use cg_core::key_chord::Modifier;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, ModelDecision, ScreenFrame};
 use cg_core::ports::{DecisionChunk, ProviderError};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 const LETTER: &str = "Dear Anna, thank you for the invitation. I will be there at noon.";
@@ -349,4 +351,82 @@ async fn the_look_at_a_result_waits_from_the_action_and_not_from_the_end_of_the_
         assert!((at_least - 10.0..at_most).contains(&passed), "{passed}");
         assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded);
     }
+}
+
+/// The model breaks off in the middle of the letter, and then gives these answers.
+fn broken_off(then: Vec<ModelDecision>) -> Model {
+    answers([Err("no JSON object")].into_iter().chain(then.into_iter().map(Ok)).collect()).writing(growing(0, &LETTER[..40]))
+}
+
+#[tokio::test]
+async fn a_text_goes_on_also_if_a_menu_opened_meanwhile() {
+    let world = world(broken_off(vec![done(vec![type_text(LETTER)])])).showing(form(search())).start();
+    let turn = world.submit("Write it");
+    until(|| world.desktop.typed().len() >= 12).await;
+    world.screen.change(|now| now.ground.as_mut().unwrap().popups = 1);
+    assert_eq!((turn.await.unwrap().end, world.desktop.typed().as_str()), (TurnEnd::Succeeded, LETTER));
+}
+
+#[tokio::test]
+async fn a_text_goes_on_after_a_wait() {
+    let model = broken_off(vec![check(vec![wait(10)]), done(vec![type_text(LETTER)])]);
+    let (world, result) = world(model).showing(form(search())).run("Write it").await;
+    assert_eq!((result.end, world.desktop.typed().as_str()), (TurnEnd::Succeeded, LETTER), "{:?}", result.outcomes);
+}
+
+#[tokio::test]
+async fn a_text_goes_on_after_a_picture_that_was_too_old() {
+    let screen = Arc::new(OnceLock::<Arc<Screen>>::new());
+    let (shown, calls) = (screen.clone(), AtomicUsize::new(0));
+    let model = Model::answering(move |_| match calls.fetch_add(1, Ordering::SeqCst) {
+        0 => Err(ProviderError::Other("no JSON object".into())),
+        1 => {
+            shown.get().unwrap().change(|now| now.window_title = "Another".into());
+            Ok(check(vec![type_text(LETTER)]))
+        }
+        _ => Ok(done(vec![type_text(LETTER)])),
+    });
+    let world = world(model.writing(growing(0, &LETTER[..40]))).showing(form(search())).start();
+    assert!(screen.set(world.screen.clone()).is_ok());
+    let result = world.submit("Write it").await.unwrap();
+    assert!(result.outcomes[1].detail.starts_with("Only the first "), "{:?}", result.outcomes);
+    assert_eq!((result.end, world.desktop.typed().as_str()), (TurnEnd::Succeeded, LETTER));
+}
+
+#[tokio::test]
+async fn a_text_whose_cursor_may_have_moved_has_to_be_replaced() {
+    let again = || type_text(LETTER);
+    let select = press("a", &[Modifier::MAIN_NAME]);
+    let model = broken_off(vec![check(vec![click_search(), again()]), done(vec![select, again()])]);
+    let (world, result) = world(model).showing(form(search())).run("Write it").await;
+    assert!(result.outcomes[2].detail.contains("Select all of the field"), "{:?}", result.outcomes);
+    assert_eq!(world.desktop.kinds(), [Kind::TypeText, Kind::Click, Kind::PressKey, Kind::TypeText]);
+    assert!(result.end == TurnEnd::Succeeded && world.desktop.typed().ends_with(LETTER));
+}
+
+#[tokio::test]
+async fn a_text_that_keeps_coming_stops_when_another_field_gets_the_keyboard() {
+    let mut parts = growing(0, LETTER);
+    parts.iter_mut().for_each(|part| part.0 = ms(150));
+    let model = answers(vec![Ok(check(vec![type_text(LETTER)]))]).writing(parts);
+    let world = world(model).showing(form(search())).start();
+    let turn = world.submit("Write it");
+    until(|| world.desktop.typed().len() >= 12).await;
+    world.screen.change(|now| set_focus(now, field("City", 300.0, 100.0)));
+    let result = turn.await.unwrap();
+    let typed = world.desktop.typed();
+    assert!(typed.len() < LETTER.len() && LETTER.starts_with(&typed), "{typed}");
+    assert!(result.outcomes[0].detail.starts_with("Only the first "), "{:?}", result.outcomes);
+}
+
+#[tokio::test]
+async fn an_answer_whose_first_action_is_not_understood_is_reported_to_the_model_once() {
+    let cut = || Ok(ModelDecision { is_cut: true, ..check(vec![]) });
+    let model = answers(vec![cut(), Ok(done(vec![click(540.0, 112.0)]))]);
+    let (once, result) = world(model).showing(form(None)).run("Do it").await;
+    assert_eq!((result.end, once.desktop.kinds()), (TurnEnd::Succeeded, vec![Kind::Click]));
+    let told = once.model.contexts.lock().unwrap()[1].previous_outcomes[0].detail.clone();
+    assert!(told.contains("could not be understood"), "{told}");
+    let (world, result) = world(answers(vec![cut(), cut()])).showing(form(None)).run("Do it").await;
+    assert_eq!((result.end, world.desktop.kinds().len(), world.model.calls()), (TurnEnd::Failed, 0, 2));
 }

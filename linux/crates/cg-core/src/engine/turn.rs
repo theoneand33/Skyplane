@@ -9,6 +9,7 @@ use super::repeats::{Fingerprint, Repeats};
 use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult};
 use crate::clock::{monotonic_ms, unix_seconds};
 use crate::controls::Control;
+use crate::key_chord::Modifier;
 use crate::memory::{MemoryScope, TaskRecord, TaskState};
 use crate::models::{
     ActionOutcome, AssistantState, DesktopAction, DesktopActionKind as Kind, ModelDecision, PendingConfirmation, Rect2D,
@@ -59,8 +60,7 @@ pub(super) struct Turn {
     /// The control this round's click was matched to by its label, without the model.
     target: Option<Control>,
     repeats: Repeats,
-    /// The beginning of a text that was typed without its end, and the screen that it was typed on.
-    typed: Option<(String, ScreenFrame)>,
+    typed: Option<Beginning>,
     duplicate_steps: usize,
     empty_steps: usize,
     last_empty_frame: Option<ScreenFrame>,
@@ -223,6 +223,11 @@ impl Turn {
         };
         let (decision, waiting) = (&decision, is_waiting(&decision));
 
+        if ran.is_empty() && decision.is_cut && decision.actions.is_empty() {
+            self.not_understood();
+            self.empty_steps += 1;
+            return if self.empty_steps >= MAX_EMPTY_STEPS { failed(UNVERIFIED_REPLY) } else { Ok(Round::Step) };
+        }
         if ran.is_empty() && decision.actions.iter().all(|a| a.kind == Kind::Finish) {
             return self.nothing_to_do(decision, &frame, started_ms).await;
         }
@@ -461,7 +466,10 @@ impl Turn {
                 frame = on;
                 match part {
                     Some(part) if performed.outcome.skipped_due_to_stale_frame => {
-                        self.typed = Some((part, frame.clone()));
+                        self.typed = Some(Beginning { text: part, on: frame.clone(), has_moved: false });
+                        // The text is on the screen, whatever becomes of the rest.
+                        self.last_action_ms = Some(ended_ms);
+                        (acted.did_something, acted.used_desktop) = (true, true);
                         match self.look_at_typed(&action).await? {
                             Some(now) => (frame, footing) = (now, Footing::Joined),
                             None => done_early = Some((performed, ended_ms)),
@@ -490,20 +498,17 @@ impl Turn {
                     if action.kind == Kind::DrawPath && last_kind == Some(Kind::DrawPath) {
                         footing = Footing::Drawing;
                     }
-                    let typed = self.typed.take();
-                    if let Some((typed, on)) = &typed
-                        && action.text.as_deref().is_some_and(|text| text.starts_with(typed))
-                        && !join::keeps_field(&frame, &frame)
-                    {
-                        // It would be typed twice if this is the same field.
-                        let detail = only_typed(typed, "it is not certain which field has the keyboard now");
-                        self.outcomes.push(ActionOutcome::stale(&action, detail));
-                        self.typed = Some((typed.clone(), on.clone()));
-                        return Ok(acted);
-                    }
-                    let typed = typed.filter(|typed| goes_on(typed, &action, &frame));
-                    let typed = typed.map(|(typed, _)| typed).unwrap_or_default();
+                    let typed = match self.typed.as_ref().map_or(Ok(""), |typed| typed.of(&action, &frame)) {
+                        Ok(typed) => typed.to_owned(),
+                        Err(detail) => {
+                            self.outcomes.push(ActionOutcome::stale(&action, detail));
+                            return Ok(acted);
+                        }
+                    };
                     let performed = self.dispatch(&action, &typed, &frame, &decision.status_label, footing).await?;
+                    if !performed.outcome.skipped_due_to_stale_frame {
+                        self.typed = self.typed.take().and_then(|before| before.after(&action, &frame, &typed));
+                    }
                     (performed, monotonic_ms())
                 }
             };
@@ -548,15 +553,14 @@ impl Turn {
         if let Some(Ran { on, performed, part, ended_ms, .. }) = ran.pop_front() {
             self.ended_ms = ended_ms;
             // The finished answer does not hold it, but it was done.
-            self.typed = part.map(|part| (part, on));
+            self.typed = part.map(|text| Beginning { text, on, has_moved: false });
+            self.last_action_ms = Some(ended_ms);
             self.accept(performed)?;
             (acted.did_something, acted.used_desktop) = (true, true);
             return Ok(acted);
         }
         if decision.is_cut {
-            // Kept for the model, which cannot know that a part of its answer was not carried out.
-            let cut = DesktopAction::new(Kind::Finish);
-            self.outcomes.push(ActionOutcome::failure(&cut, NOT_UNDERSTOOD));
+            self.not_understood();
             return Ok(acted);
         }
         // A wait cut short by the budget proves nothing about what it waited for.
@@ -590,7 +594,7 @@ impl Turn {
     async fn look_at_typed(&self, action: &DesktopAction) -> Step<Option<ScreenFrame>> {
         let now = self.hand.shared.screen.fresh_frame().await.ok();
         self.hand.live()?;
-        Ok(now.filter(|now| self.typed.as_ref().is_some_and(|typed| goes_on(typed, action, now))))
+        Ok(now.filter(|now| self.typed.as_ref().is_some_and(|typed| typed.goes_on(action, now))))
     }
 
     /// Checks one action against the screen, the safety rules and the user, then runs it. `typed` is the
@@ -621,9 +625,13 @@ impl Turn {
             // A frame this young was taken for this very action, and there is another check after the
             // pointer's way.
             && !(action.kind.uses_coordinates() && age_ms < millis(self.hand.shared.config.max_first_frame_age))
-            && let Err(stale) = self.hand.shared.check_frame(frame, self.target.as_ref(), false).await
+            && let Err(stale) = self.hand.shared.check_frame(frame, self.target.as_ref(), !typed.is_empty()).await
         {
-            return Ok(Performed::stale(action, stale));
+            let mut performed = Performed::stale(action, stale);
+            if !typed.is_empty() {
+                performed.outcome.detail = only_typed(typed, &performed.outcome.detail);
+            }
+            return Ok(performed);
         }
         self.hand.live()?;
 
@@ -660,7 +668,6 @@ impl Turn {
             performed.outcome.detail = format!("Typed {} chars", action.text.as_deref().unwrap_or_default().chars().count());
         } else if performed.outcome.skipped_due_to_stale_frame {
             performed.outcome.detail = only_typed(typed, &performed.outcome.detail);
-            self.typed = Some((typed.to_owned(), frame.clone()));
         }
         Ok(performed)
     }
@@ -751,6 +758,11 @@ impl Turn {
         self.emit(TurnEvent::ActionCompleted(outcome))
     }
 
+    /// Kept for the model, which cannot know that a part of its answer was not carried out.
+    fn not_understood(&mut self) {
+        self.outcomes.push(ActionOutcome::failure(&DesktopAction::new(Kind::Finish), NOT_UNDERSTOOD));
+    }
+
     /// Whether this picture was taken so soon after the last action that its effect may be missing.
     fn awaits_effect(&self, seen: &ScreenFrame) -> bool {
         self.last_action_ms.is_some_and(|last| seen.monotonic_ms - last < EFFECT_MS)
@@ -770,13 +782,57 @@ impl Turn {
     }
 }
 
-/// Whether `action` holds a text whose beginning is typed already, and the same field still has the keys.
-fn goes_on((typed, on): &(String, ScreenFrame), action: &DesktopAction, now: &ScreenFrame) -> bool {
-    let continues = |text: &str| text.len() > typed.len() && text.starts_with(typed.as_str());
-    action.kind == Kind::TypeText
-        && action.text.as_deref().is_some_and(continues)
-        && join::lost_ground(on, now).is_none()
-        && join::keeps_field(on, now)
+/// The beginning of a text that was typed without its end. It is kept until the end is there or it was
+/// selected to be replaced, so that no text gets its beginning twice.
+struct Beginning {
+    text: String,
+    /// The screen that it was typed on.
+    on: ScreenFrame,
+    /// Something else was done since, so the cursor may no longer be at its end.
+    has_moved: bool,
+}
+
+impl Beginning {
+    fn is_in(&self, action: &DesktopAction) -> bool {
+        action.kind == Kind::TypeText
+            && !self.text.is_empty()
+            && action.text.as_deref().is_some_and(|text| text.starts_with(&self.text))
+    }
+
+    /// Whether `action` can go on with it `now`, without a new look by the model.
+    fn goes_on(&self, action: &DesktopAction, now: &ScreenFrame) -> bool {
+        self.is_in(action) && join::lost_ground(&self.on, now).is_none() && join::keeps_field(&self.on, now)
+    }
+
+    /// How much of the text of `action` is in the field already that has the keyboard on `frame`. `Err`
+    /// tells the model why the text cannot be typed.
+    fn of(&self, action: &DesktopAction, frame: &ScreenFrame) -> Result<&str, String> {
+        if !self.is_in(action) {
+            return Ok("");
+        }
+        if !join::keeps_field(frame, frame) {
+            return Err(only_typed(&self.text, "it is not certain which field has the keyboard now"));
+        }
+        if !join::keeps_field(&self.on, frame) {
+            return Ok("");
+        }
+        if self.has_moved {
+            let count = self.text.chars().count();
+            return Err(format!(
+                "Nothing was typed: this field already got the first {count} characters of this text, and the cursor may have \
+                 moved. Select all of the field with pressKey \"a\" and [\"{}\"], then type the whole text",
+                Modifier::MAIN_NAME
+            ));
+        }
+        Ok(&self.text)
+    }
+
+    /// What is left of it after `action`, which found `typed` of its text there.
+    fn after(self, action: &DesktopAction, frame: &ScreenFrame, typed: &str) -> Option<Self> {
+        let is_replaced = join::selects_all(action) && join::keeps_field(&self.on, frame);
+        let has_moved = self.has_moved || !matches!(action.kind, Kind::Wait | Kind::Scroll | Kind::Move);
+        (typed.is_empty() && !is_replaced).then_some(Self { has_moved, ..self })
+    }
 }
 
 fn from_millis(ms: f64) -> Duration {

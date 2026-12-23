@@ -50,7 +50,9 @@ async fn a_search_and_a_form_need_one_answer() {
     let searching = vec![click_search(), type_text("report"), enter()];
     let replacing = vec![click_search(), press("a", &[Modifier::MAIN_NAME]), type_text("report"), press("tab", &[])];
     let filling = vec![click_search(), type_text("report"), click(340.0, 112.0), type_text("London"), click(540.0, 112.0)];
-    for actions in [searching, replacing, filling] {
+    let select = || press("a", &[Modifier::MAIN_NAME]);
+    let replacing_two = vec![click_search(), select(), type_text("report"), click(340.0, 112.0), select(), type_text("London")];
+    for actions in [searching, replacing, filling, replacing_two] {
         let kinds: Vec<_> = actions.iter().map(|action| action.kind).collect();
         let (world, deferred) = run(actions, click_focuses).await;
         assert_eq!((world.desktop.kinds(), deferred.len()), (kinds, 0));
@@ -247,8 +249,9 @@ async fn a_broken_action_ends_the_answer_and_is_told_to_the_model() {
 #[tokio::test]
 async fn enter_does_not_take_a_suggestion_that_the_model_has_not_seen() {
     type Change = fn(&mut ScreenFrame);
-    let cases: [(Change, usize); 4] = [
+    let cases: [(Change, usize); 5] = [
         (|_| {}, 2),
+        (|screen| screen.controls = None, 1),
         (|screen| screen.perceptual_hash = 1, 2),
         (|screen| screen.ground.as_mut().unwrap().lists = 1, 1),
         (|screen| screen.perceptual_hash = !0, 1),

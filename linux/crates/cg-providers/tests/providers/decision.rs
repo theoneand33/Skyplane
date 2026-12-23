@@ -54,7 +54,7 @@ fn missing_fields_have_sensible_values() {
 
 #[test]
 fn an_unusable_answer_is_an_error_without_its_text() {
-    for text in ["", "I cannot do that. secret", "{\"actions\": [ secret", r#"{"actions": [{"kind": "secret"}], "done": true}"#] {
+    for text in ["", "I cannot do that. secret", "{\"actions\": [ secret"] {
         let error = parse(text).unwrap_err().to_string();
         assert!(error.starts_with("Invalid model response") && !error.contains("secret"), "{error}");
     }
@@ -72,6 +72,8 @@ fn nothing_after_an_action_that_is_not_understood_counts() {
         let decision = parse(&text).unwrap();
         assert_eq!(decision.actions.iter().map(|action| action.kind).collect::<Vec<_>>(), [Kind::Click], "{broken}");
         assert!(decision.is_cut && !decision.done, "{broken}");
+        let alone = parse(&json!({"actions": [broken, enter], "done": true}).to_string()).unwrap();
+        assert!(alone.actions.is_empty() && alone.is_cut && !alone.done, "the model hears about it: {broken}");
 
         let chunks = Chunks::default();
         let mut stream = DecisionStream::default();
