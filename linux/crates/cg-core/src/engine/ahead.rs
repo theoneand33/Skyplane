@@ -251,6 +251,8 @@ pub(super) struct Question {
     screen: oneshot::Receiver<ScreenFrame>,
     chunks: mpsc::UnboundedReceiver<DecisionChunk>,
     answer: oneshot::Receiver<Result<ModelDecision, ProviderError>>,
+    /// The answer, if it was there before the turn needed it.
+    answered: Option<Result<ModelDecision, ProviderError>>,
     _work: DropGuard,
 }
 
@@ -272,6 +274,7 @@ impl Question {
             screen,
             chunks,
             answer,
+            answered: None,
             _work: cancel.clone().drop_guard(),
         };
         let instruction = instruction.to_owned();
@@ -316,6 +319,11 @@ impl Question {
             return None;
         }
         let seen = (&mut self.screen).await.ok()?;
+        self.answered = self.answer.try_recv().ok();
+        if matches!(self.answered, Some(Err(_))) {
+            // What was wrong then may be over.
+            return None;
+        }
         let age_ms = monotonic_ms() - seen.monotonic_ms;
         // The model may need a while yet, and then its actions need a screen that is not too old.
         let is_young = age_ms <= millis(shared.config.max_frame_age);
@@ -327,7 +335,10 @@ impl Question {
         while let Some(chunk) = self.chunks.recv().await {
             on_chunk(chunk);
         }
-        self.answer.await.unwrap_or(Err(ProviderError::Cancelled))
+        match self.answered {
+            Some(answer) => answer,
+            None => self.answer.await.unwrap_or(Err(ProviderError::Cancelled)),
+        }
     }
 }
 

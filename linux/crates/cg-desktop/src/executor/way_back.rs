@@ -56,9 +56,10 @@ impl Executor {
             return None;
         }
         let front = desktop.borrow().front()?.clone();
-        // The website would take the place of the page that the user is looking at, in the same window.
-        let hides_page = is_address(opened) && app.owns(&front.app_id);
-        (!hides_page).then(|| WayBack { window: front.id, opened: opened.to_owned() })
+        // A website would take the place of the page that the user is looking at, in the same window. And an
+        // application that is in front already has nothing to come back from.
+        let is_in_front = app.owns(&front.app_id);
+        (!is_in_front).then(|| WayBack { window: front.id, opened: opened.to_owned() })
     }
 
     pub(super) async fn return_to(&self, way: &WayBack) {

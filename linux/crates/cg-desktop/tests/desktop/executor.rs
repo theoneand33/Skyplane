@@ -348,11 +348,13 @@ async fn the_window_from_before_comes_back_over_what_was_opened() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn there_is_no_way_back_from_what_hides_the_page_or_is_not_known() {
+async fn there_is_no_way_back_from_what_is_in_front_or_not_known() {
     let (desk, executor) = on(with_browser());
     desk.show("web", "org.mozilla.firefox");
     assert_eq!(executor.way_back(&open("https://kde.org")).await, None, "it opens over the page that is in front");
     assert!(executor.way_back(&open("Dolphin")).await.is_some());
+    desk.show("1", "org.kde.kate");
+    assert_eq!(executor.way_back(&open("Kate")).await, None, "its next window would look like the one to go back from");
     assert_eq!(executor.way_back(&open("Photoshop")).await, None);
     desk.desktop.send_modify(|desktop| desktop.front = None);
     assert_eq!(executor.way_back(&open("Dolphin")).await, None, "nobody knows what was in front");

@@ -7,8 +7,8 @@ use crate::models::{ActionOutcome, ConversationMessage, ScreenFrame, TurnContext
 
 pub(super) const HISTORY_IN_CONTEXT: usize = 10;
 /// A tool that keeps one conversation has also seen the answers that were thrown away.
-const UNUSED_ANSWER: &str = "An answer that you may have given to a part of this instruction, before the user had finished it, was \
-                             not used. None of its actions were done.";
+const UNUSED_ANSWER: &str = "An answer that you may have given just before this, while the user was still speaking, was not used. \
+                             None of its actions were done.";
 
 /// What one question to the model is about, apart from the picture.
 pub(super) struct Asked<'a> {

@@ -318,6 +318,21 @@ async fn an_answer_about_another_screen_is_not_used() {
 }
 
 #[tokio::test]
+async fn a_question_that_failed_is_asked_again() {
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let model = Model::answering(move |_| match calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+        0 => Err(cg_core::ports::ProviderError::Other("no route".into())),
+        _ => Ok(done(vec![type_text("a summary")])),
+    });
+    let world = scene(model).start();
+    let ahead = listen(&world);
+    ahead.pause("summarise the page");
+    until(|| *world.model.completed.lock().unwrap() == 1).await;
+    let result = finish(&world, ahead, "summarise the page").await;
+    assert_eq!((result.end, world.model.calls(), world.desktop.typed()), (TurnEnd::Succeeded, 2, "a summary".into()));
+}
+
+#[tokio::test]
 async fn an_answer_about_an_old_picture_is_not_used() {
     let world = scene(witness()).config(|config| config.max_frame_age = ms(200)).start();
     let ahead = listen(&world);
