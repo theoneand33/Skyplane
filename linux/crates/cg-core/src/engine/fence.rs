@@ -19,12 +19,15 @@ pub(super) enum Stale {
 impl Shared {
     /// Compares the decision's frame with a new capture. `target` is the control that was chosen by
     /// its label: no picture is precise enough to show that it is still there.
-    /// `keeps_field` also asks that the same text field has the keyboard.
+    /// `keeps_field` also asks that the same text field has the keyboard. If the user has just `approved`
+    /// the action, even an old frame may differ a little: the user saw the screen, and Skyplane's own bar,
+    /// which is in the picture on Linux, no longer shows the question.
     pub(super) async fn check_frame(
         &self,
         decided_on: &ScreenFrame,
         target: Option<&Control>,
         keeps_field: bool,
+        approved: bool,
     ) -> Result<(), Stale> {
         let lost_field = |now: &ScreenFrame| {
             (keeps_field && !join::keeps_field(decided_on, now)).then(|| "Another field has the keyboard".to_owned())
@@ -37,7 +40,7 @@ impl Shared {
         } else {
             match self.screen.fresh_frame().await {
                 Err(_) => (decided_on.sequence, Stale::Changed("No recent screen capture available".into())),
-                Ok(now) => match difference(decided_on, &now, age_ms, &self.config)
+                Ok(now) => match difference(decided_on, &now, age_ms, approved, &self.config)
                     .or_else(|| lost_field(&now))
                     .or_else(|| moved(target?, &now))
                 {
@@ -59,8 +62,15 @@ impl Shared {
 }
 
 /// What makes `now` a different screen from `then`, a frame `age_ms` old. For an old frame every
-/// detail has to match, and there must be details to match.
-pub(super) fn difference(then: &ScreenFrame, now: &ScreenFrame, age_ms: f64, config: &EngineConfig) -> Option<String> {
+/// detail has to match, and there must be details to match. Only the picture may differ a little if the
+/// user `approved`.
+pub(super) fn difference(
+    then: &ScreenFrame,
+    now: &ScreenFrame,
+    age_ms: f64,
+    approved: bool,
+    config: &EngineConfig,
+) -> Option<String> {
     let max_age_ms = millis(config.max_frame_age);
     let old = age_ms > max_age_ms;
     if old {
@@ -80,7 +90,7 @@ pub(super) fn difference(then: &ScreenFrame, now: &ScreenFrame, age_ms: f64, con
         return Some(format!("Display or image size changed since frame #{}", then.sequence));
     }
     let delta = hash_distance(then.perceptual_hash, now.perceptual_hash);
-    if delta > if old { 0 } else { config.max_hash_delta } {
+    if delta > if old && !approved { 0 } else { config.max_hash_delta } {
         return Some(format!(
             "Screen content changed (hash delta {delta}) between frame #{} and #{}",
             then.sequence, now.sequence

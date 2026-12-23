@@ -132,14 +132,15 @@ fn detected(agent: &DetectedAgent) -> El {
 }
 
 fn access(bar: &Bar) -> Vec<El> {
-    let item = |symbol, title: &str, detail: String| {
+    let item = |symbol, title: &str, detail: El| {
         row()
             .w_full()
             .gap(13.0)
             .items_center()
             .child(el().size(34.0, 34.0).radius(17.0).center().fill(white(0.08)).child(icon(symbol, 16.0).color(white(1.0))))
-            .child(col().grow(1.0).min_w(0.0).gap(2.0).child(strong(title, 13.0)).child(quiet(detail, 12.0).wrap()))
+            .child(col().grow(1.0).min_w(0.0).gap(2.0).child(strong(title, 13.0)).child(detail))
     };
+    let plain = |content: String| quiet(content, 12.0).wrap();
     let shortcuts = if bar.setup.shortcuts.is_empty() {
         crate::words::NO_SHORTCUTS.into()
     } else {
@@ -152,11 +153,12 @@ fn access(bar: &Bar) -> Vec<El> {
     } else {
         secondary("allow-screen", "Try it now").on_press(|bar: &mut Bar| bar.order(Order::ShareScreen(None)))
     };
+    let screen = bar.problem().map_or_else(|| plain(crate::words::who_asks(bar.setup.model())), voice::problem);
     let content = [
         heading("You decide what it sees", "Nothing is shared until you say so."),
-        item(&icons::SCREEN, "Screen and input", crate::words::who_asks(bar.setup.model())),
-        item(&icons::MIC, "Microphone", format!("It is on only while you talk. {}", bar.setup.destination())),
-        item(&icons::KEYBOARD, "Shortcuts", shortcuts),
+        item(&icons::SCREEN, "Screen and input", screen),
+        item(&icons::MIC, "Microphone", plain(format!("It is on only while you talk. {}", bar.setup.destination()))),
+        item(&icons::KEYBOARD, "Shortcuts", plain(shortcuts)),
     ];
     vec![
         scroll("permissions", col().w_full().gap(14.0).children(content)),

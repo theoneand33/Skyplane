@@ -158,6 +158,8 @@ impl Default for View {
 pub enum Signal {
     /// Puts an instruction that did not work out back into the text field.
     Draft(String),
+    /// An instruction that was put back is carried out after all.
+    Sent(String),
     /// Something happens at this place on the desktop.
     Point {
         at: Point2D,

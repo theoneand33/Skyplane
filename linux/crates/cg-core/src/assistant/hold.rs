@@ -5,7 +5,7 @@
 //! hold can last longer than an utterance, and its text is nearly ready when the key goes up.
 
 use super::hearing::{Heard, Speech};
-use super::{Actor, AssistantState, Message, Microphone};
+use super::{Actor, AssistantState, Message, Microphone, SharingState};
 use std::time::Duration;
 
 /// A key that is up again before this was tapped.
@@ -176,8 +176,8 @@ impl Actor {
             return self.send_hold();
         }
         self.hearing.hold = None;
-        // Otherwise it was sent off at a pause already.
-        if self.hearing.speech.is_none() {
+        // Otherwise it was sent off at a pause already. What has not ended by now never will.
+        if self.hearing.speech.as_ref().is_none_or(|speech| !speech.is_over()) {
             self.nothing_said();
         }
     }
@@ -197,6 +197,10 @@ impl Actor {
         self.stop_listening();
         if self.turn.is_none() {
             self.rest();
+            // It waited without a limit in the text field, which the key has closed.
+            if self.request.is_some() && self.view.sharing == SharingState::Off {
+                self.remind_of_request();
+            }
         }
     }
 

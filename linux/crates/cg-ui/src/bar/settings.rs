@@ -251,7 +251,7 @@ pub(super) fn deleted(notes: &[Note]) -> Option<String> {
 fn undo(bar: &Bar) -> Option<El> {
     let deleted = deleted(&bar.setup.forgotten)?;
     let undo = link("undo", "Undo").on_press(|bar: &mut Bar| bar.set_up(SetupOrder::RestoreNotes));
-    Some(row().w_full().gap(6.0).items_center().child(quiet(deleted, 12.0).wrap().min_w(0.0)).child(undo))
+    Some(row().w_full().gap(6.0).items_center().child(quiet(deleted, 12.0).truncate()).child(undo))
 }
 
 fn remember(bar: &mut Bar) {

@@ -30,6 +30,9 @@ const PAGE_PADDING: f32 = 20.0;
 const MOST_ZOOM: f32 = 2.0;
 /// How long the desktop may take to give the keys to a page.
 const KEYS_LIMIT: Duration = Duration::from_millis(150);
+/// How long the pointer is away before a page gives back the keys. When Sway gives them, it takes them away
+/// for a moment first, and for that time the pointer counts as gone.
+const AWAY: Duration = Duration::from_millis(100);
 
 /// How long the pointer rests on the minimal bar before it opens. A pointer that only passes does not
 /// open it, and neither does a tap, which would then miss what it began on.
@@ -83,6 +86,13 @@ pub struct Bar {
     has_keys: bool,
     /// When the keys should have come.
     keys_due: Option<f64>,
+    /// When the keys go back, because the pointer is elsewhere.
+    leaves_at: Option<f64>,
+    /// Where the pointer was last seen over the bar, in the window.
+    pointer: [f32; 2],
+    /// Whether a smaller page left the place under the pointer. That it is gone from the bar then does not
+    /// mean that the user went elsewhere.
+    shrank: bool,
     /// When the confirmation was first there in a [`Bar::poll`].
     asked_at: Option<f64>,
     /// It has been there for [`UNREAD`].
@@ -174,6 +184,9 @@ impl Bar {
             setup_orders,
             window: None,
             has_keys: false,
+            leaves_at: None,
+            pointer: [0.0; 2],
+            shrank: false,
             keys_due: None,
             asked_at: None,
             takes_answers: false,
@@ -242,7 +255,8 @@ impl Bar {
         view.page.is_some() || (view.confirmation.is_some() && self.part == Part::Whole)
     }
 
-    fn take_keys(&self, take: bool) {
+    fn take_keys(&mut self, take: bool) {
+        self.leaves_at = None;
         if let Some(window) = &self.window {
             window.take_keys(take);
         }
@@ -270,6 +284,9 @@ impl Bar {
             // Not the time of `tx`, which is that of the last poll and can be long ago.
             (self.asked_at, self.takes_answers) = (None, false);
             tx.wake_after(look::FRAME);
+        }
+        if page != before {
+            self.shrank = self.hovered && self.place().1.is_some_and(|place| !place.contains(self.pointer));
         }
         if page != before || asks_anew {
             self.menu = false;
@@ -349,9 +366,17 @@ impl Bar {
     fn hover(&mut self, hovered: bool, tx: &mut Tx) {
         self.hovered = hovered;
         tx.animated();
+        if std::mem::take(&mut self.shrank) && !hovered {
+            return;
+        }
         // The user may have to type elsewhere meanwhile, for example to sign in to an agent.
         if self.needs_keys(&self.assistant) && self.window.as_ref().is_some_and(|window| window.keeps_keys()) {
-            self.take_keys(hovered);
+            if !hovered {
+                self.leaves_at = Some(tx.clock() + AWAY.as_secs_f64());
+                tx.wake_after(AWAY);
+            } else if self.leaves_at.take().is_none() {
+                self.take_keys(true);
+            }
         }
     }
 
@@ -444,6 +469,13 @@ impl Bar {
         }
     }
 
+    /// Takes an instruction that is carried out after all from the text field, unless the user has changed it.
+    pub fn sent(&mut self, text: &str) {
+        if self.fields.draft.text.trim() == text.trim() {
+            self.fields.draft.replace_text("");
+        }
+    }
+
     pub fn hear(&mut self, level: f32, tx: &mut Tx) {
         self.mark.hear(level);
         self.move_mark(tx);
@@ -477,6 +509,7 @@ impl Bar {
     /// Moves what moves by itself. Returns whether anything did.
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         self.check_keys(now, tx);
+        self.check_leaving(now, tx);
         self.check_question(now, tx);
         self.allow_once_released(tx);
         let progress = self.progress.poll(now, self.shows_progress(), tx);
@@ -502,6 +535,16 @@ impl Bar {
             && !self.has_keys
         {
             window.renew();
+        }
+    }
+
+    fn check_leaving(&mut self, now: f64, tx: &mut Tx) {
+        match self.leaves_at {
+            Some(at) if now < at => tx.wake_after(Duration::from_secs_f64(at - now)),
+            // An open list lies over the bar and takes the pointer from it, but still needs the keys.
+            Some(_) if self.fields.open_select.is_some() => {}
+            Some(_) => self.take_keys(false),
+            None => {}
         }
     }
 
@@ -837,6 +880,10 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
         // A window changes its size at once.
         .motion(if bar.part == Part::Page { Spring::NONE } else { look::RESIZE })
         .on_hover_change(|bar: &mut Bar, hovered, tx| bar.hover(hovered, tx))
+        .on_pointer_move_local(|bar: &mut Bar, pointer, tx| {
+            bar.pointer = [pointer.window_x, pointer.window_y];
+            tx.live_only();
+        })
         .hover_delays(if bar.is_minimal() { PEEK } else { Duration::ZERO }, Duration::ZERO)
         // Not to the size reported here: it can be that of the page before.
         .on_layout_tx(|bar: &mut Bar, _, _| bar.fit_window())

@@ -73,6 +73,27 @@ async fn an_answer_only_counts_for_the_action_it_was_given_for() {
 }
 
 #[tokio::test]
+async fn an_approval_that_took_long_counts_although_the_picture_differs_a_little() {
+    for (hash, ax_summary, steps, done) in [(0b1111, "", 1, 1), (!0, "", 2, 0), (0, "[0] Button \"Cancel\"", 2, 0)] {
+        let world = in_dolphin(trash());
+        let old = || Ok(aged(12_000.0, in_app("Dolphin", "org.kde.dolphin")));
+        world.screen.latest.lock().unwrap().push_back(old());
+        world.screen.fresh.lock().unwrap().push_back(old());
+        let turn = world.submit("Delete this file");
+        let pending = world.confirmation().await;
+        world.screen.change(|now| {
+            now.perceptual_hash = hash;
+            if !ax_summary.is_empty() {
+                now.ax_summary = ax_summary.into();
+            }
+        });
+        world.engine.respond_to_confirmation(&pending.id, true);
+        let result = turn.await.unwrap();
+        assert_eq!((result.steps, world.desktop.kinds().len()), (steps, done), "{hash:b} {ax_summary}");
+    }
+}
+
+#[tokio::test]
 async fn an_approval_does_not_carry_over_to_a_changed_screen() {
     let world = in_dolphin(trash());
     let turn = world.submit("Delete this file");

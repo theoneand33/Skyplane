@@ -9,6 +9,7 @@ pub mod redraw;
 pub(crate) use outputs::follow_outputs;
 pub use outputs::{Output, Outputs};
 
+use rustix::net::{RecvFlags, recv};
 use std::convert::Infallible;
 use std::io::{Error, ErrorKind};
 use std::os::fd::AsFd;
@@ -45,10 +46,15 @@ pub async fn dispatch<S>(connection: Connection, mut queue: EventQueue<S>, mut s
         // Without a guard there are events to hand out already.
         let Some(events) = queue.prepare_read() else { continue };
         socket.readable().await?;
-        let read = socket.try_io(Interest::READABLE, || match events.read() {
-            Ok(_) => Ok(()),
-            Err(WaylandError::Io(error)) => Err(error),
-            Err(error) => Err(Error::other(error)),
+        let read = socket.try_io(Interest::READABLE, || {
+            // The library does not tell when there was nothing left to read. Without that answer tokio takes
+            // the socket for readable for ever, and this loop never rests.
+            recv(&socket, &mut [0; 1], RecvFlags::PEEK)?;
+            match events.read() {
+                Ok(_) => Ok(()),
+                Err(WaylandError::Io(error)) => Err(error),
+                Err(error) => Err(Error::other(error)),
+            }
         });
         if let Err(error) = read
             && error.kind() != ErrorKind::WouldBlock

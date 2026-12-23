@@ -85,7 +85,7 @@ pub(super) fn objection(
         return because(reason);
     }
     if next.kind == Kind::Click {
-        if let Some(reason) = difference(seen, now, 0.0, config) {
+        if let Some(reason) = difference(seen, now, 0.0, false, config) {
             return Some(reason);
         }
         if last.action.kind == Kind::Click

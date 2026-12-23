@@ -451,6 +451,10 @@ async fn a_voice_is_downloaded_once_at_a_time() {
         user.order(order);
     }
     user.until(|view| view.download == Download::Running(0.5)).await;
+    user.order(SetupOrder::UseVoice(first));
+    user.order(SetupOrder::UseMinimal(true));
+    let view = user.until(|view| view.minimal).await;
+    assert_eq!(view.download, Download::Running(0.5), "the same voice again changes nothing");
     user.order(SetupOrder::UseVoice(second));
     user.until(|view| view.download == Download::None && view.voice().unwrap().id == second).await;
     assert_eq!(user.hearer().0, second);

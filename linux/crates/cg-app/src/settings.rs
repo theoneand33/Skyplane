@@ -4,7 +4,7 @@ use cg_core::private_files::create_folder;
 use cg_ui::placement::Position;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs::read;
+use std::fs::{read, rename};
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -66,10 +66,17 @@ pub struct SettingsFile {
 }
 
 impl SettingsFile {
-    /// Starts with the defaults if there is no file, or none that can be read.
+    /// Starts with the defaults if there is no file, or none that can be read. The next change replaces the
+    /// file, so one that is not understood stays beside it.
     pub fn open(path: PathBuf) -> Self {
         let settings = match read(&path) {
-            Ok(text) => serde_json::from_slice(&text).map_err(|error| error.to_string()),
+            Ok(text) => serde_json::from_slice(&text).map_err(|error| {
+                let kept = path.with_extension("json.broken");
+                match rename(&path, &kept) {
+                    Ok(()) => format!("{error}. The file is now {}", kept.display()),
+                    Err(_) => error.to_string(),
+                }
+            }),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Settings::default()),
             Err(error) => Err(error.to_string()),
         };
@@ -141,6 +148,11 @@ mod tests {
         let settings = SettingsFile::open(path.clone()).get();
         assert_eq!((settings.voice.as_deref(), settings.remembers_sharing), (Some("small"), true));
         std::fs::write(&path, "{").unwrap();
-        assert!(SettingsFile::open(path).get().voice.is_none());
+        let file = SettingsFile::open(path.clone());
+        assert!(file.get().voice.is_none());
+        file.change(|settings| settings.minimal = true);
+        assert!(SettingsFile::open(path).get().minimal);
+        let kept = std::fs::read_to_string(folder.path().join("settings.json.broken")).unwrap();
+        assert_eq!(kept, "{", "the user can still repair it");
     }
 }

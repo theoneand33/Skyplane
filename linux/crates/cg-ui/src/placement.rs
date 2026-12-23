@@ -41,6 +41,10 @@ pub struct Rect {
 }
 
 impl Rect {
+    pub fn contains(&self, [x, y]: [f32; 2]) -> bool {
+        (self.x..self.right()).contains(&x) && (self.y..self.bottom()).contains(&y)
+    }
+
     pub fn right(&self) -> f32 {
         self.x + self.w
     }
