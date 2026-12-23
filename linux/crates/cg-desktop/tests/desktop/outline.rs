@@ -54,6 +54,21 @@ fn a_click_reaches_only_what_is_in_view_switched_on_and_uncovered() {
 }
 
 #[test]
+fn a_control_with_unread_parts_is_not_sure_to_get_the_click() {
+    let at = |element: Element, y: f64| Element { place: Some(Rect2D::new(0.0, y, 100.0, 20.0)), ..element };
+    let window = [
+        Element { is_cut: true, ..element("frame", "Mail", &[1, 2, 4]) },
+        at(Element { is_cut: true, ..element("push button", "Card", &[]) }, 0.0),
+        at(element("push button", "Deeper", &[3]), 40.0),
+        at(Element { is_cut: true, ..element("panel", "", &[]) }, 40.0),
+        at(element("push button", "Save", &[]), 80.0),
+    ];
+    let reached: Vec<_> =
+        named(&window).into_iter().filter(|control| control.is_reachable).map(|control| control.label).collect();
+    assert_eq!(reached, ["Save"]);
+}
+
+#[test]
 fn an_open_dialog_or_menu_is_noticed() {
     let window = |inside: &str| [element("frame", "Mail", &[1]), element(inside, "", &[])];
     for (inside, open) in [("panel", 0), ("menu item", 0), ("menu", 1), ("popup menu", 1), ("dialog", 1), ("alert", 1)] {

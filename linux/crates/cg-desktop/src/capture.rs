@@ -63,7 +63,7 @@ pub trait Inspector: Send + Sync {
 pub struct Outline {
     /// The controls, one per line, with their place in the picture.
     pub text: String,
-    /// `None` if some may be missing.
+    /// `None` if they may be those of another window.
     pub controls: Option<Controls>,
     /// Open dialogs and menus, as far as they could be read.
     pub popups: usize,

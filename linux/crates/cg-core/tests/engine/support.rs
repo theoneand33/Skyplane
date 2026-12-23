@@ -45,7 +45,13 @@ pub fn control(role: &str, label: &str, x: f64, y: f64) -> Control {
 
 /// A frame of a window with these controls, which fills the screen.
 pub fn with_controls(named: Vec<Control>) -> ScreenFrame {
-    ScreenFrame { controls: Some(Arc::new(Controls { window: display().bounds, named })), ..frame(1) }
+    ScreenFrame { controls: Some(Arc::new(Controls { window: display().bounds, named, unread: 0 })), ..frame(1) }
+}
+
+/// The same screen, but the window has `unread` more parts.
+pub fn partly_read(mut screen: ScreenFrame, unread: usize) -> ScreenFrame {
+    screen.controls = screen.controls.map(|controls| Arc::new(Controls { unread, ..Controls::clone(&controls) }));
+    screen
 }
 
 /// A field at (x, y) that has the keyboard.
