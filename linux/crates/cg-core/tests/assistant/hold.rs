@@ -294,6 +294,54 @@ async fn a_hold_can_allow_the_screen_that_an_instruction_waits_for() {
 }
 
 #[tokio::test]
+async fn a_hold_is_whole_when_the_screen_is_shared_meanwhile() {
+    let user = careful_user(answer());
+    user.order(Order::Submit("Summarise this".into()));
+    user.view_until(|view| view.request.is_some()).await;
+    presses(&user).await;
+    says_and_pauses(&user, "Do not").await;
+    user.order(Order::ShareScreen(None));
+    user.view_until(|view| view.sharing == SharingState::On && view.state.label() == "Do not").await;
+    user.voice.is_saying("open the browser");
+    user.order(RELEASE);
+    until(|| user.world.model.calls() == 1).await;
+    assert_eq!((instructions(&user), user.view().request), (vec!["Do not open the browser".into()], None));
+}
+
+#[tokio::test]
+async fn a_request_starts_after_a_hold_that_does_not_replace_it() {
+    for words in [None, Some("..."), Some("Yes")] {
+        let user = careful_user(answer());
+        user.order(Order::Submit("Summarise this".into()));
+        user.view_until(|view| view.request.is_some()).await;
+        presses(&user).await;
+        user.order(Order::ShareScreen(None));
+        user.view_until(|view| view.sharing == SharingState::On).await;
+        tokio::time::sleep(ms(200)).await;
+        assert_eq!(user.world.model.calls(), 0, "nothing starts while the key is held");
+        if let Some(words) = words {
+            user.voice.is_saying(words);
+        }
+        user.order(RELEASE);
+        until(|| user.world.model.calls() == 1).await;
+        assert_eq!((instructions(&user), user.view().microphone), (vec!["Summarise this".into()], Microphone::Off));
+    }
+}
+
+#[tokio::test]
+async fn a_typed_instruction_replaces_the_whole_hold() {
+    let user = user(answer());
+    presses(&user).await;
+    says_and_pauses(&user, "Do not").await;
+    user.order(Order::Submit("Hello".into()));
+    user.view_until(|view| view.microphone == Microphone::Off).await;
+    user.order(RELEASE);
+    until(|| user.world.model.calls() == 1).await;
+    user.view_until(|view| view.state == AssistantState::Idle).await;
+    assert_eq!(instructions(&user), ["Hello"]);
+}
+
+#[tokio::test]
 async fn a_subscription_model_stops_looking_at_the_screen_with_the_release() {
     let looks_often = |config: &mut EngineConfig| {
         config.observation.poll = ms(5);

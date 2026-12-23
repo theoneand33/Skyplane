@@ -63,9 +63,9 @@ impl Hearing {
         }
     }
 
-    pub(super) fn forget_speech(&mut self) {
-        self.speech = None;
-        self.hold.take_if(|hold| !hold.forget_speech());
+    /// Whether what is said is kept for the release of the talk key.
+    pub(super) fn is_held(&self) -> bool {
+        self.hold.as_ref().is_some_and(Hold::waits)
     }
 
     /// Leaves only what the user is still saying.
@@ -182,7 +182,7 @@ impl Actor {
     }
 
     pub(super) fn stop_listening(&mut self) {
-        self.hearing.forget_speech();
+        self.hearing.speech = None;
         self.hearing.hold = None;
         self.hearing.events = None;
         self.close_microphone();

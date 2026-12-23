@@ -332,6 +332,7 @@ impl Actor {
                 Some(event) = self.hearing.next() => self.hear(event),
                 () = expiry => self.expire(),
             }
+            self.start_request();
             self.publish();
         }
         self.stop();

@@ -51,12 +51,6 @@ impl Hold {
         self.parts.push(Part { speech, heard: None });
     }
 
-    /// Drops what was said. False if there is nothing left to wait for.
-    pub(super) fn forget_speech(&mut self) -> bool {
-        self.parts.clear();
-        self.phase != Phase::AllHeard
-    }
-
     /// Takes the text of one of the parts. Gives it back if it belongs to something else.
     pub(super) fn hear(&mut self, id: u64, heard: Heard) -> Result<(), Heard> {
         match self.parts.iter_mut().find(|part| part.speech.id() == id) {
