@@ -9,9 +9,9 @@ use std::time::Instant;
 use tokio::process::{Child, Command};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_LIMIT_INFORMATION,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation,
-    QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_BASIC_LIMIT_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
 use windows::Win32::System::Threading::{CREATE_NO_WINDOW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 
@@ -78,18 +78,10 @@ pub(super) struct Family(OwnedHandle);
 impl Family {
     /// What `child` starts from now on belongs to it. It has not had the time to start anything yet.
     pub(super) fn of(child: &Child) -> io::Result<Self> {
-        let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
-            BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
-                LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        // SAFETY: the new handle belongs to nobody else, and `limits` has the size that is given.
+        // SAFETY: the new handle belongs to nobody else.
         unsafe {
             let family = Self(OwnedHandle::from_raw_handle(CreateJobObjectW(None, None)?.0));
-            let size = size_of_val(&limits) as u32;
-            SetInformationJobObject(family.job(), JobObjectExtendedLimitInformation, (&raw const limits).cast(), size)?;
+            family.limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)?;
             if let Some(process) = child.raw_handle() {
                 // It is refused for a process that has already ended, which leaves nothing to stop.
                 let _ = AssignProcessToJobObject(family.job(), HANDLE(process));
@@ -100,6 +92,16 @@ impl Family {
 
     fn job(&self) -> HANDLE {
         HANDLE(self.0.as_raw_handle())
+    }
+
+    fn limit(&self, flags: JOB_OBJECT_LIMIT) -> windows::core::Result<()> {
+        let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+            BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION { LimitFlags: flags, ..Default::default() },
+            ..Default::default()
+        };
+        let size = size_of_val(&limits) as u32;
+        // SAFETY: the job is open, and `limits` has the size that is given.
+        unsafe { SetInformationJobObject(self.job(), JobObjectExtendedLimitInformation, (&raw const limits).cast(), size) }
     }
 
     fn members(&self) -> Vec<OwnedHandle> {
@@ -126,7 +128,12 @@ impl Family {
 
     /// Ends it, and waits for that: a process keeps its working folder from being deleted until it is gone. The job
     /// itself no longer counts it a little earlier.
-    pub(super) fn stop(self, _child: Child) {
+    pub(super) fn stop(self, child: Child) {
+        // The id is gone once the process was waited for. What it left behind stays, such as the browser of a sign-in.
+        if child.id().is_none() {
+            let _ = self.limit(JOB_OBJECT_LIMIT::default());
+            return;
+        }
         let members = self.members();
         // SAFETY: the job is open.
         let _ = unsafe { TerminateJobObject(self.job(), 1) };

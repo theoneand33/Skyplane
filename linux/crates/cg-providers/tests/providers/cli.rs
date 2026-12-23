@@ -402,16 +402,27 @@ async fn opencode_offers_the_models_the_user_has() {
     assert!(!mock.acp(Profile::open_code()).health_check().await.is_ready());
 }
 
-#[tokio::test]
-async fn signing_in_is_left_to_the_command() {
-    let mock = Mock::new(json!({"exits": 0}));
-    let agent = |command: &str| Subscription {
+fn agent(command: &str) -> Subscription {
+    Subscription {
         id: "acp-agent",
         name: "Agent",
         command: command.to_owned().leak(),
         sign_in: &["auth", "login"],
         needs_terminal: false,
-    };
+    }
+}
+
+#[tokio::test]
+async fn the_browser_of_a_sign_in_stays_open() {
+    let mock = Mock::new(json!({"opens_browser": true}));
+    agent(mock.program().0.to_str().unwrap()).sign_in().await.unwrap();
+    std::fs::write(mock.0.path().join("close"), "").unwrap();
+    mock.logged(|mock| mock.log().contains(&json!({"browser": "closed"}))).await;
+}
+
+#[tokio::test]
+async fn signing_in_is_left_to_the_command() {
+    let mock = Mock::new(json!({"exits": 0}));
     let known = agent(mock.program().0.to_str().unwrap());
     known.sign_in().await.unwrap();
     assert_eq!(texts(&mock.starts()[0]["args"]), ["auth", "login"]);

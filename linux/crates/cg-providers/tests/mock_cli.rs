@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, Write, stdin, stdout};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -19,7 +20,12 @@ fn main() {
         "-p" => mock.serve(Mock::claude),
         "app-server" => mock.serve(Mock::codex),
         "acp" => mock.serve(Mock::acp),
+        "browser" => mock.browse(folder),
         _ => {
+            #[allow(clippy::zombie_processes, reason = "the browser outlives the sign-in")]
+            if mock.has("opens_browser") {
+                std::process::Command::new(&args[0]).arg("browser").spawn().unwrap();
+            }
             print!("{}", mock.scenario["prints"].as_str().unwrap_or_default());
             std::process::exit(mock.scenario["exits"].as_i64().unwrap_or(0) as i32);
         }
@@ -47,6 +53,15 @@ impl Mock {
             self.note(&message);
             answer(self, &message);
         }
+    }
+
+    /// Stays open until the test closes it.
+    fn browse(&mut self, folder: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !folder.join("close").exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.note(&json!({"browser": "closed"}));
     }
 
     fn has(&self, name: &str) -> bool {
