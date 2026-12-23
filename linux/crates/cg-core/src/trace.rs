@@ -1,6 +1,6 @@
 //! When each stage of a request happened, to find out where its time goes.
 //!
-//! Off by default, and then a mark costs one read of a flag. `CLOUDGLIDE_TRACE=1` prints the stages of
+//! Off by default, and then a mark costs one read of a flag. `SKYPLANE_DESKTOP_TRACE=1` prints the stages of
 //! each request on standard error when it ends. A trace holds stage names and times, and nothing of
 //! what was said, shown or done.
 
@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, MutexGuard, Once, PoisonError};
 
 /// Turns the printing on.
-pub const VARIABLE: &str = "CLOUDGLIDE_TRACE";
+pub const VARIABLE: &str = "SKYPLANE_DESKTOP_TRACE";
 /// A request that never ends must not fill the memory.
 const MAX_MARKS: usize = 4_096;
 

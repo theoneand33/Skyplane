@@ -11,7 +11,7 @@ impl Hotkey {
         match self {
             Self::Voice => "Start or stop listening",
             Self::Composer => "Open or close the text field",
-            Self::Stop => "Stop Cloudglide",
+            Self::Stop => "Stop Skyplane",
         }
     }
 

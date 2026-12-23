@@ -5,8 +5,8 @@ use objc2::rc::autoreleasepool;
 use objc2_foundation::{NSBundle, NSFileManager, NSString};
 use std::path::{Path, PathBuf};
 
-/// Cloudglide does not control itself.
-const OWN_ID: &str = "dev.cloudglide.desktop";
+/// Skyplane does not control itself.
+const OWN_ID: &str = "io.github.theoneand33.skyplane-desktop";
 
 impl AppIndex {
     /// Reads the bundles in `folders` and the folders below them.

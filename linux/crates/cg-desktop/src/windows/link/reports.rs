@@ -4,7 +4,7 @@ use tokio::sync::watch;
 use zbus::Connection;
 use zbus::message::Header;
 
-const PATH: &str = "/dev/cloudglide/Desktop";
+const PATH: &str = "/io/github/theoneand33/Skyplane/Desktop";
 
 /// Receives what code inside a compositor reports over D-Bus.
 struct Reports {
@@ -14,7 +14,7 @@ struct Reports {
     senders: Option<(watch::Sender<Desktop>, watch::Sender<Option<Point2D>>)>,
 }
 
-#[zbus::interface(name = "dev.cloudglide.Desktop")]
+#[zbus::interface(name = "io.github.theoneand33.Skyplane.Desktop")]
 impl Reports {
     fn desktop(&self, report: &str, #[zbus(header)] header: Header<'_>) -> zbus::fdo::Result<()> {
         let report = self.read(report, &header)?;

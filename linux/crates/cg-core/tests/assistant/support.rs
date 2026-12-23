@@ -187,7 +187,7 @@ pub struct User {
     seen: Vec<Signal>,
 }
 
-/// Someone who lets Cloudglide share the screen whenever it needs to.
+/// Someone who lets Skyplane share the screen whenever it needs to.
 pub fn user(scene: Scene) -> User {
     start(scene.with_api_key(), true)
 }

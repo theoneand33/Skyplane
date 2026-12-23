@@ -88,7 +88,7 @@ pub(super) fn status(bar: &Bar) -> String {
     }
 }
 
-/// Shows what Cloudglide can hear and see. It opens the page where that can be changed.
+/// Shows what Skyplane can hear and see. It opens the page where that can be changed.
 fn access(bar: &Bar) -> El {
     let hears = bar.assistant.microphone != Microphone::Off;
     let label = match (hears, bar.is_sharing()) {
@@ -353,7 +353,7 @@ pub(super) fn menu(bar: &Bar, place: Rect, area: (f32, f32), is_still: bool) -> 
     let insertion =
         if is_still { rune::Transition::opacity() } else { rune::Transition::scale(0.97).combined(rune::Transition::opacity()) };
     let y = if down { place.bottom() + 6.0 } else { place.y - SIZE.1 - 6.0 };
-    let menu = look::card(12.0).key("menu").role("menu").label("Cloudglide").hit().focus_group();
+    let menu = look::card(12.0).key("menu").role("menu").label("Skyplane").hit().focus_group();
     let menu = menu
         .origin(0.5, if down { 0.0 } else { 1.0 })
         .transition(rune::Transition::asymmetric(insertion, rune::Transition::none()))

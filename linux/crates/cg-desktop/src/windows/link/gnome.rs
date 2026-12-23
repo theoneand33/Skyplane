@@ -9,14 +9,14 @@ use tokio::sync::watch;
 use zbus::Connection;
 
 pub const SERVICE: &str = "org.gnome.Shell";
-const PATH: &str = "/dev/cloudglide/Shell";
-const INTERFACE: &str = "dev.cloudglide.Shell";
-const EXTENSION: &str = "cloudglide@cloudglide.dev";
+const PATH: &str = "/io/github/theoneand33/Skyplane/Shell";
+const INTERFACE: &str = "io.github.theoneand33.Skyplane.Shell";
+const EXTENSION: &str = "skyplane@theoneand33.github.io";
 const FILES: [(&str, &str); 2] =
     [("metadata.json", include_str!("gnome/metadata.json")), ("extension.js", include_str!("gnome/extension.js"))];
 
-pub const NEEDS_EXTENSION: &str = "GNOME tells only its extensions which windows are open, so Cloudglide has added one. \
-     Log out and in once, then try again. The extension \u{201c}Cloudglide\u{201d} must stay on.";
+pub const NEEDS_EXTENSION: &str = "GNOME tells only its extensions which windows are open, so Skyplane has added one. \
+     Log out and in once, then try again. The extension \u{201c}Skyplane\u{201d} must stay on.";
 
 /// Watches the desktop through an extension that runs inside GNOME Shell and calls back over D-Bus.
 pub struct Gnome {

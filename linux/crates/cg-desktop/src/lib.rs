@@ -1,4 +1,4 @@
-//! Cloudglide's hands and eyes on Linux desktops with Wayland, and on macOS.
+//! Skyplane's hands and eyes on Linux desktops with Wayland, and on macOS.
 //!
 //! [`executor`] carries out the model's actions and [`capture`] takes the frames it decides on.
 //! The engine uses them through [`session::SharedDesktop`], which has them only while the user shares

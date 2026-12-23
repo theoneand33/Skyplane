@@ -271,7 +271,7 @@ pub struct DesktopAction {
     pub app_name: Option<String>,
     pub duration_ms: Option<i64>,
     pub annotation: Option<ScreenAnnotation>,
-    /// Absolute or `~/` paths to drop on `to_x`/`to_y`. When set, Cloudglide itself is the drag
+    /// Absolute or `~/` paths to drop on `to_x`/`to_y`. When set, Skyplane itself is the drag
     /// source instead of pressing on an icon on screen.
     pub file_paths: Vec<String>,
     pub reason: String,
@@ -460,7 +460,7 @@ impl AssistantState {
     pub fn label(&self) -> String {
         let or = |text: &str, fallback: &str| if text.is_empty() { fallback.to_owned() } else { text.to_owned() };
         match self {
-            Self::Idle => "Cloudglide".into(),
+            Self::Idle => "Skyplane".into(),
             Self::Listening { partial_transcript } => or(partial_transcript, "Listening..."),
             Self::Thinking { label } => or(label, "Thinking..."),
             Self::Acting { label } => or(label, "Acting..."),

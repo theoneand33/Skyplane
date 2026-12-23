@@ -127,7 +127,7 @@ fn password_managers_cannot_be_opened_either() {
 #[test]
 fn looking_and_ordinary_input_need_no_question() {
     assert_eq!(tier(&DesktopAction::new(Kind::Move), KATE), RiskTier::Safe);
-    assert_eq!(tier(&type_text("Hello Cloudglide"), KATE), RiskTier::Reversible);
+    assert_eq!(tier(&type_text("Hello Skyplane"), KATE), RiskTier::Reversible);
     assert_eq!(tier(&click("Open the menu"), FIREFOX), RiskTier::Reversible);
     for harmless in [press("c", &[Modifier::MAIN_NAME]), press("backspace", &[]), press("delete", &[]), press("return", &[])] {
         assert_eq!(tier(&harmless, KATE), RiskTier::Reversible, "{harmless:?}");

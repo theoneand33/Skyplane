@@ -123,7 +123,7 @@ impl Agent for Codex {
         // Codex asks before it runs or changes something. A planner never does either.
         let decline = |method: &str| method.to_lowercase().contains("approval").then(|| json!({"decision": "decline"}));
         let mut rpc = Rpc::start(&self.program, &["app-server".to_owned()], decline)?;
-        rpc.call("initialize", json!({"clientInfo": {"name": "cloudglide", "version": VERSION}}), &mut |_, _| {}).await?;
+        rpc.call("initialize", json!({"clientInfo": {"name": "skyplane-desktop", "version": VERSION}}), &mut |_, _| {}).await?;
         rpc.notify("initialized", json!({})).await?;
         let thread = self.new_thread(&mut rpc).await?;
         Ok(Session { rpc, thread, turn: None, interrupted: None })

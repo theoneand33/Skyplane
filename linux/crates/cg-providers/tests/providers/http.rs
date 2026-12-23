@@ -26,7 +26,7 @@ async fn a_question_is_posted_as_json() {
     let response = Http::new().unwrap().send(request).await.unwrap();
     assert_eq!((response.status, response.body.as_slice()), (429, b"busy".as_slice()));
     let received = served.await.unwrap().to_lowercase();
-    for part in ["post /path", "x-api-key: k", "content-type: application/json", "user-agent: cloudglide/", "{\"a\":1}"] {
+    for part in ["post /path", "x-api-key: k", "content-type: application/json", "user-agent: skyplane/", "{\"a\":1}"] {
         assert!(received.contains(part), "{part} is missing from {received}");
     }
 }

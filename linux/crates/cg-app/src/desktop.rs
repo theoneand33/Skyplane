@@ -1,4 +1,4 @@
-//! `cloudglide` without a command: the assistant on the desktop.
+//! `skyplane-desktop` without a command: the assistant on the desktop.
 
 #[cfg(target_os = "linux")]
 mod linux;

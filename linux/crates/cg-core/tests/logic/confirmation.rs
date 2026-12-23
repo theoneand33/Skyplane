@@ -106,7 +106,7 @@ fn the_question_follows_the_users_language() {
 }
 
 #[test]
-fn voice_mode_ends_only_when_cloudglide_is_meant() {
+fn voice_mode_ends_only_when_skyplane_is_meant() {
     for phrase in [
         "apágate",
         "apágate ya porfa",
@@ -133,6 +133,10 @@ fn voice_mode_ends_only_when_cloudglide_is_meant() {
         "that's all",
         "okay goodbye",
         "bye-bye",
+        "mute Skyplane",
+        "Mute Sky plane.",
+        "hey sky-plane, stop listening",
+        "Skyplane, sleep",
     ] {
         assert!(should_stop_voice(phrase), "{phrase}");
     }
@@ -153,6 +157,8 @@ fn voice_mode_ends_only_when_cloudglide_is_meant() {
         "stop",
         "close Safari",
         "stop music",
+        "close the plane",
+        "mute the sky",
         "",
     ] {
         assert!(!should_stop_voice(phrase), "{phrase}");

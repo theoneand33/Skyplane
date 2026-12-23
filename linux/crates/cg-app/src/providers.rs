@@ -1,4 +1,4 @@
-//! `cloudglide providers`: what is there and what is ready.
+//! `skyplane-desktop providers`: what is there and what is ready.
 
 use crate::Failure;
 use cg_providers::registry::Registry;

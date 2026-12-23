@@ -1,5 +1,5 @@
 # The .deb and the .rpm. package.ts fills in the variables.
-name: cloudglide
+name: skyplane-desktop
 arch: amd64
 platform: linux
 version: ${VERSION}
@@ -10,7 +10,7 @@ description: |
   Desktop assistant for Linux desktops with Wayland.
   It sees the screen you share, answers, points things out, and works the
   mouse and keyboard for you.
-homepage: https://github.com/theoneand33/cloudglide
+homepage: https://github.com/theoneand33/Skyplane
 license: MIT
 contents:
   - src: ${STAGE}/

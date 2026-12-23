@@ -88,7 +88,7 @@ async fn it_is_known_where_a_key_comes_from() {
 
 #[tokio::test]
 async fn every_listed_provider_can_be_made() {
-    const LOCAL: &[(&str, &str)] = &[("CLOUDGLIDE_OPENAI_BASE_URL", "http://localhost:1234/v1")];
+    const LOCAL: &[(&str, &str)] = &[("SKYPLANE_DESKTOP_OPENAI_BASE_URL", "http://localhost:1234/v1")];
     let registry = registry(&[], LOCAL, reply(200, ""));
     *registry.custom_agent.lock().unwrap() = Some(("My agent".into(), "my-agent --acp".into()));
     let ids = registry.ids();

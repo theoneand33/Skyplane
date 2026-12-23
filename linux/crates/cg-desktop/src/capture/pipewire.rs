@@ -131,9 +131,9 @@ fn follow<'a>(
         *keys::MEDIA_TYPE => "Video",
         *keys::MEDIA_CATEGORY => "Capture",
         *keys::MEDIA_ROLE => "Screen",
-        *keys::APP_NAME => "Cloudglide",
+        *keys::APP_NAME => "Skyplane",
     };
-    let stream = StreamBox::new(core, "Cloudglide screen", properties)?;
+    let stream = StreamBox::new(core, "Skyplane screen", properties)?;
     let main_loop = main_loop.clone();
     let listener = stream
         .add_local_listener_with_user_data(VideoInfoRaw::default())

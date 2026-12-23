@@ -1,4 +1,4 @@
-//! What the user sees of Cloudglide.
+//! What the user sees of Skyplane.
 
 pub mod bar;
 mod icons;

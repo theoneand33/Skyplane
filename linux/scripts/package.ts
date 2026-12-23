@@ -10,7 +10,7 @@ import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlink
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const APP_ID = "dev.cloudglide.Cloudglide";
+const APP_ID = "io.github.theoneand33.Skyplane";
 const TOOLS = {
   nfpm: {
     url: "https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_x86_64.tar.gz",
@@ -34,7 +34,7 @@ const linux = join(import.meta.dir, "..");
 const target = process.env.CARGO_TARGET_DIR ?? join(linux, "target");
 const version = Bun.TOML.parse(await Bun.file(join(linux, "Cargo.toml")).text()).workspace.package.version as string;
 const dist = join(linux, "dist");
-const work = mkdtempSync(join(tmpdir(), "cloudglide-package-"));
+const work = mkdtempSync(join(tmpdir(), "skyplane-desktop-package-"));
 
 async function download(tool: keyof typeof TOOLS): Promise<string> {
   const { url, sha256 } = TOOLS[tool];
@@ -60,13 +60,13 @@ async function neededGlibc(files: string[]): Promise<string> {
 // What every package contains, below /usr.
 const stage = join(work, "stage");
 const usr = join(stage, "usr");
-const program = join(usr, "bin", "cloudglide");
-const modules = join(usr, "lib", "cloudglide");
-const documents = join(usr, "share", "doc", "cloudglide");
+const program = join(usr, "bin", "skyplane-desktop");
+const modules = join(usr, "lib", "skyplane-desktop");
+const documents = join(usr, "share", "doc", "skyplane-desktop");
 for (const folder of [join(usr, "bin"), modules, documents]) mkdirSync(folder, { recursive: true });
-cpSync(join(target, "release", "cloudglide"), program);
+cpSync(join(target, "release", "skyplane-desktop"), program);
 // The build also knows the place of the library on the computer it ran on.
-await $`patchelf --set-rpath ${"$ORIGIN/../lib/cloudglide"} ${program}`;
+await $`patchelf --set-rpath ${"$ORIGIN/../lib/skyplane-desktop"} ${program}`;
 for (const file of readdirSync(join(libraries, "lib")).filter((name) => name.endsWith(".so"))) {
   cpSync(join(libraries, "lib", file), join(modules, file));
 }
@@ -81,7 +81,7 @@ rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist);
 
 // .tar.gz: the same folders without /usr. It runs from anywhere.
-const name = `cloudglide-${version}`;
+const name = `skyplane-desktop-${version}`;
 await $`tar czf ${join(dist, `${name}-linux-x86_64.tar.gz`)} --owner=0 --group=0 --transform ${`s,^usr,${name},`} -C ${stage} usr`;
 
 // .deb and .rpm
@@ -96,7 +96,7 @@ for (const kind of ["deb", "rpm"]) {
 // .AppImage
 const image = join(work, "AppDir");
 cpSync(stage, image, { recursive: true });
-symlinkSync("usr/bin/cloudglide", join(image, "AppRun"));
+symlinkSync("usr/bin/skyplane-desktop", join(image, "AppRun"));
 cpSync(entry, join(image, `${APP_ID}.desktop`));
 cpSync(icon, join(image, `${APP_ID}.svg`));
 const file = join(dist, `${name}-x86_64.AppImage`);

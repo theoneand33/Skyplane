@@ -39,7 +39,7 @@ pub fn return_focus() {
     tokio::spawn(local::return_focus());
 }
 
-/// Follows the shortcuts of the desktop's portal and those of `cloudglide press`. No window has to ask for
+/// Follows the shortcuts of the desktop's portal and those of `skyplane-desktop press`. No window has to ask for
 /// them.
 pub fn hotkeys(
     pressed: mpsc::UnboundedSender<Hotkey>,
@@ -54,7 +54,7 @@ pub fn hotkeys(
     };
     let from_commands = async {
         if let Err(error) = from_commands.await {
-            eprintln!("`cloudglide press` will not work: {error}");
+            eprintln!("`skyplane-desktop press` will not work: {error}");
         }
     };
     let asked = async {

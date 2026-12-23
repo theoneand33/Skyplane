@@ -1,4 +1,4 @@
-# Releasing Cloudglide
+# Releasing Skyplane
 
 Merge small, reviewed changes into `main` as they become ready. Collect their user-facing effects in [Unreleased](../CHANGELOG.md#unreleased). A merge does not publish an update.
 
@@ -37,7 +37,7 @@ Record lesser known issues and workarounds in the release notes. For a changed i
 
 ## Prepare a candidate
 
-1. [Open a release issue](https://github.com/zqkra/cloudglide/issues/new?template=release.md) from the [checklist](../.github/ISSUE_TEMPLATE/release.md). Assign an owner. Link the previous release, the proposed changes and evidence. Anyone can propose a release. A maintainer must approve publication for the exact candidate.
+1. [Open a release issue](https://github.com/theoneand33/Skyplane/issues/new?template=release.md) from the [checklist](../.github/ISSUE_TEMPLATE/release.md). Assign an owner. Link the previous release, the proposed changes and evidence. Anyone can propose a release. A maintainer must approve publication for the exact candidate.
 2. Use `vMAJOR.MINOR.PATCH` for the tag. Increment PATCH for compatible fixes, MINOR for new capabilities and MAJOR for incompatible changes. Reset lower components to zero. Keep internal candidates in drafts. Only a stable release should become GitHub's latest release. [Versions and release channels](VERSIONING.md) covers build numbers and release candidates.
 3. Prepare one release PR. Update the version in [Cargo.toml](../linux/Cargo.toml) and increase the build number in [build-app.sh](../scripts/build-app.sh). Move only included entries to the dated section in the changelog. Leave a fresh Unreleased section.
 4. After review and CI, record the exact commit and build from a clean checkout. If the candidate changes, repeat the affected checks. Any new DMG needs a new digest, approval and observation period.
@@ -52,10 +52,10 @@ test -z "$(git status --porcelain)"
 git rev-parse HEAD
 ./scripts/build-app.sh release
 (cd linux && TRANSCRIBE_DIR="$(bun scripts/fetch-transcribe.ts)" cargo test --workspace --locked)
-./scripts/check-app.sh dist/Cloudglide.app
-version=$(plutil -extract CFBundleShortVersionString raw dist/Cloudglide.app/Contents/Info.plist)
-: "${CLOUDGLIDE_NOTARY_PROFILE:?Select an existing authorized notary profile}"
-export CLOUDGLIDE_NOTARY_PROFILE
+./scripts/check-app.sh dist/Skyplane.app
+version=$(plutil -extract CFBundleShortVersionString raw dist/Skyplane.app/Contents/Info.plist)
+: "${SKYPLANE_DESKTOP_NOTARY_PROFILE:?Select an existing authorized notary profile}"
+export SKYPLANE_DESKTOP_NOTARY_PROFILE
 ./scripts/build-dmg.sh "$version"
 ./scripts/verify-release.sh "$version"
 ```
@@ -64,7 +64,7 @@ If using an approved one-time credential instead, build without the profile, sub
 
 ## Publish and recover
 
-Upload `Cloudglide-X.Y.Z-macos-arm64.dmg` and `Cloudglide-X.Y.Z-macos-arm64.dmg.sha256` to a GitHub draft targeting the recorded commit. Before publishing, compare both uploaded digests against the local files. Follow the [checklist](../.github/ISSUE_TEMPLATE/release.md) through the public download test. Keep the tag and published assets immutable.
+Upload `skyplane-desktop-X.Y.Z-macos-arm64.dmg` and `skyplane-desktop-X.Y.Z-macos-arm64.dmg.sha256` to a GitHub draft targeting the recorded commit. Before publishing, compare both uploaded digests against the local files. Follow the [checklist](../.github/ISSUE_TEMPLATE/release.md) through the public download test. Keep the tag and published assets immutable.
 
 For the public check, download both files into an empty `dist/` directory in a separate clean checkout of the tag. Run `./scripts/verify-release.sh X.Y.Z` there. This avoids accidentally checking the local build twice.
 

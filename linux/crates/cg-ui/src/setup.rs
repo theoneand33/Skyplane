@@ -24,7 +24,7 @@ pub struct SetupView {
     /// Global shortcuts, as the desktop shows them. Empty if it granted none.
     pub shortcuts: Vec<Shortcut>,
     pub position: Position,
-    /// The name of the screen the user wants the bar on. `None` leaves it to Cloudglide.
+    /// The name of the screen the user wants the bar on. `None` leaves it to Skyplane.
     pub screen: Option<String>,
 }
 
@@ -114,7 +114,7 @@ pub enum SetupOrder {
     Download,
     CancelDownload,
     MoveBar(Position),
-    /// Puts the bar on the screen with this name, or on the one Cloudglide picks.
+    /// Puts the bar on the screen with this name, or on the one Skyplane picks.
     UseScreen(Option<String>),
     Remember {
         kind: NoteKind,

@@ -1,5 +1,5 @@
 //! From the marks of several runs to a table: how long each part took, and how much of it was
-//! Cloudglide's own.
+//! Skyplane's own.
 
 use crate::run::Run;
 use cg_core::trace::{Mark, Stage};
@@ -132,7 +132,7 @@ fn inputs(marks: &[Mark]) -> Vec<f64> {
     inputs
 }
 
-/// When the model or another stand-in was at work. While Cloudglide aims at the first action the
+/// When the model or another stand-in was at work. While Skyplane aims at the first action the
 /// rest of the answer is still being written, but nothing waits for that.
 fn busy(marks: &[Mark], delays: &[(f64, f64)]) -> Vec<(f64, f64)> {
     let mut busy = delays.to_vec();

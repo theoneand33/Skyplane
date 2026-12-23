@@ -11,7 +11,7 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 use tokio::sync::Notify;
 
-/// Notices when the user presses a key or a button or turns the wheel, in any application but Cloudglide's
+/// Notices when the user presses a key or a button or turns the wheel, in any application but Skyplane's
 /// own. Which key it was is not looked at.
 pub struct UserInput {
     noticed: Arc<Notify>,

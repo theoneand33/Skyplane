@@ -1,14 +1,13 @@
-//! Where Cloudglide keeps its files.
+//! Where Skyplane keeps its files.
 
 use std::env::var_os;
 use std::path::PathBuf;
 
-/// As earlier versions for macOS wrote it, which matters on some disks.
 const MODELS: &str = if cfg!(target_os = "macos") { "Models" } else { "models" };
 
-/// The voice models: `CLOUDGLIDE_MODELS_DIR`, or a folder in the user's data.
+/// The voice models: `SKYPLANE_DESKTOP_MODELS_DIR`, or a folder in the user's data.
 pub fn models() -> PathBuf {
-    from_environment("CLOUDGLIDE_MODELS_DIR").unwrap_or_else(|| own_data().join(MODELS))
+    from_environment("SKYPLANE_DESKTOP_MODELS_DIR").unwrap_or_else(|| own_data().join(MODELS))
 }
 
 pub fn memory() -> PathBuf {
@@ -23,10 +22,9 @@ pub fn home() -> PathBuf {
     from_environment("HOME").unwrap_or_default()
 }
 
-/// Earlier versions for macOS kept the memory and the voice models here too.
 #[cfg(target_os = "macos")]
 fn own_data() -> PathBuf {
-    home().join("Library/Application Support/Cloudglide")
+    home().join("Library/Application Support/Skyplane")
 }
 
 #[cfg(target_os = "macos")]
@@ -42,12 +40,12 @@ pub fn data() -> PathBuf {
 
 #[cfg(target_os = "linux")]
 fn own_data() -> PathBuf {
-    data().join("cloudglide")
+    data().join("skyplane-desktop")
 }
 
 #[cfg(target_os = "linux")]
 fn own_settings() -> PathBuf {
-    user_folder("XDG_CONFIG_HOME", ".config").join("cloudglide")
+    user_folder("XDG_CONFIG_HOME", ".config").join("skyplane-desktop")
 }
 
 #[cfg(target_os = "linux")]

@@ -101,7 +101,7 @@ delegate_noop!(Follower: ExtImageCaptureSourceV1);
 impl Dispatch<WlSeat, ()> for Follower {
     fn event(state: &mut Self, seat: &WlSeat, event: wl_seat::Event, _: &(), _: &Connection, queue: &QueueHandle<Self>) {
         let wl_seat::Event::Capabilities { capabilities: WEnum::Value(has) } = event else { return };
-        // Without a mouse there is one only while Cloudglide adds its own.
+        // Without a mouse there is one only while Skyplane adds its own.
         match (has.contains(Capability::Pointer), &state.device) {
             (true, None) => {
                 state.device = Some(seat.get_pointer(queue, ()));

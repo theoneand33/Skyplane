@@ -3,7 +3,7 @@ use cg_desktop::hotkeys::{Hotkey, press, receive};
 
 #[tokio::test]
 #[ignore = "needs dbus-daemon"]
-async fn a_command_presses_the_shortcuts_of_the_running_cloudglide() {
+async fn a_command_presses_the_shortcuts_of_the_running_skyplane() {
     let bus = Bus::start();
     let (running, command) = tokio::join!(bus.connect(), bus.connect());
     assert!(press(&command, Hotkey::Stop).await.is_err(), "nobody is there yet");

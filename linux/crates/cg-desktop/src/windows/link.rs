@@ -5,7 +5,7 @@
 //! | Compositor | Windows | Places | Pointer |
 //! |---|---|---|---|
 //! | [`KWin`] | a KWin script | yes | yes |
-//! | [`Gnome`] | Cloudglide's extension for GNOME Shell | yes | yes |
+//! | [`Gnome`] | Skyplane's extension for GNOME Shell | yes | yes |
 //! | [`Sway`] | its own socket | yes | [`cursor`] |
 //! | [`Hyprland`] | its own socket | yes | its own socket |
 //! | [`Cosmic`] | the protocol of its panel | yes | [`cursor`] |
@@ -50,7 +50,7 @@ pub struct Link {
 pub enum LinkError {
     #[error("{}", gnome::NEEDS_EXTENSION)]
     NeedsExtension,
-    #[error("This desktop does not tell programs which windows are open, so Cloudglide cannot control it.")]
+    #[error("This desktop does not tell programs which windows are open, so Skyplane cannot control it.")]
     Unsupported,
     #[error("The desktop does not report its windows: {0}")]
     Bus(#[from] zbus::Error),
@@ -117,7 +117,7 @@ pub async fn connect(bus: Connection) -> Result<Link, LinkError> {
     })
 }
 
-/// Gives the keyboard back to the window the user was in before Cloudglide's own. `bus` is the session
+/// Gives the keyboard back to the window the user was in before Skyplane's own. `bus` is the session
 /// bus.
 pub async fn return_focus(bus: &Connection) -> zbus::Result<()> {
     match compositor(bus).await? {

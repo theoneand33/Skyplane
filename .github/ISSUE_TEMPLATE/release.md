@@ -1,10 +1,10 @@
 ---
 name: Release checklist
-about: Record the evidence and decision for one Cloudglide release
+about: Record the evidence and decision for one Skyplane release
 title: "Release vX.Y.Z"
 ---
 
-See the [release policy](https://github.com/zqkra/cloudglide/blob/main/docs/RELEASING.md). Use UTC. Keep secrets, private screenshots and personal data out of this issue.
+See the [release policy](https://github.com/theoneand33/Skyplane/blob/main/docs/RELEASING.md). Use UTC. Keep secrets, private screenshots and personal data out of this issue.
 
 ## Candidate
 

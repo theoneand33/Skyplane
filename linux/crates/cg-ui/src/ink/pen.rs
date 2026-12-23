@@ -5,7 +5,7 @@ use cg_core::coordinates::ImageMapping;
 use cg_core::models::{AnnotationKind, Point2D, ScreenAnnotation};
 use rune::{Color, Path};
 
-/// Cloudglide's ink, for annotations without a colour of their own.
+/// Skyplane's ink, for annotations without a colour of their own.
 const INK: Color = Color { r: 0.930, g: 0.694, b: 0.156, a: 1.0 };
 /// Ink stays this far from the edges of the screen.
 const EDGE: f32 = 3.0;

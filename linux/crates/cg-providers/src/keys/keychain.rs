@@ -3,14 +3,13 @@ use async_trait::async_trait;
 use security_framework::base::Error;
 use security_framework::passwords::{delete_generic_password, get_generic_password, set_generic_password};
 
-/// Earlier versions of Cloudglide for macOS kept their keys under this name too.
-const SERVICE: &str = "com.cloudglide.api-keys";
+const SERVICE: &str = "io.github.theoneand33.skyplane-desktop.api-keys";
 /// What the system answers when there is no such key.
 const NOT_FOUND: i32 = -25300;
-/// The user has not let Cloudglide in, or could not be asked.
+/// The user has not let Skyplane in, or could not be asked.
 const REFUSED: [i32; 3] = [-128, -25293, -25308];
 
-/// The user's keychain. macOS may ask the user before it gives a key to another version of Cloudglide.
+/// The user's keychain. macOS may ask the user before it gives a key to another version of Skyplane.
 pub struct Keyring;
 
 impl From<Error> for KeyError {

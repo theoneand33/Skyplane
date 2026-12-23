@@ -26,7 +26,7 @@ impl JsonLines {
     pub(super) fn start(program: &Program, args: &[String]) -> Result<Self, ProviderError> {
         let program = program.find()?;
         let folder = tempfile::Builder::new()
-            .prefix("cloudglide-")
+            .prefix("skyplane-desktop-")
             .tempdir()
             .map_err(|error| ProviderError::Other(format!("Could not create a temporary folder: {error}")))?;
         let mut command = command(&program, args);

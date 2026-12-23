@@ -67,6 +67,6 @@ fn main() {
             }),
             ("welcome", |bar| *bar = scene(fixtures::on(Page::Welcome), fixtures::fresh())),
         ],
-        ..AppSpec::new("Cloudglide", (760.0, 460.0), || scene(View::default(), fixtures::setup()), view)
+        ..AppSpec::new("Skyplane", (760.0, 460.0), || scene(View::default(), fixtures::setup()), view)
     });
 }

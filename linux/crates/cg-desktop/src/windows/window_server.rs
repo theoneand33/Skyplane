@@ -76,7 +76,7 @@ impl Windows for WindowServer {
     }
 }
 
-/// Brings the application whose window is on top of the others to the front, in place of Cloudglide's own.
+/// Brings the application whose window is on top of the others to the front, in place of Skyplane's own.
 pub fn return_focus() {
     let own = std::process::id();
     let is_own = |app: &NSRunningApplication| app.processIdentifier().cast_unsigned() == own;

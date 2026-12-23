@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs one package on this system and checks that it runs: check-package.sh cloudglide.rpm
+# Installs one package on this system and checks that it runs: check-package.sh skyplane-desktop.rpm
 # Meant for a fresh container. A voice model is not needed.
 set -eu
 package=$(realpath "$1")
@@ -18,16 +18,16 @@ case $package in
 *.deb)
 	apt-get update -qq
 	apt-get install -y -qq --no-install-recommends "$package"
-	program=cloudglide
+	program=skyplane-desktop
 	;;
 *.rpm)
 	dnf install -y -q --setopt=install_weak_deps=False "$package"
-	program=cloudglide
+	program=skyplane-desktop
 	;;
 *.tar.gz)
 	libraries
 	tar xzf "$package" -C /opt
-	program=$(echo /opt/cloudglide-*/bin/cloudglide)
+	program=$(echo /opt/skyplane-desktop-*/bin/skyplane-desktop)
 	;;
 *.AppImage)
 	libraries

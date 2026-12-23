@@ -16,9 +16,9 @@ impl From<Error> for KeyError {
 /// unlock it.
 pub struct Keyring;
 
-/// Tells Cloudglide's entries from those of other apps.
+/// Tells Skyplane's entries from those of other apps.
 fn attributes(id: &str) -> HashMap<&str, &str> {
-    HashMap::from([("application", "cloudglide"), ("provider", id)])
+    HashMap::from([("application", "skyplane-desktop"), ("provider", id)])
 }
 
 #[async_trait]
@@ -35,7 +35,7 @@ impl KeyStore for Keyring {
         let service = SecretService::connect(EncryptionType::Dh).await?;
         let collection = service.get_default_collection().await?;
         collection.unlock().await?;
-        let label = format!("Cloudglide: {id}");
+        let label = format!("Skyplane: {id}");
         let replace = true;
         collection.create_item(&label, attributes(id), key.as_bytes(), replace, "text/plain").await?;
         Ok(())

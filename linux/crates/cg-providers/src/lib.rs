@@ -11,5 +11,5 @@ pub mod keys;
 pub mod prompt;
 pub mod registry;
 
-/// How Cloudglide names itself to the services and tools it talks to.
+/// How Skyplane names itself to the services and tools it talks to.
 const VERSION: &str = env!("CARGO_PKG_VERSION");

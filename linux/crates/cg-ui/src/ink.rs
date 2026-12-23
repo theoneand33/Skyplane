@@ -1,4 +1,4 @@
-//! What Cloudglide draws on one screen: strokes around what it talks about, answers beside them,
+//! What Skyplane draws on one screen: strokes around what it talks about, answers beside them,
 //! and where it points and clicks. Clicks go through all of it.
 
 mod pen;
@@ -528,7 +528,7 @@ impl Card {
         let card = |radius: f32| look::card(radius.min(self.place.h / 2.0));
         let (card, content) = if self.look == CardLook::Answer {
             (
-                card(15.0).key("cloudglide-answer").motion(rune::Spring::NONE),
+                card(15.0).key("skyplane-answer").motion(rune::Spring::NONE),
                 content.key("answer-text").transition(rune::Transition::none()),
             )
         } else {

@@ -108,7 +108,7 @@ impl Actor {
         });
     }
 
-    /// Background looks at the screen, only while the user talks to Cloudglide.
+    /// Background looks at the screen, only while the user talks to Skyplane.
     pub(super) fn observe(&self) {
         if self.is_sharing() && self.view.microphone == Microphone::On && self.has_provider {
             self.engine.start_observing();

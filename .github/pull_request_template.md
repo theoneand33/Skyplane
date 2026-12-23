@@ -8,7 +8,7 @@
 
 ## Release impact
 
-- [ ] Updated [Unreleased](https://github.com/zqkra/cloudglide/blob/main/CHANGELOG.md#unreleased) for a user-visible change, or explained why no entry is needed.
+- [ ] Updated [Unreleased](https://github.com/theoneand33/Skyplane/blob/main/CHANGELOG.md#unreleased) for a user-visible change, or explained why no entry is needed.
 - [ ] Identified any permission, privacy, billing, migration or rollback risks.
 
 <!-- Keep version bumps in the release PR. Link the release checklist for any urgent exception. -->

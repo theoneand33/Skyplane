@@ -113,9 +113,9 @@ fn listen(
         *keys::MEDIA_TYPE => "Audio",
         *keys::MEDIA_CATEGORY => "Capture",
         *keys::MEDIA_ROLE => "Communication",
-        *keys::APP_NAME => "Cloudglide",
+        *keys::APP_NAME => "Skyplane",
     };
-    let stream = StreamBox::new(&core, "Cloudglide voice", properties)?;
+    let stream = StreamBox::new(&core, "Skyplane voice", properties)?;
     let started = Cell::new(Some(started));
     // Without RT_PROCESS both callbacks run on this thread, so they may allocate and lock.
     let _stream = stream

@@ -26,7 +26,7 @@ const machine = `${process.platform}-${process.arch}`;
 const build = NAMES[machine];
 if (!build) throw new Error(`No ready-made library is pinned for ${machine}. Install CMake and build from source.`);
 
-const cache = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "cloudglide", "native");
+const cache = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "skyplane-desktop", "native");
 const prefix = join(cache, `transcribe-${VERSION}`);
 
 if (!existsSync(prefix)) {

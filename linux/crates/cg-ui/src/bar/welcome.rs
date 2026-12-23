@@ -20,7 +20,7 @@ pub(super) enum Step {
 const STEPS: [(Step, &str); 3] = [(Step::Agent, "Agent"), (Step::Access, "Access"), (Step::Voice, "Voice")];
 
 impl Bar {
-    /// Whether everything is there that Cloudglide needs.
+    /// Whether everything is there that Skyplane needs.
     fn is_set_up(&self) -> bool {
         self.setup.active().is_some() && self.setup.has_voice()
     }
@@ -55,14 +55,14 @@ pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: b
         if is_open { tab.on_press(move |bar: &mut Bar| bar.welcome = step) } else { tab.disabled(true) }
     });
     let leave =
-        bar.is_set_up().then(|| round("collapse", &icons::CHEVRON_DOWN, "Start using Cloudglide", None).on_press(Bar::finish));
+        bar.is_set_up().then(|| round("collapse", &icons::CHEVRON_DOWN, "Start using Skyplane", None).on_press(Bar::finish));
     let header = handle(bar, row().key("grip"), area)
         .w_full()
         .h(30.0)
         .gap(9.0)
         .items_center()
         .child(canvas(mark::still(20.0, white(1.0))).size(20.0, 20.0))
-        .child(strong("Cloudglide", 14.0))
+        .child(strong("Skyplane", 14.0))
         .child(space())
         .child(row().gap(2.0).role("tablist").label("Steps").focus_group().children(steps))
         .children(leave);
@@ -98,9 +98,9 @@ fn agent(bar: &Bar, menus: &mut Vec<El>) -> Vec<El> {
         }
     };
     let (title, detail) = if found.len() == 1 {
-        ("Compatible agent detected", "It is already signed in. Cloudglide uses it as it is.")
+        ("Compatible agent detected", "It is already signed in. Skyplane uses it as it is.")
     } else {
-        ("Compatible agents detected", "They are already signed in. Cloudglide uses them as they are.")
+        ("Compatible agents detected", "They are already signed in. Skyplane uses them as they are.")
     };
     let rows = found.iter().flat_map(|agent| [detected(agent), line()]);
     vec![heading(title, detail), scroll("detected-agents", col().w_full().children(rows)), row().w_full().child(configure())]
@@ -219,7 +219,7 @@ fn voice_step(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) 
     };
     let action = match bar.setup.download {
         Download::Running(_) => voice::cancel(),
-        _ if is_ready => primary("start", "Start using Cloudglide").on_press(Bar::finish),
+        _ if is_ready => primary("start", "Start using Skyplane").on_press(Bar::finish),
         _ => voice::download(),
     };
     // Without room for it the mark is what can go.

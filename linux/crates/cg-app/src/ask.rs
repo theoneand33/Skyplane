@@ -1,4 +1,4 @@
-//! `cloudglide ask`: one question, one printed answer, nothing done on the desktop.
+//! `skyplane-desktop ask`: one question, one printed answer, nothing done on the desktop.
 
 use crate::Failure;
 use cg_core::clock::monotonic_ms;
@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Provider id, as listed by `cloudglide providers`.
+    /// Provider id, as listed by `skyplane-desktop providers`.
     #[arg(long)]
     provider: Option<String>,
     #[arg(long, requires = "provider")]
@@ -21,7 +21,9 @@ pub async fn run(registry: &Registry, args: Args) -> Result<(), Failure> {
         Some(id) => {
             registry.provider(id, args.model.as_deref()).await.ok_or_else(|| format!("There is no provider called {id}."))?
         }
-        None => registry.choose(None, None).await.provider.ok_or("No model provider is ready. See cloudglide providers.")?,
+        None => {
+            registry.choose(None, None).await.provider.ok_or("No model provider is ready. See skyplane-desktop providers.")?
+        }
     };
     let cancel = CancellationToken::new();
     let context = context(args.question);

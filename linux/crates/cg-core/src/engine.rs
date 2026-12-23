@@ -48,7 +48,7 @@ pub struct EngineConfig {
     pub max_steps: usize,
     /// Pause after input before the result is looked at.
     pub settle: Duration,
-    /// How long the user must leave mouse and keyboard alone before Cloudglide uses them.
+    /// How long the user must leave mouse and keyboard alone before Skyplane uses them.
     pub user_quiet: Duration,
     /// A streamed frame younger than this starts a turn without a new capture.
     pub max_first_frame_age: Duration,

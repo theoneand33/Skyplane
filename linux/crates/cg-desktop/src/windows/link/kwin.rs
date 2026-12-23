@@ -7,7 +7,7 @@ use zbus::Connection;
 
 pub const SERVICE: &str = "org.kde.KWin";
 const MANAGER: &str = "org.kde.kwin.Scripting";
-const REPORT_SCRIPT: &str = "cloudglide-reports";
+const REPORT_SCRIPT: &str = "skyplane-desktop-reports";
 
 /// Watches the desktop through a script that runs inside KWin and calls back over D-Bus.
 pub struct KWin {
@@ -44,7 +44,7 @@ impl Windows for KWin {
     async fn activate(&self, window: &Window) {
         let script = include_str!("kwin/activate.js").replace("WINDOW_ID", &serde_json::json!(window.id).to_string());
         // A failure shows in the desktop reports, where the window does not come to the front.
-        let _ = run_once(&self.bus, "cloudglide-activate", &script).await;
+        let _ = run_once(&self.bus, "skyplane-desktop-activate", &script).await;
     }
 
     async fn disconnect(&self) {
@@ -52,11 +52,11 @@ impl Windows for KWin {
     }
 }
 
-/// Gives the keyboard back to the window the user was in before Cloudglide's own. `bus` is the session
+/// Gives the keyboard back to the window the user was in before Skyplane's own. `bus` is the session
 /// bus.
 pub async fn return_focus(bus: &Connection) -> zbus::Result<()> {
     let script = include_str!("kwin/return-focus.js").replace("OWN_PROCESS", &std::process::id().to_string());
-    run_once(bus, "cloudglide-return-focus", &script).await
+    run_once(bus, "skyplane-desktop-return-focus", &script).await
 }
 
 /// Runs a script that has nothing left to do afterwards.
@@ -68,7 +68,7 @@ async fn run_once(bus: &Connection, name: &str, source: &str) -> zbus::Result<()
 
 /// Runs `source` in KWin. KWin has read the file when `run` returns.
 async fn run_script(bus: &Connection, name: &str, source: &str) -> zbus::Result<()> {
-    let mut file = tempfile::Builder::new().prefix("cloudglide-").suffix(".js").tempfile()?;
+    let mut file = tempfile::Builder::new().prefix("skyplane-desktop-").suffix(".js").tempfile()?;
     file.write_all(source.as_bytes())?;
     let path = file.path().to_string_lossy();
     let id: i32 = bus

@@ -355,7 +355,7 @@ fn sharing_sends_the_instruction_that_waits() {
 
 #[test]
 fn an_open_page_says_what_went_wrong() {
-    let refused = Activity { kind: ActivityKind::Problem, text: "Cloudglide was not allowed to see the screen.".into() };
+    let refused = Activity { kind: ActivityKind::Problem, text: "Skyplane was not allowed to see the screen.".into() };
     for page in [Page::Composer, Page::Access] {
         let view = fixtures::asking_for_the_screen(Some(page));
         let mut screen = Screen::new(view.clone(), fixtures::setup());

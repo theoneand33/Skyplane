@@ -1,4 +1,4 @@
-//! The desktop, for as long as the user shares it with Cloudglide.
+//! The desktop, for as long as the user shares it with Skyplane.
 
 use crate::apps::Programs;
 use crate::capture::{Capture, Inspector, Screen};
@@ -73,11 +73,11 @@ impl SharedDesktop {
     }
 
     fn capture(&self) -> Result<Arc<Open>, CaptureError> {
-        self.open().ok_or_else(|| CaptureError("The screen is not shared with Cloudglide.".into()))
+        self.open().ok_or_else(|| CaptureError("The screen is not shared with Skyplane.".into()))
     }
 
     fn executor(&self) -> Result<Arc<Open>, DesktopError> {
-        self.open().ok_or_else(|| DesktopError::Failed("Cloudglide may not use the pointer and keyboard now.".into()))
+        self.open().ok_or_else(|| DesktopError::Failed("Skyplane may not use the pointer and keyboard now.".into()))
     }
 }
 

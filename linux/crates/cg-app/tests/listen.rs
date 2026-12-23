@@ -1,4 +1,4 @@
-//! `cloudglide voice listen` with a private PipeWire whose only microphone plays a recording.
+//! `skyplane-desktop voice listen` with a private PipeWire whose only microphone plays a recording.
 #![cfg(target_os = "linux")]
 
 use std::io::{BufRead, BufReader, Write};
@@ -77,8 +77,11 @@ fn what_is_said_into_the_microphone_is_printed() {
     std::thread::sleep(Duration::from_millis(500));
     let _manager = start("wireplumber", folder.path(), &[]);
     std::thread::sleep(Duration::from_millis(1500));
-    let mut listening =
-        start(env!("CARGO_BIN_EXE_cloudglide"), folder.path(), &["voice", "listen", "--model", "moonshine-streaming-small"]);
+    let mut listening = start(
+        env!("CARGO_BIN_EXE_skyplane-desktop"),
+        folder.path(),
+        &["voice", "listen", "--model", "moonshine-streaming-small"],
+    );
     let mut notes = BufReader::new(listening.0.stderr.take().unwrap());
     let mut note = String::new();
     while !note.contains("Listening") {

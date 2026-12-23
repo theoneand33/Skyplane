@@ -1,4 +1,4 @@
-//! `cloudglide voice`: the voice models, and trying them out.
+//! `skyplane-desktop voice`: the voice models, and trying them out.
 
 use crate::{Failure, folders};
 use cg_core::ports::VoiceEvent;
@@ -86,6 +86,6 @@ fn find(id: Option<String>) -> Result<&'static VoiceModel, String> {
         Some(id) => CATALOG
             .iter()
             .find(|model| model.id == id)
-            .ok_or_else(|| format!("There is no voice model called {id}. See cloudglide voice models.")),
+            .ok_or_else(|| format!("There is no voice model called {id}. See skyplane-desktop voice models.")),
     }
 }

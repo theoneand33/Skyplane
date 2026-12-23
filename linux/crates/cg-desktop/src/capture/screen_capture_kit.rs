@@ -28,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 /// As wide as the model gets its pictures, so that the graphics processor makes them smaller.
 const MAX_WIDTH: usize = 1024;
 
-/// Receives all screens until dropped, without Cloudglide's own windows.
+/// Receives all screens until dropped, without Skyplane's own windows.
 pub struct ScreenCaptureKit {
     screens: Vec<Shared>,
     ended: CancellationToken,
@@ -103,7 +103,7 @@ fn find_screens(ended: CancellationToken, answer: Answer) {
             let _ = answer.send(screens);
         }
     });
-    // Hidden windows count too: Cloudglide's own may show itself later and is to be left out then.
+    // Hidden windows count too: Skyplane's own may show itself later and is to be left out then.
     // SAFETY: the handler has the arguments that the system passes.
     unsafe {
         SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
@@ -145,7 +145,7 @@ fn shared(display: &SCDisplay, own: &NSArray<SCRunningApplication>, ended: Cance
         );
         let delegate = ProtocolObject::from_ref(&*receiver);
         let stream = SCStream::initWithFilter_configuration_delegate(SCStream::alloc(), &filter, &settings, Some(delegate));
-        let queue = DispatchQueue::new("dev.cloudglide.screen", DispatchQueueAttr::SERIAL);
+        let queue = DispatchQueue::new("io.github.theoneand33.skyplane-desktop.screen", DispatchQueueAttr::SERIAL);
         stream
             .addStreamOutput_type_sampleHandlerQueue_error(
                 ProtocolObject::from_ref(&*receiver),
@@ -181,7 +181,7 @@ struct Target {
 define_class!(
     // SAFETY: `NSObject` has no rules for its subclasses, and this one has no `Drop`.
     #[unsafe(super(NSObject))]
-    #[name = "CloudglideScreenReceiver"]
+    #[name = "SkyplaneScreenReceiver"]
     #[ivars = Target]
     struct Receiver;
 

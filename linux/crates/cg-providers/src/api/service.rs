@@ -132,8 +132,8 @@ impl Service {
             Self::Gemini => vec![("x-goog-api-key", key.into())],
             Self::OpenRouter => vec![
                 ("Authorization", format!("Bearer {key}")),
-                ("HTTP-Referer", "https://github.com/zqkra/cloudglide".into()),
-                ("X-Title", "Cloudglide".into()),
+                ("HTTP-Referer", "https://github.com/theoneand33/Skyplane".into()),
+                ("X-Title", "Skyplane".into()),
             ],
             Self::Local(_) if key.is_empty() => Vec::new(),
             Self::OpenAi | Self::OpenCodeGo | Self::Local(_) => vec![("Authorization", format!("Bearer {key}"))],

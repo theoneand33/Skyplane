@@ -21,7 +21,7 @@ pub(super) struct Rpc {
     next_id: u64,
     /// The request whose answer has not arrived. It outlives a cancelled call.
     open: Option<u64>,
-    /// The answer to a request of the tool, `None` for one Cloudglide does not know.
+    /// The answer to a request of the tool, `None` for one Skyplane does not know.
     answer: fn(&str) -> Option<Value>,
 }
 
@@ -105,7 +105,7 @@ impl Rpc {
         let mut reply = json!({"jsonrpc": "2.0", "id": id});
         match (self.answer)(method) {
             Some(result) => reply["result"] = result,
-            None => reply["error"] = json!({"code": -32601, "message": "Not supported by Cloudglide"}),
+            None => reply["error"] = json!({"code": -32601, "message": "Not supported by Skyplane"}),
         }
         self.lines.send(&reply).await
     }

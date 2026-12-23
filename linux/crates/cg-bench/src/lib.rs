@@ -1,5 +1,5 @@
 //! The parts of the benchmark: a desktop, a voice and a model that behave the same every time, so
-//! that what changes between two versions is Cloudglide's own time.
+//! that what changes between two versions is Skyplane's own time.
 //!
 //! Everything goes through the interfaces the real program uses. See `linux/docs/performance.md`.
 

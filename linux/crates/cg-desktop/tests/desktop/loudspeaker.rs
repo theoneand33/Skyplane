@@ -74,7 +74,7 @@ fn energy(sound: impl Iterator<Item = f64>) -> f64 {
 #[test]
 #[ignore = "part of a_sound_reaches_the_loudspeaker_once"]
 fn plays_a_sound_twice_at_once() {
-    if std::env::var_os("CLOUDGLIDE_TEST_SOUND").is_some() {
+    if std::env::var_os("SKYPLANE_DESKTOP_TEST_SOUND").is_some() {
         let sounds = Sounds::default();
         sounds.play(Cue::Done);
         sounds.play(Cue::Done);
@@ -111,7 +111,7 @@ fn a_sound_reaches_the_loudspeaker_once() {
     });
     let mut player = Command::new(std::env::current_exe().unwrap());
     player.args(["--ignored", "--exact", "loudspeaker::plays_a_sound_twice_at_once"]).stdin(Stdio::piped()).stdout(Stdio::null());
-    player.env("CLOUDGLIDE_TEST_SOUND", "1").env("XDG_RUNTIME_DIR", folder.path());
+    player.env("SKYPLANE_DESKTOP_TEST_SOUND", "1").env("XDG_RUNTIME_DIR", folder.path());
     let mut player = Running(player.spawn().unwrap());
 
     let expected = energy(samples(Cue::Done).into_iter().map(f64::from));
@@ -121,7 +121,7 @@ fn a_sound_reaches_the_loudspeaker_once() {
         energy(heard.as_chunks().0.iter().map(|sample| f64::from(i16::from_le_bytes(*sample)) / 32768.0)) / expected
     };
     wait_until("the sound arrives", || share() > 0.7);
-    // A second sound would have started with the first. Cloudglide gives up on one after a second.
+    // A second sound would have started with the first. Skyplane gives up on one after a second.
     std::thread::sleep(Duration::from_secs(1));
     let share = share();
     drop(player.0.stdin.take());

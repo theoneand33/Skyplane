@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 #[test]
 fn everything_survives_a_restart() {
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("cloudglide/memory.sqlite3");
+    let path = folder.path().join("skyplane-desktop/memory.sqlite3");
     let task = {
         let store = MemoryStore::open(&path).unwrap();
         let task = store.create_task("Organize invoices", TaskState::Interrupted, "Paused before step 3").unwrap();

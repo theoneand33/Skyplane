@@ -12,7 +12,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 /// As in the application's Info.plist. The user's permissions belong to it.
-pub const APP_ID: &str = "dev.cloudglide.desktop";
+pub const APP_ID: &str = "io.github.theoneand33.skyplane-desktop";
 
 /// The shortcuts, as Rune writes them and as macOS shows them.
 const KEYS: [(Hotkey, &str, &str); 3] = [

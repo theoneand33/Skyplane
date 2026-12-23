@@ -1,13 +1,13 @@
-//! Desktops without a portal for shortcuts can bind a key to `cloudglide press` instead, which reaches the
-//! running Cloudglide through [`press`].
+//! Desktops without a portal for shortcuts can bind a key to `skyplane-desktop press` instead, which reaches the
+//! running Skyplane through [`press`].
 
 use super::{Debounce, Hotkey};
 use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;
 use zbus::Connection;
 
-const SERVICE: &str = "dev.cloudglide.Shortcuts";
-const PATH: &str = "/dev/cloudglide/Shortcuts";
+const SERVICE: &str = "io.github.theoneand33.Skyplane.Shortcuts";
+const PATH: &str = "/io/github/theoneand33/Skyplane/Shortcuts";
 
 struct Presses {
     pressed: UnboundedSender<Hotkey>,
@@ -15,7 +15,7 @@ struct Presses {
     debounce: Debounce,
 }
 
-#[zbus::interface(name = "dev.cloudglide.Shortcuts")]
+#[zbus::interface(name = "io.github.theoneand33.Skyplane.Shortcuts")]
 impl Presses {
     fn press(&mut self, id: &str) -> zbus::fdo::Result<()> {
         let key = Hotkey::from_id(id).ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("There is no shortcut {id}")))?;
@@ -35,7 +35,7 @@ pub async fn receive(bus: &Connection, pressed: UnboundedSender<Hotkey>) -> zbus
     Ok(())
 }
 
-/// Presses a shortcut of the Cloudglide that runs on the session bus `bus`.
+/// Presses a shortcut of the Skyplane that runs on the session bus `bus`.
 pub async fn press(bus: &Connection, key: Hotkey) -> zbus::Result<()> {
     bus.call_method(Some(SERVICE), PATH, Some(SERVICE), "Press", &(key.id(),)).await.map(drop)
 }

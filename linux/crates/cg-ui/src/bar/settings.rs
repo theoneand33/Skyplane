@@ -55,7 +55,7 @@ pub(super) fn scroll(key: &str, content: El) -> El {
     area.scroll(ScrollSpec { stick_bottom: false }).child(content)
 }
 
-/// What the menu calls the screen that Cloudglide picks.
+/// What the menu calls the screen that Skyplane picks.
 const ANY_SCREEN: &str = "Automatic";
 
 /// Lets the user choose the screen of the bar, if there is a choice.
@@ -120,7 +120,7 @@ fn general(bar: &Bar, menus: &mut Vec<El>) -> El {
         .child(places)
         .child(quiet("You can also drag the bar anywhere. It moves out of the way at the edges.", 12.0).wrap())
         .children(screen(bar, menus));
-    let version = quiet(format!("Cloudglide {} for {}", env!("CARGO_PKG_VERSION"), cg_core::system::NAME), 12.0);
+    let version = quiet(format!("Skyplane {} for {}", env!("CARGO_PKG_VERSION"), cg_core::system::NAME), 12.0);
     col().w_full().grow(1.0).min_h(0.0).gap(12.0).child(scroll("general", content)).child(version)
 }
 
@@ -141,7 +141,7 @@ fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
         .on_toggle(move |bar: &mut Bar| bar.order(Order::RememberSharing(!remembers)))
         .build(&kit());
     let detail = format!(
-        "Share the screen with {} whenever you talk or send an instruction, without asking in Cloudglide.",
+        "Share the screen with {} whenever you talk or send an instruction, without asking in Skyplane.",
         bar.setup.model()
     );
     let context = row()

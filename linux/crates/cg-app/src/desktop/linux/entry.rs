@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 const ICON: &str = include_str!("../../../../../../assets/icon.svg");
 
-/// What starts Cloudglide. The files of an AppImage are only there while it runs, so that is the AppImage.
+/// What starts Skyplane. The files of an AppImage are only there while it runs, so that is the AppImage.
 pub fn program() -> Result<PathBuf> {
     var_os("APPIMAGE").map_or_else(current_exe, |image| Ok(image.into()))
 }
@@ -50,7 +50,7 @@ fn entry(app_id: &str, program: &str) -> String {
         }
     }
     format!(
-        "[Desktop Entry]\nType=Application\nName=Cloudglide\nComment=Desktop assistant\nExec=\"{quoted}\"\n\
+        "[Desktop Entry]\nType=Application\nName=Skyplane\nComment=Desktop assistant\nExec=\"{quoted}\"\n\
          Icon={app_id}\n\
          Categories=Utility;\nStartupNotify=false\n"
     )
@@ -63,15 +63,18 @@ mod tests {
     #[test]
     fn the_entry_starts_this_program() {
         let data = tempfile::tempdir().unwrap();
-        install(data.path(), "dev.cloudglide.Test", &program().unwrap()).unwrap();
-        assert!(data.path().join("icons/hicolor/scalable/apps/dev.cloudglide.Test.svg").exists());
-        let written = read_to_string(data.path().join("applications/dev.cloudglide.Test.desktop")).unwrap();
+        install(data.path(), "io.github.theoneand33.Skyplane.Test", &program().unwrap()).unwrap();
+        assert!(data.path().join("icons/hicolor/scalable/apps/io.github.theoneand33.Skyplane.Test.svg").exists());
+        let written = read_to_string(data.path().join("applications/io.github.theoneand33.Skyplane.Test.desktop")).unwrap();
         assert!(written.contains(&format!("Exec=\"{}\"\n", current_exe().unwrap().display())), "{written}");
-        assert!(written.contains("Icon=dev.cloudglide.Test\n"), "{written}");
+        assert!(written.contains("Icon=io.github.theoneand33.Skyplane.Test\n"), "{written}");
     }
 
     #[test]
     fn unusual_paths_are_quoted() {
-        assert!(entry("dev.cloudglide.Test", r#"/a b/50%/$x/"y"\z"#).contains(r#"Exec="/a b/50%%/\\$x/\\"y\\"\\\\z""#));
+        assert!(
+            entry("io.github.theoneand33.Skyplane.Test", r#"/a b/50%/$x/"y"\z"#)
+                .contains(r#"Exec="/a b/50%%/\\$x/\\"y\\"\\\\z""#)
+        );
     }
 }

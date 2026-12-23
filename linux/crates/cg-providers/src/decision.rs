@@ -1,4 +1,4 @@
-//! The JSON a model answers with, read into Cloudglide's own types.
+//! The JSON a model answers with, read into Skyplane's own types.
 
 mod stream;
 

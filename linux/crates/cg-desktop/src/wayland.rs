@@ -1,4 +1,4 @@
-//! What Cloudglide does as a Wayland client, for compositors that offer it to any program: their
+//! What Skyplane does as a Wayland client, for compositors that offer it to any program: their
 //! windows, the pointer's place, and input. Each part has a connection of its own.
 
 pub mod cursor;

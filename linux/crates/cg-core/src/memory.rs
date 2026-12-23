@@ -1,4 +1,4 @@
-//! What Cloudglide remembers between sessions, in one SQLite file.
+//! What Skyplane remembers between sessions, in one SQLite file.
 //!
 //! It holds preferences and notes, one record per task, and the text of past conversations. It
 //! never holds screenshots, and refuses text that looks like a key or a token. Everything can be

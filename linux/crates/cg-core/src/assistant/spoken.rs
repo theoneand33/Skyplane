@@ -1,4 +1,4 @@
-//! Spoken phrases that steer Cloudglide itself instead of the desktop, in English and Spanish.
+//! Spoken phrases that steer Skyplane itself instead of the desktop, in English and Spanish.
 
 use crate::text::{fold_reply, pattern};
 
@@ -82,8 +82,16 @@ const PHRASES: &[(Command, &[&str])] = &[
 /// `None` for anything that is not exactly one of the phrases, apart from politeness around it.
 pub(super) fn command(text: &str) -> Option<Command> {
     let folded = fold_reply(text);
-    let start = pattern!(r"^(?:(?:hey|ey|oye|eh|cloudglide|please|por favor|porfa)[,\s]+)+").strip(&folded);
+    let start = pattern!(r"^(?:(?:hey|ey|oye|eh|sky ?plane|please|por favor|porfa)[,\s]+)+").strip(&folded);
     let phrase = pattern!(r"[,\s]+(?:please|por favor|porfa)$").strip(&start);
     let phrase = phrase.trim_matches(|c: char| !c.is_alphanumeric());
     PHRASES.iter().find(|(_, phrases)| phrases.contains(&phrase)).map(|(command, _)| *command)
+}
+
+#[test]
+fn the_name_may_be_heard_as_two_words() {
+    for text in ["Skyplane, share my screen", "Hey Sky plane, share my screen please", "sky-plane, share my screen"] {
+        assert_eq!(command(text), Some(Command::ShareScreen), "{text}");
+    }
+    assert_eq!(command("Sky, share my screen"), None);
 }

@@ -1,4 +1,4 @@
-//! What Cloudglide draws on the screen, with made-up answers. For one picture:
+//! What Skyplane draws on the screen, with made-up answers. For one picture:
 //! `cargo run -p cg-ui --example ink -- --scene marks --snap marks.png --at 2`
 
 use cg_core::coordinates::ImageMapping;
@@ -70,6 +70,6 @@ fn main() {
             ("reply", |ink| ink.say("Done.", 0.0)),
             ("long", |ink| ink.say(&"This answer is much longer than anyone would like to read here. ".repeat(40), 0.0)),
         ],
-        ..AppSpec::new("Cloudglide", SIZE, new, view)
+        ..AppSpec::new("Skyplane", SIZE, new, view)
     });
 }

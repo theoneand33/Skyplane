@@ -22,7 +22,7 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1:
 /// Places are whole numbers for the compositor, so they are sent in this fraction of a point.
 const PER_POINT: f64 = 256.0;
 
-/// Input through a pointer and a keyboard that Cloudglide adds to the desktop. wlroots, niri and
+/// Input through a pointer and a keyboard that Skyplane adds to the desktop. wlroots, niri and
 /// Hyprland let any program do that.
 pub struct VirtualInput {
     connection: Connection,
@@ -87,7 +87,7 @@ impl VirtualInput {
         Ok(Some(Self { connection, pointer, keyboard, shared, sent: watch::Sender::new(None), follower }))
     }
 
-    /// Where Cloudglide last put the pointer, for desktops that do not tell where it is.
+    /// Where Skyplane last put the pointer, for desktops that do not tell where it is.
     pub fn pointer(&self) -> Pointer {
         self.sent.subscribe()
     }

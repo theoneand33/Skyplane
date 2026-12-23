@@ -1,6 +1,6 @@
 [package]
 name = "cg-core"
-description = "Cloudglide's platform-neutral assistant logic: turn engine, safety, memory, geometry and voice detection"
+description = "Skyplane's platform-neutral assistant logic: turn engine, safety, memory, geometry and voice detection"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

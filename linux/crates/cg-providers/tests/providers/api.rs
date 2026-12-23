@@ -115,7 +115,7 @@ async fn requests_have_the_shape_each_service_expects() {
     let request = sent(Service::OpenRouter).await;
     let body = request.body.as_ref().unwrap();
     assert_eq!(request.url, "https://openrouter.ai/api/v1/chat/completions");
-    assert_eq!((header(&request, "Authorization"), header(&request, "X-Title")), (Some("Bearer test-key"), Some("Cloudglide")));
+    assert_eq!((header(&request, "Authorization"), header(&request, "X-Title")), (Some("Bearer test-key"), Some("Skyplane")));
     assert_eq!(
         (&body["model"], &body["stream"], body.get("temperature")),
         (&json!("anthropic/claude-sonnet-5.5"), &json!(false), None)

@@ -141,7 +141,7 @@ pub const SCENARIOS: [Scenario; 12] = [
     },
 ];
 
-/// One request: what was marked, and when something else than Cloudglide took its time.
+/// One request: what was marked, and when something else than Skyplane took its time.
 pub struct Run {
     pub marks: Vec<Mark>,
     pub delays: Vec<(f64, f64)>,

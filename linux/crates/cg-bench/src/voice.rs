@@ -34,9 +34,9 @@ pub fn phrase() -> Vec<f32> {
     samples
 }
 
-/// The real speech recognition, if `CLOUDGLIDE_MODELS_DIR` names a folder with [`VOICE_MODEL`].
+/// The real speech recognition, if `SKYPLANE_DESKTOP_MODELS_DIR` names a folder with [`VOICE_MODEL`].
 pub fn recognizer() -> Option<Transcriber> {
-    let folder = PathBuf::from(std::env::var_os("CLOUDGLIDE_MODELS_DIR")?);
+    let folder = PathBuf::from(std::env::var_os("SKYPLANE_DESKTOP_MODELS_DIR")?);
     let model = VoiceModel::find(Some(VOICE_MODEL));
     model.is_installed(&folder).then(|| Transcriber::new(folder, model))
 }
@@ -76,7 +76,7 @@ impl Recorded {
 
     /// One long utterance, understood by the real thing.
     pub async fn dictation() -> Self {
-        let recognizer = recognizer().expect("CLOUDGLIDE_MODELS_DIR names the voice models");
+        let recognizer = recognizer().expect("SKYPLANE_DESKTOP_MODELS_DIR names the voice models");
         recognizer.prepare().await.expect("the voice model loads");
         Self { samples: without_long_pauses(&recording()), words: Words::Recognized(recognizer), events: Mutex::default() }
     }

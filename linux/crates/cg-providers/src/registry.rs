@@ -99,7 +99,7 @@ impl Registry {
     }
 
     fn local_server(&self) -> Option<Service> {
-        (self.environment)("CLOUDGLIDE_OPENAI_BASE_URL").filter(|url| !url.trim().is_empty()).map(Service::Local)
+        (self.environment)("SKYPLANE_DESKTOP_OPENAI_BASE_URL").filter(|url| !url.trim().is_empty()).map(Service::Local)
     }
 
     async fn key(&self, service: &Service) -> Result<(String, KeySource), String> {

@@ -11,7 +11,7 @@
 | `AccessibilityService` | `accessibility`, `accessibility/outline` | AT-SPI2 |
 | `NSWorkspace` and the window list | `windows`, and one module there for each kind of compositor | See the table in `windows.rs` |
 | `PermissionsManager` | `portal` | One consent for screen, pointer and keyboard, remembered until revoked where the portal can |
-| `GlobalHotkeyManager` | `hotkeys` | GlobalShortcuts portal, or `cloudglide press` over D-Bus |
+| `GlobalHotkeyManager` | `hotkeys` | GlobalShortcuts portal, or `skyplane-desktop press` over D-Bus |
 | Giving the focus back after the bar | `windows` | A script that KWin runs once; elsewhere the window that was in front is activated again |
 | Putting it together, in `AppViewModel` | `session`, `local` | `local` finds out what the desktop offers and opens everything at once; `session` is what the engine gets, and refuses when nothing is shared |
 | `PhysicalInputMonitor` | `executor`: `user_takes_over` | Pointer only, see below |
@@ -24,7 +24,7 @@ The rules and traits are the same. These modules reach the system:
 | Module | Through |
 |---|---|
 | `input/{layout,events,user}` | CGEvent. `user` notices the user's own keys, clicks and pointer, and stops the turn |
-| `capture/screen_capture_kit` | ScreenCaptureKit, without Cloudglide's own windows |
+| `capture/screen_capture_kit` | ScreenCaptureKit, without Skyplane's own windows |
 | `accessibility/ax` | The Accessibility API |
 | `windows/{window_server,pointer}` | The window list and NSWorkspace |
 | `apps/{bundle,system/macos}` | Application bundles and `open` |
@@ -40,9 +40,9 @@ What follows about compositors is for Linux.
 
 - A click needs the compositor's report that the pointer is on the target. Wayfire reports nothing, so there the pointer counts as being where it was sent.
 - Characters are sent as text where the compositor takes it, and otherwise with keys of the current layout. On COSMIC, which loses letters that are sent as text, only what the layout lacks is. Text that neither can type is refused before the first key.
-- The user takes over by moving the mouse. Wayland does not let Cloudglide see the user's keys, so typing is not noticed. The Stop shortcut always works.
+- The user takes over by moving the mouse. Wayland does not let Skyplane see the user's keys, so typing is not noticed. The Stop shortcut always works.
 - Dropping files is not possible yet: on Wayland a drag starts only from a press on the application's own window. The model is told to use the file picker.
-- No picture is taken while a password field has the keyboard, or while a password manager or a system prompt is in front. After one closes, Cloudglide waits for a new picture. COSMIC shows its own dialog for the administrator's password as no window and does not tell of it, so there only the password field can be noticed.
+- No picture is taken while a password field has the keyboard, or while a password manager or a system prompt is in front. After one closes, Skyplane waits for a new picture. COSMIC shows its own dialog for the administrator's password as no window and does not tell of it, so there only the password field can be noticed.
 - Nothing is captured once the compositor's reports of its windows have ended. Sharing again makes a new link.
 - Pictures use shared memory and come at most 30 times a second. A still screen sends none, so then the last one counts as current.
 - `WindowControl`, `SpotifyController`, `SpeculativePrewarmer` and the menu help of `AccessibilityService` are not ported.
@@ -67,7 +67,7 @@ Most of these were written for Plasma. GNOME and COSMIC need the same look.
 2. The KWin scripts load and report windows, the front window and the pointer.
 3. KWin gives libei a pointer and a keyboard. Clicks land where they should at 125% and 150%, and on a second monitor.
 4. Typing in the user's layout, with accents, in Wayland and XWayland windows.
-5. Cloudglide's own windows stay out of the pictures (`excludeFromCapture`, Plasma 6.6 and later).
+5. Skyplane's own windows stay out of the pictures (`excludeFromCapture`, Plasma 6.6 and later).
 6. The outline has the right places in Qt, GTK, Firefox and Chromium windows, and a password field in each blocks the picture.
 7. The three shortcuts work and can be changed in the desktop's settings.
 8. After the text field closes, the keyboard goes back to the window the user was in.
