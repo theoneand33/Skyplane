@@ -2,10 +2,10 @@ name: Windows
 
 on:
   pull_request:
-    paths: [linux/**, scripts/windows/**, assets/icon.*, .github/workflows/windows.yml]
+    paths: [linux/**, scripts/windows/**, assets/icon.*, .github/actions/rust/**, .github/workflows/windows.yml]
   push:
     branches: [main]
-    paths: [linux/**, scripts/windows/**, assets/icon.*, .github/workflows/windows.yml]
+    paths: [linux/**, scripts/windows/**, assets/icon.*, .github/actions/rust/**, .github/workflows/windows.yml]
   workflow_dispatch:
 
 permissions:
@@ -13,11 +13,11 @@ permissions:
 
 concurrency:
   group: windows-${{ github.ref }}
-  cancel-in-progress: true
+  # A run of main that is stopped saves no dependencies for the branches.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
-  RUST: 1.100.1
 
 defaults:
   run:
@@ -32,25 +32,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
-      - name: Install the tools
-        run: |
-          rustup toolchain install "$RUST" --profile minimal --component clippy
-          rustup default "$RUST"
-          echo "TRANSCRIBE_DIR=$(bun linux/scripts/fetch-transcribe.ts)" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: linux
+      - uses: ./.github/actions/rust
+        with: { components: "clippy" }
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         working-directory: linux
       - run: cargo test --workspace --locked
         working-directory: linux
       - name: Use the real desktop
         working-directory: linux
-        run: SKYPLANE_DESKTOP_TEST_DESKTOP="$RUNNER_TEMP/pictures" cargo test --locked -p cg-desktop --test windows
+        run: SKYPLANE_DESKTOP_TEST_DESKTOP="$RUNNER_TEMP/pictures" cargo test --workspace --locked --test windows
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: desktop-pictures, path: "${{ runner.temp }}/pictures", if-no-files-found: ignore }
+
   setup:
     name: Build and check the setup program
     runs-on: windows-2025
@@ -59,15 +53,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
-      - name: Install the tools
-        run: |
-          rustup toolchain install "$RUST" --profile minimal --component clippy
-          rustup default "$RUST"
-          echo "TRANSCRIBE_DIR=$(bun linux/scripts/fetch-transcribe.ts)" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: linux
+      - uses: ./.github/actions/rust
       - run: bun scripts/windows/build-setup.ts
       - run: bun scripts/windows/check-setup.ts dist/*-setup.exe "$RUNNER_TEMP/pictures"
       - uses: actions/upload-artifact@v7

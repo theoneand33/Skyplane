@@ -2,10 +2,10 @@ name: macOS
 
 on:
   pull_request:
-    paths: [linux/**, scripts/**, assets/icon.svg, .github/workflows/macos.yml]
+    paths: [linux/**, scripts/**, assets/icon.svg, .github/actions/rust/**, .github/workflows/macos.yml]
   push:
     branches: [main]
-    paths: [linux/**, scripts/**, assets/icon.svg, .github/workflows/macos.yml]
+    paths: [linux/**, scripts/**, assets/icon.svg, .github/actions/rust/**, .github/workflows/macos.yml]
   workflow_dispatch:
 
 permissions:
@@ -13,31 +13,23 @@ permissions:
 
 concurrency:
   group: macos-${{ github.ref }}
-  cancel-in-progress: true
+  # A run of main that is stopped saves no dependencies for the branches.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
-  RUST: 1.100.1
 
 jobs:
-  build:
-    name: Build and test on Apple Silicon
+  test:
+    name: Test on Apple Silicon
     runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
-      - name: Install the tools
-        run: |
-          rustup toolchain install "$RUST" --profile minimal --component clippy
-          rustup default "$RUST"
-          echo "TRANSCRIBE_DIR=$(bun linux/scripts/fetch-transcribe.ts)" >> "$GITHUB_ENV"
-          for script in scripts/*.sh; do bash -n "$script"; done
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: linux
+      - uses: ./.github/actions/rust
+        with: { components: "clippy" }
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         working-directory: linux
       - run: cargo test --workspace --locked
@@ -46,13 +38,28 @@ jobs:
         working-directory: linux
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"
-          SKYPLANE_DESKTOP_TEST_DESKTOP="$RUNNER_TEMP/pictures" cargo test --locked -p cg-desktop --test macos
+          SKYPLANE_DESKTOP_TEST_DESKTOP="$RUNNER_TEMP/pictures" cargo test --workspace --locked --test macos
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: desktop-pictures, path: "${{ runner.temp }}/pictures", if-no-files-found: ignore }
+
+  app:
+    name: Build and check the application
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: for script in scripts/*.sh; do bash -n "$script"; done
+      - uses: ./.github/actions/rust
       - run: ./scripts/build-app.sh release
+      - run: mkdir -p "$RUNNER_TEMP/pictures"
       - run: ./scripts/check-app.sh dist/Skyplane.app "$RUNNER_TEMP/pictures/bar.png"
       - run: ./scripts/check-keys.sh dist/Skyplane.app "$RUNNER_TEMP/pictures"
       - run: ./scripts/build-dmg.sh
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: pictures, path: "${{ runner.temp }}/pictures", if-no-files-found: ignore }
+        with: { name: app-pictures, path: "${{ runner.temp }}/pictures", if-no-files-found: ignore }
       - uses: actions/upload-artifact@v7
         with: { path: "dist/*.dmg", archive: false, if-no-files-found: error }

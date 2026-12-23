@@ -31,6 +31,11 @@ unsafe_code = "deny"
 # These enums are made a few times per second at most; boxing would only add noise.
 large_enum_variant = "allow"
 
+# Four times faster to build again after an edit. The program is less optimized, so what is shipped is built
+# with CARGO_INCREMENTAL=0: the packaging scripts and CI set it.
+[profile.release]
+incremental = true
+
 [profile.dev]
 debug = "line-tables-only"
 

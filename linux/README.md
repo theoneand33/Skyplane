@@ -99,7 +99,7 @@ cargo build
 
 Without `TRANSCRIBE_DIR` Cargo compiles transcribe.cpp itself, which also needs `cmake`.
 
-`cargo build --release && bun scripts/package.ts` makes the packages in `dist`. It needs `TRANSCRIBE_DIR` and `patchelf`.
+`CARGO_INCREMENTAL=0 cargo build --release && bun scripts/package.ts` makes the packages in `dist`. It needs `TRANSCRIBE_DIR` and `patchelf`.
 
 ## Use
 
