@@ -1,6 +1,6 @@
 # Versions and release channels
 
-Cloudglide uses [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). This page covers how version numbers are chosen and where they appear.
+Skyplane uses [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). This page covers how version numbers are chosen and where they appear.
 
 ## Version numbers
 
@@ -23,20 +23,20 @@ Each signed build gets a new `CFBundleVersion`, a positive integer that only inc
 | Stable `vX.Y.Z` | Published, marked **Latest** | Everyone who opens the latest release |
 | Release candidate `vX.Y.Z-rc.N` | Published as a **pre-release** only, or not published at all | Only people who download it by hand |
 
-Cloudglide does not look for updates. Copies of the Swift app (0.7.0 and earlier) do, in `zqkra/cloudglide`: they read only the release marked Latest there. **Never mark a release candidate as Latest, and never publish an `-rc` tag as a regular release.**
+Skyplane does not look for updates. Copies of the Swift app (0.7.0 and earlier) do, in `zqkra/cloudglide`: they read only the release marked Latest there. **Never mark a release candidate as Latest, and never publish an `-rc` tag as a regular release.**
 
 ## Building a candidate
 
 The version defaults to the one in [Cargo.toml](../linux/Cargo.toml), and the build number to the one in [build-app.sh](../scripts/build-app.sh). A candidate can be built from a clean checkout without editing the script:
 
 ```sh
-CLOUDGLIDE_VERSION=0.7.0-rc.2 CLOUDGLIDE_BUILD_NUMBER=8 ./scripts/build-app.sh release
-CLOUDGLIDE_NOTARY_PROFILE=<existing notary profile> ./scripts/build-dmg.sh 0.7.0-rc.2
+SKYPLANE_DESKTOP_VERSION=0.7.0-rc.2 SKYPLANE_DESKTOP_BUILD_NUMBER=8 ./scripts/build-app.sh release
+SKYPLANE_DESKTOP_NOTARY_PROFILE=<existing notary profile> ./scripts/build-dmg.sh 0.7.0-rc.2
 ./scripts/verify-release.sh 0.7.0-rc.2
 ```
 
 Without a notary profile, `build-dmg.sh` produces a signed but un-notarized image, and `verify-release.sh` then fails at the stapled-ticket check. MAJOR, MINOR, PATCH and the build number are limited to nine digits so that every installed copy can read them.
 
-`build-app.sh` records the build configuration in `Info.plist` as `CloudglideBuildConfiguration`. `build-dmg.sh` and `verify-release.sh` refuse a debug build, so a rehearsal build cannot be packaged by mistake.
+`build-app.sh` records the build configuration in `Info.plist` as `SkyplaneBuildConfiguration`. `build-dmg.sh` and `verify-release.sh` refuse a debug build, so a rehearsal build cannot be packaged by mistake.
 
 The release itself still bumps the committed values in the release pull request.

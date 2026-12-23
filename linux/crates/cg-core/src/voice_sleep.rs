@@ -5,7 +5,7 @@
 
 use crate::text::{fold_reply, reply_words};
 
-/// Devices, media, apps and meetings: a sentence naming one is never about Cloudglide's microphone.
+/// Devices, media, apps and meetings: a sentence naming one is never about Skyplane's microphone.
 const EXTERNAL_TARGETS: &[&str] = &[
     // Devices & system
     "mac",
@@ -138,7 +138,7 @@ const SLEEP_PHRASES: &[&str] = &[
     "mute microphone",
     "mute the microphone",
     "mute voice",
-    "mute cloudglide",
+    "mute skyplane",
     "good bye",
     "goodbye",
     "bye bye",
@@ -216,7 +216,7 @@ const SLEEP_PHRASES: &[&str] = &[
     "hasta luego",
     "nos vemos",
 ];
-/// Words that dismiss Cloudglide on their own.
+/// Words that dismiss Skyplane on their own.
 const STANDALONE: &[&str] = &[
     // English
     "deactivate",
@@ -294,7 +294,7 @@ const SELF_TARGETS: &[&str] = &[
     "hearing",
     "session",
     "assistant",
-    "cloudglide",
+    "skyplane",
     "mode",
     "off",
     "down",
@@ -337,7 +337,7 @@ const FILLERS: &[&str] = &[
     "me",
     "more",
     "no",
-    "cloudglide",
+    "skyplane",
     "assistant",
     // Spanish
     "ya",
@@ -372,7 +372,8 @@ const FILLERS: &[&str] = &[
 const LONGEST_COMMAND: usize = 8;
 
 pub fn should_stop_voice(text: &str) -> bool {
-    let text = fold_reply(text);
+    // Speech recognition writes the name as two words too.
+    let text = fold_reply(text).replace("sky plane", "skyplane");
     let words = reply_words(&text);
     if words.is_empty() || words.len() > LONGEST_COMMAND || words.iter().any(|w| EXTERNAL_TARGETS.contains(w)) {
         return false;

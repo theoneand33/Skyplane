@@ -1,4 +1,4 @@
-//! Short sounds that say what Cloudglide does, on the user's default device.
+//! Short sounds that say what Skyplane does, on the user's default device.
 
 #[cfg(target_os = "macos")]
 mod audio_queue;

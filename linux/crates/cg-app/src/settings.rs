@@ -16,9 +16,9 @@ pub struct Settings {
     pub custom_agent: Option<String>,
     pub voice: Option<String>,
     pub position: Position,
-    /// The name of the screen the bar is on. `None` leaves it to Cloudglide.
+    /// The name of the screen the bar is on. `None` leaves it to Skyplane.
     pub screen: Option<String>,
-    /// Whether to share the screen without asking inside Cloudglide.
+    /// Whether to share the screen without asking inside Skyplane.
     pub remembers_sharing: bool,
     /// Lets the desktop share the screen again without asking.
     pub restore_token: Option<String>,
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn changes_outlast_the_program_and_are_private() {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("cloudglide/settings.json");
+        let path = folder.path().join("skyplane-desktop/settings.json");
         let file = SettingsFile::open(path.clone());
         assert!(file.get().agent.is_none() && file.get().remembers_sharing);
         let agent = Agent { id: "claude-subscription".into(), model: "sonnet".into() };

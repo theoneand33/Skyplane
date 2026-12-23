@@ -1,6 +1,6 @@
 [package]
 name = "cg-providers"
-description = "Cloudglide's model providers: subscription CLIs, API services and the decision format they share"
+description = "Skyplane's model providers: subscription CLIs, API services and the decision format they share"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

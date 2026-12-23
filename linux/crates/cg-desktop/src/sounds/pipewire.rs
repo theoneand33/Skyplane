@@ -23,9 +23,9 @@ pub fn play(samples: Vec<f32>) -> Result<(), ::pipewire::Error> {
         *keys::MEDIA_TYPE => "Audio",
         *keys::MEDIA_CATEGORY => "Playback",
         *keys::MEDIA_ROLE => "Notification",
-        *keys::APP_NAME => "Cloudglide",
+        *keys::APP_NAME => "Skyplane",
     };
-    let stream = StreamBox::new(&core, "Cloudglide sound", properties)?;
+    let stream = StreamBox::new(&core, "Skyplane sound", properties)?;
     let mut left: Vec<u8> = samples.into_iter().flat_map(f32::to_le_bytes).collect();
     // Without RT_PROCESS the callbacks run on this thread, so they may allocate.
     let _stream = stream

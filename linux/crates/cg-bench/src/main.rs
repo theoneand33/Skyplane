@@ -1,4 +1,4 @@
-//! The `cloudglide-bench` command. See `linux/docs/performance.md`.
+//! The `skyplane-desktop-bench` command. See `linux/docs/performance.md`.
 
 mod cases;
 mod live;
@@ -34,7 +34,7 @@ enum Task {
         #[arg(long)]
         scenario: Option<String>,
         /// How many runs may be under way at once. More than one is for a quick look only: they
-        /// compete for the processor, which makes Cloudglide's own part longer.
+        /// compete for the processor, which makes Skyplane's own part longer.
         #[arg(long, default_value_t = 1)]
         at_once: usize,
     },
@@ -131,7 +131,7 @@ async fn all(runs: usize, only: Option<&str>, at_once: usize) -> Result<(), Fail
     let wanted = SCENARIOS.iter().filter(|scenario| only.is_none_or(|name| name == scenario.name));
     let (scenarios, impossible): (Vec<&Scenario>, Vec<&Scenario>) = wanted.partition(|scenario| scenario.is_possible());
     for scenario in impossible {
-        println!("Left out {}: CLOUDGLIDE_MODELS_DIR does not name a folder with the voice model.", scenario.name);
+        println!("Left out {}: SKYPLANE_DESKTOP_MODELS_DIR does not name a folder with the voice model.", scenario.name);
     }
     if scenarios.is_empty() {
         return Err(format!("There is nothing to run for {}.", only.unwrap_or("this machine")).into());

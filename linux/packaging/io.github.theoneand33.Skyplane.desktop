@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Cloudglide
+Name=Skyplane
 Comment=Desktop assistant
-Exec=cloudglide
-Icon=dev.cloudglide.Cloudglide
+Exec=skyplane-desktop
+Icon=io.github.theoneand33.Skyplane
 Categories=Utility;
 StartupNotify=false

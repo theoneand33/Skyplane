@@ -27,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 const LAUNCH_LIMIT: Duration = Duration::from_secs(10);
 /// How long a window may take to come to the front.
 const FOCUS_LIMIT: Duration = Duration::from_millis(1500);
-/// How far the pointer must be from where Cloudglide left it before that is the user's doing.
+/// How far the pointer must be from where Skyplane left it before that is the user's doing.
 const TAKEOVER_DISTANCE: f64 = 24.0;
 
 pub struct Executor {
@@ -39,7 +39,7 @@ pub struct Executor {
     held: HeldInputs,
     /// Where `prepare_pointer` left the pointer, and for which action.
     prepared: Mutex<Option<(String, Point2D, Instant)>>,
-    /// Where the pointer rests after Cloudglide moved it. `None` while it moves.
+    /// Where the pointer rests after Skyplane moved it. `None` while it moves.
     resting: watch::Sender<Option<Point2D>>,
 }
 
@@ -62,7 +62,7 @@ impl Executor {
         }
     }
 
-    /// Returns when the user moves the pointer away from where Cloudglide put it. Wayland does not
+    /// Returns when the user moves the pointer away from where Skyplane put it. Wayland does not
     /// let an application see the user's keys or tell real from synthetic events, so there this is the
     /// one sign of a takeover.
     pub async fn user_takes_over(&self) {
@@ -129,7 +129,7 @@ impl Executor {
             }
             Kind::Drag if action.is_file_drop() => {
                 // A drag starts only from a press on a window of the application's own.
-                let detail = "Cloudglide cannot drop files itself yet. Nothing was changed. \
+                let detail = "Skyplane cannot drop files itself yet. Nothing was changed. \
                               Use the application's file picker, or drag the file from a file manager window.";
                 Ok(ActionOutcome { safe_to_replan: true, ..ActionOutcome::failure(action, detail) })
             }
@@ -174,7 +174,7 @@ impl Executor {
             }
             Kind::SystemNotify => {
                 let message = action.text.as_deref().unwrap_or(&action.reason);
-                let title = action.app_name.as_deref().unwrap_or("Cloudglide");
+                let title = action.app_name.as_deref().unwrap_or("Skyplane");
                 self.programs.notify(title, message).await.map_err(|error| DesktopError::Failed(error.0))?;
                 done(format!("Showed the notification: {message}"))
             }

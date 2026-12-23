@@ -1,4 +1,4 @@
-//! The `cloudglide` command.
+//! The `skyplane-desktop` command.
 
 mod ask;
 mod desktop;
@@ -26,7 +26,7 @@ type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Parser)]
 #[command(
-    name = "cloudglide",
+    name = "skyplane-desktop",
     version,
     about = format!("Desktop assistant for {}", system::NAME),
     long_about = format!("Desktop assistant for {}. Without a command it shows its bar.", system::NAME)
@@ -41,7 +41,7 @@ enum Command {
     /// Ask one question and print the answer. No screenshot is taken.
     Ask(ask::Args),
     #[cfg(target_os = "linux")]
-    /// Press a shortcut of the running Cloudglide, for a key that the desktop's own settings bind.
+    /// Press a shortcut of the running Skyplane, for a key that the desktop's own settings bind.
     Press(press::Args),
     /// List the model providers and whether they are ready.
     Providers,
@@ -88,8 +88,8 @@ async fn run(command: Command) -> Result<(), Failure> {
 }
 
 fn registry(settings: &Settings) -> Result<Registry, Failure> {
-    let from_environment = std::env::var("CLOUDGLIDE_ACP_COMMAND").ok();
-    let name = std::env::var("CLOUDGLIDE_ACP_NAME").unwrap_or_default();
+    let from_environment = std::env::var("SKYPLANE_DESKTOP_ACP_COMMAND").ok();
+    let name = std::env::var("SKYPLANE_DESKTOP_ACP_NAME").unwrap_or_default();
     let custom_agent = from_environment.or_else(|| settings.custom_agent.clone()).map(|command| (name, command));
     Ok(Registry {
         keys: Arc::new(Keyring),

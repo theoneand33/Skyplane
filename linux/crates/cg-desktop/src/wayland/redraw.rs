@@ -42,7 +42,7 @@ pub fn redraw() -> Result<(), Error> {
     let nowhere = compositor.create_region(&to_us, ());
     let show = |output: &Output| {
         let surface = compositor.create_surface(&to_us, ());
-        let name = "cloudglide-redraw".into();
+        let name = "skyplane-desktop-redraw".into();
         let layer = shell.get_layer_surface(&surface, Some(&output.output), Layer::Overlay, name, &to_us, ());
         layer.set_size(1, 1);
         layer.set_anchor(layer::Anchor::Top | layer::Anchor::Left);

@@ -1,6 +1,6 @@
 # Where the time goes
 
-How long Cloudglide takes from the end of a request to its first action, and for each step after
+How long Skyplane takes from the end of a request to its first action, and for each step after
 that, before and after the work on the `linux-perf` branch. The part [Fewer steps](#fewer-steps) is
 newer: it is about tasks of several steps, and has a baseline of its own.
 
@@ -8,24 +8,24 @@ Every number says how it was made:
 
 - **real**: the real code or program, on the machine described below.
 - **stand-in**: the real assistant, engine, provider code, capture and executor, with a scripted
-  model and a made-up desktop. Their delays are fixed, so what changes is Cloudglide's own time.
+  model and a made-up desktop. Their delays are fixed, so what changes is Skyplane's own time.
 - **laptop only**: needs KDE Plasma, so it could not be measured here.
 
 ## Measure it
 
 ```sh
 cd linux
-cargo run --release -p cg-bench --bin cloudglide-bench -- loop      # whole requests, stand-in
-cargo run --release -p cg-bench --bin cloudglide-bench -- stages    # pictures and speech, real
-cargo run --release -p cg-bench --bin cloudglide-bench -- outline --pid PID --title TITLE
-cargo run --release -p cg-bench --bin cloudglide-bench -- model     # asks your Claude Code
-cargo run --release -p cg-bench --bin cloudglide-bench -- cases     # 16 questions to it, right or wrong
-CLOUDGLIDE_TRACE=1 cloudglide                                       # the stages of your own requests
+cargo run --release -p cg-bench --bin skyplane-desktop-bench -- loop      # whole requests, stand-in
+cargo run --release -p cg-bench --bin skyplane-desktop-bench -- stages    # pictures and speech, real
+cargo run --release -p cg-bench --bin skyplane-desktop-bench -- outline --pid PID --title TITLE
+cargo run --release -p cg-bench --bin skyplane-desktop-bench -- model     # asks your Claude Code
+cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 16 questions to it, right or wrong
+SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the stages of your own requests
 ```
 
 - `loop` runs each scenario 20 times, one run at a time. `--at-once 12` is for a quick look while
   developing. Its numbers do not belong in this file.
-- `stages` and the `dictation` scenario need `CLOUDGLIDE_MODELS_DIR`, a folder with
+- `stages` and the `dictation` scenario need `SKYPLANE_DESKTOP_MODELS_DIR`, a folder with
   `moonshine-streaming-small`.
 - `model` and `cases` count against your Claude subscription. `cases` asks once for each case, and
   `--only NAME` picks some of them.
@@ -130,7 +130,7 @@ What comes on top in some requests:
 
 | | Part | Time | When |
 |---:|---|---:|---|
-| 1 | A new Claude Code process | 1700 ms | after every stop, every 15th question, and when the user speaks while Cloudglide looks at the screen in the background |
+| 1 | A new Claude Code process | 1700 ms | after every stop, every 15th question, and when the user speaks while Skyplane looks at the screen in the background |
 | 2 | Transcript of long speech | 1777 ms | after 8 s of speech. One pass takes about 1100, the rest is waiting for a preview that is of no use any more |
 | 3 | Transcript of a short sentence | 541 ms | every spoken request: 200 ms until silence counts, then 340 ms for the text |
 | 4 | Wait for the keyboard's return | 121 ms | every typed request |
@@ -152,7 +152,7 @@ else than asked.
 | after a stop: request to first action | 3544 | 1752 | 1792 |
 | 15th question: request to first action | 3565 | 1773 | 1792 |
 | each further step: action to next action | 2144 | 1889 | 255 |
-| of that, Cloudglide's own time | 453 | 218 | 235 |
+| of that, Skyplane's own time | 453 | 218 | 235 |
 | 8 s of speech: until the transcript | 1768 | 1552 | 216 |
 
 The three savings around 1790 ms rest on the scripted 1700 ms for a new process. With live Claude Code
@@ -246,7 +246,7 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 | Yes/no judgements by a small model | freefall | **drop** | The safety check is a set of rules and takes under 1 ms. A second model could only make it slower |
 | KWin input and capture pitfalls | cua-driver-kwin-fixes | **propose** | An application that draws 24 times a second missed a click of 12 ms. The port holds it for 34 ms, which must not get shorter. Laptop only |
 | Compile the patterns for local commands at the start | own | **drop** | 20 ms, once after each start |
-| Notice when the keyboard is back | own | **propose** | 121 ms on every typed request, but only KWin can show how soon it is back. Too early would type into Cloudglide's own bar |
+| Notice when the keyboard is back | own | **propose** | 121 ms on every typed request, but only KWin can show how soon it is back. Too early would type into Skyplane's own bar |
 | Move the pointer faster | own | **propose** | 140 to 480 ms by distance. It is made to be seen, so this is a matter of taste |
 | Voice and screen in one live connection (Gemini Live, OpenAI Realtime) | paper only | **propose** | It would replace the 541 ms for the transcript and part of the 1250 ms. It needs a paid key, sends the microphone and the screen out all the time, and the safety check would have to stay on our side |
 | Point with a local model (Dexter-1) | paper only | **drop** | It needs a GPU. The model writes a click in 134 to 212 ms, and that is all it could save beside the first token |
@@ -277,9 +277,9 @@ was used).
 | Any of it with real applications under Plasma | | | | | laptop only |
 
 One more step costs 1800 to 1920 ms, and 1250 of them are the wait for the model's first token. In
-**long-text** the model writes for 1633 ms, and only then Cloudglide starts to type, for about 4400 ms.
+**long-text** the model writes for 1633 ms, and only then Skyplane starts to type, for about 4400 ms.
 In **slow-app** the scripted model asks for the same click again, because the picture 300 ms after it
-shows no change yet. The live model does the same (below). Cloudglide refuses to click twice, which costs a step.
+shows no change yet. The live model does the same (below). Skyplane refuses to click twice, which costs a step.
 
 16 live cases, each one question to Claude Code 2.1.356 with `sonnet` at one step of a task, through the
 whole engine on the made-up desktop. The simulated user denies every confirmation. Two passes:
@@ -323,7 +323,7 @@ against 28 of 32 before.
 
 **Several actions in one answer.** Allowed are a click on a text field and then text, Ctrl+A (Cmd+A on
 macOS) between the two, text and then Enter or Tab, and text and then a click on another control that the
-model saw. Before each of them Cloudglide takes the usual 220 ms and a new picture, and goes on only if the
+model saw. Before each of them Skyplane takes the usual 220 ms and a new picture, and goes on only if the
 same window is in front, no dialog or menu opened, and the expected text field has the keyboard, or, for a
 click, the same control is still in its place. Enter and Tab also wait for a new look if a list appeared or
 the picture changed by more than the text, since they could take a suggestion that the model has not seen,
@@ -413,16 +413,16 @@ The live cases, two passes each. The desktop is a stand-in, the model is real:
 
 An answer takes longer now because it holds up to four actions instead of one. The two that were counted wrong
 reached the same result in a way that the cases did not know yet: Ctrl+A in the empty search field before
-typing, and Tab instead of a click to get to the password field, where Cloudglide stopped. The cases know both
+typing, and Tab instead of a click to get to the password field, where Skyplane stopped. The cases know both
 now. The two slow applications, wrong in every pass before, were right in every pass. In one pass the model
 chose for "search" and "password" ways that did not count, which is why it shows 16 inputs.
 
 ## To confirm on a Plasma laptop
 
-`CLOUDGLIDE_TRACE=1 cloudglide` prints the stages of every request when it ends.
+`SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop` prints the stages of every request when it ends.
 
 1. **Pictures.** "screen captured" should take under 50 ms on a still screen. While a 4K video plays,
-   the `cloudglide` process should need less than a fifth of one core more than before. If no picture
+   the `skyplane-desktop` process should need less than a fifth of one core more than before. If no picture
    comes within 50 ms the last one counts as current, so watch for clicks into a dialog that opened
    at that moment.
 2. **Clicks and scrolls.** The stages from "first action parsed" to "input dispatched" were 306 ms for

@@ -57,8 +57,8 @@ fn allowed() -> Result<(), SharingError> {
         (true, false) => "Accessibility",
         (false, false) => "Accessibility and in Screen & System Audio Recording",
     };
-    let restart = if may_look { "" } else { " Then open Cloudglide again." };
-    Err(SharingError(format!("Allow Cloudglide in System Settings, Privacy & Security, {missing}.{restart}")))
+    let restart = if may_look { "" } else { " Then open Skyplane again." };
+    Err(SharingError(format!("Allow Skyplane in System Settings, Privacy & Security, {missing}.{restart}")))
 }
 
 struct Shared {

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 /// How long the user may take in the browser.
 const BROWSER_LIMIT: Duration = Duration::from_secs(240);
-/// Terminal has no command of its own that waits for another. macOS asks the user whether Cloudglide may
+/// Terminal has no command of its own that waits for another. macOS asks the user whether Skyplane may
 /// control it.
 #[cfg(target_os = "macos")]
 const TERMINALS: &[(&str, &[&str])] = &[(

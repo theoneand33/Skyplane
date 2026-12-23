@@ -1,4 +1,4 @@
-//! `cloudglide key`: API keys in the system keyring.
+//! `skyplane-desktop key`: API keys in the system keyring.
 
 use crate::Failure;
 use cg_providers::api::{Service, verify_key};
@@ -22,7 +22,9 @@ pub async fn run(registry: &Registry, command: Command) -> Result<(), Failure> {
             let service = service(&provider)?;
             if std::io::stdin().is_terminal() {
                 // A key typed here would stay visible, and as an argument it would be in the shell's history.
-                return Err(format!("Send the key through a pipe, for example: {PASTE} | cloudglide key set {provider}").into());
+                return Err(
+                    format!("Send the key through a pipe, for example: {PASTE} | skyplane-desktop key set {provider}").into()
+                );
             }
             let mut key = String::new();
             std::io::stdin().read_to_string(&mut key)?;

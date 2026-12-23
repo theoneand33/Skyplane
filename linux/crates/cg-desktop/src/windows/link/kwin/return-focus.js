@@ -1,5 +1,5 @@
-// Runs inside KWin 6 after Cloudglide's bar has let go of the keyboard. Gives it to the window the
-// user was in, unless they have already gone to another one. Cloudglide puts in its process.
+// Runs inside KWin 6 after Skyplane's bar has let go of the keyboard. Gives it to the window the
+// user was in, unless they have already gone to another one. Skyplane puts in its process.
 const ownProcess = OWN_PROCESS;
 const active = workspace.activeWindow;
 if (!active || active.pid === ownProcess) {

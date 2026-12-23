@@ -1,5 +1,5 @@
 # The .deb and the .rpm. package.ts fills in the variables.
-name: cloudglide
+name: skyplane-desktop
 arch: amd64
 platform: linux
 version: ${VERSION}

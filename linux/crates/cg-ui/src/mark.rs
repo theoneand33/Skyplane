@@ -1,4 +1,4 @@
-//! Cloudglide's mark. Its seven strokes stand up into a level meter while the user speaks and
+//! Skyplane's mark. Its seven strokes stand up into a level meter while the user speaks and
 //! form a turning ring while the assistant works.
 
 use rune::{Color, Path, Shape};

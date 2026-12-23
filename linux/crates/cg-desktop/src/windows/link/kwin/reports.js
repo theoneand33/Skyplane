@@ -1,5 +1,5 @@
-// Runs inside KWin 6. Tells Cloudglide which windows there are and where the pointer is.
-// Cloudglide puts in the two names below.
+// Runs inside KWin 6. Tells Skyplane which windows there are and where the pointer is.
+// Skyplane puts in the two names below.
 const bus = OWN_BUS_NAME;
 const ownProcess = OWN_PROCESS;
 
@@ -17,7 +17,7 @@ function soon(milliseconds, action) {
 }
 
 function report(method, value) {
-    callDBus(bus, "/dev/cloudglide/Desktop", "dev.cloudglide.Desktop", method, JSON.stringify(value));
+    callDBus(bus, "/io/github/theoneand33/Skyplane/Desktop", "io.github.theoneand33.Skyplane.Desktop", method, JSON.stringify(value));
 }
 
 function rectangle(from) {
@@ -53,7 +53,7 @@ const reportDesktop = soon(20, () => {
 const reportPointer = soon(4, () => report("Pointer", [workspace.cursorPos.x, workspace.cursorPos.y]));
 
 function follow(window) {
-    // Keeps Cloudglide's own bar and drawings out of the pictures, where KWin can do that.
+    // Keeps Skyplane's own bar and drawings out of the pictures, where KWin can do that.
     if (window.pid === ownProcess && "excludeFromCapture" in window) {
         window.excludeFromCapture = true;
     }

@@ -48,7 +48,15 @@ impl Script {
 
 async fn report(from: &Connection, to: &Connection, method: &str, value: &str) -> zbus::Result<()> {
     let name = to.unique_name().unwrap().clone();
-    from.call_method(Some(name), "/dev/cloudglide/Desktop", Some("dev.cloudglide.Desktop"), method, &(value,)).await.map(drop)
+    from.call_method(
+        Some(name),
+        "/io/github/theoneand33/Skyplane/Desktop",
+        Some("io.github.theoneand33.Skyplane.Desktop"),
+        method,
+        &(value,),
+    )
+    .await
+    .map(drop)
 }
 
 #[tokio::test]
@@ -57,7 +65,7 @@ async fn kwin_and_nobody_else_reports_the_desktop() {
     let bus = Bus::start();
     let (compositor, own, stranger) = tokio::join!(bus.connect(), bus.connect(), bus.connect());
     let scripts = Scripts::default();
-    scripts.loaded.lock().unwrap().push(("cloudglide-reports".into(), "left by a crash".into()));
+    scripts.loaded.lock().unwrap().push(("skyplane-desktop-reports".into(), "left by a crash".into()));
     compositor.object_server().at("/Scripting", scripts.clone()).await.unwrap();
     compositor.object_server().at("/Scripting/Script0", Script(scripts.clone())).await.unwrap();
     compositor.request_name("org.kde.KWin").await.unwrap();
@@ -79,7 +87,15 @@ async fn kwin_and_nobody_else_reports_the_desktop() {
     let reports = windows.desktop();
     let end = async |from: &Connection| {
         let name = own.unique_name().unwrap().clone();
-        from.call_method(Some(name), "/dev/cloudglide/Desktop", Some("dev.cloudglide.Desktop"), "Ended", &()).await.map(drop)
+        from.call_method(
+            Some(name),
+            "/io/github/theoneand33/Skyplane/Desktop",
+            Some("io.github.theoneand33.Skyplane.Desktop"),
+            "Ended",
+            &(),
+        )
+        .await
+        .map(drop)
     };
     assert!(end(&stranger).await.is_err());
     assert!(reports.has_changed().is_ok());

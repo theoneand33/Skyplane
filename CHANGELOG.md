@@ -6,7 +6,11 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Changed
 
-- macOS and Linux now share one program, written in Rust. It replaces the Swift app. The memory, voice models and API keys of 0.7.0 are kept; other settings start over.
+- Cloudglide is now called Skyplane, and its command `skyplane-desktop`. Nothing moves over: set it up again, download the voice model again and enter your API keys again. Remove the `cloudglide` package yourself, and on GNOME the extension it added. Then, once:
+  - Allow screen sharing and the shortcuts again. macOS also asks again for its other permissions.
+  - On GNOME, log out and in after the first time you share the screen.
+  - Change your own key bindings to `skyplane-desktop press ...` and your own `CLOUDGLIDE_*` variables to `SKYPLANE_DESKTOP_*`.
+- macOS and Linux now share one program, written in Rust. It replaces the Swift app.
 - Tasks of several steps are faster: one answer of the model can fill in a field and press Enter, or fill in a form, and text is typed while the model is still writing it. Every action is still checked on its own right before its input.
 - Removing an API key asks first, and deleted notes can be brought back with Undo until you leave the Memory page.
 - The text field keeps the last answer, and a long answer stays on the screen for up to a minute.
@@ -16,11 +20,11 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Fixed
 
-- When an application is slow to react, Cloudglide waits for it instead of trying the same click again.
+- When an application is slow to react, Skyplane waits for it instead of trying the same click again.
 - With reduced motion, the pointer goes straight to its target and drawings appear with their labels.
 - Closing the text field with Escape or its shortcut is immediate. The working mark no longer spins backwards after a long task.
 - Confirmations show all of their text. Before, a long one was cut off after two or three lines, above the button that allows it.
-- “Live screen context” now says that it shares the screen whenever you talk or send an instruction, without asking in Cloudglide.
+- “Live screen context” now says that it shares the screen whenever you talk or send an instruction, without asking in Skyplane.
 - Pages fit small screens, where buttons used to lie outside the bar.
 - An API key or a note that could not be saved stays in its field, so it can be corrected.
 - Messages about the screen, the keyring and notes say what to do next.

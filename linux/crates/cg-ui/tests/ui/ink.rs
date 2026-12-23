@@ -59,11 +59,11 @@ impl Overlay {
             .runtime
             .elements()
             .into_iter()
-            .filter(|el| el.key.as_deref() == Some("cloudglide-answer") && !el.exiting)
+            .filter(|el| el.key.as_deref() == Some("skyplane-answer") && !el.exiting)
             .map(|el| el.label.unwrap())
             .collect();
         assert_eq!(labels, [text]);
-        self.card("cloudglide-answer")
+        self.card("skyplane-answer")
     }
 
     fn alpha(&self, key: &str) -> f32 {
@@ -287,7 +287,7 @@ fn rapid_clicks_keep_independent_ripples_and_a_lit_pointer() {
 #[test]
 fn replacing_an_answer_keeps_its_current_opacity() {
     let mut o = Overlay::new();
-    let key = "cloudglide-answer";
+    let key = "skyplane-answer";
     o.change(|ink, t| ink.say("A", t));
     o.wait(0.075);
     let half = o.alpha(key);

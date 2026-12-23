@@ -69,15 +69,15 @@ pub struct GlobalKey {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ShellError {
-    #[error("Cloudglide needs a desktop with Wayland. There is none here.")]
+    #[error("Skyplane needs a desktop with Wayland. There is none here.")]
     NoWayland,
-    #[error("This desktop cannot show Cloudglide's bar: it has neither the layer-shell protocol nor XWayland. Install XWayland.")]
+    #[error("This desktop cannot show Skyplane's bar: it has neither the layer-shell protocol nor XWayland. Install XWayland.")]
     NoBar,
     #[error("The interface stopped: {0}")]
     Stopped(String),
 }
 
-/// Makes this the only running Cloudglide. False if there is one already; its bar shows itself then.
+/// Makes this the only running Skyplane. False if there is one already; its bar shows itself then.
 pub fn claim(app_id: &str) -> bool {
     rune::single_instance(app_id)
 }
@@ -95,7 +95,7 @@ pub fn run(app_id: &str, links: Links) -> Result<(), ShellError> {
         let _guard = runtime.enter();
         vec![WindowSpec::from_app("host", start(&app_id, displays, links, has_layers))]
     };
-    // The command line is Cloudglide's own.
+    // The command line is Skyplane's own.
     rune::try_run_windows_with_args(RunOptions { accessory: true }, [], windows).map_err(ShellError::Stopped)
 }
 
@@ -103,7 +103,7 @@ pub fn run(app_id: &str, links: Links) -> Result<(), ShellError> {
 type Host = App<Option<Bars>>;
 
 fn start(app_id: &str, displays: &[Display], links: Links, has_layers: bool) -> Host {
-    let mut host: Host = App::new(AppSpec::new("Cloudglide", (1.0, 1.0), || None, |_, _| rune::el())).windowless();
+    let mut host: Host = App::new(AppSpec::new("Skyplane", (1.0, 1.0), || None, |_, _| rune::el())).windowless();
     let new = |part| {
         let (assistant, setup) = (links.assistant.borrow().clone(), links.setup.borrow().clone());
         Bar::new(part, assistant, setup, links.orders.clone(), links.setup_orders.clone())
@@ -260,7 +260,7 @@ fn bar_window(display: DisplayTarget, keys: KeyPolicy) -> OverlaySpec<Bar> {
         xwayland_input: true,
         ..OverlayOptions::default()
     };
-    OverlaySpec::new("cloudglide-bar", (1.0, 1.0), bar::view)
+    OverlaySpec::new("skyplane-desktop-bar", (1.0, 1.0), bar::view)
         .interactive(true)
         .options(options)
         .exclusive_zone(ExclusiveZone::None)
@@ -316,7 +316,7 @@ impl bar::Window for BarWindow {
 
 /// An ordinary window. An overlay without layer-shell could not change its size once it is shown.
 fn page_window(page: Bar) -> WindowSpec<Bar> {
-    let mut spec = AppSpec::new("Cloudglide", (bar::PAGE_WIDTH, 1.0), || unreachable!("the state is given"), bar::view);
+    let mut spec = AppSpec::new("Skyplane", (bar::PAGE_WIDTH, 1.0), || unreachable!("the state is given"), bar::view);
     spec.poll = Some(Bar::poll);
     spec.on_key = Some(Bar::key);
     let app = App::new(spec).with_state(page).on_close(|bar, _| {
@@ -388,7 +388,7 @@ impl Stage {
         }
         for display in displays {
             let [x, y, width, height] = display.native_bounds();
-            // Over the panels too: they can be what Cloudglide points at.
+            // Over the panels too: they can be what Skyplane points at.
             let placement = covering(Some(display), 0.0, screens.bar.has_layers());
             let ink = ink_window(&screens.host, target(Some(display)), placement, (width as f32, height as f32));
             screens.inks.push(Screen { bounds: Rect2D::new(x, y, width, height), ink });
@@ -486,7 +486,7 @@ fn ink_window(
     let window = host.overlay(move || {
         let options =
             OverlayOptions { placement: Some(placement), display, input: OverlayInput::None, ..OverlayOptions::default() };
-        let spec = OverlaySpec::new("cloudglide-ink", size, ink::view)
+        let spec = OverlaySpec::new("skyplane-desktop-ink", size, ink::view)
             .options(options)
             .exclusive_zone(ExclusiveZone::Ignore)
             .poll(Ink::poll)
@@ -515,8 +515,7 @@ fn tray(app_id: &str, bar: &Bars, links: &Links) -> Result<Tray, rune::TrayError
         TrayItem::Separator,
         item("quit", "Quit"),
     ];
-    let spec =
-        TraySpec::new(app_id, "Cloudglide", TrayIcon::rgba(SIDE, SIDE, mark::pixels(SIDE))).tooltip("Cloudglide").menu(menu);
+    let spec = TraySpec::new(app_id, "Skyplane", TrayIcon::rgba(SIDE, SIDE, mark::pixels(SIDE))).tooltip("Skyplane").menu(menu);
     let (bar, orders, setup_orders) = (bar.clone(), links.orders.clone(), links.setup_orders.clone());
     Tray::new(spec, move |event| {
         // The receivers are gone only while the program ends.

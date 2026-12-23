@@ -3,7 +3,7 @@ set -euo pipefail
 dest="$1"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-icons="$tmp/Cloudglide.iconset"
+icons="$tmp/Skyplane.iconset"
 mkdir "$icons"
 sips -s format png assets/icon.svg --out "$tmp/master.png" >/dev/null
 for size in 16 32 128 256 512; do

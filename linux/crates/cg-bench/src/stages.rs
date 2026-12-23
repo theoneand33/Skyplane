@@ -29,7 +29,7 @@ pub async fn run(runs: usize) -> Result<(), Failure> {
         println!("{:<40}{:>9} bytes", format!("{name}: size"), small.jpeg().len());
     }
     let Some(transcriber) = recognizer() else {
-        println!("No speech: CLOUDGLIDE_MODELS_DIR does not name a folder with the voice model.");
+        println!("No speech: SKYPLANE_DESKTOP_MODELS_DIR does not name a folder with the voice model.");
         return Ok(());
     };
     let start = monotonic_ms();

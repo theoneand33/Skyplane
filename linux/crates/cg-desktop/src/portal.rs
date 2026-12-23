@@ -1,4 +1,4 @@
-//! Asks the user, once, to share the screens and, where that is how it is done, to let Cloudglide use
+//! Asks the user, once, to share the screens and, where that is how it is done, to let Skyplane use
 //! the pointer and keyboard.
 
 use crate::session::Grant;
@@ -14,14 +14,14 @@ use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::pin::pin;
 
-/// Cloudglide's desktop file id. Portals and desktops show its name and remember consent under it.
-pub const APP_ID: &str = "dev.cloudglide.Cloudglide";
+/// Skyplane's desktop file id. Portals and desktops show its name and remember consent under it.
+pub const APP_ID: &str = "io.github.theoneand33.Skyplane";
 
 #[derive(Debug, thiserror::Error)]
 pub enum PortalError {
-    #[error("Cloudglide was not allowed to see the screen and use the pointer and keyboard.")]
+    #[error("Skyplane was not allowed to see the screen and use the pointer and keyboard.")]
     Refused,
-    #[error("The desktop did not grant everything Cloudglide needs. Allow a whole screen, the pointer and the keyboard.")]
+    #[error("The desktop did not grant everything Skyplane needs. Allow a whole screen, the pointer and the keyboard.")]
     Incomplete,
     #[error("The desktop portal failed: {0}")]
     Failed(#[from] ashpd::Error),
@@ -62,7 +62,7 @@ pub struct Stream {
     pub name: Option<String>,
 }
 
-/// Names Cloudglide to the portals. It must run before any other portal call of this process.
+/// Names Skyplane to the portals. It must run before any other portal call of this process.
 pub async fn register() -> Result<(), PortalError> {
     let id = ashpd::AppID::try_from(APP_ID)?;
     Ok(ashpd::register_host_app(id).await?)

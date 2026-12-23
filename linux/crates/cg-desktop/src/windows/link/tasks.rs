@@ -72,7 +72,7 @@ impl<H: Clone + PartialEq> Tasks<H> {
     pub fn report(&mut self, screens: Vec<Screen>) {
         // Stable, so the others keep their order.
         self.list.sort_by_key(|task| task.is_active);
-        // Cloudglide's own settings can be a window.
+        // Skyplane's own settings can be a window.
         let shown = || self.list.iter().filter(|task| task.is_known && task.app_id != APP_ID);
         let describe = |task: &Task<H>| Window {
             id: task.id.clone(),

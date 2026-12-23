@@ -225,7 +225,7 @@ impl Scene {
     }
 }
 
-/// What Cloudglide did to the desktop.
+/// What Skyplane did to the desktop.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Did {
     Click(Point2D),

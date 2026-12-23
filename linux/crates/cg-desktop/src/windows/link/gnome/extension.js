@@ -1,5 +1,5 @@
-// Runs inside GNOME Shell. Tells Cloudglide which windows there are and where the pointer is, but only
-// while Cloudglide asks for it. It stays on at the lock screen so that Cloudglide sees the lock.
+// Runs inside GNOME Shell. Tells Skyplane which windows there are and where the pointer is, but only
+// while Skyplane asks for it. It stays on at the lock screen so that Skyplane sees the lock.
 
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
@@ -11,15 +11,15 @@ import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 
 const INTERFACE = `
 <node>
-  <interface name="dev.cloudglide.Shell">
+  <interface name="io.github.theoneand33.Skyplane.Shell">
     <method name="Follow"><arg type="u" direction="in" name="process"/></method>
     <method name="Unfollow"/>
     <method name="Activate"><arg type="s" direction="in" name="window"/></method>
   </interface>
 </node>`;
-const PATH = "/dev/cloudglide/Shell";
+const PATH = "/io/github/theoneand33/Skyplane/Shell";
 
-/// What asks for passwords inside the shell is no window. It is reported as one, which Cloudglide knows.
+/// What asks for passwords inside the shell is no window. It is reported as one, which Skyplane knows.
 const PROMPT = "org.gnome.Shell.SystemPrompt";
 const PROMPTS = Shell.ActionMode.SYSTEM_MODAL | Shell.ActionMode.LOCK_SCREEN | Shell.ActionMode.UNLOCK_SCREEN;
 
@@ -37,9 +37,9 @@ function appId(window) {
     return known ?? window.get_gtk_application_id() ?? window.get_wm_class() ?? "";
 }
 
-function callCloudglide(name, method, report) {
+function callSkyplane(name, method, report) {
     Gio.DBus.session.call(
-        name, "/dev/cloudglide/Desktop", "dev.cloudglide.Desktop", method, report,
+        name, "/io/github/theoneand33/Skyplane/Desktop", "io.github.theoneand33.Skyplane.Desktop", method, report,
         null, Gio.DBusCallFlags.NO_AUTO_START, -1, null, null);
 }
 
@@ -97,7 +97,7 @@ class Follower {
         }
         this._timers.set(method, GLib.timeout_add(GLib.PRIORITY_DEFAULT, milliseconds, () => {
             this._timers.delete(method);
-            callCloudglide(this._name, method, new GLib.Variant("(s)", [JSON.stringify(value())]));
+            callSkyplane(this._name, method, new GLib.Variant("(s)", [JSON.stringify(value())]));
             return GLib.SOURCE_REMOVE;
         }));
     }
@@ -131,7 +131,7 @@ class Follower {
     }
 }
 
-export default class Cloudglide extends Extension {
+export default class Skyplane extends Extension {
     enable() {
         this._followers = new Map();
         this._object = Gio.DBusExportedObject.wrapJSObject(INTERFACE, this);
@@ -142,7 +142,7 @@ export default class Cloudglide extends Extension {
         // Some versions of the shell also do this for a moment when another extension is turned off.
         for (const name of [...this._followers.keys()]) {
             this._unfollow(name);
-            callCloudglide(name, "Ended", null);
+            callSkyplane(name, "Ended", null);
         }
         this._object.unexport();
         this._object = null;

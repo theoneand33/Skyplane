@@ -232,7 +232,7 @@ fn by_place(subrole: &str) -> Option<String> {
     Some(label.into())
 }
 
-/// The role that AT-SPI has for it, which the rest of Cloudglide goes by. Others keep their name:
+/// The role that AT-SPI has for it, which the rest of Skyplane goes by. Others keep their name:
 /// `AXColorWell` is `color well`.
 fn role(role: &str, subrole: &str) -> String {
     let known = match (role, subrole) {

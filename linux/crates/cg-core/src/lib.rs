@@ -1,4 +1,4 @@
-//! Cloudglide's assistant logic.
+//! Skyplane's assistant logic.
 //!
 //! Nothing here touches a desktop, a network or a microphone. The turn engine reaches those through
 //! the traits in [`ports`], so this crate builds and tests on a machine without a display.

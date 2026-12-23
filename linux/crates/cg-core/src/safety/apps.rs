@@ -58,7 +58,7 @@ const CREDENTIAL_PARTS: &[&str] = &[
     "xdg desktop portal",
     "impl portal desktop",
     "share picker",
-    // The name that Cloudglide's extension gives to the prompts and the lock screen of GNOME Shell
+    // The name that Skyplane's extension gives to the prompts and the lock screen of GNOME Shell
     "systemprompt",
     // The same of macOS
     "securityagent",

@@ -2,16 +2,16 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="Cloudglide"
+APP_NAME="Skyplane"
 VERSION="${1:-$(awk -F'"' '/^version = / {print $2; exit}' "$ROOT_DIR/linux/Cargo.toml")}"
-NOTARY_PROFILE="${CLOUDGLIDE_NOTARY_PROFILE:-}"
+NOTARY_PROFILE="${SKYPLANE_DESKTOP_NOTARY_PROFILE:-}"
 
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
-DMG_NAME="${APP_NAME}-${VERSION}-macos-arm64.dmg"
+DMG_NAME="skyplane-desktop-${VERSION}-macos-arm64.dmg"
 DMG_PATH="$DIST_DIR/$DMG_NAME"
-STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cloudglide-dmg-stage.XXXXXX")"
-RW_DMG="$(mktemp -u "${TMPDIR:-/tmp}/cloudglide-rw.XXXXXX").dmg"
+STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/skyplane-desktop-dmg-stage.XXXXXX")"
+RW_DMG="$(mktemp -u "${TMPDIR:-/tmp}/skyplane-desktop-rw.XXXXXX").dmg"
 
 cleanup() {
   rm -rf "$STAGE_DIR" "$RW_DMG"
@@ -23,7 +23,7 @@ if [[ ! -d "$APP_BUNDLE" ]]; then
   exit 1
 fi
 
-if [[ "$(plutil -extract CloudglideBuildConfiguration raw "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null)" != "release" ]]; then
+if [[ "$(plutil -extract SkyplaneBuildConfiguration raw "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null)" != "release" ]]; then
   echo "Error: $APP_BUNDLE is not a release build. Run ./scripts/build-app.sh release first." >&2
   exit 1
 fi
@@ -32,9 +32,9 @@ if [[ "$(plutil -extract CFBundleShortVersionString raw "$APP_BUNDLE/Contents/In
   exit 1
 fi
 codesign --verify --deep --strict "$APP_BUNDLE"
-test -s "$APP_BUNDLE/Contents/Resources/Cloudglide.icns"
+test -s "$APP_BUNDLE/Contents/Resources/Skyplane.icns"
 IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
-SIGN_IDENTITY="${CLOUDGLIDE_SIGN_IDENTITY:-$(awk -F'"' '/Developer ID Application:/ {print $2; exit}' <<<"$IDENTITIES")}"
+SIGN_IDENTITY="${SKYPLANE_DESKTOP_SIGN_IDENTITY:-$(awk -F'"' '/Developer ID Application:/ {print $2; exit}' <<<"$IDENTITIES")}"
 
 echo "Staging drag-to-Applications DMG..."
 cp -RX "$APP_BUNDLE" "$STAGE_DIR/${APP_NAME}.app"

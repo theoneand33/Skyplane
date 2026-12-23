@@ -115,7 +115,7 @@ impl Drop for Microphone {
     }
 }
 
-/// Whether the user lets Cloudglide use the microphone. macOS asks them the first time.
+/// Whether the user lets Skyplane use the microphone. macOS asks them the first time.
 async fn is_allowed() -> bool {
     let (answer, answered) = oneshot::channel();
     let answer = Mutex::new(Some(answer));

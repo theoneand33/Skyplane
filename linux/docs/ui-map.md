@@ -1,6 +1,6 @@
 # `cg-ui`: from Swift to Rust
 
-Status: **done, not yet tried on a real desktop.** `cloudglide` runs in headless sessions of Sway, labwc, Wayfire, niri, Hyprland, COSMIC, GNOME and KWin. What only a real session can show is at the end.
+Status: **done, not yet tried on a real desktop.** `skyplane-desktop` runs in headless sessions of Sway, labwc, Wayfire, niri, Hyprland, COSMIC, GNOME and KWin. What only a real session can show is at the end.
 
 | Swift | Rust | State |
 |---|---|---|
@@ -57,5 +57,5 @@ Dock icon, updates, "Open folder" for voice models, and permission buttons: the 
 1. The text field has the keyboard as soon as it opens, and the user's window has it again afterwards.
 2. The bar stays clear of the panels, on the chosen screen, also after a monitor is plugged in or out.
 3. The drawings cover the whole screen at 125% and 150%, and clicks go through them.
-4. The tray icon and its menu, and Cloudglide's icon in the application menu.
+4. The tray icon and its menu, and Skyplane's icon in the application menu.
 5. A sign-in in the browser and, for OpenCode, in the terminal.

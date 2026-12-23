@@ -1,4 +1,4 @@
-//! The delays that are not Cloudglide's: what the stand-ins take, and when they took it. Those of
+//! The delays that are not Skyplane's: what the stand-ins take, and when they took it. Those of
 //! the model, the voice and the outline were measured, see `performance.md`. The rest is assumed.
 
 use cg_core::clock::monotonic_ms;

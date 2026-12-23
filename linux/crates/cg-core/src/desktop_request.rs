@@ -78,7 +78,7 @@ pub fn parse(input: &str) -> Option<DesktopRequest> {
 fn without_politeness(input: &str) -> String {
     let text = collapse_spaces(trim_outer(input));
     let text = pattern!(
-        r#"(?i)^(?:(?:hey|ey|oye|eh|mira|hola|buenas|hi|hello|cloudglide|please|por\s+favor|porfa|disculpa|perdona|excuse\s+me|sorry|a\s+ver|bueno|vale|ok|okay|alright)[,¿¡!?\s]+)+"#
+        r#"(?i)^(?:(?:hey|ey|oye|eh|mira|hola|buenas|hi|hello|sky[\s-]?plane|please|por\s+favor|porfa|disculpa|perdona|excuse\s+me|sorry|a\s+ver|bueno|vale|ok|okay|alright)[,¿¡!?\s]+)+"#
     )
     .strip(&text);
     let text = pattern!(r#"(?i)[,\s]+(?:por\s+favor|porfa|please)$"#).strip(&text);

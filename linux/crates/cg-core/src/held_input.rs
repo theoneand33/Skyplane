@@ -1,4 +1,4 @@
-//! Remembers every key and button Cloudglide holds down, so that an interruption or an error never
+//! Remembers every key and button Skyplane holds down, so that an interruption or an error never
 //! leaves one stuck.
 
 use std::sync::{Mutex, PoisonError};

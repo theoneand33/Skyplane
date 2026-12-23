@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Checks who gets the keys: Cloudglide's text field while it is open, and the user's window again afterwards.
+# Checks who gets the keys: Skyplane's text field while it is open, and the user's window again afterwards.
 # It types on the real desktop, into a new file in TextEdit, so the terminal needs the Accessibility permission.
 #
-#   scripts/check-keys.sh dist/Cloudglide.app [folder for pictures]
+#   scripts/check-keys.sh dist/Skyplane.app [folder for pictures]
 set -euo pipefail
-program="${1:?Expected the path of Cloudglide.app}/Contents/MacOS/Cloudglide"
+program="${1:?Expected the path of Skyplane.app}/Contents/MacOS/Skyplane"
 pictures="${2:-}"
-home="$(mktemp -d "${TMPDIR:-/tmp}/cloudglide-keys.XXXXXX")"
+home="$(mktemp -d "${TMPDIR:-/tmp}/skyplane-desktop-keys.XXXXXX")"
 running=""
 finish() {
   [[ -z "$running" ]] || kill "$running" 2>/dev/null || true
@@ -20,7 +20,7 @@ written() { osascript -e 'tell application "TextEdit" to get text of front docum
 
 echo "start " > "$home/keys.txt"
 open -a TextEdit "$home/keys.txt"
-data="$home/Library/Application Support/Cloudglide"
+data="$home/Library/Application Support/Skyplane"
 mkdir -p "$data"
 echo '{"is_set_up": true}' > "$data/settings.json"
 HOME="$home" "$program" &

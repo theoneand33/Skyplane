@@ -19,10 +19,10 @@ pub fn desktop() -> Option<String> {
 pub async fn notify(title: &str, message: &str) -> Result<(), StartError> {
     let failed = |error: zbus::Error| StartError(format!("The notification was not shown: {error}"));
     let bus = zbus::Connection::session().await.map_err(failed)?;
-    let hints = HashMap::from([("desktop-entry", Variant::from("dev.cloudglide.Cloudglide"))]);
+    let hints = HashMap::from([("desktop-entry", Variant::from("io.github.theoneand33.Skyplane"))]);
     // Notifications may contain markup, and this text comes from the model.
     let message = message.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    let parameters = ("Cloudglide", 0_u32, "", title, message, Vec::<&str>::new(), hints, -1_i32);
+    let parameters = ("Skyplane", 0_u32, "", title, message, Vec::<&str>::new(), hints, -1_i32);
     let service = "org.freedesktop.Notifications";
     bus.call_method(Some(service), "/org/freedesktop/Notifications", Some(service), "Notify", &parameters)
         .await

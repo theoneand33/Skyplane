@@ -1,7 +1,7 @@
 //! The real bar and assistant over the made-up desktop and the scripted model, for a Wayland session
 //! without Plasma such as a headless `sway`:
 //!
-//! `CLOUDGLIDE_TRACE=1 cargo run -p cg-bench --example bar -- "click Save, then click Bold"`
+//! `SKYPLANE_DESKTOP_TRACE=1 cargo run -p cg-bench --example bar -- "click Save, then click Bold"`
 //!
 //! Each argument is a typed request. After "stop:" it is stopped while it runs. Every state the bar
 //! shows is printed. It quits at the end, or stays with `--stay`.
@@ -29,7 +29,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::time::sleep;
 
-const APP_ID: &str = "dev.cloudglide.Bench";
+const APP_ID: &str = "io.github.theoneand33.Skyplane.Bench";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut requests: Vec<String> = std::env::args().skip(1).collect();

@@ -161,7 +161,7 @@ async fn agents_get_no_tools_and_an_empty_folder() {
     assert_eq!(thread["config"]["mcp_servers"], json!({"files": {"enabled": false}}), "the user's own servers stay off");
     for start in starts {
         let folder = PathBuf::from(start["cwd"].as_str().unwrap());
-        assert!(folder.file_name().unwrap().to_str().unwrap().starts_with("cloudglide-"));
+        assert!(folder.file_name().unwrap().to_str().unwrap().starts_with("skyplane-desktop-"));
         assert!(!folder.exists(), "it goes away with the process");
     }
 }

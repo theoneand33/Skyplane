@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 /// The model name that leaves the choice to the agent.
 const AGENTS_CHOICE: &str = "default";
 
-const REMINDER: &str = "Respond with ONLY one raw JSON object matching the Cloudglide schema (actions first, then annotations, \
+const REMINDER: &str = "Respond with ONLY one raw JSON object matching the Skyplane schema (actions first, then annotations, \
                         statusLabel, spokenReply, taskTitle, memoryUpdates, needsVerification, done).";
 
 /// What is known about one agent.
@@ -228,7 +228,7 @@ impl Agent for Acp {
         let hello = json!({
             "protocolVersion": 1,
             "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
-            "clientInfo": {"name": "cloudglide", "version": VERSION},
+            "clientInfo": {"name": "skyplane-desktop", "version": VERSION},
         });
         let agent = rpc.call("initialize", hello, &mut |_, _| {}).await?;
         let takes_images = agent["agentCapabilities"]["promptCapabilities"]["image"] != false;

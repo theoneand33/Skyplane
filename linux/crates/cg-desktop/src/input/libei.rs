@@ -50,7 +50,7 @@ impl Libei {
                     let started = async {
                         socket.set_nonblocking(true).map_err(|error| error.to_string())?;
                         let context = ei::Context::new(socket).map_err(|error| error.to_string())?;
-                        context.handshake_tokio("Cloudglide", ContextType::Sender).await.map_err(|error| error.to_string())
+                        context.handshake_tokio("Skyplane", ContextType::Sender).await.map_err(|error| error.to_string())
                     };
                     match started.await {
                         Ok((connection, events)) => {

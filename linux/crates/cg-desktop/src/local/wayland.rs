@@ -13,13 +13,13 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 use tokio::sync::{Mutex, watch};
 
-/// How long a first picture may take before Cloudglide makes the screen change, and how often.
+/// How long a first picture may take before Skyplane makes the screen change, and how often.
 const WAKE_PAUSE: Duration = Duration::from_millis(150);
 const WAKE_TRIES: usize = 5;
 /// How long the desktop's own dialog may take to go once the user has answered it.
 const DIALOG_LIMIT: Duration = Duration::from_secs(2);
 
-/// Gives the keyboard back to the window the user was in before Cloudglide's own.
+/// Gives the keyboard back to the window the user was in before Skyplane's own.
 pub async fn return_focus() -> zbus::Result<()> {
     windows::return_focus(&zbus::Connection::session().await?).await
 }

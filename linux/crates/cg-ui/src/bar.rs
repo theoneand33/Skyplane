@@ -697,7 +697,7 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     let island = look::card(radius)
         .key("bar")
         .role("group")
-        .label("Cloudglide")
+        .label("Skyplane")
         .hit()
         .absolute(place.x, place.y)
         .size(place.w, place.h)

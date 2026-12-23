@@ -22,6 +22,6 @@ pub enum Unavailable {
     #[error("Microphone unavailable. Check your audio input.")]
     Missing,
     /// Only macOS lets the user keep it from a program.
-    #[error("Allow Cloudglide in System Settings, Privacy & Security, Microphone.")]
+    #[error("Allow Skyplane in System Settings, Privacy & Security, Microphone.")]
     Refused,
 }

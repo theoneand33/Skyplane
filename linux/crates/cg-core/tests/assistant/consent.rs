@@ -40,7 +40,7 @@ async fn sharing_takes_more_than_a_yes() {
     until(|| user.voice.transcriptions() == 2).await;
     user.view_until(|view| matches!(view.state, AssistantState::Listening { .. })).await;
     assert!(user.view().request.is_some() && user.desktop.log().is_empty());
-    user.says("Hey Cloudglide, share my screen please");
+    user.says("Hey Skyplane, share my screen please");
     user.signal(said_done).await;
 }
 
@@ -86,7 +86,7 @@ async fn a_refusal_is_shown_for_a_while() {
 }
 
 #[tokio::test]
-async fn sharing_that_ends_outside_cloudglide_is_noticed() {
+async fn sharing_that_ends_outside_skyplane_is_noticed() {
     let mut user = user(world(Model::script(vec![check(vec![wait(5_000)])])));
     user.order(Order::Submit("Wait".into()));
     until(|| user.world.model.calls() == 1).await;

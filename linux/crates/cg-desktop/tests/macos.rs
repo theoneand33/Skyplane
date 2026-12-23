@@ -1,15 +1,15 @@
 //! Uses the real desktop of macOS: it writes into TextEdit and looks at the result.
 //!
 //! It needs the permissions for Accessibility and Screen Recording, and takes the pointer and the
-//! keyboard, so it runs only with `CLOUDGLIDE_TEST_DESKTOP` set to a folder, where it puts the pictures.
+//! keyboard, so it runs only with `SKYPLANE_DESKTOP_TEST_DESKTOP` set to a folder, where it puts the pictures.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
-    let Some(folder) = std::env::var_os("CLOUDGLIDE_TEST_DESKTOP") else {
-        println!("skipped: CLOUDGLIDE_TEST_DESKTOP is not set");
+    let Some(folder) = std::env::var_os("SKYPLANE_DESKTOP_TEST_DESKTOP") else {
+        println!("skipped: SKYPLANE_DESKTOP_TEST_DESKTOP is not set");
         return;
     };
     // macOS gives some answers only on the main thread, which has to run its loop for that.
@@ -119,7 +119,7 @@ mod desktop {
         println!("menus and dialogs before and after it opened: {:?} {:?}", popups(&replaced), popups(&opened));
         test.press("escape", &[], &opened).await;
 
-        // Only what the user does counts as taking over, and Cloudglide's own events do not.
+        // Only what the user does counts as taking over, and Skyplane's own events do not.
         test.write("c", &opened).await;
         assert!(timeout(Duration::from_millis(500), test.desktop.event()).await.is_err());
         let (event, ()) = tokio::join!(timeout(Duration::from_secs(3), test.desktop.event()), async {

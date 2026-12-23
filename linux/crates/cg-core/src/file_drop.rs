@@ -1,6 +1,6 @@
 //! Checks files the model wants to drag onto a window.
 //!
-//! For these drags Cloudglide is the drag source itself, so no file manager has to be on screen.
+//! For these drags Skyplane is the drag source itself, so no file manager has to be on screen.
 
 use crate::models::{Point2D, Rect2D};
 use crate::text::fold;

@@ -23,7 +23,7 @@ const INDEX_LIFETIME: Duration = Duration::from_secs(60);
 #[error("{0}")]
 pub struct StartError(pub String);
 
-/// Starting things outside Cloudglide.
+/// Starting things outside Skyplane.
 #[async_trait]
 pub trait Programs: Send + Sync {
     /// The installed application a person means by `name`.
@@ -85,7 +85,7 @@ impl Programs for System {
     }
 }
 
-/// Starts a program that lives on after Cloudglide. The command never goes through a shell.
+/// Starts a program that lives on after Skyplane. The command never goes through a shell.
 fn spawn(command: &[String]) -> Result<(), StartError> {
     let mut child = Command::new(&command[0]);
     child.args(&command[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);

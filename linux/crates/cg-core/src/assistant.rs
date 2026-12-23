@@ -45,7 +45,7 @@ pub enum Order {
     /// Shares the screen for this session, and goes on with this instruction or the waiting one.
     ShareScreen(Option<String>),
     StopSharing,
-    /// Whether to share the screen from now on without asking inside Cloudglide.
+    /// Whether to share the screen from now on without asking inside Skyplane.
     RememberSharing(bool),
     DismissNotice,
     Open(Page),

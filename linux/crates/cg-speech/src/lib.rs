@@ -1,4 +1,4 @@
-//! Cloudglide's hearing. Audio stays in memory on this computer: the microphone's sound goes
+//! Skyplane's hearing. Audio stays in memory on this computer: the microphone's sound goes
 //! through the voice detector, and only clips with speech reach the recogniser.
 
 pub mod download;

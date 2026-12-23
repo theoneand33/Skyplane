@@ -45,7 +45,7 @@ pub type Pictures = watch::Receiver<Option<Arc<Picture>>>;
 /// Pictures of the screens.
 pub trait Screen: Send + Sync {
     /// The pictures of the screen with these bounds, as they come. `None` if it is not shared with
-    /// Cloudglide. A closed channel means that sharing has ended.
+    /// Skyplane. A closed channel means that sharing has ended.
     fn pictures(&self, bounds: Rect2D) -> Option<Pictures>;
 }
 
@@ -127,7 +127,7 @@ impl Capture {
             let desktop = self.guarded().await?;
             let display = self.display(&desktop)?;
             let closed =
-                || CaptureError("This screen is not shared with Cloudglide. Share it in the screen sharing request.".into());
+                || CaptureError("This screen is not shared with Skyplane. Share it in the screen sharing request.".into());
             let mut pictures = self.screen.pictures(display.bounds).ok_or_else(closed)?;
             let asked_at = monotonic_ms();
             let picture = self.current_picture(&mut pictures, fresh).await?;

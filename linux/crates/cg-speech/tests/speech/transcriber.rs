@@ -1,5 +1,5 @@
-//! The tests with a real model need Moonshine, 189 MB: `cloudglide voice download
-//! moonshine-streaming-small`, or any folder with it in CLOUDGLIDE_MODELS_DIR.
+//! The tests with a real model need Moonshine, 189 MB: `skyplane-desktop voice download
+//! moonshine-streaming-small`, or any folder with it in SKYPLANE_DESKTOP_MODELS_DIR.
 
 use cg_speech::models::VoiceModel;
 use cg_speech::transcriber::{SpeechError, Transcriber};
@@ -15,7 +15,8 @@ pub fn speech() -> Arc<[f32]> {
 }
 
 fn moonshine() -> Transcriber {
-    let folder = std::env::var_os("CLOUDGLIDE_MODELS_DIR").expect("CLOUDGLIDE_MODELS_DIR names the folder with the voice models");
+    let folder = std::env::var_os("SKYPLANE_DESKTOP_MODELS_DIR")
+        .expect("SKYPLANE_DESKTOP_MODELS_DIR names the folder with the voice models");
     Transcriber::new(PathBuf::from(folder), VoiceModel::find(Some("moonshine-streaming-small")))
 }
 

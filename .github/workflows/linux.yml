@@ -113,7 +113,7 @@ jobs:
       - name: Install and run it in a clean container
         run: |
           docker run --rm -v "$PWD:/linux:ro" "${{ matrix.system }}" \
-            sh -c 'cp /linux/dist/cloudglide*.${{ matrix.package }} /tmp && sh /linux/scripts/check-package.sh /tmp/cloudglide*.${{ matrix.package }}'
+            sh -c 'cp /linux/dist/skyplane-desktop*.${{ matrix.package }} /tmp && sh /linux/scripts/check-package.sh /tmp/skyplane-desktop*.${{ matrix.package }}'
 
   release:
     name: Release
@@ -127,6 +127,6 @@ jobs:
         with:
           path: linux/dist
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Cloudglide for Linux ${GITHUB_REF_NAME#linux-v}" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Skyplane for Linux ${GITHUB_REF_NAME#linux-v}" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

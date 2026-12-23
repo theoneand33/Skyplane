@@ -9,7 +9,7 @@ fn searches_on_the_page_keep_the_query_as_it_was_said() {
         ("busca la palabra Swift en esta página", "Swift"),
         ("busca \"API Key\" en la página", "API Key"),
         ("por favor encuentra Parakeet en esta página", "Parakeet"),
-        ("find the word Cloudglide on this page", "Cloudglide"),
+        ("find the word Skyplane on this page", "Skyplane"),
         ("search this page for Parakeet", "Parakeet"),
         ("look for Metal on this page", "Metal"),
     ] {
@@ -46,6 +46,9 @@ fn a_click_keeps_the_name_as_it_was_said() {
         ("click Save", "Save"),
         ("Click on the \"Export as PDF\" button.", "the \"Export as PDF\" button"),
         ("could you please tap Next?", "Next"),
+        ("Hey Skyplane, click Save", "Save"),
+        ("Sky plane, click Save", "Save"),
+        ("Hey Sky-Plane, click Save", "Save"),
         ("haz clic en Guardar", "Guardar"),
         ("Oye, haz click en el botón Añadir", "el botón Añadir"),
     ] {

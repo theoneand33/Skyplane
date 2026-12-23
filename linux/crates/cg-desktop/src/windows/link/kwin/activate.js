@@ -1,4 +1,4 @@
-// Runs inside KWin 6. Brings one window to the front. Cloudglide puts in its id.
+// Runs inside KWin 6. Brings one window to the front. Skyplane puts in its id.
 const wanted = workspace.stackingOrder.find((window) => String(window.internalId) === WINDOW_ID);
 if (wanted) {
     wanted.minimized = false;

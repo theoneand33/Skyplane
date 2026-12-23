@@ -19,7 +19,7 @@ fn applications_are_found_by_any_of_their_names() {
     bundle(folder.path(), "Utilities/Notes Helper.app", "org.example.Helper", "Helper");
     bundle(folder.path(), "Visual Studio Code.app/Contents/Inner.app", "org.example.Inner", "Inner");
     bundle(folder.path(), "1Password.app", "com.1password.1password", "1Password");
-    bundle(folder.path(), "Cloudglide.app", "dev.cloudglide.desktop", "Cloudglide");
+    bundle(folder.path(), "Skyplane.app", "io.github.theoneand33.skyplane-desktop", "Skyplane");
     let index = AppIndex::read(&[folder.path().to_owned()]);
     for (said, id) in [
         ("VS Code", Some("com.microsoft.VSCode")),
@@ -27,7 +27,7 @@ fn applications_are_found_by_any_of_their_names() {
         ("notes helper", Some("org.example.Helper")),
         ("inner", None),
         ("1Password", None),
-        ("Cloudglide", None),
+        ("Skyplane", None),
     ] {
         assert_eq!(index.find(said).map(|app| app.id.as_str()), id, "{said}");
     }

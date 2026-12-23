@@ -1,6 +1,6 @@
 [package]
 name = "cg-desktop"
-description = "Cloudglide's hands and eyes on the desktop: screen, input, windows, applications"
+description = "Skyplane's hands and eyes on the desktop: screen, input, windows, applications"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

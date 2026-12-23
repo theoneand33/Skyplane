@@ -38,7 +38,7 @@ pub type ChunkHandler<'a> = &'a (dyn Fn(DecisionChunk) + Send + Sync);
 pub enum ProviderError {
     #[error("Cancelled")]
     Cancelled,
-    /// A message written by Cloudglide, free of credentials, that is shown to the user as it is.
+    /// A message written by Skyplane, free of credentials, that is shown to the user as it is.
     #[error("{0}")]
     UserFacing(String),
     #[error("{0}")]
@@ -149,7 +149,7 @@ pub struct SharingError(pub String);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SharingEvent {
-    /// The user moved the pointer while Cloudglide was using it.
+    /// The user moved the pointer while Skyplane was using it.
     UserTookOver,
     /// The user ended sharing in the desktop's own controls, or the desktop did.
     Ended,

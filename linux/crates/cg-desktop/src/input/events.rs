@@ -13,7 +13,7 @@ use objc2_core_graphics::{
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-/// Marks what Cloudglide sends, to tell it from what the user does. "CGLD" in ASCII.
+/// Marks what Skyplane sends, to tell it from what the user does. "CGLD" in ASCII.
 pub const MARK: i64 = 0x4347_4C44;
 /// How far apart the clicks of a double click may be.
 const SAME_PLACE: f64 = 4.0;
