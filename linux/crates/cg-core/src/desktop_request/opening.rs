@@ -4,7 +4,7 @@
 
 use super::websites::{self, Website};
 use super::{trim_outer, without_quotes};
-use crate::text::{contains_term, fold_words, pattern, patterns};
+use crate::text::{Pattern, contains_term, fold_words, pattern};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opening {
@@ -25,15 +25,25 @@ pub enum Openable {
 const MAX_NAME_LENGTH: usize = 60;
 
 pub(super) fn parse(request: &str) -> Option<Opening> {
-    let then = pattern!(r#"(?i)(?:\s*,\s*|\s+)(?:and\s+then|and|then|y\s+luego|y|luego)(?:\s+|$)"#);
-    let (first, rest) = match then.find(request) {
-        Some(at) => (&request[..at.start], Some(&request[at.end..])),
-        None => (request, None),
-    };
+    let (first, rest) = steps(request);
     if rest.is_some_and(|rest| !stands_alone(&fold_words(rest))) {
         return None;
     }
     Some(Opening { what: openable(first)?, goes_on: rest.is_some() })
+}
+
+/// The first of two steps, as soon as it is clear what kind of step the second one is.
+pub(super) fn first_step(request: &str) -> Option<Openable> {
+    let (first, rest) = steps(request);
+    begins_alone(&fold_words(rest?)).then(|| openable(first)).flatten()
+}
+
+fn steps(request: &str) -> (&str, Option<&str>) {
+    let then = pattern!(r#"(?i)(?:\s*,\s*|\s+)(?:and\s+then|and|then|y\s+luego|y|luego)(?:\s+|$)"#);
+    match then.find(request) {
+        Some(at) => (&request[..at.start], Some(&request[at.end..])),
+        None => (request, None),
+    }
 }
 
 fn openable(text: &str) -> Option<Openable> {
@@ -72,12 +82,29 @@ fn is_clear(name: &str) -> bool {
 /// Whether the model can do `rest`, which is folded, when another application is in front than the one
 /// that the user was looking at. Only what surely can counts.
 fn stands_alone(rest: &str) -> bool {
-    let known = patterns![
-        r#"^(?:search for|search(?! for$)|look up|look for|google|go to|open|play) \S"#,
-        r#"^(?:busca|buscar|ve a|ir a|abre|abrir|pon|poner|reproduce|reproducir) \S"#
-    ];
-    known.iter().any(|form| form.is_match(rest))
+    begins_alone(rest) && step().capture(rest).is_some()
+}
+
+/// The same for the beginning of `rest`, which may end after its verb.
+fn begins_alone(rest: &str) -> bool {
+    step().is_match(rest)
+        && !names_part_of_window(rest)
         && ![SECOND_THOUGHTS, POINTING, DEFERRING].iter().any(|words| contains_term(rest, words))
+}
+
+/// "The title" and "the second link" are likely the ones on the screen, while "the weather" is not there.
+fn names_part_of_window(rest: &str) -> bool {
+    pattern!(
+        r#"\b(?:the (?:(?:first|second|third|last|next|previous|current|whole|full|exact) )?(?:title|heading|text|sentence|paragraph|line|quote|name|number|address|link|url|error|message|e ?mail|document|file|article|author|image|picture|photo|video|window|tab|table)s?|(?:el|la|los|las) (?:(?:primer|segund|tercer|ultim|proxim|siguiente|anterior|actual)(?:[oa]?s?|es) )?(?:titulo|encabezado|texto|frase|parrafo|linea|cita|nombre|numero|direccion|enlace|url|error|mensaje|correo|documento|archivo|fichero|articulo|autor|imagen|foto|video|ventana|pestana|tabla)(?:e?s)?)\b"#
+    )
+    .is_match(rest)
+}
+
+/// A step that needs nothing of the screen. It captures what comes after the verb.
+fn step() -> &'static Pattern {
+    pattern!(
+        r#"^(?:search for|search|look up|look for|google|go to|open|play|busca|buscar|ve a|ir a|abre|abrir|pon|poner|reproduce|reproducir)(?: (\S.*))?$"#
+    )
 }
 
 /// Names of applications that most other applications have a part of the same name for.
@@ -145,7 +172,6 @@ const SECOND_THOUGHTS: &[&str] = &[
 
 /// Words that can point at what is on the screen now.
 const POINTING: &[&str] = &[
-    "the",
     "this",
     "that",
     "these",
@@ -180,11 +206,7 @@ const POINTING: &[&str] = &[
     "copied",
     "copy",
     "paste",
-    "el",
-    "la",
     "lo",
-    "los",
-    "las",
     "le",
     "les",
     "esto",

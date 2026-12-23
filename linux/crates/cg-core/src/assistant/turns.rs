@@ -3,7 +3,7 @@
 use super::{ActivityKind, Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
 use crate::clock::monotonic_ms;
 use crate::confirmation::{ConfirmationReply, classify, looks_spanish};
-use crate::engine::{TurnEnd, TurnResult};
+use crate::engine::{Ahead, HeadStart, TurnEnd, TurnResult};
 use crate::models::{DesktopActionKind as Kind, TurnEvent};
 use crate::trace::{self, Stage};
 use std::time::Duration;
@@ -68,6 +68,11 @@ impl Actor {
 
     /// Carries out an instruction, now or once the screen is shared.
     pub(super) fn instruct(&mut self, instruction: Instruction) {
+        self.instruct_begun(instruction, None);
+    }
+
+    /// The same, with what began before the user had finished saying it.
+    pub(super) fn instruct_begun(&mut self, instruction: Instruction, ahead: Option<Ahead>) {
         self.spanish = looks_spanish(&instruction.text, self.spanish);
         if !self.stop_turn("New instruction") {
             // The answer to the one before may still be there.
@@ -78,6 +83,7 @@ impl Actor {
             self.stop_listening();
         }
         self.hearing.speech = None;
+        self.hearing.ahead = None;
         self.dismiss_notice();
         self.view.page = None;
         if !self.has_provider {
@@ -95,15 +101,28 @@ impl Actor {
         let ((settled, done), work) = (self.take_turns(), instruction.clone());
         tokio::spawn(async move {
             let _done = done;
+            tokio::pin!(stopped);
+            let begun = async {
+                match ahead {
+                    Some(ahead) => ahead.finish(&work.text).await,
+                    None => HeadStart::default(),
+                }
+            };
+            let begun = tokio::select! {
+                biased;
+                _ = &mut stopped => None,
+                begun = begun => Some(begun),
+            };
             // The engine reports without saying for which turn, so the last one has to be over.
             settled.cancelled().await;
+            let Some(begun) = begun else { return };
             if work.spoken_ms.is_none() {
                 tokio::time::sleep(FOCUS_RETURN).await;
             }
             let mut events = engine.subscribe();
             let latency_ms = work.spoken_ms.map(|end| monotonic_ms() - end);
-            let turn = engine.submit(&work.text, latency_ms);
-            tokio::pin!(turn, stopped);
+            let turn = engine.submit_begun(&work.text, latency_ms, begun);
+            tokio::pin!(turn);
             let result = loop {
                 tokio::select! {
                     biased;

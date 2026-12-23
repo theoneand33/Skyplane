@@ -1,5 +1,6 @@
 //! The assistant with the real turn engine, a scripted model and a user made of code.
 
+mod ahead;
 mod consent;
 mod hold;
 mod support;

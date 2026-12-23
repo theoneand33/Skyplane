@@ -6,6 +6,9 @@
 mod gestures;
 mod keyboard;
 mod pointer;
+mod way_back;
+
+pub use way_back::LateReturn;
 
 use crate::apps::{Application, Programs};
 use crate::input::{Input, InputError};
@@ -15,7 +18,7 @@ use cg_core::clock::monotonic_ms;
 use cg_core::coordinates::ImageMapping;
 use cg_core::held_input::{HeldInput, HeldInputs};
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Point2D, ScreenFrame};
-use cg_core::ports::{DesktopError, DesktopExecutor, Installed, Pieces};
+use cg_core::ports::{DesktopError, DesktopExecutor, Installed, Pieces, WayBack};
 use cg_core::trace::{self, Stage};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -43,12 +46,18 @@ pub struct Executor {
     prepared: Mutex<Option<(String, Point2D, Instant)>>,
     /// Where the pointer rests after Skyplane moved it. `None` while it moves.
     resting: watch::Sender<Option<Point2D>>,
+    late: LateReturn,
 }
 
 impl Executor {
     pub fn with_reduced_motion(mut self, reduced: tokio::sync::watch::Receiver<bool>) -> Self {
         self.reduced_motion = reduced;
         self
+    }
+
+    /// Goes on with what an executor before this one has begun.
+    pub fn with_late_return(self, late: LateReturn) -> Self {
+        Self { late, ..self }
     }
 
     pub fn new(input: Arc<dyn Input>, windows: Arc<dyn Windows>, pointer: Pointer, programs: Arc<dyn Programs>) -> Self {
@@ -61,6 +70,7 @@ impl Executor {
             held: HeldInputs::default(),
             prepared: Mutex::default(),
             resting: watch::Sender::default(),
+            late: LateReturn::default(),
         }
     }
 
@@ -99,8 +109,9 @@ impl Executor {
             }
             Kind::OpenApp => {
                 let name = named(action)?;
+                self.late.give_up();
                 trace::mark(Stage::InputDispatched);
-                if name.starts_with("https://") || name.starts_with("http://") {
+                if is_address(name) {
                     return done(self.open_url(name, cancel).await?);
                 }
                 self.open(name, cancel).await?;
@@ -108,6 +119,7 @@ impl Executor {
             }
             Kind::FocusApp => {
                 let name = named(action)?;
+                self.late.give_up();
                 trace::mark(Stage::InputDispatched);
                 self.open(name, cancel).await?;
                 done(format!("Focused {name}"))
@@ -299,6 +311,14 @@ impl DesktopExecutor for Executor {
         self.programs.installed(name).await
     }
 
+    async fn way_back(&self, action: &DesktopAction) -> Option<WayBack> {
+        self.way_back_from(action).await
+    }
+
+    async fn go_back(&self, way: &WayBack) {
+        self.return_to(way).await;
+    }
+
     async fn prepare_pointer(
         &self,
         action: &DesktopAction,
@@ -347,6 +367,11 @@ fn place(point: Option<Point2D>, frame: &ScreenFrame) -> Result<Point2D, Desktop
 fn named(action: &DesktopAction) -> Result<&str, DesktopError> {
     let name = action.app_name.as_deref().map(str::trim).filter(|name| !name.is_empty());
     name.ok_or_else(|| DesktopError::Failed(format!("{} needs an application name", action.kind.as_str())))
+}
+
+/// Whether this names something on the web instead of an application.
+fn is_address(name: &str) -> bool {
+    name.starts_with("https://") || name.starts_with("http://")
 }
 
 fn show(point: Point2D) -> String {

@@ -92,6 +92,15 @@ pub enum Installed {
     None,
 }
 
+/// How to undo that something was opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WayBack {
+    /// The window that was in front, by the desktop's own id.
+    pub window: String,
+    /// The name or the address that was opened.
+    pub opened: String,
+}
+
 #[async_trait]
 pub trait DesktopExecutor: Send + Sync {
     async fn execute(
@@ -107,6 +116,16 @@ pub trait DesktopExecutor: Send + Sync {
     async fn installed(&self, _name: &str) -> Installed {
         Installed::Unclear
     }
+
+    /// The way back from `action`, which is about to open something. `None` if [`Self::go_back`] could not
+    /// undo it; then it has to wait until it is certain that the user wants it.
+    async fn way_back(&self, _action: &DesktopAction) -> Option<WayBack> {
+        None
+    }
+
+    /// Brings the window that was in front back to the front, also if what was opened takes that place only
+    /// later. What was opened stays open. Changes nothing if the user is somewhere else by now.
+    async fn go_back(&self, _way: &WayBack) {}
 
     /// Moves the real pointer to where `action` will act and returns once it is there. Returns
     /// `false` when this executor moves no pointer for the action; the engine then waits a fixed

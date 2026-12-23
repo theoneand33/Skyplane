@@ -64,6 +64,10 @@ impl Windows for WindowManager {
         // The report shows whether it worked.
         let _ = tokio::task::spawn_blocking(move || bring_forward(handle(id))).await;
     }
+
+    fn is_backdrop(&self, window: &Window) -> bool {
+        handle_of(window).is_some_and(|window| SHELL.contains(&class(window).as_str()))
+    }
 }
 
 /// Brings the window that is on top of the others to the front, in place of Skyplane's own.

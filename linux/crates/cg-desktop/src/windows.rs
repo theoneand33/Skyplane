@@ -129,6 +129,11 @@ pub trait Windows: Send + Sync {
     fn desktop(&self) -> watch::Receiver<Desktop>;
     /// Asks for `window` to come to the front. The desktop report shows whether it did.
     async fn activate(&self, window: &Window);
+    /// Whether this stands for the desktop itself, on which no window has the keys. Getting the keys back does
+    /// not bring it over other windows.
+    fn is_backdrop(&self, _window: &Window) -> bool {
+        false
+    }
     /// Leaves nothing behind in the compositor.
     async fn disconnect(&self) {}
 }

@@ -1,5 +1,5 @@
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
-use cg_core::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, parse, website};
+use cg_core::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, is_unfinished, opens_first, parse, website};
 use cg_core::onboarding::{AgentStep, CatalogEntry, agent_step};
 use cg_core::ports::ProviderError;
 
@@ -98,8 +98,13 @@ fn something_can_be_opened_before_the_model_goes_on() {
         "open Firefox and search for cats",
         "Open Firefox, then go to example.com",
         "open Firefox and then search for cats and dogs",
+        "open Firefox and search for the weather",
+        "open Firefox and search for the best pictures of cats",
+        "open Firefox and search for the last train to London",
         "abre Firefox y busca gatos",
         "abre Firefox y luego ve a github.com",
+        "abre Firefox y busca el tiempo",
+        "abre Firefox y busca las noticias",
     ] {
         assert_eq!(opening(said), Some((Openable::Named("Firefox".into()), true)), "{said}");
     }
@@ -119,10 +124,23 @@ fn an_opening_that_is_not_clear_goes_to_the_model() {
         "open Notes and write down the address",
         "open Notes and write a summary",
         "open Firefox and search for this",
+        "open Firefox and search for that",
         "open Firefox and search for the title",
+        "open Firefox and search for the selected text",
+        "open Firefox and search for the errors",
+        "open Firefox and search for the second link",
+        "open Firefox and search for the last email",
+        "open Firefox and search for the same thing",
+        "open Firefox and search for the weather on this page",
         "open Firefox and search for cats, no, dogs",
         "open Firefox and search for cats in five minutes",
         "abre Firefox y busca eso",
+        "abre Firefox y busca el título",
+        "abre Firefox y busca el texto seleccionado",
+        "abre Firefox y busca las direcciones",
+        "abre Firefox y busca el último correo",
+        "abre Firefox y busca la primera imagen",
+        "abre Firefox y busca los siguientes enlaces",
         "don't open Firefox",
         "no abras Firefox",
         "quiero que no abras Firefox",
@@ -141,6 +159,53 @@ fn an_opening_that_is_not_clear_goes_to_the_model() {
         "go to",
     ] {
         assert_eq!(parse(said), None, "{said}");
+    }
+}
+
+#[test]
+fn an_application_is_clear_once_the_second_step_begins() {
+    let firefox = || Some(Openable::Named("Firefox".into()));
+    for said in [
+        "open Firefox and search",
+        "Open Firefox and search for",
+        "could you open Firefox and then go to",
+        "open Firefox, then play",
+        "open Firefox and search for cats",
+        "abre Firefox y busca",
+    ] {
+        assert_eq!(opens_first(said), firefox(), "{said}");
+    }
+    assert!(matches!(opens_first("go to YouTube and search for"), Some(Openable::Website(_))));
+}
+
+#[test]
+fn an_application_waits_while_the_window_in_front_can_matter() {
+    for said in [
+        "open Firefox",
+        "open Firefox and",
+        "open Firefox, then",
+        "open Firefox and sea",
+        "open Notes and paste",
+        "open Notes and paste this",
+        "open Notes and write",
+        "open Firefox and search for this",
+        "open Firefox and search for cats, no, don't",
+        "don't open Firefox and search for",
+        "when I am back open Firefox and search for",
+        "search for cats and open Firefox",
+        "open the settings and search for",
+    ] {
+        assert_eq!(opens_first(said), None, "{said}");
+    }
+}
+
+#[test]
+fn a_sentence_that_breaks_off_is_unfinished() {
+    for said in ["open Firefox and", "search for", "write a mail to the", "open Mail,", "Open Visual Studio...", "busca el"] {
+        assert!(is_unfinished(said), "{said}");
+    }
+    for said in ["open Firefox", "summarise this page.", "what is this for you?", "Band"] {
+        assert!(!is_unfinished(said), "{said}");
     }
 }
 

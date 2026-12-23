@@ -1,5 +1,6 @@
 //! The turn engine against a scripted model, screen and desktop.
 
+mod ahead;
 mod confirmation;
 mod direct;
 mod early;

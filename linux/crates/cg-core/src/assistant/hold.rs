@@ -62,6 +62,13 @@ impl Hold {
         }
     }
 
+    /// The words before the last pause. `None` if a part of them is not known, without which the rest could
+    /// mean something else.
+    pub(super) fn known(&self) -> Option<String> {
+        let is_known = |part: &Part| part.heard.as_ref().is_some_and(|heard| heard.text.is_ok());
+        self.parts.iter().all(is_known).then(|| self.words())
+    }
+
     /// The words that are known so far.
     pub(super) fn words(&self) -> String {
         let texts = self.parts.iter().filter_map(|part| part.heard.as_ref()?.text.as_deref().ok());

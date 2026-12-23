@@ -184,6 +184,7 @@ pub struct Desktop {
     pub typed: Mutex<String>,
     pub released: Mutex<usize>,
     installed: fn(&str) -> Installed,
+    launch: Duration,
 }
 
 impl Desktop {
@@ -197,6 +198,16 @@ impl Desktop {
 
     pub fn log(&self) -> Vec<String> {
         self.log.lock().unwrap().clone()
+    }
+
+    /// The applications and addresses it was told to open.
+    pub fn opened(&self) -> Vec<String> {
+        self.executed.lock().unwrap().iter().filter_map(|(action, _)| action.app_name.clone()).collect()
+    }
+
+    /// The windows that it was told to go back to.
+    pub fn went_back(&self) -> Vec<String> {
+        self.log().iter().filter_map(|line| line.strip_prefix("back:")).map(str::to_owned).collect()
     }
 
     pub fn typed(&self) -> String {
@@ -227,8 +238,25 @@ impl DesktopExecutor for Desktop {
                 return Err(DesktopError::Cancelled);
             }
         }
+        if action.kind == DesktopActionKind::OpenApp
+            && cancel.run_until_cancelled(tokio::time::sleep(self.launch)).await.is_none()
+        {
+            return Err(DesktopError::Cancelled);
+        }
         self.screen.change(|now| (self.effect)(action, now));
         (self.outcome)(action)
+    }
+
+    /// The application in front stands for its window.
+    async fn way_back(&self, action: &DesktopAction) -> Option<WayBack> {
+        let window = self.screen.capture().frontmost_app;
+        let opened = action.app_name.clone()?;
+        (!window.is_empty()).then_some(WayBack { window, opened })
+    }
+
+    async fn go_back(&self, way: &WayBack) {
+        self.note(format!("back:{}", way.window));
+        self.screen.change(|now| now.frontmost_app = way.window.clone());
     }
 
     async fn installed(&self, name: &str) -> Installed {
@@ -407,6 +435,7 @@ pub struct Setup {
     outcome: Outcome,
     glide: Option<Duration>,
     installed: fn(&str) -> Installed,
+    launch: Duration,
     pub config: EngineConfig,
 }
 
@@ -418,6 +447,7 @@ pub fn world(model: Model) -> Setup {
         outcome: Box::new(|action| Ok(ActionOutcome::success(action, "ok"))),
         glide: Some(Duration::ZERO),
         installed: |_| Installed::None,
+        launch: Duration::ZERO,
         config: EngineConfig { settle: Duration::ZERO, progress_poll: ms(5), ..EngineConfig::default() },
     }
 }
@@ -445,6 +475,26 @@ impl Setup {
     /// What the desktop says about the name of an application.
     pub fn installed(self, installed: fn(&str) -> Installed) -> Self {
         Self { installed, ..self }
+    }
+
+    /// Firefox, Notes and KeePass are there, and come to the front when they are opened.
+    pub fn with_apps(self) -> Self {
+        let installed = |name: &str| match name {
+            "Firefox" | "Notes" => Installed::One(name.into()),
+            "KeePass" => Installed::One("KeePassXC".into()),
+            "Writer" => Installed::Unclear,
+            _ => Installed::None,
+        };
+        self.installed(installed).on_action(|action, screen| {
+            if let (DesktopActionKind::OpenApp, Some(name)) = (action.kind, &action.app_name) {
+                screen.frontmost_app = name.clone();
+            }
+        })
+    }
+
+    /// How long an application takes to come to the front.
+    pub fn launch(self, launch: Duration) -> Self {
+        Self { launch, ..self }
     }
 
     /// A model that is billed for each request, so it is not shown the screen between turns.
@@ -480,6 +530,7 @@ impl Setup {
             typed: Mutex::default(),
             released: Mutex::default(),
             installed: self.installed,
+            launch: self.launch,
         });
         let model = Arc::new(self.model);
         let safety = SafetyPolicy::new("/home/user");

@@ -7,6 +7,7 @@ use cg_desktop::capture::{Inspector, Outline, Pictures, Screen};
 use cg_desktop::session::{Access, Gate, Grant, SharedDesktop};
 use cg_desktop::windows::Window;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -97,6 +98,30 @@ async fn the_desktop_can_be_used_only_while_it_is_shared() {
     assert!(consent.closed.is_cancelled());
     assert!(!click(&desktop).await);
     assert_eq!(desk.sent().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_program_that_starts_late_goes_behind_also_when_sharing_has_ended() {
+    let (desk, _, desktop) = desktop(true);
+    desktop.start().await.unwrap();
+    let open = DesktopAction { app_name: Some("Dolphin".into()), ..DesktopAction::new(DesktopActionKind::OpenApp) };
+    let way = desktop.way_back(&open).await.unwrap();
+    desktop.go_back(&way).await;
+    desktop.stop().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    desk.show("late", "org.kde.dolphin");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(desk.desktop.borrow().front.as_deref(), Some("1"));
+
+    // It is over once the user asks for the program itself, though that is another session.
+    desktop.go_back(&way).await;
+    desktop.start().await.unwrap();
+    desktop.go_back(&way).await;
+    desktop.stop().await;
+    desktop.start().await.unwrap();
+    desktop.execute(&open, &frame(), &CancellationToken::new()).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(desk.desktop.borrow().front.as_deref(), Some("late"));
 }
 
 #[tokio::test(start_paused = true)]

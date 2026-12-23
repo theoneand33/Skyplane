@@ -26,7 +26,7 @@ const PAUSE_MS: f64 = 500.0;
 const MIN_START: usize = 12;
 
 /// An action that already ran.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Ran {
     pub action: DesktopAction,
     /// The screen it was judged on.
