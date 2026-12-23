@@ -4,7 +4,7 @@
 
 # Skyplane
 
-A desktop assistant for macOS on Apple Silicon and for Linux with Wayland. Control your computer by voice or text with the AI subscriptions you already pay for. It is one program in Rust with on-device speech recognition. For Linux, see [`linux/README.md`](linux/README.md).
+A desktop assistant for macOS on Apple Silicon and for Linux with Wayland. Control your computer by voice or text with the AI subscriptions you already pay for. It is one program in Rust. Speech is recognized on your computer, unless you choose a speech service. For Linux, see [`linux/README.md`](linux/README.md).
 
 ## Installation on macOS
 
@@ -13,7 +13,7 @@ A desktop assistant for macOS on Apple Silicon and for Linux with Wayland. Contr
 3. Launch Skyplane and complete the setup.
    - **Agent:** Use a detected subscription or choose **Configure manually** to connect an API key or local ACP agent.
    - **Permissions:** macOS asks for Screen Recording and Accessibility the first time you share the screen, and for the microphone the first time you talk. Open Skyplane again after you allow Screen Recording.
-   - **Voice:** Download **Cohere Transcribe 2 Nano** (default) or pick another supported local model.
+   - **Voice:** Download **Cohere Transcribe 2 Nano** (default), pick another local model, or use a [speech service](#speech-services) with your own API key.
 
 Skyplane has no Dock icon. Its menu bar icon brings the bar back, and so does opening the app again.
 
@@ -68,9 +68,13 @@ Open the composer with `Command + Shift + J`, or right-click the bar to open **S
 
 Routine prompts sent to the active chat execute directly. Sensitive or destructive actions (such as deleting files, sending external mail, broadcasts, or payments) ask for confirmation first (`"yes"`, `"sí, dale"` to allow; `"no"`, `"cancel"` to stop). On the keyboard, `Command + Return` allows and `Escape` cancels; on Linux it is `Ctrl + Enter`.
 
-## On-Device Speech Recognition
+## Speech Recognition
 
-Speech recognition runs locally, on Metal on a Mac, through [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0). Audio is never uploaded to the cloud. Models are saved in `~/Library/Application Support/Skyplane/Models/` and verified by SHA-256 on download.
+Choose who turns your speech into text in **Settings → Access → Voice**. The setting always says where your speech goes. It never goes to another service or model than the one you chose, also when that one fails.
+
+### On this computer
+
+The default. The local models run on Metal on a Mac, through [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0), and your speech does not leave the computer. Only they show your words while you are still speaking. Models are saved in `~/Library/Application Support/Skyplane/Models/` and verified by SHA-256 on download.
 
 | Model | Notes | Size | Languages |
 |---|---|---|---|
@@ -78,6 +82,26 @@ Speech recognition runs locally, on Metal on a Mac, through [transcribe.cpp 0.6.
 | **NVIDIA Parakeet TDT v3 (Q5_K_M)** | Fastest | ~524 MB | 25 |
 | **Whisper Large v3 Turbo (Q5_K_M)** | Broadest coverage | ~591 MB | 99+ |
 | **Moonshine Streaming Small (Q8_0)** | Lightest | ~189 MB | English |
+
+### Speech services
+
+Each finished sentence is sent to the service you chose, which may charge you for it. Paste your API key and choose **Connect**. The key is checked without sending any sound and kept in the system's keychain, apart from the keys of the agents. You can change the model.
+
+| Service | Default model |
+|---|---|
+| **OpenAI** | `gpt-transcribe` |
+| **Groq** | `whisper-large-v3-turbo` |
+| **Mistral** | `voxtral-mini-transcribe-latest` |
+| **OpenRouter** | `openai/gpt-transcribe`. OpenRouter passes your speech on to the host of the model |
+| **Deepgram** | `nova-3` |
+| **ElevenLabs** | `scribe_v3` |
+| **Other** | `whisper-1`, at any address that copies OpenAI's `/audio/transcriptions` |
+
+**Other** can be a server at home, such as `http://localhost:8000/v1`, and needs a key only if the server does. The key belongs to that address and is not sent to another one. With `http` instead of `https`, others on the network can listen in.
+
+### Superwhisper
+
+On Linux, Skyplane can also use the [Superwhisper](https://superwhisper.com) you have installed. It works in the mode that is set in Superwhisper: in its cloud mode your speech goes to its servers, and the setting says so. Superwhisper keeps every sentence in its history.
 
 ## Building From Source
 

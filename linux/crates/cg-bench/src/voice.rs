@@ -102,7 +102,11 @@ impl Recorded {
 
 #[async_trait]
 impl Voice for Recorded {
-    fn is_ready(&self) -> bool {
+    fn problem(&self) -> Option<VoiceError> {
+        None
+    }
+
+    fn takes_unfinished(&self) -> bool {
         true
     }
 

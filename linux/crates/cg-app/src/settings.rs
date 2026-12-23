@@ -2,6 +2,7 @@
 
 use cg_ui::placement::Position;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs::{DirBuilder, read};
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::DirBuilderExt;
@@ -14,7 +15,12 @@ pub struct Settings {
     pub agent: Option<Agent>,
     /// The command line of an agent the user added.
     pub custom_agent: Option<String>,
+    /// The voice model, the speech service or Superwhisper, by its id.
     pub voice: Option<String>,
+    /// The models the user has chosen at speech services, by the id of the service.
+    pub voice_models: BTreeMap<String, String>,
+    /// The address of the user's own speech server.
+    pub voice_address: Option<String>,
     pub position: Position,
     /// The name of the screen the bar is on. `None` leaves it to Skyplane.
     pub screen: Option<String>,
@@ -41,6 +47,8 @@ impl Default for Settings {
             agent: None,
             custom_agent: None,
             voice: None,
+            voice_models: BTreeMap::new(),
+            voice_address: None,
             position: Position::default(),
             screen: None,
             minimal: false,

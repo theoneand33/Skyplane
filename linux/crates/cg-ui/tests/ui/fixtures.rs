@@ -5,7 +5,7 @@ use cg_core::memory::{MemoryScope, Note};
 use cg_core::models::{AssistantState, DesktopAction, DesktopActionKind, PendingConfirmation};
 use cg_core::onboarding::DetectedAgent;
 use cg_ui::placement::Position;
-use cg_ui::setup::{Agent, AgentKind, AgentStatus, Download, SetupView, Shortcut, VoiceChoice};
+use cg_ui::setup::{Agent, AgentKind, AgentStatus, Download, SetupView, Shortcut, VoiceChoice, VoiceKind, VoiceService};
 
 pub fn setup() -> SetupView {
     use AgentKind::{Key, Subscription};
@@ -19,8 +19,24 @@ pub fn setup() -> SetupView {
         model: models[0].into(),
         active: id == "claude-subscription",
     };
-    let voice =
-        |id, name, short_name, badge, size, chosen| VoiceChoice { id, name, short_name, badge, size, installed: chosen, chosen };
+    let voice = |id, name: &str, short_name, badge, size, chosen| VoiceChoice {
+        id,
+        name: name.into(),
+        kind: VoiceKind::Model { short_name, badge, size },
+        is_ready: chosen,
+        chosen,
+    };
+    let service = |id, name: &str, address: Option<&str>, model: &str| VoiceChoice {
+        id,
+        name: name.into(),
+        kind: VoiceKind::Service(VoiceService {
+            is_own: address.is_none(),
+            address: address.map(Into::into),
+            model: model.into(),
+        }),
+        is_ready: false,
+        chosen: false,
+    };
     let note = |id: &str, scope, key: &str, content: &str| Note {
         id: id.into(),
         scope,
@@ -46,8 +62,24 @@ pub fn setup() -> SetupView {
         voices: vec![
             voice("small", "Moonshine Streaming Small", "Moonshine Small", "Default local voice", "142 MB", true),
             voice("medium", "Moonshine Streaming Medium", "Moonshine Medium", "More accurate", "290 MB", false),
+            VoiceChoice {
+                id: "superwhisper",
+                name: "Superwhisper".into(),
+                kind: VoiceKind::Superwhisper { is_cloud: Some(true) },
+                is_ready: true,
+                chosen: false,
+            },
+            service("openai", "OpenAI", Some("https://api.openai.com/v1"), "gpt-transcribe"),
+            service("groq", "Groq", Some("https://api.groq.com/openai/v1"), "whisper-large-v3-turbo"),
+            service("mistral", "Mistral", Some("https://api.mistral.ai/v1"), "voxtral-mini-transcribe-latest"),
+            service("openrouter", "OpenRouter", Some("https://openrouter.ai/api/v1"), "openai/gpt-transcribe"),
+            service("deepgram", "Deepgram", Some("https://api.deepgram.com/v1"), "nova-3"),
+            service("elevenlabs", "ElevenLabs", Some("https://api.elevenlabs.io/v1"), "scribe_v3"),
+            service("other", "Other", None, "whisper-1"),
         ],
         download: Download::None,
+        voice_connecting: false,
+        voice_problem: None,
         notes: vec![
             note("1", MemoryScope::Preference, "Browser", "Use Firefox for links."),
             note("2", MemoryScope::Global, "Invoices", "They are in the folder Documents/Invoices, one per month."),
@@ -65,11 +97,21 @@ pub fn setup() -> SetupView {
     }
 }
 
+/// The setup of someone who has chosen this voice.
+pub fn with_voice(id: &str, is_ready: bool) -> SetupView {
+    let mut setup = setup();
+    for voice in &mut setup.voices {
+        voice.chosen = voice.id == id;
+        voice.is_ready = if voice.chosen { is_ready } else { voice.is_ready };
+    }
+    setup
+}
+
 /// The setup before anything has been chosen.
 pub fn fresh() -> SetupView {
     let mut setup = setup();
     setup.agents.iter_mut().for_each(|agent| agent.active = false);
-    setup.voices.iter_mut().for_each(|voice| voice.installed = false);
+    setup.voices.iter_mut().for_each(|voice| voice.is_ready = false);
     setup.notes.clear();
     setup
 }
@@ -117,6 +159,13 @@ pub fn confirming() -> View {
         confirmation: Some(Confirmation { request, question: "Say yes or no." }),
         ..listening()
     }
+}
+
+/// The answer to a confirmation was spoken, but gave no text.
+pub fn unheard() -> View {
+    let text = "Groq allows no more requests for now. Wait a little, or choose another voice.";
+    let problem = Activity { kind: ActivityKind::Problem, text: text.into() };
+    View { notice: Some(text.into()), activity: vec![problem], ..confirming() }
 }
 
 /// Longer than any place for it.

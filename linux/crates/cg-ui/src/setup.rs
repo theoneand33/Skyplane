@@ -16,6 +16,10 @@ pub struct SetupView {
     pub message: Option<String>,
     pub voices: Vec<VoiceChoice>,
     pub download: Download,
+    /// Whether the chosen speech service is being checked.
+    pub voice_connecting: bool,
+    /// Why the chosen speech service cannot be used.
+    pub voice_problem: Option<String>,
     pub notes: Vec<Note>,
     /// Why the last note was not saved.
     pub note_problem: Option<String>,
@@ -69,12 +73,55 @@ pub enum AgentStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VoiceChoice {
     pub id: &'static str,
-    pub name: &'static str,
-    pub short_name: &'static str,
-    pub badge: &'static str,
-    pub size: &'static str,
-    pub installed: bool,
+    pub name: String,
+    pub kind: VoiceKind,
+    /// Whether it is installed or connected.
+    pub is_ready: bool,
     pub chosen: bool,
+}
+
+/// Who turns speech into text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VoiceKind {
+    /// A voice model on this computer.
+    Model {
+        short_name: &'static str,
+        badge: &'static str,
+        size: &'static str,
+    },
+    /// The user's own Superwhisper. `None` until it says whether it is in its cloud mode.
+    Superwhisper {
+        is_cloud: Option<bool>,
+    },
+    Service(VoiceService),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VoiceService {
+    /// `None` until the user has entered it.
+    pub address: Option<String>,
+    /// The user's own server: they enter its address, and it may need no key.
+    pub is_own: bool,
+    pub model: String,
+}
+
+impl VoiceKind {
+    /// Where the sound goes.
+    pub fn destination(&self) -> String {
+        match self {
+            Self::Model { .. } => "Your speech stays on this computer.".into(),
+            Self::Superwhisper { is_cloud } => format!(
+                "Your speech goes to Superwhisper, which keeps it in its history. {}",
+                match is_cloud {
+                    Some(true) => "It is in its cloud mode, so it sends your speech to its servers.",
+                    Some(false) => "It is in an offline mode, so your speech stays on this computer.",
+                    None => "It does not say whether it is in its cloud mode.",
+                }
+            ),
+            Self::Service(VoiceService { address: Some(address), .. }) => format!("Your speech goes to {address}."),
+            Self::Service(_) => "Your speech goes to the address that you enter.".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -112,6 +159,16 @@ pub enum SetupOrder {
     },
     RemoveKey(String),
     UseVoice(&'static str),
+    /// Uses this model of the chosen speech service. The default one if it is empty.
+    UseVoiceModel(String),
+    /// Connects the chosen speech service. `address` is only for the user's own server.
+    ConnectVoice {
+        address: String,
+        model: String,
+        key: String,
+    },
+    /// Forgets the key of the chosen speech service, and the address of the user's own server.
+    DisconnectVoice,
     /// Downloads the chosen voice model.
     Download,
     CancelDownload,
@@ -171,6 +228,11 @@ impl SetupView {
     }
 
     pub fn has_voice(&self) -> bool {
-        self.voice().is_some_and(|voice| voice.installed)
+        self.voice().is_some_and(|voice| voice.is_ready)
+    }
+
+    /// Where speech goes with the chosen voice.
+    pub fn destination(&self) -> String {
+        self.voice().map(|voice| voice.kind.destination()).unwrap_or_default()
     }
 }

@@ -232,7 +232,7 @@ fn custom(bar: &Bar, agent: Option<&Agent>) -> El {
 }
 
 impl Fields {
-    fn key(&mut self, id: &str) -> &mut TextEdit {
+    pub(super) fn key(&mut self, id: &str) -> &mut TextEdit {
         self.keys.entry(id.to_owned()).or_default()
     }
 }

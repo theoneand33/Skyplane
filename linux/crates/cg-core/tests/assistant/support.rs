@@ -13,6 +13,10 @@ use tokio_util::sync::CancellationToken;
 pub struct FakeVoice {
     ready: AtomicBool,
     broken: AtomicBool,
+    /// It wants only finished sentences.
+    finished_only: AtomicBool,
+    /// Why there is no text.
+    failure: Mutex<Option<String>>,
     /// What the user is in the middle of saying.
     unfinished: Mutex<Option<Vec<f32>>>,
     events: Mutex<Option<mpsc::UnboundedSender<VoiceEvent>>>,
@@ -31,6 +35,15 @@ impl FakeVoice {
 
     pub fn break_down(&self) {
         self.broken.store(true, SeqCst);
+    }
+
+    pub fn take_only_finished(&self) {
+        self.finished_only.store(true, SeqCst);
+    }
+
+    /// Every transcription ends with this from now on.
+    pub fn fail(&self, reason: &str) {
+        *self.failure.lock().unwrap() = Some(reason.into());
     }
 
     pub fn is_listening(&self) -> bool {
@@ -82,8 +95,12 @@ impl FakeVoice {
 
 #[async_trait]
 impl Voice for FakeVoice {
-    fn is_ready(&self) -> bool {
-        self.ready.load(SeqCst)
+    fn problem(&self) -> Option<VoiceError> {
+        (!self.ready.load(SeqCst)).then(|| VoiceError("No voice model.".into()))
+    }
+
+    fn takes_unfinished(&self) -> bool {
+        !self.finished_only.load(SeqCst)
     }
 
     async fn listen(&self) -> Result<mpsc::UnboundedReceiver<VoiceEvent>, VoiceError> {
@@ -116,6 +133,9 @@ impl Voice for FakeVoice {
                     return Err(VoiceError("Cancelled".into()));
                 }
             }
+        }
+        if let Some(reason) = self.failure.lock().unwrap().clone() {
+            return Err(VoiceError(reason));
         }
         Ok(self.texts.lock().unwrap()[samples[0] as usize].clone())
     }
@@ -202,6 +222,8 @@ pub fn start(scene: Scene, remembers_sharing: bool) -> User {
     let voice = Arc::new(FakeVoice {
         ready: true.into(),
         broken: false.into(),
+        finished_only: false.into(),
+        failure: Mutex::default(),
         unfinished: Mutex::default(),
         events: Mutex::default(),
         texts: Mutex::default(),

@@ -8,6 +8,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 - Minimal mode, in the General settings: at rest the bar is only its mark, and opens when you point at it.
 - Confirmations can be answered with the keyboard: Ctrl+Enter (Command+Return on macOS) allows the action and Escape cancels it. The confirmation takes the keyboard while it is open. On GNOME this works only while the text field or the settings are open.
+- Choose who turns your speech into text, in the Access settings: a local voice model as before, OpenAI, Groq, Mistral, OpenRouter, Deepgram, ElevenLabs or a server of your own, each with your own API key, or on Linux your installed Superwhisper. The setting says where your speech goes.
 
 ### Changed
 
@@ -27,6 +28,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 ### Fixed
 
 - Linux: opening a web address brings a browser that is already running to the front.
+- When speech cannot be turned into text, Skyplane says why, also while it waits for a spoken yes or no.
 - When an application is slow to react, Skyplane waits for it instead of trying the same click again.
 - With reduced motion, the pointer goes straight to its target and drawings appear with their labels.
 - Closing the text field with Escape or its shortcut is immediate. The working mark no longer spins backwards after a long task.

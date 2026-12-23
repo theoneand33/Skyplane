@@ -6,7 +6,7 @@ The program for Linux desktops with Wayland and for macOS. This page is about Li
 |---|---|
 | `cg-core` | The turn engine, the safety rules and everything else without a desktop. [Map](docs/core-map.md) |
 | `cg-providers` | The model providers. [Map](docs/providers-map.md) |
-| `cg-speech` | Microphone and speech recognition. [Map](docs/speech-map.md) |
+| `cg-speech` | Microphone, and speech recognition by local models, speech services and Superwhisper. [Map](docs/speech-map.md) |
 | `cg-desktop` | Screen, input, windows and applications. [Map](docs/desktop-map.md) |
 | `cg-ui` | The bar, its settings and the drawings on the screen, in [Rune](https://github.com/anomalyco/rune). [Map](docs/ui-map.md) |
 | `cg-app` | The `skyplane-desktop` command: it puts the parts together, and keeps the settings |

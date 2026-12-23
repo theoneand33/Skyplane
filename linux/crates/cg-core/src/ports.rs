@@ -147,8 +147,13 @@ pub struct VoiceError(pub String);
 
 #[async_trait]
 pub trait Voice: Send + Sync {
-    /// Whether there is a model that turns speech into text.
-    fn is_ready(&self) -> bool;
+    /// Why speech cannot be turned into text, as far as that is known at once.
+    fn problem(&self) -> Option<VoiceError>;
+    fn is_ready(&self) -> bool {
+        self.problem().is_none()
+    }
+    /// Whether a sentence may be transcribed before it is complete, and then again. Some charge for each time.
+    fn takes_unfinished(&self) -> bool;
     async fn listen(&self) -> Result<mpsc::UnboundedReceiver<VoiceEvent>, VoiceError>;
     fn stop_listening(&self);
     /// Ends the current utterance without waiting for silence. False if nothing was being said.

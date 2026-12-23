@@ -60,6 +60,21 @@ fn main() {
                 *bar = scene(fixtures::on(Page::Agent), setup);
             }),
             ("access", |bar| *bar = scene(fixtures::on(Page::Access), fixtures::setup())),
+            ("access-superwhisper", |bar| {
+                *bar = scene(fixtures::on(Page::Access), fixtures::with_voice("superwhisper", true));
+            }),
+            ("access-key", |bar| *bar = scene(fixtures::on(Page::Access), fixtures::with_voice("openai", false))),
+            ("access-refused", |bar| {
+                let mut setup = fixtures::with_voice("openai", false);
+                setup.voice_problem = Some("OpenAI does not accept the API key. Check it in Settings → Access.".into());
+                *bar = scene(fixtures::on(Page::Access), setup);
+            }),
+            ("access-service", |bar| *bar = scene(fixtures::on(Page::Access), fixtures::with_voice("groq", true))),
+            ("access-other", |bar| *bar = scene(fixtures::on(Page::Access), fixtures::with_voice("other", false))),
+            ("unheard", |bar| *bar = scene(fixtures::unheard(), fixtures::setup())),
+            ("page-unheard", |bar| {
+                *bar = scene(View { page: Some(Page::Composer), ..fixtures::unheard() }, fixtures::setup());
+            }),
             ("memory", |bar| *bar = scene(fixtures::on(Page::Memory), fixtures::setup())),
             ("forgotten", |bar| {
                 let mut setup = fixtures::setup();
@@ -67,6 +82,7 @@ fn main() {
                 *bar = scene(fixtures::on(Page::Memory), setup);
             }),
             ("welcome", |bar| *bar = scene(fixtures::on(Page::Welcome), fixtures::fresh())),
+            ("welcome-key", |bar| *bar = scene(fixtures::on(Page::Welcome), fixtures::with_voice("openai", false))),
         ],
         ..AppSpec::new("Skyplane", (760.0, 460.0), || scene(View::default(), fixtures::setup()), view)
     });
