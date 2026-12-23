@@ -15,6 +15,7 @@ pub static INSTRUCTIONS: LazyLock<String> = LazyLock::new(|| {
     };
     include_str!("prompt/instructions.md")
         .replace("{controls}", controls.trim_end())
+        .replace("{scripts}", include_str!("prompt/scripts.md").trim_end())
         .replace("{system}", system::NAME)
         .replace("{modifier}", Modifier::MAIN_NAME)
 });

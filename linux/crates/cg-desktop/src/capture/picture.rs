@@ -68,6 +68,19 @@ impl Picture {
         jpeg
     }
 
+    /// Red, green and blue of one pixel, which must be in the picture.
+    pub fn color(&self, x: u32, y: u32) -> [u8; 3] {
+        let at = (y * self.width + x) as usize * 4;
+        self.rgb(&self.pixels[at..at + 4])
+    }
+
+    fn rgb(&self, pixel: &[u8]) -> [u8; 3] {
+        match self.order {
+            PixelOrder::Rgbx => [pixel[0], pixel[1], pixel[2]],
+            PixelOrder::Bgrx => [pixel[2], pixel[1], pixel[0]],
+        }
+    }
+
     /// A fingerprint that small changes barely alter.
     pub fn hash(&self) -> u64 {
         let mut luma = [0; 72];
@@ -84,8 +97,7 @@ impl Picture {
         for row in rows {
             let at = |column: u32| (row * self.width + column) as usize * 4;
             for pixel in self.pixels[at(columns.start)..at(columns.end)].as_chunks::<4>().0 {
-                let [first, green, third, _] = pixel.map(u64::from);
-                let (red, blue) = if self.order == PixelOrder::Rgbx { (first, third) } else { (third, first) };
+                let [red, green, blue] = self.rgb(pixel).map(u64::from);
                 sum += 299 * red + 587 * green + 114 * blue;
                 count += 1000;
             }

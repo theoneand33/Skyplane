@@ -77,6 +77,12 @@ impl Desktop {
         self.front().is_some_and(|front| above.clone().any(|window| covers(front, window)))
     }
 
+    /// Whether a window is known to lie over the front one at `point`.
+    pub fn is_covered_at(&self, point: Point2D) -> bool {
+        let above = self.windows.iter().rev().take_while(|window| Some(&window.id) != self.front.as_ref());
+        !self.hides_stacking && above.filter_map(|window| window.content).any(|content| content.contains(point))
+    }
+
     pub fn displays(&self) -> Vec<DisplayDescriptor> {
         let display = |(id, screen): (u32, &Screen)| DisplayDescriptor {
             id,

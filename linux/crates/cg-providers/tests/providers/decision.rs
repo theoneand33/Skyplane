@@ -241,6 +241,7 @@ fn a_short_action_means_the_same_as_a_long_one() {
         ["pressKey", "return", [], "Search"],
         ["openApp", "Kate", "Open Kate"],
         ["wait", 1000, "Wait for it"],
+        ["runScript", "click(1, 2)\nwait(5)", 30000, "Play"],
         {"kind": "finish"}
     ]);
     let long = json!([
@@ -252,6 +253,7 @@ fn a_short_action_means_the_same_as_a_long_one() {
         {"kind": "pressKey", "key": "return", "reason": "Search"},
         {"kind": "openApp", "appName": "Kate", "reason": "Open Kate"},
         {"kind": "wait", "durationMs": 1000, "reason": "Wait for it"},
+        {"kind": "runScript", "text": "click(1, 2)\nwait(5)", "durationMs": 30000, "reason": "Play"},
         {"kind": "finish"}
     ]);
     let read = |actions: &serde_json::Value| {
@@ -264,7 +266,7 @@ fn a_short_action_means_the_same_as_a_long_one() {
             .collect::<Vec<_>>()
     };
     assert_eq!(read(&short), read(&long));
-    assert_eq!(read(&short).len(), 9);
+    assert_eq!(read(&short).len(), 10);
 }
 
 #[test]

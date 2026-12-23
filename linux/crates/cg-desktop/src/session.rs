@@ -4,9 +4,10 @@ use crate::apps::Programs;
 use crate::capture::{Capture, Inspector, Screen};
 use crate::executor::Executor;
 use crate::input::Input;
+use crate::scripts;
 use crate::windows::{Pointer, Windows};
 use async_trait::async_trait;
-use cg_core::models::{ActionOutcome, DesktopAction, ScreenFrame};
+use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, ScreenFrame};
 use cg_core::ports::{
     CaptureError, DesktopError, DesktopExecutor, Installed, Pieces, ScreenCapture, Sharing, SharingError, SharingEvent,
 };
@@ -135,7 +136,12 @@ impl DesktopExecutor for SharedDesktop {
         frame: &ScreenFrame,
         cancel: &CancellationToken,
     ) -> Result<ActionOutcome, DesktopError> {
-        self.executor()?.executor.execute(action, frame, cancel).await
+        let open = self.executor()?;
+        // The only action that also looks, so it needs both sides.
+        if action.kind == DesktopActionKind::RunScript {
+            return scripts::run(&open.capture, &open.executor, action, frame, cancel).await;
+        }
+        open.executor.execute(action, frame, cancel).await
     }
 
     async fn release_all_held_inputs(&self) {

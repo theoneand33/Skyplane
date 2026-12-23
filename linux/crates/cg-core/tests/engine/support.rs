@@ -95,6 +95,10 @@ pub fn wait(duration_ms: i64) -> DesktopAction {
     DesktopAction { duration_ms: Some(duration_ms), ..DesktopAction::new(DesktopActionKind::Wait) }
 }
 
+pub fn script(source: &str) -> DesktopAction {
+    DesktopAction { text: Some(source.into()), ..DesktopAction::new(DesktopActionKind::RunScript) }
+}
+
 pub fn scroll() -> DesktopAction {
     DesktopAction { delta_y: Some(-300.0), ..DesktopAction { kind: DesktopActionKind::Scroll, ..click(400.0, 400.0) } }
 }

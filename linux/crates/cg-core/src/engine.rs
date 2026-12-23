@@ -3,7 +3,8 @@
 //! What it guarantees:
 //! - One turn at a time. A new instruction or an interruption cancels the running turn at once, and
 //!   nothing a cancelled turn still does reaches a listener or the store.
-//! - No pointer or keyboard input for a screen that has changed since the model saw it.
+//! - No pointer or keyboard input for a screen that has changed since the model saw it. Only a script
+//!   goes on: it looks at the screen itself, and is bound to the window that the model saw.
 //! - Held keys and buttons are released whenever a turn is interrupted or fails.
 //! - Risky actions wait for the user's answer, and forbidden ones never run.
 

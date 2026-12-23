@@ -13,6 +13,8 @@ use tokio_util::sync::CancellationToken;
 const GLIDE_INTERVAL: Duration = Duration::from_micros(8_333);
 /// How long the desktop may take to report the pointer on its target.
 const ARRIVAL_LIMIT: Duration = Duration::from_millis(60);
+/// A game that looks at the button 60 times a second must see a tap.
+const TAP_MS: f64 = 20.0;
 
 impl Executor {
     pub(super) async fn click(
@@ -42,6 +44,21 @@ impl Executor {
             self.release(button)?;
         }
         Ok(())
+    }
+
+    /// A click for whoever has to be fast: the pointer jumps, and the button goes down as soon as the desktop
+    /// reports it there. Returns how long that took.
+    pub(crate) async fn tap(&self, at: Point2D, cancel: &CancellationToken) -> Result<Duration, DesktopError> {
+        let started = Instant::now();
+        self.resting.send_replace(None);
+        self.input.move_to(at).map_err(failed)?;
+        self.land(at, cancel).await?;
+        let button = HeldInput::Button(LEFT_BUTTON);
+        self.press(button)?;
+        let took = started.elapsed();
+        pause(TAP_MS, cancel).await?;
+        self.release(button)?;
+        Ok(took)
     }
 
     /// Gets the pointer onto `to` before input is sent, and returns when it got there. If `prepare_pointer` already brought it there
@@ -83,6 +100,11 @@ impl Executor {
             }
             tokio::time::sleep(GLIDE_INTERVAL).await;
         }
+        self.land(to, cancel).await
+    }
+
+    /// Returns when the desktop reports the pointer on `to`, where it was just sent.
+    async fn land(&self, to: Point2D, cancel: &CancellationToken) -> Result<(), DesktopError> {
         if self.confirm_pointer(to, cancel).await.is_err() {
             self.input.move_to(to).map_err(failed)?;
             self.confirm_pointer(to, cancel).await?;

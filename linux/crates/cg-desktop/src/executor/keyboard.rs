@@ -15,13 +15,25 @@ impl Executor {
     ) -> Result<(), DesktopError> {
         let unknown = || DesktopError::Failed(format!("Unsupported key: {key}"));
         let chord = KeyChord::parse(key, modifiers).ok_or_else(unknown)?;
-        let keys = self.input.keys(&chord).ok_or_else(unknown)?;
-        self.press_keys(&keys, 25.0, cancel).await?;
+        if !self.hold_chord(&chord, 25.0, cancel).await? {
+            return Err(unknown());
+        }
         // A new window or tab must take the keys before the next action types into it.
         if chord.modifiers.contains(&Modifier::MAIN) && ["n", "t", "o"].contains(&chord.key.as_str()) {
             pause(280.0, cancel).await?;
         }
         Ok(())
+    }
+
+    /// Holds a chord down for so long. `false` if the keyboard layout lacks its key.
+    pub(crate) async fn hold_chord(
+        &self,
+        chord: &KeyChord,
+        hold_ms: f64,
+        cancel: &CancellationToken,
+    ) -> Result<bool, DesktopError> {
+        let Some(keys) = self.input.keys(chord) else { return Ok(false) };
+        self.press_keys(&keys, hold_ms, cancel).await.map(|()| true)
     }
 
     /// Types into the front window, and stops when another one comes to the front.

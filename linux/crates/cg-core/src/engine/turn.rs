@@ -705,7 +705,7 @@ impl Turn {
         if draws_on || action.kind == Kind::SystemNotify {
             return false;
         }
-        let depends = |kind| needs_same_screen(kind) || matches!(kind, Kind::OpenApp | Kind::FocusApp);
+        let depends = |kind| needs_same_screen(kind) || matches!(kind, Kind::OpenApp | Kind::FocusApp | Kind::RunScript);
         let before = self.outcomes.len();
         let because = objection.map(|reason| format!(": {reason}")).unwrap_or_default();
         self.outcomes.extend(rest.iter().filter(|next| depends(next.kind)).map(|next| {
