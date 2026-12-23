@@ -7,6 +7,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 ### Added
 
 - Minimal mode, in the General settings: at rest the bar is only its mark, and opens when you point at it.
+- Confirmations can be answered with the keyboard: Ctrl+Enter (Command+Return on macOS) allows the action and Escape cancels it. The confirmation takes the keyboard while it is open. On GNOME this works only while the text field or the settings are open.
 
 ### Changed
 

@@ -4,7 +4,7 @@ use cg_core::memory::{MemoryScope, Note};
 use cg_ui::bar::{self, Bar, Part, Window};
 use cg_ui::placement::Position;
 use cg_ui::setup::{AgentStatus, NoteKind, SetupOrder, SetupView};
-use rune::{ElementInfo, Env, Key, KeyEvent, LiveRegion, Runtime};
+use rune::{ElementInfo, Env, Key, KeyEvent, LiveRegion, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
@@ -61,7 +61,8 @@ impl Screen {
         let window = Arc::default();
         let mut bar = Bar::new(part, view, setup, orders, setup_orders);
         bar.attach(Recorder { calls: Arc::clone(&window), keeps_keys });
-        let runtime = Runtime::new(bar, bar::view, AREA, Env { system_dark: true, scale: 1.0 });
+        let mut runtime = Runtime::new(bar, bar::view, AREA, Env { system_dark: true, scale: 1.0 });
+        runtime.on_key = Some(Bar::key);
         let mut screen = Self { runtime, orders: inbox, setup_orders: setup_inbox, window };
         screen.settle();
         screen
@@ -124,6 +125,10 @@ impl Screen {
         self.has("talk-mark") && !self.has("write")
     }
 
+    fn has_text(&self, text: &str) -> bool {
+        self.runtime.elements().iter().any(|element| !element.exiting && element.text.as_deref() == Some(text))
+    }
+
     fn drag(&mut self, key: &str, by: (f32, f32)) {
         let (x, y) = self.runtime.find(key).unwrap_or_else(|| panic!("no {key}"));
         self.runtime.pointer_down(x, y);
@@ -143,6 +148,40 @@ impl Screen {
     fn press(&mut self, key: Key) {
         self.runtime.key(KeyEvent { key, mods: Default::default() });
         self.settle();
+    }
+
+    /// Holds the keys that allow a confirmation, or goes on holding them.
+    fn hold_allow(&mut self, repeat: bool) {
+        // Rune reports Control as both where it is what shortcuts use.
+        let mods = if cfg!(target_os = "macos") { Mods::CMD | Mods::LOGO } else { Mods::CMD | Mods::CTRL };
+        let key = PhysicalKeyCode::Enter;
+        self.runtime.physical_input(PhysicalInput::Modifiers(mods));
+        self.runtime.physical_key_input(
+            PhysicalInput::Key { key, mods, pressed: true, repeat, text: None, consumed_mods: Mods::NONE },
+            KeyEvent { key: Key::Enter, mods },
+            None,
+        );
+        self.runtime.frame(1.0 / 60.0);
+        self.poll();
+    }
+
+    fn let_go(&mut self) {
+        self.runtime.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+        self.runtime.frame(1.0 / 60.0);
+        self.poll();
+    }
+
+    /// Gives the user time to see a confirmation.
+    fn read(&mut self) {
+        self.poll();
+        self.settle();
+        self.poll();
+    }
+
+    fn poll(&mut self) {
+        self.runtime.update(|bar, tx| {
+            bar.poll(tx.clock(), tx);
+        });
     }
 
     fn write(&mut self, field: &str, text: &str) {
@@ -515,6 +554,123 @@ fn a_confirmation_is_answered_with_its_id() {
             assert_eq!((id.as_str(), approved), ("send", answer));
         }
     }
+}
+
+/// Shows `view`, which asks something, for long enough that keys answer it.
+fn asked(view: View) -> Screen {
+    let mut screen = Screen::new(view, fixtures::setup());
+    screen.read();
+    screen
+}
+
+#[test]
+fn a_confirmation_is_answered_with_the_keyboard() {
+    for page in [None, Some(Page::Composer)] {
+        let confirming = || asked(View { page, ..fixtures::confirming() });
+        let mut screen = confirming();
+        screen.press(Key::Escape);
+        assert!(matches!(screen.order(), Order::Answer { id, approved: false } if id == "send"), "{page:?}");
+
+        let mut screen = confirming();
+        screen.press(Key::Enter);
+        assert!(screen.orders.try_recv().is_err(), "Return alone allows nothing");
+        screen.hold_allow(false);
+        assert!(screen.orders.try_recv().is_err(), "the action would meet the keys that are still held");
+        screen.let_go();
+        assert!(matches!(screen.order(), Order::Answer { id, approved: true } if id == "send"), "{page:?}");
+
+        // The button that has the focus does not matter.
+        let mut screen = confirming();
+        while screen.focused().as_deref() != Some("cancel") {
+            screen.press(Key::Tab);
+        }
+        screen.hold_allow(false);
+        screen.let_go();
+        assert!(matches!(screen.order(), Order::Answer { approved: true, .. }), "{page:?}");
+
+        // Escape takes it back while the keys are held.
+        let mut screen = confirming();
+        screen.hold_allow(false);
+        screen.runtime.key(KeyEvent { key: Key::Escape, mods: Mods::CMD | Mods::CTRL });
+        screen.runtime.frame(1.0 / 60.0);
+        screen.let_go();
+        assert!(matches!(screen.order(), Order::Answer { approved: false, .. }), "{page:?}");
+    }
+}
+
+#[test]
+fn keys_meant_for_something_else_answer_nothing() {
+    let mut screen = resting();
+    // Nothing has been polled for a while.
+    screen.settle();
+    screen.runtime.update(|bar, tx| bar.show(fixtures::confirming(), tx));
+    screen.runtime.frame(1.0 / 60.0);
+    screen.poll();
+    screen.hold_allow(false);
+    screen.let_go();
+    screen.runtime.key(KeyEvent { key: Key::Escape, mods: Mods::NONE });
+    screen.runtime.frame(1.0 / 60.0);
+    assert!(screen.orders.try_recv().is_err(), "it has only just appeared");
+    screen.read();
+    screen.hold_allow(true);
+    screen.let_go();
+    screen.runtime.repeat_key(KeyEvent { key: Key::Escape, mods: Mods::NONE });
+    screen.settle();
+    assert!(screen.orders.try_recv().is_err(), "they were held before");
+
+    // The keys go elsewhere before they are let go.
+    screen.runtime.window_focus(true);
+    screen.settle();
+    screen.hold_allow(false);
+    screen.runtime.physical_input(PhysicalInput::FocusLost);
+    screen.runtime.window_focus(false);
+    screen.settle();
+    screen.poll();
+    assert!(screen.orders.try_recv().is_err(), "they may still be held");
+
+    // Another one takes its place before the keys are let go.
+    screen.hold_allow(false);
+    let mut other = fixtures::confirming();
+    other.confirmation.as_mut().unwrap().request.id = "another".into();
+    screen.show(other);
+    screen.let_go();
+    assert!(screen.orders.try_recv().is_err(), "the user has not seen this one");
+
+    // The first-run setup does not show it.
+    let mut screen = asked(View { page: Some(Page::Welcome), ..fixtures::confirming() });
+    screen.hold_allow(false);
+    screen.let_go();
+    assert!(screen.orders.try_recv().is_err());
+}
+
+#[test]
+fn a_confirmation_has_the_keys_until_it_is_answered() {
+    let mut screen = resting();
+    screen.show(fixtures::confirming());
+    assert_eq!(screen.window.lock().unwrap()[..2], ["show", "take keys"]);
+    assert!(screen.has_text("Esc"));
+    screen.window.lock().unwrap().clear();
+    screen.show(fixtures::working());
+    assert_eq!(*screen.window.lock().unwrap(), ["give keys back"]);
+    assert!(matches!(screen.setup_order(), SetupOrder::ReturnFocus));
+
+    // The keys stay where they are when only the page closes.
+    let mut screen = Screen::new(View { page: Some(Page::Composer), ..fixtures::confirming() }, fixtures::setup());
+    screen.window.lock().unwrap().clear();
+    screen.show(fixtures::confirming());
+    assert!(screen.window.lock().unwrap().is_empty());
+
+    // One that appears on an open page calls them back from another window.
+    let mut screen = Screen::new(fixtures::on(Page::Agent), fixtures::setup());
+    screen.window.lock().unwrap().clear();
+    screen.show(View { page: Some(Page::Agent), ..fixtures::confirming() });
+    assert_eq!(*screen.window.lock().unwrap(), ["take keys"]);
+
+    // Where the compact bar cannot have them, it does not promise them.
+    let mut compact = Screen::of(Part::Compact, false, View::default(), fixtures::setup());
+    compact.show(fixtures::confirming());
+    assert!(!compact.window.lock().unwrap().contains(&"take keys"));
+    assert!(compact.has("allow") && !compact.has_text("Esc"));
 }
 
 #[test]

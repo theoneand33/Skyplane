@@ -1,7 +1,7 @@
 //! The small forms of the bar.
 
-use super::{Bar, Face, PAGE_PADDING, grip};
-use crate::look::{MIC, Passage, SCREEN, primary, quiet, reachable, round, secondary, space, strong, white};
+use super::{ALLOW, Bar, DENY, Face, PAGE_PADDING, grip};
+use crate::look::{BLACK, MIC, Passage, SCREEN, primary, quiet, reachable, round, secondary, space, strong, white};
 use crate::placement::{EDGE, Rect, opens_down};
 use crate::{icons, look, mark};
 use cg_core::assistant::{Confirmation, Microphone, Order, Page};
@@ -178,14 +178,20 @@ fn answers(bar: &Bar, confirmation: &Confirmation) -> El {
         move |bar: &mut Bar| bar.order(Order::Answer { id: id.clone(), approved })
     };
     let id = &confirmation.request.id;
+    let (mut cancel, mut allow) = (secondary("cancel", "Cancel"), primary("allow", "Allow"));
+    // Shown only where the keys get here.
+    if bar.needs_keys(&bar.assistant) {
+        cancel = look::with_keys(cancel, DENY.label(), white(0.62));
+        allow = look::with_keys(allow, ALLOW.label(), BLACK.alpha(0.62));
+    }
     row()
         .w_full()
         .gap(10.0)
         .items_center()
         .child(quiet(hint, 12.0).truncate())
         .child(space())
-        .child(secondary("cancel", "Cancel").on_press(answer(id, false)))
-        .child(primary("allow", "Allow").on_press(answer(id, true)))
+        .child(cancel.on_press(answer(id, false)))
+        .child(allow.on_press(answer(id, true)))
 }
 
 /// A confirmation and the space around its parts, on the bar or on a page.
