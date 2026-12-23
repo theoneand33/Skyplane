@@ -8,7 +8,7 @@ A desktop assistant for macOS on Apple Silicon, for Windows and for Linux with W
 
 ## Installation on macOS
 
-1. Open the latest run of [the macOS workflow](https://github.com/theoneand33/Skyplane/actions/workflows/macos.yml) and take the disk image from **Artifacts**, which needs a GitHub account. Or [build it](#building-from-source).
+1. The latest release has no disk image for macOS yet. Open the latest successful run of [the macOS workflow](https://github.com/theoneand33/Skyplane/actions/workflows/macos.yml) and take it from **Artifacts**, which needs a GitHub account. Or [build it](#building-from-source).
 2. Open the disk image and drag **Skyplane.app** into **Applications**. To replace an older copy, quit it first. Disk images from the workflow are not notarized: allow the first start in System Settings, Privacy & Security.
 3. Launch Skyplane and complete the setup.
    - **Agent:** Use a detected subscription or choose **Configure manually** to connect an API key or local ACP agent.
@@ -21,7 +21,7 @@ Skyplane has no Dock icon. Its icon in the menu bar, or on Windows in the notifi
 
 For Windows 11, and Windows 10 from version 2004, on x86-64.
 
-1. Open the latest run of [the Windows workflow](https://github.com/theoneand33/Skyplane/actions/workflows/windows.yml) and take the setup program from **Artifacts**, which needs a GitHub account. Or [build it](#on-windows).
+1. Download the setup program (`-setup.exe`) from [the latest release](https://github.com/theoneand33/Skyplane/releases/latest). Or [build it](#on-windows).
 2. Run it. It installs for you alone, so Windows asks for no administrator. The setup program is not signed: SmartScreen warns about it, and **More info → Run anyway** goes on.
 3. Start Skyplane from the Start menu and complete the setup.
    - **Agent:** as on macOS. Skyplane finds Claude Code, Codex and the others whether they came from an installer or from npm.
@@ -141,7 +141,7 @@ Requires macOS 14+ on Apple Silicon, the Xcode command line tools, [Rust](https:
 ./scripts/build-dmg.sh
 ```
 
-For official distribution, set `SKYPLANE_DESKTOP_NOTARY_PROFILE` to an existing notarytool profile when building the DMG. Then run `./scripts/verify-release.sh 0.7.0`. This checks the checksum, bundle, Apple Silicon binary, Developer ID, secure timestamps, stapled ticket and Gatekeeper assessment. A local development build may fail these distribution checks.
+For official distribution, set `SKYPLANE_DESKTOP_NOTARY_PROFILE` to an existing notarytool profile when building the DMG. Then run `./scripts/verify-release.sh 0.1.0`. This checks the checksum, bundle, Apple Silicon binary, Developer ID, secure timestamps, stapled ticket and Gatekeeper assessment. A local development build may fail these distribution checks.
 
 ### On Windows
 
@@ -149,7 +149,7 @@ Requires [Rust](https://rustup.rs) with the C++ build tools of Visual Studio, [B
 
 ```sh
 bun scripts/windows/build-setup.ts
-bun scripts/windows/check-setup.ts dist/skyplane-desktop-0.7.0-windows-x86_64-setup.exe
+bun scripts/windows/check-setup.ts dist/skyplane-desktop-0.1.0-windows-x86_64-setup.exe
 ```
 
 The second command types on your desktop, and removes the Skyplane you have installed.

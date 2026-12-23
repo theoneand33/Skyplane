@@ -12,7 +12,7 @@ esac
 # The committed release version. Override both values to build a release candidate from a clean checkout.
 COMMITTED_VERSION="$(awk -F'"' '/^version = / {print $2; exit}' "$ROOT_DIR/linux/Cargo.toml")"
 VERSION="${SKYPLANE_DESKTOP_VERSION:-$COMMITTED_VERSION}"
-BUILD_NUMBER="${SKYPLANE_DESKTOP_BUILD_NUMBER:-10}"
+BUILD_NUMBER="${SKYPLANE_DESKTOP_BUILD_NUMBER:-11}"
 if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$ ]]; then
   echo "Error: SKYPLANE_DESKTOP_VERSION must be MAJOR.MINOR.PATCH with an optional SemVer pre-release, such as 0.7.0-rc.1." >&2
   exit 2
