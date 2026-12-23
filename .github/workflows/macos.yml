@@ -23,11 +23,18 @@ jobs:
   build:
     name: Build and test on Apple Silicon
     runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { state: before, commit: ef0a02708410266c17e87c5832da48f2732d9216 }
+          - { state: after, commit: 0fba971b729729126f34fc1ce6e7ee2f8609aa7a }
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          ref: ${{ matrix.commit }}
       - uses: oven-sh/setup-bun@v2
       - name: Install the tools
         run: |
@@ -40,11 +47,23 @@ jobs:
           workspaces: linux
       - run: mkdir -p "$RUNNER_TEMP/pictures"
       - run: ./scripts/build-app.sh release
-      - run: ./scripts/check-app.sh dist/Skyplane.app "$RUNNER_TEMP/pictures/bar.png"
-      - run: ./scripts/check-keys.sh dist/Skyplane.app "$RUNNER_TEMP/pictures"
-      - run: ./scripts/build-dmg.sh
+      - name: Take pictures while the text field opens and closes
+        run: |
+          pictures="$RUNNER_TEMP/pictures"; home="$(mktemp -d)"
+          keys() { osascript -e "tell application \"System Events\" to $1"; }
+          echo "start " > "$home/keys.txt"; open -a TextEdit "$home/keys.txt"
+          data="$home/Library/Application Support/Skyplane"; mkdir -p "$data"
+          echo '{"is_set_up": true}' > "$data/settings.json"
+          HOME="$home" dist/Skyplane.app/Contents/MacOS/Skyplane & running=$!
+          sleep 8; osascript -e 'tell application "TextEdit" to activate'; sleep 1
+          for round in 1 2; do
+            keys 'key code 38 using {command down, shift down}'; sleep 1
+            keys 'keystroke "draft"'; sleep 1; screencapture -x "$pictures/$round-open.png"
+            keys 'key code 53'; sleep 1; screencapture -x "$pictures/$round-closed-1s.png"
+            sleep 4; screencapture -x "$pictures/$round-closed-5s.png"
+            keys 'keystroke "after"'; sleep 1; screencapture -x "$pictures/$round-typed.png"
+          done
+          kill $running
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: pictures, path: "${{ runner.temp }}/pictures", if-no-files-found: ignore }
-      - uses: actions/upload-artifact@v7
-        with: { path: "dist/*.dmg", archive: false, if-no-files-found: error }
+        with: { name: "pictures-${{ matrix.state }}", path: "${{ runner.temp }}/pictures", if-no-files-found: ignore }
