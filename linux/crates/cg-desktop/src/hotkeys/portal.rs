@@ -7,23 +7,19 @@ use futures_util::{Stream, StreamExt, stream};
 use std::pin::Pin;
 use tokio::time::Instant;
 
-impl Hotkey {
-    fn description(self) -> &'static str {
-        match self {
-            Self::Voice => "Talk: tap to start or stop listening, or hold and speak",
-            Self::Composer => "Open or close the text field",
-            Self::Stop => "Stop Skyplane",
-        }
+/// What it does, for the desktop's own settings.
+pub(super) fn description(key: Hotkey) -> &'static str {
+    match key {
+        Hotkey::Voice => "Talk: tap to start or stop listening, or hold and speak",
+        Hotkey::Composer => "Open or close the text field",
+        Hotkey::Stop => "Stop Skyplane",
     }
+}
 
-    /// In the notation of the shortcuts specification.
-    fn keys(self) -> &'static str {
-        match self {
-            Self::Voice => "CTRL+space",
-            Self::Composer => "CTRL+SHIFT+j",
-            Self::Stop => "CTRL+ALT+space",
-        }
-    }
+/// The keys in the notation of the shortcuts specification.
+fn trigger(key: Hotkey) -> String {
+    let keys = key.default_keys();
+    keys.rsplit_once('+').map_or_else(|| keys.into(), |(held, key)| format!("{}+{key}", held.to_uppercase()))
 }
 
 /// The shortcuts, as long as it lives.
@@ -44,7 +40,7 @@ impl Hotkeys {
         let released = portal.receive_deactivated().await?.map(|release| (release.shortcut_id().to_owned(), false));
         // Presses first: of two that wait together, the release came later.
         let changes = Box::pin(stream::select_with_strategy(pressed, released, |(): &mut ()| stream::PollNext::Left));
-        let wanted = Hotkey::ALL.map(|key| NewShortcut::new(key.id(), key.description()).preferred_trigger(key.keys()));
+        let wanted = Hotkey::ALL.map(|key| NewShortcut::new(key.id(), description(key)).preferred_trigger(trigger(key).as_str()));
         let bound = portal.bind_shortcuts(&session, &wanted, None, BindShortcutsOptions::default()).await?.response()?;
         let trigger = |shortcut: &ashpd::desktop::global_shortcuts::Shortcut| {
             let keys = shortcut.trigger_description();

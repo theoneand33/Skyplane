@@ -4,6 +4,7 @@ mod agents;
 mod compact;
 mod composer;
 mod settings;
+mod shortcuts;
 mod voice;
 mod welcome;
 
@@ -136,6 +137,7 @@ struct Fields {
     note_kind: Option<NoteKind>,
     note_name: TextEdit,
     note_text: TextEdit,
+    recorders: shortcuts::Recorders,
     /// The key of the open menu.
     open_select: Option<String>,
     /// The service whose key the user is about to remove.
@@ -292,6 +294,9 @@ impl Bar {
             self.menu = false;
             self.fields.open_select = None;
             self.fields.removing = None;
+            if self.fields.recorders.stop() {
+                self.set_up(SetupOrder::KeepShortcuts);
+            }
         }
         if page.is_none() && before.is_some() {
             // A key that was not saved does not stay behind.
@@ -449,6 +454,7 @@ impl Bar {
         let news = [
             (now.message.clone(), before.message.clone()),
             (now.note_problem.clone(), before.note_problem.clone()),
+            (now.shortcut_problem.clone(), before.shortcut_problem.clone()),
             (failure(now), failure(before)),
             (now.voice_problem.clone(), before.voice_problem.clone()),
             (deleted(now), deleted(before)),

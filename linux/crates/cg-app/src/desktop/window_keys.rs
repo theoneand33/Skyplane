@@ -1,29 +1,25 @@
-use super::name;
+use super::changeable;
 use crate::setup::ShortcutsSender;
-use cg_desktop::hotkeys::{Edge, Hotkey, Keys};
-use cg_ui::setup::Shortcut;
-use cg_ui::shell::{GlobalKey, GlobalKeys};
+use cg_desktop::hotkeys::{Edge, Hotkey, Keys, Wanted};
+use cg_ui::shell::{Answer, GlobalKeys};
 use std::sync::{Arc, Mutex, PoisonError};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-/// A shortcut, as Rune writes it and as the system shows it.
-pub type WantedKey = (Hotkey, &'static str, &'static str);
-
-/// What the interface needs to ask for the shortcuts once it is running.
-pub fn wanted(keys: [WantedKey; 3], pressed: mpsc::UnboundedSender<(Hotkey, Edge)>, shortcuts: ShortcutsSender) -> GlobalKeys {
-    let reported = Arc::new(Mutex::new(Keys::new(pressed)));
-    let wanted = keys.map(|(key, keys, _)| {
-        let reported = reported.clone();
-        let changed = Box::new(move |is_down| {
-            let mut reported = reported.lock().unwrap_or_else(PoisonError::into_inner);
-            if is_down { reported.press(key, true, Instant::now()) } else { reported.release(key, Instant::now()) }
-        });
-        GlobalKey { keys, changed }
+/// What the interface needs to ask for the shortcuts, now and whenever the user changes them.
+pub fn follow(
+    wanted: watch::Receiver<Wanted>,
+    pressed: mpsc::UnboundedSender<(Hotkey, Edge)>,
+    shortcuts: ShortcutsSender,
+) -> GlobalKeys {
+    let reported = Mutex::new(Keys::new(pressed));
+    let changed = Arc::new(move |key, is_down| {
+        let mut reported = reported.lock().unwrap_or_else(PoisonError::into_inner);
+        if is_down { reported.press(key, true, Instant::now()) } else { reported.release(key, Instant::now()) }
     });
-    let granted = Box::new(move |given: Vec<usize>| {
-        let shown = given.into_iter().map(|place| keys[place]);
-        shortcuts.send(shown.map(|(key, _, keys)| Shortcut { name: name(key), keys: keys.into() }).collect());
+    let answered = Box::new(move |answers: Vec<Answer>| {
+        let shown = answers.into_iter().map(|answer| changeable(answer.key, answer.keys, answer.shown, answer.is_granted));
+        shortcuts.send(shown.collect());
     });
-    GlobalKeys { wanted: wanted.into(), granted }
+    GlobalKeys { wanted, changed, answered }
 }

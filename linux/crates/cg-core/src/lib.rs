@@ -15,6 +15,7 @@ pub mod drag_gesture;
 pub mod engine;
 pub mod file_drop;
 pub mod held_input;
+pub mod hotkey;
 pub mod key_chord;
 mod live_observation;
 pub mod memory;

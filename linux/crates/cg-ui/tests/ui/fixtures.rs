@@ -1,11 +1,14 @@
 //! A made-up user, for the tests and the example.
 
 use cg_core::assistant::{Activity, ActivityKind, Confirmation, Microphone, Page, SharingState, View};
+use cg_core::hotkey::Hotkey;
 use cg_core::memory::{MemoryScope, Note};
 use cg_core::models::{AssistantState, DesktopAction, DesktopActionKind, PendingConfirmation};
 use cg_core::onboarding::DetectedAgent;
 use cg_ui::placement::Position;
-use cg_ui::setup::{Agent, AgentKind, AgentStatus, Download, SetupView, Shortcut, VoiceChoice, VoiceKind, VoiceService};
+use cg_ui::setup::{
+    Agent, AgentKind, AgentStatus, Download, KeyChoice, SetupView, Shortcut, VoiceChoice, VoiceKind, VoiceService,
+};
 
 pub fn setup() -> SetupView {
     use AgentKind::{Key, Subscription};
@@ -87,14 +90,19 @@ pub fn setup() -> SetupView {
         note_problem: None,
         forgotten: Vec::new(),
         shortcuts: vec![
-            Shortcut { name: "Voice", keys: "Ctrl+Space".into() },
-            Shortcut { name: "Type", keys: "Ctrl+Shift+J".into() },
-            Shortcut { name: "Stop", keys: "Ctrl+Alt+Space".into() },
+            shortcut(Hotkey::Voice, "Voice", "Ctrl+Space"),
+            shortcut(Hotkey::Composer, "Type", "Ctrl+Shift+J"),
+            shortcut(Hotkey::Stop, "Stop", "Ctrl+Alt+Space"),
         ],
+        shortcut_problem: None,
         position: Position::BottomCenter,
         screen: None,
         minimal: false,
     }
+}
+
+fn shortcut(key: Hotkey, name: &'static str, keys: &str) -> Shortcut {
+    Shortcut { name, keys: keys.into(), choice: Some(KeyChoice { key, keys: keys.to_lowercase(), is_granted: true }) }
 }
 
 /// The setup of someone who has chosen this voice.

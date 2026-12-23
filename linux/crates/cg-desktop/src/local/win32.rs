@@ -4,25 +4,25 @@ use super::{Shared, failed};
 use crate::accessibility::Uia;
 use crate::apps::System;
 use crate::capture::GraphicsCapture;
+use crate::hotkeys::Wanted;
 use crate::input::{Events, UserInput};
 use crate::session::{Access, Gate};
 use crate::windows::{WindowManager, Windows};
 use async_trait::async_trait;
-use cg_core::key_chord::KeyChord;
 use cg_core::ports::SharingError;
 use std::sync::Arc;
+use tokio::sync::watch;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 
 /// The desktop that this process runs on. Windows asks nobody for a consent, so what the user says in
 /// Skyplane's own setup is all there is.
-#[derive(Default)]
 pub struct LocalDesktop {
-    shortcuts: Vec<KeyChord>,
+    shortcuts: watch::Receiver<Wanted>,
 }
 
 impl LocalDesktop {
     /// The user stays in control by pressing `shortcuts`, so that alone does not count as taking over.
-    pub fn new(shortcuts: Vec<KeyChord>) -> Self {
+    pub fn new(shortcuts: watch::Receiver<Wanted>) -> Self {
         Self { shortcuts }
     }
 }

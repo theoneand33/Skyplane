@@ -19,6 +19,11 @@ use wayland_client::backend::WaylandError;
 use wayland_client::globals::GlobalList;
 use wayland_client::{Connection, EventQueue};
 
+/// Connects to the compositor of this session.
+pub fn connect() -> Result<Connection, Error> {
+    Connection::connect_to_env().map_err(Error::other)
+}
+
 /// Whether the compositor offers this interface.
 pub fn offers(globals: &GlobalList, interface: &str) -> bool {
     globals.contents().with_list(|list| list.iter().any(|global| global.interface == interface))
