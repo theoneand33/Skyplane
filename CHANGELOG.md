@@ -44,6 +44,15 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - Messages about the screen, the keyring and notes say what to do next.
 - With reduced motion the level meter and the working mark no longer change their shape.
 - KDE and Hyprland: pressing a global shortcut again works. Before, presses after the first could be ignored, as these desktops do not give usable times for them.
+- An action you allow after thinking about it for a while is carried out. Before, Linux took Skyplane's own bar for a change on the screen, and you were asked again.
+- Sway: clicks in the text field and the settings are no longer lost, and the text field always has the keyboard when it opens.
+- Escape closes an open list, and one press closes the text field while you write.
+- When the microphone stops in the middle of a word, “Listening” goes away. A request that waits for the screen no longer waits for ever.
+- The text field empties once its request runs after all.
+- If the screen cannot be shared during setup, Skyplane says why.
+- Settings that cannot be read are kept in `settings.json.broken` instead of being replaced.
+- Choosing the same voice model again does not stop its download.
+- Undo stays in reach after you delete a note with a long name, and the bar's menu stays on the screen.
 - Hyprland: clicks no longer fail with "Could not complete the action" at targets that lie between two whole screen points.
 - Hyprland: clicks no longer fail with "Could not complete the action" after the pointer has moved to its target on a screen where nothing else changes.
 

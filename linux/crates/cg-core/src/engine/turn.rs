@@ -656,7 +656,7 @@ impl Turn {
             // A frame this young was taken for this very action, and there is another check after the
             // pointer's way.
             && !(action.kind.uses_coordinates() && age_ms < millis(self.hand.shared.config.max_first_frame_age))
-            && let Err(stale) = self.hand.shared.check_frame(frame, self.target.as_ref(), !typed.is_empty()).await
+            && let Err(stale) = self.hand.shared.check_frame(frame, self.target.as_ref(), !typed.is_empty(), false).await
         {
             let mut performed = Performed::stale(action, stale);
             if !typed.is_empty() {
@@ -677,7 +677,8 @@ impl Turn {
             self.record_outcome(refused(format!("Blocked: {}", assessment.reason)))?;
             return failed("Controlling this app is not allowed.");
         }
-        if risky && self.hand.shared.safety.confirm_consequential && !self.confirm(action, frame, assessment.reason).await? {
+        let asks = risky && self.hand.shared.safety.confirm_consequential;
+        if asks && !self.confirm(action, frame, assessment.reason).await? {
             self.record_outcome(refused("Denied by user".into()))?;
             return failed("Action denied.");
         }
@@ -687,7 +688,7 @@ impl Turn {
         // The pointer's way there and the user's answer take time, so the screen is checked again.
         let approach = aims && action.primary_point().is_some();
         let keeps_field = footing == Footing::Joined && !aims;
-        let lead = Lead { approach, check_frame: aims || risky, target: self.target.clone(), keeps_field };
+        let lead = Lead { approach, check_frame: aims || risky, target: self.target.clone(), keeps_field, approved: asks };
         if typed.is_empty() {
             return Ok(self.hand.shared.perform(action, frame, lead, &self.hand.cancel).await);
         }

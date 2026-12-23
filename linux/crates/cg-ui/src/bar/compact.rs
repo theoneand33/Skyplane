@@ -401,13 +401,15 @@ pub(super) fn menu(bar: &Bar, place: Rect, area: (f32, f32), is_still: bool) -> 
     let insertion =
         if is_still { rune::Transition::opacity() } else { rune::Transition::scale(0.97).combined(rune::Transition::opacity()) };
     let y = if down { place.bottom() + 6.0 } else { place.y - SIZE.1 - 6.0 };
+    // The bar in a corner can be narrower than the menu.
+    let x = (place.middle()[0] - SIZE.0 / 2.0).min(area.0 - SIZE.0 - EDGE).max(EDGE);
     let menu = look::card(12.0).key("menu").role("menu").label("Skyplane").hit().focus_group();
     let menu = menu
         .origin(0.5, if down { 0.0 } else { 1.0 })
         .transition(rune::Transition::asymmetric(insertion, rune::Transition::none()))
         .transition_motion(look::entrance(0.15), rune::Spring::NONE)
         .modal(true, Bar::close_menu);
-    menu.absolute(place.middle()[0] - SIZE.0 / 2.0, y.max(EDGE)).size(SIZE.0, SIZE.1).child(
+    menu.absolute(x, y.max(EDGE)).size(SIZE.0, SIZE.1).child(
         col()
             .w_full()
             .h_full()

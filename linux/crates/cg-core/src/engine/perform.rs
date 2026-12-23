@@ -48,6 +48,8 @@ pub(super) struct Lead {
     pub target: Option<Control>,
     /// Check that the same text field still has the keyboard as well.
     pub keeps_field: bool,
+    /// The user has just allowed this very action.
+    pub approved: bool,
 }
 
 impl Shared {
@@ -78,7 +80,7 @@ impl Shared {
         }
         if lead.check_frame
             && !cancel.is_cancelled()
-            && let Err(stale) = self.check_frame(frame, lead.target.as_ref(), lead.keeps_field).await
+            && let Err(stale) = self.check_frame(frame, lead.target.as_ref(), lead.keeps_field, lead.approved).await
         {
             return Performed::stale(action, stale);
         }

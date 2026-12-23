@@ -8,6 +8,8 @@ use rune::{Chord, ChordKey, ElementInfo, Env, Key, KeyEvent, LiveRegion, Mods, P
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
+mod stress;
+
 const AREA: (f32, f32) = (1200.0, 800.0);
 
 struct Screen {
@@ -521,6 +523,33 @@ fn a_failed_instruction_comes_back_unless_there_is_a_new_one() {
 }
 
 #[test]
+fn an_instruction_that_ran_after_all_leaves_the_field_unless_it_was_changed() {
+    let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+    screen.runtime.update(|bar, _| bar.draft("first".into()));
+    screen.runtime.update(|bar, _| bar.sent("other"));
+    screen.runtime.update(|bar, _| bar.draft("second".into()));
+    screen.runtime.update(|bar, _| bar.sent("first"));
+    screen.runtime.update(|bar, _| bar.draft("third".into()));
+    screen.settle();
+    screen.click("send");
+    assert!(matches!(screen.order(), Order::Submit(text) if text == "third"));
+}
+
+#[test]
+fn a_deleted_note_with_a_long_name_can_be_restored() {
+    let mut setup = fixtures::setup();
+    let mut note = setup.notes.remove(0);
+    note.key = "a long name ".repeat(20);
+    setup.forgotten = vec![note];
+    let mut screen = Screen::new(fixtures::on(Page::Memory), setup);
+    let [x, _, w, _] = screen.place();
+    let [left, _, width, _] = screen.element("undo").rect;
+    assert!(left > x && left + width < x + w, "{left} {width}");
+    screen.click("undo");
+    assert!(matches!(screen.setup_order(), SetupOrder::RestoreNotes));
+}
+
+#[test]
 fn sharing_sends_the_instruction_that_waits() {
     let mut screen = Screen::new(fixtures::asking_for_the_screen(Some(Page::Composer)), fixtures::setup());
     screen.click("share");
@@ -779,6 +808,17 @@ fn notes_are_added_and_forgotten() {
 }
 
 #[test]
+fn the_first_run_tells_why_the_screen_is_not_shared() {
+    let mut view = fixtures::on(Page::Welcome);
+    let mut screen = Screen::new(view.clone(), fixtures::fresh());
+    screen.click("use-claude-subscription");
+    assert!(!screen.has_text("Not allowed."));
+    view.activity.push(Activity { kind: ActivityKind::Problem, text: "Not allowed.".into() });
+    screen.show(view);
+    assert!(screen.has_text("Not allowed."));
+}
+
+#[test]
 fn the_first_run_goes_from_agent_to_voice() {
     let mut screen = Screen::new(fixtures::on(Page::Welcome), fixtures::fresh());
     assert!(!screen.has("collapse"), "there is nothing to use yet");
@@ -878,10 +918,87 @@ fn a_bar_that_keeps_all_keys_lets_go_when_the_pointer_leaves() {
     let mut calls_at = |(x, y)| {
         screen.runtime.pointer_move(x, y);
         screen.settle();
+        screen.poll();
         std::mem::take(&mut *screen.window.lock().unwrap())
     };
     assert_eq!(calls_at((x + w / 2.0, y + h / 2.0)), ["take keys"]);
     assert_eq!(calls_at((x + w / 2.0, y - 50.0)), ["give keys back"]);
+}
+
+#[test]
+fn a_page_that_shrinks_away_from_the_pointer_keeps_the_keys() {
+    let mut screen = Screen::of(Part::Whole, true, fixtures::on(Page::Agent), fixtures::setup());
+    let [x, y, w, _] = screen.place();
+    screen.runtime.pointer_move(x + w / 2.0, y + 20.0);
+    screen.settle();
+    screen.window.lock().unwrap().clear();
+    screen.show(fixtures::on(Page::Composer));
+    screen.poll();
+    assert!(screen.place()[1] > y + 20.0);
+    assert!(screen.window.lock().unwrap().is_empty());
+    for (at, call) in [(screen.place()[1] + 20.0, "take keys"), (y, "give keys back")] {
+        screen.runtime.pointer_move(x + w / 2.0, at);
+        screen.settle();
+        screen.poll();
+        assert_eq!(std::mem::take(&mut *screen.window.lock().unwrap()), [call]);
+    }
+}
+
+#[test]
+fn the_keys_go_back_when_the_pointer_leaves_a_page_that_shrank_under_it() {
+    let mut screen = Screen::of(Part::Whole, true, fixtures::on(Page::Agent), fixtures::setup());
+    let [x, y, w, h] = screen.place();
+    screen.runtime.pointer_move(x + w / 2.0, y + h - 5.0);
+    screen.settle();
+    screen.show(fixtures::on(Page::Composer));
+    screen.poll();
+    screen.window.lock().unwrap().clear();
+    screen.runtime.pointer_move(x + w / 2.0, y);
+    screen.settle();
+    screen.poll();
+    assert_eq!(*screen.window.lock().unwrap(), ["give keys back"]);
+}
+
+#[test]
+fn an_open_list_keeps_the_keys_until_it_is_closed() {
+    let mut screen = Screen::of(Part::Whole, true, fixtures::on(Page::Agent), fixtures::setup());
+    let [x, y, w, h] = screen.place();
+    screen.click("claude-subscription-model-trigger");
+    screen.poll();
+    screen.window.lock().unwrap().clear();
+    for at in [y + h / 2.0, y - 50.0] {
+        screen.runtime.pointer_move(x + w / 2.0, at);
+        screen.settle();
+        screen.poll();
+        assert!(screen.window.lock().unwrap().is_empty());
+    }
+    screen.press(Key::Escape);
+    screen.settle();
+    screen.poll();
+    assert_eq!(*screen.window.lock().unwrap(), ["give keys back"]);
+}
+
+#[test]
+fn a_bar_that_keeps_all_keys_asks_once_though_sway_takes_them_away_to_give_them() {
+    let mut screen = Screen::of(Part::Whole, true, fixtures::on(Page::Agent), fixtures::setup());
+    screen.runtime.window_focus(true);
+    screen.settle();
+    screen.window.lock().unwrap().clear();
+    let [x, y, w, h] = screen.place();
+    for step in 0..5 {
+        screen.runtime.pointer_move(x + w / 2.0 + step as f32, y + h / 2.0);
+        screen.runtime.frame(1.0 / 60.0);
+        screen.runtime.window_focus(false);
+        screen.runtime.frame(1.0 / 60.0);
+        screen.poll();
+        screen.runtime.window_focus(true);
+        screen.runtime.frame(1.0 / 60.0);
+        screen.poll();
+    }
+    screen.runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+    screen.settle();
+    screen.poll();
+    assert_eq!(*screen.window.lock().unwrap(), ["take keys"]);
 }
 
 #[test]
@@ -1124,6 +1241,15 @@ fn escape_snaps_the_composer_closed_but_collapse_resizes() {
         screen.runtime.frame(1.0 / 60.0);
         assert_eq!(screen.place() == final_place, keyboard);
     }
+}
+
+#[test]
+fn escape_closes_the_composer_while_the_user_writes() {
+    let mut screen = resting();
+    screen.show(fixtures::on(Page::Composer));
+    assert_eq!(screen.focused().as_deref(), Some("input"));
+    screen.press(Key::Escape);
+    assert!(matches!(screen.order(), Order::CloseFromKeyboard));
 }
 
 #[test]

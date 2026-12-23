@@ -25,6 +25,7 @@ async fn an_instruction_waits_until_the_screen_is_shared() {
     user.signal(|signal| *signal == Signal::Draft("Summarise this".into())).await;
     assert_eq!((user.world.model.calls(), user.desktop.log().len()), (0, 0));
     user.order(Order::ShareScreen(None));
+    user.signal(|signal| *signal == Signal::Sent("Summarise this".into())).await;
     user.signal(said_done).await;
     assert_eq!(user.world.model.contexts.lock().unwrap()[0].user_instruction, "Summarise this");
     assert!(!user.view().remembers_sharing);
