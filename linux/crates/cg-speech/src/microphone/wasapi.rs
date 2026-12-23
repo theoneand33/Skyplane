@@ -61,11 +61,12 @@ impl Microphone {
                 }
             })
             .map_err(|_| Unavailable::Missing)?;
-        let microphone = Self { hearing, thread: Some(thread) };
-        match tokio::time::timeout(START_LIMIT, start).await {
-            Ok(Ok(result)) => result.map(|()| microphone),
-            _ => Err(Unavailable::Missing),
-        }
+        // Without the thread until it has started: dropping this must not wait for a device that does not answer.
+        // The thread then ends by itself.
+        let mut microphone = Self { hearing, thread: None };
+        tokio::time::timeout(START_LIMIT, start).await.ok().and_then(Result::ok).unwrap_or(Err(Unavailable::Missing))?;
+        microphone.thread = Some(thread);
+        Ok(microphone)
     }
 
     /// While the assistant is busy only clear speech counts, so noise does not interrupt it.

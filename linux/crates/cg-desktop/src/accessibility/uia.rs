@@ -17,7 +17,7 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoIncr
 use windows::Win32::System::Ole::SafeArrayDestroy;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-use windows::core::{BSTR, Interface, Result};
+use windows::core::{BSTR, HRESULT, Interface, Result};
 
 /// A slow application must not hold up the model.
 const OUTLINE_LIMIT: Duration = Duration::from_millis(400);
@@ -91,7 +91,11 @@ impl Inspector for Uia {
         // SAFETY: only questions.
         let is_password = move || unsafe {
             let focused = automation.client.GetFocusedElementBuildCache(&automation.is_password);
-            focused.and_then(|focused| focused.CachedIsPassword()).is_ok_and(|is_password| is_password.as_bool())
+            match focused.and_then(|focused| focused.CachedIsPassword()) {
+                Ok(is_password) => is_password.as_bool(),
+                // An application that does not answer may have one. Other errors mean that nothing has the focus.
+                Err(error) => error.code() == HRESULT(UIA_E_TIMEOUT as i32),
+            }
         };
         tokio::task::spawn_blocking(is_password).await.unwrap_or(true)
     }
