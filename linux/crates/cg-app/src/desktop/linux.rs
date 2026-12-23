@@ -6,7 +6,7 @@ use super::name;
 use crate::folders;
 use crate::settings::SettingsFile;
 use crate::setup::ShortcutsSender;
-use cg_desktop::hotkeys::{self, Hotkey, Hotkeys};
+use cg_desktop::hotkeys::{self, Edge, Hotkey, Hotkeys, Keys};
 use cg_desktop::local::{self, LocalDesktop};
 use cg_desktop::portal;
 use cg_ui::setup::Shortcut;
@@ -39,13 +39,13 @@ pub fn return_focus() {
     tokio::spawn(local::return_focus());
 }
 
-/// Follows the shortcuts of the desktop's portal and those of `skyplane-desktop press`. No window has to ask for
-/// them.
+/// Follows the shortcuts of the desktop's portal and those of `skyplane-desktop press` and `release`. No window
+/// has to ask for them.
 pub fn hotkeys(
-    pressed: mpsc::UnboundedSender<Hotkey>,
+    pressed: mpsc::UnboundedSender<(Hotkey, Edge)>,
     shortcuts: ShortcutsSender,
 ) -> (Option<GlobalKeys>, impl Future<Output = ()> + Send) {
-    let commands = pressed.clone();
+    let commands = Keys::new(pressed.clone());
     let from_commands = async move {
         let bus = zbus::Connection::session().await?;
         hotkeys::receive(&bus, commands).await?;
@@ -58,22 +58,18 @@ pub fn hotkeys(
         }
     };
     let asked = async {
-        tokio::join!(follow_portal(pressed, shortcuts), from_commands);
+        tokio::join!(follow_portal(Keys::new(pressed), shortcuts), from_commands);
     };
     (None, asked)
 }
 
-async fn follow_portal(pressed: mpsc::UnboundedSender<Hotkey>, shortcuts: ShortcutsSender) {
+async fn follow_portal(mut keys: Keys, shortcuts: ShortcutsSender) {
     let mut hotkeys = match Hotkeys::bind().await {
         Ok(hotkeys) => hotkeys,
         Err(error) => return eprintln!("The desktop grants no global shortcuts: {error}"),
     };
     let shown = hotkeys.triggers.iter().map(|(key, keys)| Shortcut { name: name(*key), keys: keys.clone() });
     shortcuts.send(shown.collect());
-    while let Some(key) = hotkeys.next().await {
-        if pressed.send(key).is_err() {
-            return;
-        }
-    }
+    hotkeys.follow(&mut keys).await;
     shortcuts.send(Vec::new());
 }
