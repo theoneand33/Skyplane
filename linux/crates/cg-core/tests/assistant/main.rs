@@ -29,6 +29,8 @@ async fn a_typed_instruction_is_carried_out() {
     assert!(shown.iter().any(|signal| matches!(signal, Signal::Point { label, .. } if label == "click")));
     assert!(shown.contains(&Signal::Clicked) && shown.contains(&Signal::Say("Opened.".into())));
     assert_eq!(view.notice, None, "the reply is already on the screen");
+    user.order(Order::Stop);
+    user.signal(|signal| *signal == Signal::Clear).await;
 }
 
 #[tokio::test]

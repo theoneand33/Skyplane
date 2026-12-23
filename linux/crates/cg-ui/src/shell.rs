@@ -41,6 +41,7 @@ use tokio::sync::{mpsc, watch};
 
 /// What the interface shows, and where it sends what the user wants.
 pub struct Links {
+    pub reduced_motion: watch::Sender<bool>,
     pub assistant: watch::Receiver<View>,
     pub level: watch::Receiver<f32>,
     pub signals: mpsc::UnboundedReceiver<Signal>,
@@ -106,6 +107,7 @@ fn start(app_id: &str, displays: &[Display], links: Links, has_layers: bool) -> 
     let new = |part| {
         let (assistant, setup) = (links.assistant.borrow().clone(), links.setup.borrow().clone());
         Bar::new(part, assistant, setup, links.orders.clone(), links.setup_orders.clone())
+            .with_reduced_motion(links.reduced_motion.clone())
     };
     let screen = links.setup.borrow().screen.clone();
     let display = target(displays.get(bar_screen(displays, screen.as_deref())));
@@ -142,7 +144,7 @@ fn start(app_id: &str, displays: &[Display], links: Links, has_layers: bool) -> 
     host.with_state(Some(bar))
         .on_reopen(|bar, _, _| {
             if let Some(bar) = bar {
-                bar.update(|bar, _| bar.reveal());
+                bar.update(Bar::reveal);
             }
             true
         })
@@ -460,11 +462,12 @@ impl Screens {
         let (ink, has_bar) = (ink.clone(), screen == self.bar_on);
         // By way of the bar's window, which knows where the bar is.
         self.bar.bar.update_if(move |bar, _| {
-            let (free, place) = bar.place();
+            let ((free, place), zoom) = (bar.place(), bar.zoom());
             ink.update(move |ink, tx| {
                 if has_bar && free.0 > 0.0 {
                     ink.keep_clear(free, place);
                 }
+                ink.enlarge(zoom);
                 let now = tx.clock();
                 change(ink, now);
                 ink.poll(now, tx);
@@ -524,12 +527,12 @@ fn tray(app_id: &str, bar: &Bars, links: &Links) -> Result<Tray, rune::TrayError
                 "settings" => orders.send(Order::Open(Page::Agent)).is_ok(),
                 "quit" => setup_orders.send(SetupOrder::Quit).is_ok(),
                 _ => {
-                    bar.update(|bar, _| bar.reveal());
+                    bar.update(Bar::reveal);
                     true
                 }
             },
             TrayEvent::Activate { .. } => {
-                bar.update(|bar, _| bar.reveal());
+                bar.update(Bar::reveal);
                 true
             }
             _ => true,

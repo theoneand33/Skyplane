@@ -1,34 +1,112 @@
 //! Typing an instruction.
 
-use super::{Bar, compact, handle, voice};
-use crate::look::{MIC, SCREEN, primary, quiet, round, space, white};
-use crate::{icons, look};
+use super::{Bar, PAGE_PADDING, compact, handle};
+use crate::look::{MIC, Passage, SCREEN, primary, round, space, white};
+use crate::{icons, look, mark};
 use cg_core::assistant::{ActivityKind, Microphone, Order, Page};
-use rune::{El, col, el, icon, row, text};
+use rune::{El, canvas, col, el, icon, row};
 use rune_kit::{TextArea, TextAreaMetrics};
 
 pub(super) const FIELD: &str = "draft";
 const TEXT: f32 = 17.0;
-const WIDTH: f32 = 504.0;
 const MAX_LINES: usize = 5;
 const LINE: f32 = TEXT * 1.25;
 
 /// The field grows with its text, and the bar with the field.
 fn field_height(bar: &Bar) -> f32 {
     let shown = format!("{}\u{200b}", bar.fields.draft.text);
-    let (_, height) = rune::text::measure(&shown, &[], look::style(TEXT, 400.0), Some(WIDTH));
+    let (_, height) = rune::text::measure(&shown, &[], look::style(TEXT, 400.0), Some(bar.page_content()));
     height.clamp(LINE, LINE * MAX_LINES as f32) + 9.0
 }
 
+/// Everything but the field and what is above it.
+const REST: f32 = 98.0;
+/// What the button beside the question for the screen takes.
+const SHARE: f32 = 118.0;
+/// What the symbol beside a text takes.
+const SYMBOL: f32 = 22.0;
+const MOST_TEXT: f32 = 190.0;
+
 pub(super) fn height(bar: &Bar) -> f32 {
-    let base = if bar.needs_consent() {
-        212.0
-    } else if bar.assistant.activity.is_empty() {
-        128.0
-    } else {
-        176.0
-    };
-    base + field_height(bar) - (LINE + 9.0)
+    REST + field_height(bar) + above(bar).map_or(0.0, |above| above.height(bar))
+}
+
+/// What is above the field.
+enum Above<'a> {
+    /// The question for the screen, or why the last answer did not help.
+    Consent(Result<String, &'a str>),
+    Problem(&'a str),
+    Status(String),
+    Reply(&'a str),
+    /// The last instruction, while there is no answer to it.
+    Asked(&'a str),
+}
+
+fn above(bar: &Bar) -> Option<Above<'_>> {
+    if bar.needs_consent() {
+        let explanation = || {
+            format!(
+                "Share screenshots and visible context with {} for this session. Say “share screen” to continue.",
+                bar.setup.model()
+            )
+        };
+        return Some(Above::Consent(bar.problem().map_or_else(|| Ok(explanation()), Err)));
+    }
+    if let Some(problem) = bar.problem() {
+        return Some(Above::Problem(problem));
+    }
+    if bar.is_busy() {
+        return Some(Above::Status(compact::status(bar)));
+    }
+    bar.assistant.activity.iter().rev().find_map(|activity| match activity.kind {
+        ActivityKind::Reply => Some(Above::Reply(activity.text.as_str())),
+        ActivityKind::Instruction => Some(Above::Asked(activity.text.as_str())),
+        _ => None,
+    })
+}
+
+impl Above<'_> {
+    fn text(&self, bar: &Bar) -> Passage<'_> {
+        let (key, content, color, beside) = match self {
+            Self::Consent(Ok(explanation)) => ("explanation", explanation.as_str(), white(0.9), SHARE),
+            Self::Consent(Err(problem)) => ("problem", *problem, look::WARNING, SHARE),
+            Self::Problem(problem) => ("problem", *problem, look::WARNING, SYMBOL),
+            Self::Status(status) => ("status", status.as_str(), white(0.62), SYMBOL),
+            Self::Reply(reply) => ("reply", *reply, white(0.9), SYMBOL),
+            Self::Asked(asked) => ("asked", *asked, white(0.62), SYMBOL),
+        };
+        Passage {
+            key,
+            content,
+            font: look::style(13.0, 400.0),
+            color,
+            width: bar.page_content() - beside,
+            most: bar.room(MOST_TEXT, REST + field_height(bar) + self.gap()),
+        }
+    }
+
+    /// The space between it and the field.
+    fn gap(&self) -> f32 {
+        if matches!(self, Self::Consent(_)) { 12.0 } else { 10.0 }
+    }
+
+    fn height(&self, bar: &Bar) -> f32 {
+        let least = if matches!(self, Self::Consent(_)) { 84.0 } else { 48.0 };
+        (self.text(bar).height() + self.gap()).max(least)
+    }
+
+    fn view(&self, bar: &Bar) -> El {
+        let place = row().w_full().h(self.height(bar)).pb(self.gap()).items_center();
+        let text = self.text(bar).view();
+        let symbol = match self {
+            Self::Consent(_) => return place.key("consent").child(text).child(space()).child(share()),
+            Self::Problem(_) => icon(&icons::CLOSE, 14.0).color(white(0.55)),
+            Self::Status(_) => icon(&icons::POINTER, 14.0).color(white(0.55)),
+            Self::Reply(_) => canvas(mark::still(14.0, white(0.8))).size(14.0, 14.0).a11y_hidden(),
+            Self::Asked(_) => icon(&icons::CLOCK, 14.0).color(white(0.55)),
+        };
+        place.key("progress").gap(SYMBOL - 14.0).child(symbol).child(text)
+    }
 }
 
 pub(super) fn view(bar: &Bar, area: (f32, f32)) -> El {
@@ -44,62 +122,25 @@ pub(super) fn view(bar: &Bar, area: (f32, f32)) -> El {
         .on_submit(|bar: &mut Bar, _| bar.submit())
         .build(&kit)
         .key(FIELD);
-    let above = if bar.needs_consent() {
-        Some(consent(bar))
-    } else if bar.assistant.activity.is_empty() {
-        None
-    } else {
-        Some(progress(bar))
-    };
     col()
         .w_full()
         .h_full()
-        .px(20.0)
-        .pb(20.0)
-        .child(handle(bar, el().key("grip").w_full().h(20.0), area))
-        .children(above)
+        .px(PAGE_PADDING)
+        .pb(PAGE_PADDING)
+        .child(handle(bar, el().key("grip").w_full().h(PAGE_PADDING), area))
+        .children(above(bar).map(|above| above.view(bar)))
         .child(el().w_full().h(field_height(bar)).child(field))
         .child(space())
         .child(controls(bar))
 }
 
-/// What the assistant is doing, or what it was last asked.
-fn progress(bar: &Bar) -> El {
-    let is_asked = |activity: &&cg_core::assistant::Activity| activity.kind == ActivityKind::Instruction;
-    let last = || bar.assistant.activity.iter().rev().find(is_asked).map(|activity| activity.text.clone());
-    let (symbol, content) = match bar.problem() {
-        Some(problem) => (&icons::CLOSE, voice::problem(problem)),
-        None if bar.is_busy() => (&icons::POINTER, quiet(compact::status(bar), 13.0).wrap().max_lines(2)),
-        None => (&icons::CLOCK, quiet(last().unwrap_or_default(), 13.0).wrap().max_lines(2)),
-    };
-    row()
-        .key("progress")
-        .w_full()
-        .h(48.0)
-        .pb(10.0)
-        .gap(8.0)
-        .items_center()
-        .child(icon(symbol, 14.0).color(white(0.55)))
-        .child(content.grow(1.0).min_w(0.0))
-}
-
-fn consent(bar: &Bar) -> El {
-    let explanation = format!(
-        "Share screenshots and visible context with {} for this session. Say “share screen” to continue.",
-        bar.setup.model()
-    );
-    let explanation = match bar.problem() {
-        Some(problem) => voice::problem(problem),
-        None => text(explanation).font(look::style(13.0, 400.0)).color(white(0.9)).wrap(),
-    };
-    row().key("consent").w_full().h(84.0).pb(12.0).gap(14.0).items_center().child(explanation.grow(1.0).min_w(0.0)).child(
-        primary("share", "Share & send").on_press(|bar: &mut Bar| {
-            // What is in the field now counts, not what the request was when it came.
-            let text = bar.fields.draft.text.trim().to_owned();
-            bar.fields.draft.replace_text("");
-            bar.order(Order::ShareScreen((!text.is_empty()).then_some(text)));
-        }),
-    )
+fn share() -> El {
+    primary("share", "Share & send").on_press(|bar: &mut Bar| {
+        // What is in the field now counts, not what the request was when it came.
+        let text = bar.fields.draft.text.trim().to_owned();
+        bar.fields.draft.replace_text("");
+        bar.order(Order::ShareScreen((!text.is_empty()).then_some(text)));
+    })
 }
 
 fn controls(bar: &Bar) -> El {

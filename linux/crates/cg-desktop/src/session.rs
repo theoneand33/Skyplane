@@ -42,6 +42,7 @@ pub trait Grant: Send + Sync {
 
 /// The hands and eyes of the engine. Without the user's consent every use of them fails.
 pub struct SharedDesktop {
+    reduced_motion: tokio::sync::watch::Receiver<bool>,
     gate: Box<dyn Gate>,
     open: Mutex<Option<Arc<Open>>>,
 }
@@ -54,8 +55,13 @@ struct Open {
 }
 
 impl SharedDesktop {
+    pub fn with_reduced_motion(mut self, reduced: tokio::sync::watch::Receiver<bool>) -> Self {
+        self.reduced_motion = reduced;
+        self
+    }
+
     pub fn new(gate: impl Gate + 'static) -> Self {
-        Self { gate: Box::new(gate), open: Mutex::default() }
+        Self { reduced_motion: tokio::sync::watch::channel(false).1, gate: Box::new(gate), open: Mutex::default() }
     }
 
     fn open(&self) -> Option<Arc<Open>> {
@@ -80,7 +86,7 @@ impl Sharing for SharedDesktop {
     async fn start(&self) -> Result<(), SharingError> {
         let Access { windows, pointer, input, screen, inspector, programs, user_input, grant } = self.gate.open().await?;
         let capture = Capture::new(screen, windows.clone(), pointer.clone(), inspector, programs.clone());
-        let executor = Executor::new(input, windows, pointer, programs);
+        let executor = Executor::new(input, windows, pointer, programs).with_reduced_motion(self.reduced_motion.clone());
         self.replace(Some(Open { capture, executor, user_input, grant }));
         Ok(())
     }

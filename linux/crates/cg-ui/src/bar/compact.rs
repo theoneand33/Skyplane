@@ -1,21 +1,29 @@
 //! The small forms of the bar.
 
-use super::{Bar, Face, grip, moving_mark};
-use crate::look::{MIC, SCREEN, primary, quiet, round, secondary, space, strong, white};
-use crate::placement::{Rect, opens_down};
+use super::{Bar, Face, PAGE_PADDING, grip};
+use crate::look::{MIC, Passage, SCREEN, primary, quiet, reachable, round, secondary, space, strong, white};
+use crate::placement::{EDGE, Rect, opens_down};
 use crate::{icons, look, mark};
 use cg_core::assistant::{Confirmation, Microphone, Order, Page};
 use rune::{El, canvas, col, el, icon, row, text};
 
-pub(super) fn view(bar: &Bar, area: (f32, f32)) -> El {
+pub(super) const CONSENT: f32 = 344.0;
+pub(super) const NOTICE: f32 = 414.0;
+/// The buttons at both ends of a notice, and the space around them.
+const NOTICE_ENDS: f32 = 110.0;
+const CONFIRMATION: f32 = 524.0;
+/// The highest a text gets before it scrolls.
+const MOST_TEXT: f32 = 220.0;
+
+pub(super) fn view(bar: &Bar, area: (f32, f32), is_still: bool) -> El {
     match bar.face() {
         Face::Launcher => launcher(area),
-        Face::Session => session(bar, area),
+        Face::Session => session(bar, area, is_still),
         Face::Confirmation => bar.assistant.confirmation.as_ref().map_or_else(el, |request| confirmation(bar, request)),
-        Face::Consent(text) => notice(bar, text, "Share your screen to go on", area, |bar| {
+        Face::Consent(text) => notice(bar, CONSENT, text, "Opens the text field", area, |bar| {
             bar.order(Order::Open(Page::Composer));
         }),
-        Face::Notice(text) => notice(bar, text, "Dismiss", area, |bar| bar.order(Order::DismissNotice)),
+        Face::Notice(text) => notice(bar, NOTICE, text, "Dismiss", area, |bar| bar.order(Order::DismissNotice)),
         Face::Page(_) => el(),
     }
 }
@@ -23,35 +31,43 @@ pub(super) fn view(bar: &Bar, area: (f32, f32)) -> El {
 /// The body of the bar: a click does `click`, a long press opens the text field, the other button
 /// opens the menu, and it can be dragged.
 fn body(element: El, area: (f32, f32), click: fn(&mut Bar)) -> El {
-    grip(element, area, click)
+    grip(element, area)
+        .on_press(click)
         .on_long_press(|bar: &mut Bar, _, _| bar.order(Order::Open(Page::Composer)))
-        .on_secondary_press(|bar: &mut Bar, _, _| bar.toggle_menu())
+        .on_secondary_press(|bar: &mut Bar, _, tx| bar.toggle_menu(tx))
 }
 
 fn launcher(area: (f32, f32)) -> El {
+    // The button at the other end is the one for the keyboard and for screen readers.
     let talk = body(el().key("talk-mark"), area, |bar| bar.order(Order::ToggleVoice))
         .size(48.0, 40.0)
         .center()
         .a11y_hidden()
         .child(canvas(mark::still(21.0, white(1.0))).size(21.0, 21.0));
-    let write = body(el().key("write"), area, |bar| bar.order(Order::Open(Page::Composer)))
+    let write = body(reachable(el().key("write")).radius(15.0), area, |bar| bar.order(Order::Open(Page::Composer)))
         .role("button")
         .label("Control your desktop")
         .grow(1.0)
-        .h_full()
+        .h(30.0)
         .center()
         .child(text("Control your desktop").font(look::style(13.0, 500.0)).color(white(1.0)));
     let mic = round("talk", &icons::MIC, "Talk", None).on_press(|bar: &mut Bar| bar.order(Order::ToggleVoice));
     row().w_full().h_full().items_center().child(talk).child(write).child(el().size(48.0, 40.0).center().child(mic))
 }
 
-fn session(bar: &Bar, area: (f32, f32)) -> El {
+fn session(bar: &Bar, area: (f32, f32), is_still: bool) -> El {
     let middle = if bar.is_busy() {
-        text("Working").font(look::style(12.0, 500.0)).color(white(0.8))
+        text("Working")
+            .key("working-label")
+            .transition(rune::Transition::asymmetric(rune::Transition::opacity(), rune::Transition::none()))
+            .transition_motion(look::entrance(0.15), rune::Spring::NONE)
+            .enter_delay(if is_still { 0.0 } else { 0.1 })
+            .font(look::style(12.0, 500.0))
+            .color(white(0.8))
     } else {
-        el().size(mark::SIZE, 44.0).center().child(moving_mark(bar))
+        el().size(mark::SIZE, 44.0)
     };
-    let middle = body(el().key("session"), area, |bar| bar.order(Order::Open(Page::Composer)))
+    let middle = body(reachable(el().key("session")).radius(15.0), area, |bar| bar.order(Order::Open(Page::Composer)))
         .role("button")
         .label(status(bar))
         .grow(1.0)
@@ -98,15 +114,29 @@ pub(super) fn stop() -> El {
     round("stop", &icons::STOP, "Stop", None).on_press(|bar: &mut Bar| bar.order(Order::Stop))
 }
 
-fn notice(bar: &Bar, content: &str, hint: &str, area: (f32, f32), click: fn(&mut Bar)) -> El {
-    let message = body(col().key("notice"), area, click)
+fn notice_text<'a>(bar: &Bar, width: f32, content: &'a str) -> Passage<'a> {
+    Passage {
+        key: "notice-text",
+        content,
+        font: look::style(13.0, 500.0),
+        color: white(1.0),
+        width: width.min(bar.page_width()) - NOTICE_ENDS,
+        most: bar.room(MOST_TEXT, 28.0),
+    }
+}
+
+pub(super) fn notice_size(bar: &Bar, width: f32, content: &str) -> (f32, f32) {
+    (width, (notice_text(bar, width, content).height() + 28.0).max(76.0))
+}
+
+fn notice(bar: &Bar, width: f32, content: &str, hint: &str, area: (f32, f32), click: fn(&mut Bar)) -> El {
+    let message = body(reachable(col().key("notice")).radius(8.0), area, click)
         .role("button")
-        .label(format!("{content}. {hint}"))
+        .label(format!("{}. {hint}", content.trim_end_matches('.')))
         .grow(1.0)
         .min_w(0.0)
-        .h_full()
         .justify_center()
-        .child(text(content.to_owned()).w_full().font(look::style(13.0, 500.0)).color(white(1.0)).wrap().max_lines(3));
+        .child(notice_text(bar, width, content).view());
     let start = if bar.is_active() || bar.is_sharing() {
         access(bar)
     } else {
@@ -123,6 +153,11 @@ fn notice(bar: &Bar, content: &str, hint: &str, area: (f32, f32), click: fn(&mut
 fn reason(confirmation: &Confirmation) -> &str {
     let request = &confirmation.request;
     if request.action.reason.is_empty() || request.action.is_file_drop() { &request.risk_reason } else { &request.action.reason }
+}
+
+/// All that a confirmation asks.
+pub(super) fn question(confirmation: &Confirmation) -> String {
+    format!("Confirm in {}. {}", confirmation.request.target_app, reason(confirmation))
 }
 
 fn answers(bar: &Bar, confirmation: &Confirmation) -> El {
@@ -142,54 +177,142 @@ fn answers(bar: &Bar, confirmation: &Confirmation) -> El {
         .child(primary("allow", "Allow").on_press(answer(id, true)))
 }
 
+/// A confirmation and the space around its parts, on the bar or on a page.
+struct Question {
+    title: String,
+    title_size: f32,
+    title_width: f32,
+    /// How high the row of the title is at least.
+    title_row: f32,
+    text_size: f32,
+    width: f32,
+    /// Everything besides the two texts.
+    others: f32,
+    least: f32,
+}
+
+impl Question {
+    fn on_bar(bar: &Bar, confirmation: &Confirmation) -> Self {
+        let width = CONFIRMATION.min(bar.page_width()) - 32.0;
+        Self {
+            title: format!("Confirm in {}", confirmation.request.target_app),
+            title_size: 13.5,
+            // Beside it is the button that stops.
+            title_width: width - 38.0,
+            title_row: 30.0,
+            text_size: 12.5,
+            width,
+            others: 22.0 + 2.0 * 8.0 + 30.0,
+            least: 124.0,
+        }
+    }
+
+    fn on_page(bar: &Bar, confirmation: &Confirmation) -> Self {
+        let width = bar.page_content();
+        Self {
+            title: format!("Allow action in {}?", confirmation.request.target_app),
+            title_size: 14.0,
+            title_width: width,
+            title_row: 0.0,
+            text_size: 13.0,
+            width,
+            others: 2.0 * PAGE_PADDING + 2.0 * 13.0 + 30.0,
+            least: 212.0,
+        }
+    }
+
+    fn title_height(&self) -> f32 {
+        look::height(&self.title, look::style(self.title_size, 600.0), self.title_width).max(self.title_row)
+    }
+
+    fn title(&self) -> El {
+        strong(self.title.clone(), self.title_size).role("heading").wrap().w(self.title_width)
+    }
+
+    fn reason<'a>(&self, bar: &Bar, confirmation: &'a Confirmation) -> Passage<'a> {
+        Passage {
+            key: "reason",
+            content: reason(confirmation),
+            font: look::style(self.text_size, 400.0),
+            color: white(0.7),
+            width: self.width,
+            most: bar.room(MOST_TEXT, self.others + self.title_height()),
+        }
+    }
+
+    fn height(&self, bar: &Bar, confirmation: &Confirmation) -> f32 {
+        (self.others + self.title_height() + self.reason(bar, confirmation).height()).max(self.least)
+    }
+}
+
+pub(super) fn confirmation_size(bar: &Bar) -> (f32, f32) {
+    let height = |confirmation| Question::on_bar(bar, confirmation).height(bar, confirmation);
+    (CONFIRMATION, bar.assistant.confirmation.as_ref().map_or(0.0, height))
+}
+
+pub(super) fn confirmation_page_height(bar: &Bar) -> f32 {
+    let height = |confirmation| Question::on_page(bar, confirmation).height(bar, confirmation);
+    bar.assistant.confirmation.as_ref().map_or(0.0, height)
+}
+
 fn confirmation(bar: &Bar, confirmation: &Confirmation) -> El {
-    let title = format!("Confirm in {}", confirmation.request.target_app);
+    let question = Question::on_bar(bar, confirmation);
     col()
-        .key("confirmation")
+        .key(key(confirmation))
         .w_full()
         .h_full()
         .px(16.0)
         .py(11.0)
         .justify_between()
-        .child(row().w_full().gap(8.0).items_center().child(strong(title, 13.5).truncate()).child(space()).child(stop()))
-        .child(quiet(reason(confirmation), 12.5).color(white(0.7)).wrap().max_lines(2))
+        .child(row().w_full().gap(8.0).items_center().child(question.title()).child(space()).child(stop()))
+        .child(question.reason(bar, confirmation).view())
         .child(answers(bar, confirmation))
+}
+
+/// Another confirmation is another element. So it starts at its top, and a press that began on the one
+/// before does not answer it.
+fn key(confirmation: &Confirmation) -> String {
+    format!("confirmation-{}", confirmation.request.id)
 }
 
 /// The confirmation while the bar is open.
 pub(super) fn confirmation_page(bar: &Bar) -> El {
     let Some(confirmation) = &bar.assistant.confirmation else { return el() };
+    let question = Question::on_page(bar, confirmation);
     col()
+        .key(key(confirmation))
         .w_full()
         .h_full()
-        .padding(20.0)
-        .gap(13.0)
-        .child(strong(format!("Allow action in {}?", confirmation.request.target_app), 14.0))
-        .child(quiet(reason(confirmation), 13.0).color(white(0.7)).wrap().max_lines(3))
-        .child(space())
+        .padding(PAGE_PADDING)
+        .justify_between()
+        .child(col().w_full().gap(13.0).child(question.title()).child(question.reason(bar, confirmation).view()))
         .child(answers(bar, confirmation))
 }
 
 /// Appears beside the resting bar while the pointer is over it.
 pub(super) fn hide_button(place: Rect) -> El {
-    el().key("hide")
+    const SIZE: f32 = 24.0;
+    reachable(el().key("hide"))
         .role("button")
         .label("Hide to the tray")
         .help("Hide to the tray")
         .hit()
-        .absolute(place.x - 4.0, place.y - 8.0)
-        .size(20.0, 20.0)
-        .radius(10.0)
+        // It touches the round end of the bar, so the pointer gets there without leaving either.
+        .absolute((place.x - 14.0).max(0.0), (place.y - 14.0).max(0.0))
+        .size(SIZE, SIZE)
+        .radius(SIZE / 2.0)
         .fill(look::SURFACE.alpha(1.0))
         .border(1.0, white(0.2))
         .center()
         .child(icon(&icons::CLOSE, 11.0).color(white(0.9)))
-        // It lies half beside the bar, which would otherwise take it away again.
+        // It lies beside the bar, which would otherwise take it away again.
         .on_hover_change(|bar: &mut Bar, hovered, _| bar.hovered = hovered)
         .on_press(|bar: &mut Bar| bar.hide())
 }
 
-pub(super) fn menu(bar: &Bar, place: Rect, area: (f32, f32)) -> El {
+pub(super) const FIRST_ITEM: &str = "menu-talk";
+
+pub(super) fn menu(bar: &Bar, place: Rect, area: (f32, f32), is_still: bool) -> El {
     const ROW: f32 = 30.0;
     const SIZE: (f32, f32) = (190.0, 5.0 * ROW + 12.0);
     let entry = |key: &'static str, symbol, label: &'static str| {
@@ -197,13 +320,14 @@ pub(super) fn menu(bar: &Bar, place: Rect, area: (f32, f32)) -> El {
             .key(key)
             .role("menuitem")
             .label(label)
+            .focusable(true)
             .w_full()
             .h(ROW)
             .px(10.0)
             .gap(10.0)
             .radius(8.0)
             .items_center()
-            .hover_fill(white(0.09))
+            .focus_highlight(white(0.12))
             .child(icon(symbol, 14.0).color(white(0.8)))
             .child(text(label).font(look::style(13.0, 400.0)).color(white(1.0)))
     };
@@ -221,12 +345,21 @@ pub(super) fn menu(bar: &Bar, place: Rect, area: (f32, f32)) -> El {
         })
     };
     let talk = if bar.assistant.microphone == Microphone::Off {
-        item("menu-talk", &icons::MIC, "Talk", |bar| bar.order(Order::ToggleVoice))
+        item(FIRST_ITEM, &icons::MIC, "Talk", |bar| bar.order(Order::ToggleVoice))
     } else {
-        item("menu-talk", &icons::MIC_OFF, "Stop listening", |bar| bar.order(Order::Stop))
+        item(FIRST_ITEM, &icons::MIC_OFF, "Stop listening", |bar| bar.order(Order::Stop))
     };
-    let y = if opens_down(bar.corner(area), area) { place.bottom() + 6.0 } else { place.y - SIZE.1 - 6.0 };
-    look::card(12.0).key("menu").role("menu").hit().absolute(place.middle()[0] - SIZE.0 / 2.0, y).size(SIZE.0, SIZE.1).child(
+    let down = opens_down(bar.corner(area), area);
+    let insertion =
+        if is_still { rune::Transition::opacity() } else { rune::Transition::scale(0.97).combined(rune::Transition::opacity()) };
+    let y = if down { place.bottom() + 6.0 } else { place.y - SIZE.1 - 6.0 };
+    let menu = look::card(12.0).key("menu").role("menu").label("Cloudglide").hit().focus_group();
+    let menu = menu
+        .origin(0.5, if down { 0.0 } else { 1.0 })
+        .transition(rune::Transition::asymmetric(insertion, rune::Transition::none()))
+        .transition_motion(look::entrance(0.15), rune::Spring::NONE)
+        .modal(true, Bar::close_menu);
+    menu.absolute(place.middle()[0] - SIZE.0 / 2.0, y.max(EDGE)).size(SIZE.0, SIZE.1).child(
         col()
             .w_full()
             .h_full()

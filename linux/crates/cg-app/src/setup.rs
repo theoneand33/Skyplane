@@ -11,7 +11,7 @@ pub mod voices;
 use crate::settings::{Agent as Choice, SettingsFile};
 use agents::{Agents, Checked};
 use cg_core::assistant::{Cue, Order, Page, View};
-use cg_core::memory::{MemoryScope, MemoryStore};
+use cg_core::memory::{MemoryError, MemoryScope, MemoryStore, Note};
 use cg_core::onboarding::{AgentStep, CatalogEntry, agent_step};
 use cg_core::ports::ModelProvider;
 use cg_providers::registry::CUSTOM;
@@ -152,9 +152,11 @@ impl Setup {
                     if remembers_sharing != self.parts.settings.get().remembers_sharing {
                         self.parts.settings.change(|settings| settings.remembers_sharing = remembers_sharing);
                     }
-                    // The assistant takes notes too.
-                    if page == Some(Page::Memory) && before != page {
+                    if before != page && (page == Some(Page::Memory) || before == Some(Page::Memory)) {
                         self.view.note_problem = None;
+                        // What the user deleted is gone for good once they leave the page.
+                        self.view.forgotten.clear();
+                        // The assistant takes notes too.
                         self.list_notes();
                     }
                 }
@@ -233,18 +235,19 @@ impl Setup {
             SetupOrder::Remember { kind, name, text } => {
                 let saved = match self.scope(kind) {
                     Some(scope) => self.parts.memory.upsert_note(scope, &name, &text).map_err(|error| error.to_string()),
-                    None => Err("There is no task yet to keep this note with.".into()),
+                    None => Err("There is no task yet to keep this note with. Save it as General instead.".into()),
                 };
                 self.noted(saved);
             }
             SetupOrder::Forget(id) => {
-                let forgotten = self.parts.memory.forget_note(&id).map_err(|error| error.to_string());
-                self.noted(forgotten);
+                self.forget(|memory| memory.forget_note(&id));
             }
             SetupOrder::ForgetAll(kind) => {
-                let forgotten = self.scope(kind).map_or(Ok(()), |scope| self.parts.memory.clear_scope(scope));
-                self.noted(forgotten.map_err(|error| error.to_string()));
+                if let Some(scope) = self.scope(kind) {
+                    self.forget(|memory| memory.clear_scope(scope));
+                }
             }
+            SetupOrder::RestoreNotes => self.restore_notes(),
             SetupOrder::Finish => {
                 self.parts.settings.change(|settings| settings.is_set_up = true);
                 (self.parts.play)(Cue::Done);
@@ -447,8 +450,13 @@ impl Setup {
         // A custom agent is in the list only now.
         self.list_agents();
         let Some(agent) = self.view.agents.iter().find(|agent| agent.id == id) else { return };
-        let model = agent.model.clone();
+        let (model, kind) = (agent.model.clone(), agent.kind);
         self.view.message = Some(format!("Connected {}.", agent.name));
+        // A key is saved only once it works. The check of all agents takes longer.
+        let saved = self.checked.iter_mut().find(|checked| kind == AgentKind::Key && checked.health.provider_id == id);
+        if let Some(saved) = saved {
+            saved.status = AgentStatus::Ready;
+        }
         self.use_agent(Choice { id, model });
         self.list_agents();
         self.check();
@@ -516,6 +524,37 @@ impl Setup {
                 (self.parts.current_task)().or_else(latest).map(MemoryScope::Task)
             }
         }
+    }
+
+    /// Deletes notes, and keeps all that went away until the user leaves the page.
+    fn forget(&mut self, delete: impl FnOnce(&MemoryStore) -> Result<(), MemoryError>) {
+        // The assistant may have added some since.
+        self.list_notes();
+        let before = self.view.notes.clone();
+        let deleted = delete(&self.parts.memory).map_err(|error| error.to_string());
+        self.noted(deleted);
+        let is_gone = |note: &Note| !self.view.notes.iter().any(|kept| kept.id == note.id);
+        let gone: Vec<_> = before.into_iter().filter(is_gone).collect();
+        // The latest are first, as in the list.
+        self.view.forgotten.splice(..0, gone);
+    }
+
+    fn restore_notes(&mut self) {
+        self.list_notes();
+        let mut restored = Ok(());
+        // They are listed newest first, and each becomes the newest again.
+        while let Some(note) = self.view.forgotten.last() {
+            // One written under the same name since then is what the user wants now.
+            let is_replaced = self.view.notes.iter().any(|kept| kept.scope == note.scope && kept.key == note.key);
+            if !is_replaced {
+                restored = self.parts.memory.upsert_note(note.scope, &note.key, &note.content).map_err(|error| error.to_string());
+            }
+            if restored.is_err() {
+                break;
+            }
+            self.view.forgotten.pop();
+        }
+        self.noted(restored);
     }
 
     fn noted(&mut self, result: Result<(), String>) {

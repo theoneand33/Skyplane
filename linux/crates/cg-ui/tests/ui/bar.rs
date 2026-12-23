@@ -1,9 +1,10 @@
 use crate::fixtures;
 use cg_core::assistant::{Activity, ActivityKind, Microphone, Order, Page, SharingState, View};
+use cg_core::memory::{MemoryScope, Note};
 use cg_ui::bar::{self, Bar, Part, Window};
 use cg_ui::placement::Position;
 use cg_ui::setup::{AgentStatus, NoteKind, SetupOrder, SetupView};
-use rune::{Env, Key, KeyEvent, Runtime};
+use rune::{ElementInfo, Env, Key, KeyEvent, LiveRegion, Runtime};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
@@ -74,6 +75,44 @@ impl Screen {
 
     fn show(&mut self, view: View) {
         self.runtime.update(|bar, tx| bar.show(view, tx));
+        self.settle();
+    }
+
+    fn set_up(&mut self, setup: SetupView) {
+        self.runtime.update(|bar, tx| bar.show_setup(setup, tx));
+        self.settle();
+    }
+
+    /// What a screen reader says when `change` happens.
+    fn hears(&mut self, change: impl FnOnce(&mut Bar, &mut rune::Tx)) -> Vec<(String, LiveRegion)> {
+        let mut said = Vec::new();
+        self.runtime.update(|bar, tx| {
+            change(bar, tx);
+            said = tx.requested().announcements().map(|(text, how)| (text.to_owned(), how)).collect();
+        });
+        self.settle();
+        said
+    }
+
+    fn element(&self, key: &str) -> ElementInfo {
+        let named = |element: &ElementInfo| element.key.as_deref() == Some(key) && !element.exiting;
+        self.runtime.elements().into_iter().find(named).unwrap_or_else(|| panic!("no {key}"))
+    }
+
+    fn focused(&self) -> Option<String> {
+        self.runtime.elements().into_iter().find(|element| element.focused).and_then(|element| element.key)
+    }
+
+    /// Whether all of `key` can be seen on the bar.
+    fn is_in_sight(&self, key: &str) -> bool {
+        let ([x, y, w, h], [left, top, width, height]) = (self.runtime.presented(key).expect(key).0, self.place());
+        x >= left && y >= top && x + w <= left + width && y + h <= top + height
+    }
+
+    fn open_menu(&mut self) {
+        let (x, y) = self.runtime.find("write").unwrap();
+        self.runtime.secondary_down(x, y);
+        self.runtime.secondary_up(x, y);
         self.settle();
     }
 
@@ -385,16 +424,26 @@ fn a_model_is_chosen_from_its_menu() {
 }
 
 #[test]
-fn a_key_is_sent_once_and_forgotten() {
+fn a_key_stays_in_the_field_until_it_is_saved() {
     let mut setup = fixtures::setup();
     setup.agents.retain(|agent| agent.id == "openai-api");
-    let mut screen = Screen::new(fixtures::on(Page::Agent), setup);
+    let mut screen = Screen::new(fixtures::on(Page::Agent), setup.clone());
     screen.click("openai-api-action");
     assert!(screen.setup_orders.try_recv().is_err(), "there is no key yet");
     screen.write("openai-api-key", " sk-made-up ");
     screen.click("openai-api-action");
     let SetupOrder::SaveKey { id, key } = screen.setup_order() else { panic!("the key") };
     assert_eq!((id.as_str(), key.as_str()), ("openai-api", "sk-made-up"));
+
+    // It was refused, and the user tries it again.
+    screen.set_up(SetupView { message: Some("Check your API key.".into()), ..setup.clone() });
+    screen.click("openai-api-action");
+    assert!(matches!(screen.setup_order(), SetupOrder::SaveKey { key, .. } if key == "sk-made-up"));
+
+    let mut saved = setup.clone();
+    saved.agents[0].status = AgentStatus::Ready;
+    screen.set_up(saved);
+    screen.set_up(setup);
     screen.click("openai-api-action");
     assert!(screen.setup_orders.try_recv().is_err(), "the field is empty again");
 }
@@ -416,6 +465,22 @@ fn notes_are_added_and_forgotten() {
     screen.click("add-note");
     let SetupOrder::Remember { kind, name, text } = screen.setup_order() else { panic!("a note") };
     assert_eq!((kind, name.as_str(), text.as_str()), (NoteKind::Preference, "Tone", "Be brief"));
+
+    // It was refused, and the user tries it again.
+    screen.set_up(SetupView { note_problem: Some("Not now".into()), ..fixtures::setup() });
+    screen.click("add-note");
+    assert!(matches!(screen.setup_order(), SetupOrder::Remember { name, .. } if name == "Tone"));
+    let mut saved = fixtures::setup();
+    saved.notes.push(Note {
+        id: "3".into(),
+        scope: MemoryScope::Preference,
+        key: "Tone".into(),
+        content: "Be brief".into(),
+        updated_at: 0.0,
+    });
+    screen.set_up(saved);
+    screen.click("add-note");
+    assert!(screen.setup_orders.try_recv().is_err(), "the fields are empty again");
     screen.click("forget-2");
     assert!(matches!(screen.setup_order(), SetupOrder::Forget(id) if id == "2"));
 }
@@ -464,6 +529,9 @@ fn the_mark_moves_only_while_something_is_going_on() {
         moved
     };
     assert!(!moves(View::default()));
+    assert!(moves(fixtures::working()));
+    assert!(!moves(View { page: Some(Page::Access), ..fixtures::working() }));
+    assert!(!moves(fixtures::confirming()));
     assert!(moves(fixtures::working()));
     assert!(!moves(View { microphone: Microphone::Off, ..View::default() }));
 }
@@ -521,4 +589,431 @@ fn a_bar_that_keeps_all_keys_lets_go_when_the_pointer_leaves() {
     };
     assert_eq!(calls_at((x + w / 2.0, y + h / 2.0)), ["take keys"]);
     assert_eq!(calls_at((x + w / 2.0, y - 50.0)), ["give keys back"]);
+}
+
+#[test]
+fn a_long_confirmation_can_be_read_to_its_end() {
+    for page in [None, Some(Page::Composer)] {
+        let height = |reason: String| {
+            let screen = Screen::new(View { page, ..fixtures::asking_to(reason) }, fixtures::setup());
+            let whole = screen
+                .runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.text.as_deref().is_some_and(|text| text.starts_with("everything")));
+            let whole = whole.expect("the reason").rect[3];
+            assert!(screen.is_in_sight("allow") && screen.is_in_sight("cancel"));
+            let shown = screen.element("reason");
+            (screen.place()[3], shown.rect[3], whole, shown.focusable)
+        };
+        let (short, ..) = height(fixtures::long(2));
+        let (long, shown, whole, _) = height(fixtures::long(60));
+        assert!(long > short && shown >= whole - 1.0, "{page:?}: {shown} of {whole}");
+        let (_, shown, whole, is_reachable) = height(fixtures::long(400));
+        assert!(shown < whole && is_reachable, "the keyboard can scroll it");
+    }
+}
+
+#[test]
+fn a_press_answers_only_the_confirmation_it_began_on() {
+    for page in [None, Some(Page::Composer)] {
+        let mut screen = Screen::new(View { page, ..fixtures::confirming() }, fixtures::setup());
+        let (x, y) = screen.runtime.find("allow").unwrap();
+        screen.runtime.pointer_down(x, y);
+        let mut other = View { page, ..fixtures::confirming() };
+        other.confirmation.as_mut().unwrap().request.id = "another".into();
+        screen.show(other);
+        screen.runtime.pointer_up(x, y);
+        screen.settle();
+        assert!(screen.orders.try_recv().is_err());
+    }
+}
+
+#[test]
+fn the_text_field_keeps_the_last_answer() {
+    let mut screen = Screen::new(fixtures::answered(fixtures::long(30)), fixtures::setup());
+    let shown = screen.element("reply").rect;
+    assert!(shown[3] > 40.0, "all of it: {shown:?}");
+    assert!(screen.is_in_sight("reply") && screen.is_in_sight("collapse"));
+    let asked = Activity { kind: ActivityKind::Instruction, text: "And tomorrow?".into() };
+    let mut view = fixtures::answered("At two.".into());
+    view.activity.push(asked);
+    screen.show(view);
+    assert!(!screen.has("reply") && screen.has("asked"));
+}
+
+#[test]
+fn every_page_fits_a_small_screen_and_larger_text() {
+    let last = [
+        (Page::Composer, "collapse"),
+        (Page::Agent, "refresh"),
+        (Page::General, "collapse"),
+        (Page::Access, "collapse"),
+        (Page::Memory, "add-note"),
+    ];
+    for (page, button) in last {
+        for (area, text_scale) in [((480.0, 320.0), 1.0), ((1100.0, 700.0), 2.0)] {
+            let mut screen = Screen::new(fixtures::on(page), fixtures::setup());
+            screen.runtime.set_viewport(area, 1.0);
+            screen.runtime.set_system_text_scale(text_scale);
+            screen.settle();
+            let place = screen.runtime.state.place().1.unwrap();
+            assert!(
+                place.x >= 0.0 && place.right() <= area.0 && place.y >= 0.0 && place.bottom() <= area.1,
+                "{page:?} {place:?}"
+            );
+            assert!(screen.is_in_sight(button), "{page:?} at {area:?}");
+        }
+    }
+}
+
+#[test]
+fn larger_text_makes_the_bar_larger() {
+    let mut screen = resting();
+    let usual = screen.runtime.state.place().1.unwrap();
+    screen.runtime.set_system_text_scale(1.5);
+    screen.settle();
+    let large = screen.runtime.state.place().1.unwrap();
+    assert_eq!((large.w, large.h), (usual.w * 1.5, usual.h * 1.5));
+    assert_eq!(screen.runtime.state.place().0, AREA, "the window is the same");
+}
+
+#[test]
+fn the_bar_can_be_used_with_the_keyboard() {
+    let mut screen = resting();
+    screen.press(Key::Tab);
+    assert_eq!(screen.focused().as_deref(), Some("write"));
+    screen.press(Key::Enter);
+    assert!(matches!(screen.order(), Order::Open(Page::Composer)));
+
+    let mut screen = Screen::new(fixtures::replying(), fixtures::setup());
+    screen.press(Key::Tab);
+    screen.press(Key::Enter);
+    assert!(matches!(screen.order(), Order::DismissNotice));
+}
+
+#[test]
+fn the_menu_can_be_used_with_the_keyboard() {
+    let mut screen = resting();
+    screen.open_menu();
+    assert_eq!(screen.focused().as_deref(), Some("menu-talk"));
+    screen.press(Key::Tab);
+    assert!(screen.focused().is_some_and(|key| key.starts_with("menu-")), "what is behind it is out of reach");
+    screen.press(Key::Home);
+    screen.press(Key::Down);
+    screen.press(Key::Enter);
+    assert!(matches!(screen.order(), Order::Open(Page::Composer)));
+}
+
+#[test]
+fn what_appears_is_announced_once() {
+    let mut screen = resting();
+    let said = screen.hears(|bar, tx| bar.show(fixtures::confirming(), tx));
+    let [(text, LiveRegion::Assertive)] = said.as_slice() else { panic!("{said:?}") };
+    assert!(text.contains("Kontact") && text.contains("See you at eight"));
+    assert!(screen.hears(|bar, tx| bar.show(fixtures::confirming(), tx)).is_empty(), "it is the same one");
+    let said = screen.hears(|bar, tx| bar.show(fixtures::replying(), tx));
+    assert!(matches!(said.as_slice(), [(text, LiveRegion::Polite)] if text.contains("Robin")), "{said:?}");
+
+    let said = screen.hears(|bar, tx| bar.show(View { page: None, ..fixtures::answered("At two.".into()) }, tx));
+    assert_eq!(said, [("At two.".to_owned(), LiveRegion::Polite)]);
+
+    // The window of the pages is not seen then.
+    let mut page = Screen::of(Part::Page, false, View::default(), fixtures::setup());
+    assert!(page.hears(|bar, tx| bar.show(fixtures::replying(), tx)).is_empty());
+    page.show(fixtures::on(Page::Agent));
+    let setup = SetupView { message: Some("Connected Claude.".into()), ..fixtures::setup() };
+    let said = page.hears(|bar, tx| bar.show_setup(setup, tx));
+    assert_eq!(said, [("Connected Claude.".to_owned(), LiveRegion::Polite)]);
+}
+
+#[test]
+fn a_key_is_removed_only_after_a_question() {
+    let mut setup = fixtures::setup();
+    setup.agents.retain(|agent| agent.id == "openrouter-api");
+    let mut screen = Screen::new(fixtures::on(Page::Agent), setup);
+    screen.click("openrouter-api-action");
+    assert!(screen.setup_orders.try_recv().is_err());
+    screen.click("openrouter-api-keep");
+    assert!(!screen.has("openrouter-api-keep") && screen.setup_orders.try_recv().is_err());
+    let remove = screen.runtime.find("openrouter-api-action").unwrap();
+    for _ in 0..2 {
+        screen.runtime.pointer_down(remove.0, remove.1);
+        screen.runtime.pointer_up(remove.0, remove.1);
+        screen.settle();
+    }
+    assert!(screen.setup_orders.try_recv().is_err(), "a double click removes nothing");
+    screen.click("openrouter-api-action");
+    screen.click("openrouter-api-remove");
+    assert!(matches!(screen.setup_order(), SetupOrder::RemoveKey(id) if id == "openrouter-api"));
+}
+
+#[test]
+fn deleted_notes_can_be_brought_back() {
+    let mut setup = fixtures::setup();
+    let mut screen = Screen::new(fixtures::on(Page::Memory), setup.clone());
+    assert!(!screen.has("undo"));
+    setup.forgotten = vec![setup.notes.remove(1)];
+    screen.set_up(setup);
+    screen.click("undo");
+    assert!(matches!(screen.setup_order(), SetupOrder::RestoreNotes));
+}
+
+#[test]
+fn a_button_that_cannot_be_used_says_so() {
+    let screen = Screen::new(fixtures::on(Page::Memory), fixtures::setup());
+    assert!(screen.element("add-note").disabled);
+    let screen = Screen::new(fixtures::on(Page::Welcome), fixtures::fresh());
+    assert!(screen.element("Voice").disabled && !screen.element("Agent").disabled);
+}
+
+#[test]
+fn the_text_field_opens_at_once() {
+    let mut screen = resting();
+    screen.runtime.update(|bar, tx| bar.show(fixtures::on(Page::Composer), tx));
+    screen.runtime.frame(1.0 / 60.0);
+    assert_eq!(screen.place()[2], bar::PAGE_WIDTH);
+}
+
+#[test]
+fn matching_ring_phases_exit_and_reverse_the_same_way() {
+    use cg_ui::mark::{Mark, Mood};
+    let poses = |turns: f32| {
+        let mut mark = Mark::default();
+        mark.set_mood(Mood::Working);
+        mark.step((turns * std::f32::consts::TAU + 1.0) / 0.7);
+        let mut result = vec![];
+        for mood in [Mood::Listening, Mood::Working, Mood::Resting] {
+            mark.set_mood(mood);
+            mark.step(0.05);
+            for op in mark.shape(rune::Color::WHITE).ops {
+                let rune::shape::Op::Stroke { points, .. } = op else { panic!("expected a stroke") };
+                result.extend(points.into_iter().flatten());
+            }
+        }
+        assert!(!mark.step(2.0));
+        result
+    };
+    let a = poses(1.0);
+    let b = poses(5.0);
+    assert_eq!(a.len(), 84);
+    for (x, y) in a.iter().zip(b) {
+        assert!((*x - y).abs() < 0.001);
+    }
+}
+
+#[test]
+fn only_the_compact_window_ticks_for_a_visible_session() {
+    for part in [Part::Compact, Part::Page] {
+        let mut screen = Screen::of(part, false, View::default(), fixtures::setup());
+        for page in [Some(Page::Agent), None] {
+            screen.show(View { page, ..fixtures::working() });
+            screen
+                .runtime
+                .update(|bar, tx| assert_eq!(bar.poll(tx.clock() + 1.0 / 60.0, tx), part == Part::Compact && page.is_none()));
+        }
+    }
+}
+
+#[test]
+fn escape_snaps_the_composer_closed_but_collapse_resizes() {
+    let final_place = resting().place();
+    for keyboard in [true, false] {
+        let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+        if keyboard {
+            screen.runtime.update(|bar, tx| assert!(bar.key(&KeyEvent { key: Key::Escape, mods: Default::default() }, tx)));
+            assert!(matches!(screen.order(), Order::CloseFromKeyboard));
+        } else {
+            screen.click("collapse");
+            assert!(matches!(screen.order(), Order::Close));
+        }
+        screen.runtime.update(|bar, tx| bar.show(View { keyboard_composer_closes: keyboard as u64, ..View::default() }, tx));
+        screen.runtime.frame(1.0 / 60.0);
+        assert_eq!(screen.place() == final_place, keyboard);
+    }
+}
+
+#[test]
+fn the_session_mark_travels_only_with_motion() {
+    for reduced in [false, true] {
+        let mut screen = Screen::new(fixtures::listening(), fixtures::setup());
+        screen.runtime.set_system_reduced_motion(reduced);
+        screen.settle();
+        let y = |s: &Screen| s.runtime.presented("session-mark").unwrap().0[1];
+        let start = y(&screen);
+        screen.runtime.update(|bar, tx| bar.show(fixtures::working(), tx));
+        for _ in 0..4 {
+            screen.runtime.frame(1.0 / 60.0);
+        }
+        let middle = y(&screen);
+        screen.settle();
+        let end = y(&screen);
+        assert!(end < start);
+        if reduced {
+            assert_eq!(middle, end)
+        } else {
+            assert!(end < middle && middle < start, "{start} {middle} {end}")
+        }
+        screen.show(fixtures::listening());
+        assert_eq!(y(&screen), start);
+        screen.click("session");
+        assert!(matches!(screen.order(), Order::Open(Page::Composer)));
+    }
+}
+
+#[test]
+fn buttons_cancel_on_drag_out_and_activate_once_on_click() {
+    for (view, key) in [(View::default(), "talk"), (fixtures::confirming(), "allow")] {
+        let mut screen = Screen::new(view, fixtures::setup());
+        screen.drag(key, (150.0, -120.0));
+        assert!(screen.orders.try_recv().is_err());
+        screen.click(key);
+        screen.order();
+        assert!(screen.orders.try_recv().is_err());
+    }
+}
+
+#[test]
+fn menu_opens_from_either_edge_and_accepts_input_immediately() {
+    for position in [Position::BottomCenter, Position::TopCenter] {
+        let mut screen = Screen::new(View::default(), SetupView { position, ..fixtures::setup() });
+        let (x, y) = screen.runtime.find("write").unwrap();
+        screen.runtime.secondary_down(x, y);
+        screen.runtime.secondary_up(x, y);
+        screen.runtime.frame(1.0 / 60.0);
+        let ([_, top, _, _], alpha) = screen.runtime.presented("menu").unwrap();
+        assert_eq!(top > y, position == Position::TopCenter);
+        assert!(alpha < 1.0);
+        let (x, y) = screen.runtime.find("menu-talk").unwrap();
+        screen.runtime.pointer_down(x, y);
+        screen.runtime.pointer_up(x, y);
+        screen.runtime.frame(0.0);
+        assert!(matches!(screen.order(), Order::ToggleVoice));
+    }
+}
+
+fn downloading(value: f32) -> SetupView {
+    let mut setup = fixtures::setup();
+    setup.voices[0].installed = false;
+    setup.download = cg_ui::setup::Download::Running(value);
+    setup
+}
+
+#[test]
+fn progress_is_present_only_during_a_download() {
+    for page in [Page::Welcome, Page::Access] {
+        let mut screen = Screen::new(fixtures::on(page), downloading(0.0));
+        if page == Page::Welcome {
+            screen.click("Voice");
+        }
+        assert!(screen.has("voice-progress"));
+        assert!(!screen.has("voice-fill-small"));
+        screen.runtime.update(|bar, tx| bar.show_setup(downloading(0.25), tx));
+        screen.runtime.update(|bar, tx| assert!(bar.poll(tx.clock() + 0.05, tx)));
+        screen.runtime.frame(1.0 / 60.0);
+        assert!(screen.has("voice-fill-small"));
+        screen.runtime.update(|bar, tx| bar.show_setup(downloading(0.8), tx));
+        screen.click("cancel-download");
+        assert!(matches!(screen.setup_order(), SetupOrder::CancelDownload));
+        for download in [cg_ui::setup::Download::None, cg_ui::setup::Download::Failed("Offline".into())] {
+            screen.set_up(SetupView { download, ..downloading(0.0) });
+            assert!(!screen.has("voice-progress"));
+        }
+    }
+}
+
+#[test]
+fn only_a_completed_first_run_download_acknowledges_readiness() {
+    let mut screen = Screen::new(fixtures::on(Page::Welcome), downloading(0.8));
+    screen.click("Voice");
+    assert!(screen.has("voice-picture"));
+    screen.runtime.update(|bar, tx| bar.show_setup(fixtures::setup(), tx));
+    screen.runtime.frame(1.0 / 60.0);
+    assert!(screen.has("voice-ready") && !screen.has("voice-progress"));
+    screen.click("start");
+    assert!(matches!(screen.setup_order(), SetupOrder::Finish));
+    assert!(matches!(screen.order(), Order::Close));
+    let mut installed = Screen::new(fixtures::on(Page::Welcome), fixtures::setup());
+    installed.click("Voice");
+    assert!(!installed.has("voice-ready"));
+}
+
+#[test]
+fn progress_limits_invalid_reports_and_skips_motion_when_requested() {
+    let mut screen = Screen::new(fixtures::on(Page::Access), downloading(0.0));
+    screen.runtime.set_system_reduced_motion(true);
+    for (share, text, fill) in [(0.8, "80%", true), (1.2, "100%", true), (-0.5, "0%", false), (f32::NAN, "0%", false)] {
+        screen.runtime.update(|bar, tx| bar.show_setup(downloading(share), tx));
+        screen.runtime.frame(1.0 / 60.0);
+        assert_eq!(screen.has("voice-fill-small"), fill);
+        assert!(screen.runtime.elements().iter().any(|el| !el.exiting && el.text.as_deref() == Some(text)));
+    }
+}
+
+#[test]
+fn readiness_is_not_replayed_on_return_or_model_change() {
+    let mut screen = Screen::new(fixtures::on(Page::Welcome), downloading(0.8));
+    screen.click("Voice");
+    screen.set_up(fixtures::setup());
+    screen.click("Access");
+    screen.click("Voice");
+    assert!(screen.has("voice-ready"));
+    screen.runtime.update(|bar, tx| bar.show_setup(fixtures::setup(), tx));
+    screen.runtime.frame(1.0 / 60.0);
+    assert_eq!(screen.runtime.presented("voice-ready").unwrap().1, 1.0);
+    let mut screen = Screen::new(fixtures::on(Page::Welcome), downloading(0.8));
+    screen.click("Voice");
+    let mut other = fixtures::setup();
+    other.voices[0].chosen = false;
+    other.voices[1].chosen = true;
+    other.voices[1].installed = true;
+    screen.set_up(other);
+    assert!(!screen.has("voice-ready"));
+}
+
+#[test]
+fn the_bar_publishes_motion_changes_once() {
+    let (sender, mut latest) = tokio::sync::watch::channel(true);
+    let bar = Bar::new(Part::Whole, View::default(), fixtures::setup(), mpsc::unbounded_channel().0, mpsc::unbounded_channel().0)
+        .with_reduced_motion(sender);
+    let mut runtime = Runtime::new(bar, bar::view, AREA, Env { system_dark: true, scale: 1.0 });
+    for reduced in [false, true, false] {
+        runtime.set_system_reduced_motion(reduced);
+        runtime.frame(1.0 / 60.0);
+        assert!(latest.has_changed().unwrap());
+        assert_eq!(*latest.borrow_and_update(), reduced);
+        runtime.frame(1.0 / 60.0);
+        assert!(!latest.has_changed().unwrap());
+    }
+}
+
+#[test]
+fn a_short_window_never_arms_the_ready_picture() {
+    let mut screen = Screen::new(fixtures::on(Page::Welcome), downloading(0.8));
+    screen.runtime.set_viewport((480.0, 320.0), 1.0);
+    screen.settle();
+    screen.click("Voice");
+    assert!(screen.is_in_sight("cancel-download"));
+    assert!(!screen.has("voice-picture"));
+    screen.set_up(fixtures::setup());
+    screen.runtime.set_viewport(AREA, 1.0);
+    screen.settle();
+    assert!(screen.has("voice-picture") && !screen.has("voice-ready"));
+}
+
+#[test]
+fn press_feedback_keeps_the_original_hit_area() {
+    for reduced in [false, true] {
+        let mut screen = resting();
+        screen.runtime.set_system_reduced_motion(reduced);
+        screen.settle();
+        let [x, y, w, h] = screen.element("talk").rect;
+        screen.runtime.pointer_down(x + w / 2.0, y + h / 2.0);
+        screen.settle();
+        let held = screen.element("talk").scale;
+        assert_eq!(held, if reduced { 1.0 } else { 0.97 });
+        screen.runtime.pointer_up(x + 0.2, y + h / 2.0);
+        screen.runtime.frame(0.0);
+        assert!(matches!(screen.order(), Order::ToggleVoice));
+    }
 }

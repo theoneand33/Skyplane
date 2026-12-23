@@ -129,7 +129,7 @@ impl Actor {
     }
 
     pub(super) fn remind_of_request(&mut self) {
-        self.view.notice = Some("Screen off".into());
+        self.view.notice = Some("Click to review screen sharing.".into());
         self.expiry = Some(Instant::now() + REQUEST);
     }
 

@@ -24,8 +24,7 @@ const EDGE: f32 = 12.0;
 const FADE_IN: f64 = 0.15;
 const FADE_OUT: f64 = 0.2;
 const POINTING: f64 = 1.6;
-const RIPPLE: f64 = 0.36;
-const FRAME: f64 = 1.0 / 60.0;
+const RIPPLE: f64 = 0.25;
 
 pub struct Ink {
     /// Told whether there is something to see.
@@ -35,19 +34,25 @@ pub struct Ink {
     /// The part of the screen without panels, and where the bar is in it.
     free: (f32, f32),
     bar: Option<Rect>,
+    /// How much larger than usual the user reads text.
+    zoom: f32,
     now: f64,
 
     /// The ids of the annotations that are drawn, to add only what is new.
     drawn: Vec<String>,
     lines: Vec<Line>,
+    reduced: bool,
     targets: Vec<Rect>,
     drawings_until: f64,
     captions: Vec<Card>,
     answer: Option<Card>,
     pointer: Option<Pointer>,
+    ripples: Vec<Ripple>,
+    next_ripple: u64,
 }
 
 struct Line {
+    complete: bool,
     path: Path,
     ink: Color,
     starts: f64,
@@ -55,9 +60,12 @@ struct Line {
 }
 
 struct Card {
+    initial: f32,
+    created: f64,
     text: String,
     place: Rect,
     look: CardLook,
+    zoom: f32,
     from: f64,
     until: f64,
 }
@@ -76,7 +84,13 @@ struct Pointer {
     from: f64,
     until: f64,
     activity: Option<Card>,
-    clicked: Option<f64>,
+    initial: f32,
+}
+
+struct Ripple {
+    at: [f32; 2],
+    started: f64,
+    id: u64,
 }
 
 impl Ink {
@@ -88,14 +102,18 @@ impl Ink {
             size,
             free: size,
             bar: None,
+            zoom: 1.0,
             now: 0.0,
             drawn: Vec::new(),
             lines: Vec::new(),
+            reduced: false,
             targets: Vec::new(),
             drawings_until: 0.0,
             captions: Vec::new(),
             answer: None,
             pointer: None,
+            ripples: vec![],
+            next_ripple: 0,
         }
     }
 
@@ -119,14 +137,20 @@ impl Ink {
         self.bar = bar;
     }
 
+    /// New cards have text that is larger by `zoom`.
+    pub fn enlarge(&mut self, zoom: f32) {
+        self.zoom = zoom;
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.targets.is_empty() && self.answer.is_none() && self.pointer.is_none()
+        self.targets.is_empty() && self.answer.is_none() && self.pointer.is_none() && self.ripples.is_empty()
     }
 
     pub fn clear(&mut self) {
         self.clear_drawings();
         self.answer = None;
         self.pointer = None;
+        self.ripples.clear();
     }
 
     fn clear_drawings(&mut self) {
@@ -155,7 +179,7 @@ impl Ink {
         for item in new {
             let Some(Drawing { strokes, ink, target }) = draw(item, mapping, self.size) else { continue };
             for Stroke { path, seconds } in strokes {
-                self.lines.push(Line { path, ink, starts: self.pen_is_free(), seconds });
+                self.lines.push(Line { complete: self.reduced, path, ink, starts: self.pen_is_free(), seconds });
             }
             self.targets.push(target);
             if let Some(label) = label(item) {
@@ -165,6 +189,7 @@ impl Ink {
         }
         let Some(&last) = self.targets.last() else { return };
         self.pointer = None;
+        self.ripples.clear();
         self.drawings_until = self.reading_time(items);
         if let Some(answer) = self.answer.take() {
             // The answer is about the new drawing now.
@@ -177,7 +202,7 @@ impl Ink {
             let is_shown = self.captions.iter().any(|caption| caption.text == label);
             if (is_callout || self.targets.len() > 1) && !is_shown {
                 let caption = self.card(label, CardLook::Caption(ink), 242.0, 140.0, target, 14.0);
-                self.captions.push(Card { from, ..caption });
+                self.captions.push(Card { from: if self.reduced { self.now } else { from }, ..caption });
             }
         }
     }
@@ -185,19 +210,20 @@ impl Ink {
     /// Marks a place where something happens, and says what.
     pub fn point(&mut self, at: [f32; 2], label: &str, now: f64) {
         self.now = now;
-        self.pointer = None;
+        let initial = self.pointer.take().map_or(0.0, |p| visible(now, p.from, p.until, p.initial));
         let target = Rect { x: at[0], y: at[1], w: 0.0, h: 0.0 };
         let label = label.trim();
         let has_label = self.answer.is_none() && !label.is_empty();
         let activity = has_label.then(|| self.card(label, CardLook::Activity, 248.0, 76.0, target, 28.0));
-        self.pointer = Some(Pointer { at, from: now, until: now + POINTING, activity, clicked: None });
+        self.pointer = Some(Pointer { at, from: now, until: now + POINTING, activity, initial });
     }
 
     /// Shows a click where it pointed last.
     pub fn click(&mut self, now: f64) {
         self.now = now;
         if let Some(pointer) = &mut self.pointer {
-            pointer.clicked = Some(now);
+            self.ripples.push(Ripple { at: pointer.at, started: now, id: self.next_ripple });
+            self.next_ripple = self.next_ripple.wrapping_add(1);
             pointer.until = now + POINTING;
         }
     }
@@ -208,8 +234,9 @@ impl Ink {
         if text.is_empty() {
             return;
         }
-        self.answer = None;
+        let initial = self.answer.take().map_or(0.0, |a| visible(now, a.from, a.until, a.initial));
         self.captions.clear();
+        self.ripples.clear();
         let pointed = self.pointer.take().map(|pointer| pointer.at);
         // Without anything on the screen to be about, it appears above the bar.
         let bar = self.bar.map_or([self.free.0 / 2.0, self.free.1], |bar| [bar.middle()[0], bar.y]);
@@ -219,6 +246,7 @@ impl Ink {
             None => (Rect { x, y, w: 0.0, h: 0.0 }, 30.0),
         };
         let mut answer = self.card(text, CardLook::Answer, 354.0, 520.0, target, gap);
+        answer.initial = initial;
         answer.until = now + reading_time(text);
         if !self.targets.is_empty() {
             self.drawings_until = (answer.until + 0.4).max(self.pen_is_free() + 4.5);
@@ -234,9 +262,10 @@ impl Ink {
             self.clear_drawings();
         }
         self.answer.take_if(|answer| now >= answer.until + FADE_OUT);
+        self.ripples.retain(|r| now < r.started + RIPPLE);
         self.pointer.take_if(|pointer| now >= pointer.until + FADE_OUT);
         if let Some(next) = self.next_change() {
-            tx.wake_after(Duration::from_secs_f64((next - now).max(FRAME)));
+            tx.wake_after(Duration::from_secs_f64((next - now).max(look::FRAME.as_secs_f64())));
         }
         let is_shown = !self.is_empty();
         let was_shown = std::mem::replace(&mut self.is_shown, is_shown);
@@ -251,8 +280,8 @@ impl Ink {
     /// When the picture changes next. While something moves, that is now.
     fn next_change(&self) -> Option<f64> {
         let mut spans = Vec::new();
-        for line in &self.lines {
-            spans.push((line.starts, line.starts + line.seconds + 0.1));
+        for line in self.lines.iter().filter(|line| !line.complete) {
+            spans.push((line.starts, line.lifted_at()));
         }
         if !self.targets.is_empty() {
             spans.push((self.drawings_until, self.drawings_until + FADE_OUT));
@@ -263,15 +292,20 @@ impl Ink {
         }
         if let Some(pointer) = &self.pointer {
             spans.extend([(pointer.from, pointer.from + FADE_IN), (pointer.until, pointer.until + FADE_OUT)]);
-            spans.extend(pointer.clicked.map(|clicked| (clicked, clicked + RIPPLE)));
         }
+        spans.extend(self.ripples.iter().map(|r| (r.started, r.started + RIPPLE)));
         let next = spans.into_iter().filter(|(_, end)| *end > self.now).map(|(start, _)| start.max(self.now));
         next.min_by(f64::total_cmp)
     }
 
     /// When the pen has finished what it has to draw.
     fn pen_is_free(&self) -> f64 {
-        self.lines.last().map_or(self.now, |line| (line.starts + line.seconds + LIFT).max(self.now))
+        // Keep the original reading deadline in reduced motion, but let new strokes
+        // start immediately when motion returns.
+        self.lines
+            .last()
+            .filter(|line| self.reduced || !line.complete)
+            .map_or(self.now, |line| (line.starts + line.seconds + LIFT).max(self.now))
     }
 
     /// Until when these drawings can be seen: long enough to be read, and never gone while the pen
@@ -285,13 +319,23 @@ impl Ink {
     }
 
     fn card(&self, content: &str, look: CardLook, w: f32, h: f32, target: Rect, gap: f32) -> Card {
-        let area = self.card_area();
-        let [left, right, y] = look.padding();
+        let (area, zoom) = (self.card_area(), self.zoom);
+        let (w, h) = (w * zoom, h * zoom);
+        let [left, right, y] = look.padding(zoom);
         let widest = w.min(area.w) - left - right;
-        let (w, needed) = rune::text::measure(content, &[], look.style(), Some(widest));
+        let (w, needed) = rune::text::measure(content, &[], look.style(zoom), Some(widest));
         let size = (w.min(widest).ceil() + left + right, needed.min(h.min(area.h) - 2.0 * y).ceil() + 2.0 * y);
         let place = self.place(size, target, gap);
-        Card { text: content.to_owned(), place, look, from: self.now, until: f64::INFINITY }
+        Card {
+            initial: 0.0,
+            created: self.now,
+            text: content.to_owned(),
+            place,
+            look,
+            zoom,
+            from: self.now,
+            until: f64::INFINITY,
+        }
     }
 
     fn card_area(&self) -> Rect {
@@ -305,58 +349,97 @@ impl Ink {
     }
 }
 
-/// How long an answer stays: a glance for a few words, up to 18 seconds for an explanation.
+/// How long an answer stays: a glance for a few words, up to a minute for a long explanation. After that
+/// the text field of the bar still has it.
 fn reading_time(text: &str) -> f64 {
     let letters = text.chars().count();
     if letters <= 28 && text.split_whitespace().count() <= 4 {
         return 3.8;
     }
-    (2.4 + letters as f64 / 14.0).clamp(5.0, 18.0)
+    (2.4 + letters as f64 / 14.0).clamp(5.0, 60.0)
 }
 
 impl CardLook {
-    fn style(self) -> TextStyle {
-        let size = if self == Self::Answer { 13.0 } else { 12.0 };
+    fn style(self, zoom: f32) -> TextStyle {
+        let size = if self == Self::Answer { 13.0 } else { 12.0 } * zoom;
         TextStyle { line_height: (size * 1.25_f32).ceil(), ..look::style(size, 500.0) }
     }
 
     /// On the left, on the right, and above and below the text.
-    fn padding(self) -> [f32; 3] {
-        match self {
+    fn padding(self, zoom: f32) -> [f32; 3] {
+        let padding: [f32; 3] = match self {
             Self::Answer => [33.0, 13.0, 9.0],
             Self::Activity => [33.0, 11.0, 7.0],
             Self::Caption(_) => [21.0, 11.0, 7.0],
-        }
+        };
+        padding.map(|space| space * zoom)
     }
 }
 
 /// How visible something is that is shown from one moment to another.
-fn visible(now: f64, from: f64, until: f64) -> f32 {
-    ((now - from) / FADE_IN).min(1.0 - (now - until) / FADE_OUT).clamp(0.0, 1.0) as f32
+fn visible(now: f64, from: f64, until: f64, initial: f32) -> f32 {
+    let progress = look::EASE_OUT.eval(((now - from) / FADE_IN).clamp(0.0, 1.0) as f32);
+    let exit = (1.0 - (now - until) / FADE_OUT).clamp(0.0, 1.0) as f32;
+    (initial + (1.0 - initial) * progress).min(exit)
 }
 
 pub fn view(ink: &Ink, cx: &mut Cx<Ink>) -> El {
     let is_still = cx.is_reduced_motion();
-    let fading = visible(ink.now, f64::NEG_INFINITY, ink.drawings_until);
-    let strokes = ink.lines.iter().enumerate().filter(|(_, line)| is_still || line.starts <= ink.now);
+    let fading = visible(ink.now, f64::NEG_INFINITY, ink.drawings_until, 0.0);
+    let strokes = ink.lines.iter().enumerate().filter(|(_, line)| is_still || line.complete || line.starts <= ink.now);
     let strokes = strokes.flat_map(|(at, line)| {
-        let share = if is_still { 1.0 } else { ((ink.now - line.starts) / line.seconds).min(1.0) as f32 };
+        let finished = is_still || line.complete || ink.now >= line.lifted_at();
+        let share = (!finished).then(|| ((ink.now - line.starts) / line.seconds).min(1.0) as f32);
         let shadow = full(line.shadow(share)).absolute(0.0, 0.6).key(format!("shadow-{at}"));
-        let line = full(line.shape(share, ink.now)).key(format!("line-{at}"));
+        let line = full(line.shape(share)).key(format!("line-{at}"));
         [shadow.opacity(fading), line.opacity(fading)]
     });
-    let captions = ink
-        .captions
-        .iter()
-        .filter(|card| card.from <= ink.now)
-        .map(|card| card.view().opacity(visible(ink.now, card.from, ink.drawings_until)));
-    let mut root = el().w_full().h_full().children(strokes).children(captions);
+    let captions = ink.captions.iter().filter_map(|card| {
+        let from = if is_still { card.created } else { card.from };
+        (from <= ink.now).then(|| card.view().opacity(visible(ink.now, from, ink.drawings_until, 0.0)))
+    });
+    let preference = el()
+        .key(if is_still { "motion-off" } else { "motion-on" })
+        .size(0.0, 0.0)
+        .a11y_hidden()
+        .transition(rune::Transition::none())
+        .on_mount(move |ink: &mut Ink, tx| {
+            if ink.reduced != is_still {
+                ink.reduced = is_still;
+                // Once revealed, old strokes and captions stay complete when motion returns.
+                if is_still {
+                    for line in &mut ink.lines {
+                        line.complete = true;
+                    }
+                    for card in &mut ink.captions {
+                        card.from = card.created;
+                    }
+                }
+                ink.poll(ink.now, tx);
+            }
+        });
+    let mut root = el().w_full().h_full().child(preference).children(strokes).children(captions);
     if let Some(pointer) = &ink.pointer {
-        let shown = visible(ink.now, pointer.from, pointer.until);
-        root = root.child(full(pointer.shape(ink.now, is_still)).key("pointer").opacity(shown));
-        root = root.children(pointer.activity.as_ref().map(|card| card.view().opacity(shown)));
+        let shown = visible(ink.now, pointer.from, pointer.until, pointer.initial);
+        root = root.child(full(circle(Shape::new(), pointer.at, 9.0, 1.0)).key("pointer").opacity(shown));
+        // An activity and a caption can have the same label. Keep their keys local.
+        if let Some(activity) = &pointer.activity {
+            root = root.child(
+                el().key("pointer-activity")
+                    .absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .transition(rune::Transition::none())
+                    .child(activity.view().transition(rune::Transition::none()).opacity(shown)),
+            );
+        }
     }
-    root.children(ink.answer.as_ref().map(|card| card.view().opacity(visible(ink.now, card.from, card.until))))
+    root = root.children(
+        ink.ripples
+            .iter()
+            .map(|r| full(r.shape(ink.now, is_still)).key(format!("ripple-{}", r.id)).transition(rune::Transition::none())),
+    );
+    root.children(ink.answer.as_ref().map(|card| card.view().opacity(visible(ink.now, card.from, card.until, card.initial))))
 }
 
 /// A picture in the coordinates of the screen.
@@ -365,16 +448,25 @@ fn full(shape: Shape) -> El {
 }
 
 impl Line {
-    fn shadow(&self, share: f32) -> Shape {
-        Shape::new().stroke_path(&self.path, LINE + 1.8, LineCap::Round, look::BLACK.alpha(0.36)).drawn(share)
+    fn lifted_at(&self) -> f64 {
+        self.starts + self.seconds + 0.1
+    }
+
+    fn shadow(&self, share: Option<f32>) -> Shape {
+        let shadow = Shape::new().stroke_path(&self.path, LINE + 1.8, LineCap::Round, look::BLACK.alpha(0.36));
+        match share {
+            Some(t) => shadow.drawn(t),
+            None => shadow,
+        }
     }
 
     /// The first `share` of the line, and the pen while it draws.
-    fn shape(&self, share: f32, now: f64) -> Shape {
-        let drawn = Shape::new().stroke_path(&self.path, LINE, LineCap::Round, self.ink).drawn(share);
-        let is_lifted = now >= self.starts + self.seconds + 0.1;
+    fn shape(&self, share: Option<f32>) -> Shape {
+        let drawn = Shape::new().stroke_path(&self.path, LINE, LineCap::Round, self.ink);
+        let Some(share) = share else { return drawn };
+        let drawn = drawn.drawn(share);
         match self.path.sample_at(self.path.length() * share) {
-            Some(tip) if share > 0.0 && !is_lifted => pen(drawn, tip.point, self.ink),
+            Some(tip) if share > 0.0 => pen(drawn, tip.point, self.ink),
             _ => drawn,
         }
     }
@@ -400,14 +492,12 @@ fn pen(shape: Shape, tip: [f32; 2], ink: Color) -> Shape {
         .fill_path(&nib, ink)
 }
 
-impl Pointer {
+impl Ripple {
     fn shape(&self, now: f64, is_still: bool) -> Shape {
-        let shape = circle(Shape::new(), self.at, 9.0, 1.0);
-        let Some(clicked) = self.clicked.filter(|clicked| now < clicked + RIPPLE) else { return shape };
-        let t = ((now - clicked) / RIPPLE) as f32;
+        let t = ((now - self.started) / RIPPLE) as f32;
         let eased = 1.0 - (1.0 - t) * (1.0 - t);
         let radius = if is_still { 10.0 } else { 21.0 * (0.28 + 0.72 * eased) };
-        circle(shape, self.at, radius, 0.94 * (1.0 - eased))
+        circle(Shape::new(), self.at, radius, 0.94 * (1.0 - eased))
     }
 }
 
@@ -423,19 +513,28 @@ fn circle(shape: Shape, at: [f32; 2], radius: f32, alpha: f32) -> Shape {
 
 impl Card {
     fn view(&self) -> El {
-        let [left, right, y] = self.look.padding();
-        let style = self.look.style();
+        let [left, right, y] = self.look.padding(self.zoom);
+        let style = self.look.style(self.zoom);
+        let z = self.zoom;
         let first_line = y + style.line_height / 2.0;
         let sign = match self.look {
-            CardLook::Caption(ink) => el().absolute(11.0, first_line - 4.0).size(2.5, 8.0).radius(1.25).fill(ink),
-            _ => canvas(mark::still(14.0, white(0.8))).absolute(11.0, first_line - 7.0).size(14.0, 14.0),
+            CardLook::Caption(ink) => {
+                el().absolute(11.0 * z, first_line - 4.0 * z).size(2.5 * z, 8.0 * z).radius(1.25 * z).fill(ink)
+            }
+            _ => canvas(mark::still(14.0 * z, white(0.8))).absolute(11.0 * z, first_line - 7.0 * z).size(14.0 * z, 14.0 * z),
         };
         let lines = ((self.place.h - 2.0 * y) / style.line_height).floor().max(1.0) as usize;
         let content = text(self.text.clone()).font(style).color(white(0.97)).wrap().max_lines(lines);
-        let radius: f32 = if self.look == CardLook::Answer { 15.0 } else { 12.0 };
-        look::card(radius.min(self.place.h / 2.0))
-            .key(self.text.clone())
-            .role("status")
+        let card = |radius: f32| look::card(radius.min(self.place.h / 2.0));
+        let (card, content) = if self.look == CardLook::Answer {
+            (
+                card(15.0).key("cloudglide-answer").motion(rune::Spring::NONE),
+                content.key("answer-text").transition(rune::Transition::none()),
+            )
+        } else {
+            (card(12.0).key(self.text.clone()), content)
+        };
+        card.role("status")
             .label(self.text.clone())
             .absolute(self.place.x, self.place.y)
             .size(self.place.w, self.place.h)

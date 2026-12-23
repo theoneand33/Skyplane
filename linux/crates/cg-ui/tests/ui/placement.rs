@@ -48,6 +48,13 @@ fn an_open_bar_in_a_corner_stays_on_the_screen() {
 }
 
 #[test]
+fn a_bar_larger_than_the_screen_gets_what_there_is() {
+    let small = (400.0, 260.0);
+    let open = frame(Position::BottomCenter.corner(small), (544.0, 328.0), small);
+    assert_eq!((open.x, open.y, open.right(), open.bottom()), (10.0, 10.0, 390.0, 250.0));
+}
+
+#[test]
 fn the_active_bar_stays_centred_on_the_resting_one() {
     let corner = Position::BottomCenter.corner(AREA);
     let active = frame(corner, (146.0, 44.0), AREA);

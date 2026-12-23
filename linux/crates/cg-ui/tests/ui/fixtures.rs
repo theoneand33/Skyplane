@@ -53,6 +53,7 @@ pub fn setup() -> SetupView {
             note("2", MemoryScope::Global, "Invoices", "They are in the folder Documents/Invoices, one per month."),
         ],
         note_problem: None,
+        forgotten: Vec::new(),
         shortcuts: vec![
             Shortcut { name: "Voice", keys: "Ctrl+Space".into() },
             Shortcut { name: "Type", keys: "Ctrl+Shift+J".into() },
@@ -115,6 +116,25 @@ pub fn confirming() -> View {
         confirmation: Some(Confirmation { request, question: "Say yes or no." }),
         ..listening()
     }
+}
+
+/// Longer than any place for it.
+pub fn long(words: usize) -> String {
+    vec!["everything"; words].join(" ") + "."
+}
+
+/// A confirmation with this reason.
+pub fn asking_to(reason: String) -> View {
+    let mut view = confirming();
+    view.confirmation.as_mut().unwrap().request.action.reason = reason;
+    view
+}
+
+/// The text field after an answer.
+pub fn answered(reply: String) -> View {
+    let entry = |kind, text: &str| Activity { kind, text: text.into() };
+    let asked = entry(ActivityKind::Instruction, "What is on my calendar today?");
+    View { activity: vec![asked, entry(ActivityKind::Reply, &reply)], ..on(Page::Composer) }
 }
 
 pub fn replying() -> View {

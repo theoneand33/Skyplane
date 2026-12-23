@@ -23,8 +23,8 @@ pub trait KeyStore: Send + Sync {
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum KeyError {
-    #[error("The system {KEYRING} stayed locked.")]
+    #[error("The system {KEYRING} stayed locked. Unlock it, then try again.")]
     Locked,
-    #[error("The system {KEYRING} is not available.")]
+    #[error("The system {KEYRING} is not available. Start or unlock it, then try again.")]
     Unavailable,
 }

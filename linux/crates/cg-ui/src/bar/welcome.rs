@@ -1,8 +1,8 @@
 //! The first-run setup: an agent, then access to the desktop, then a voice.
 
 use super::settings::scroll;
-use super::{Bar, agents, handle, voice};
-use crate::look::{heading, line, link, primary, quiet, round, secondary, space, strong, white};
+use super::{Bar, PAGE_PADDING, agents, handle, voice};
+use crate::look::{heading, line, link, primary, quiet, reachable, round, secondary, space, strong, white};
 use crate::setup::{Download, SetupOrder};
 use crate::{icons, look, mark};
 use cg_core::assistant::Order;
@@ -31,16 +31,17 @@ impl Bar {
     }
 }
 
-pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>) -> El {
+pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) -> El {
     let steps = STEPS.map(|(step, name)| {
         let is_shown = bar.welcome == step;
         // The steps after the first need an agent.
         let is_open = step == Step::Agent || bar.setup.active().is_some();
-        row()
+        let tab = reachable(row())
             .key(name)
             .role("tab")
+            .a11y_selected(is_shown)
+            .focus_selected(is_shown)
             .label(name)
-            .focusable(is_open)
             .h(26.0)
             .px(12.0)
             .radius(13.0)
@@ -50,12 +51,8 @@ pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>) -> El {
                 (true, _) => 1.0,
                 (false, true) => 0.6,
                 (false, false) => 0.35,
-            })))
-            .on_press(move |bar: &mut Bar| {
-                if is_open {
-                    bar.welcome = step;
-                }
-            })
+            })));
+        if is_open { tab.on_press(move |bar: &mut Bar| bar.welcome = step) } else { tab.disabled(true) }
     });
     let leave =
         bar.is_set_up().then(|| round("collapse", &icons::CHEVRON_DOWN, "Start using Cloudglide", None).on_press(Bar::finish));
@@ -67,14 +64,14 @@ pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>) -> El {
         .child(canvas(mark::still(20.0, white(1.0))).size(20.0, 20.0))
         .child(strong("Cloudglide", 14.0))
         .child(space())
-        .child(row().gap(2.0).children(steps))
+        .child(row().gap(2.0).role("tablist").label("Steps").focus_group().children(steps))
         .children(leave);
     // Each step is a page of its own, so nothing of one lives on in another.
-    let page = col().key(format!("{:?}", bar.welcome)).w_full().h_full().padding(20.0).gap(14.0).child(header);
+    let page = col().key(format!("{:?}", bar.welcome)).w_full().h_full().padding(PAGE_PADDING).gap(14.0).child(header);
     match bar.welcome {
         Step::Agent => page.children(agent(bar, menus)),
         Step::Access => page.children(access(bar)),
-        Step::Voice => page.child(voice_step(bar, menus)),
+        Step::Voice => page.child(voice_step(bar, area, menus, is_still)),
     }
 }
 
@@ -126,7 +123,7 @@ fn detected(agent: &DetectedAgent) -> El {
                 .min_w(0.0)
                 .gap(1.0)
                 .child(strong(agent.title.clone(), 13.5))
-                .child(quiet(agent.default_model.clone(), 11.5).truncate()),
+                .child(quiet(agent.default_model.clone(), 12.0).wrap()),
         )
         .child(primary(&format!("use-{}", agent.id), &format!("Use {}", agent.title)).on_press(move |bar: &mut Bar| {
             bar.set_up(SetupOrder::UseAgent { id: id.clone(), model: model.clone() });
@@ -155,7 +152,7 @@ fn access(bar: &Bar) -> Vec<El> {
     } else {
         secondary("allow-screen", "Try it now").on_press(|bar: &mut Bar| bar.order(Order::ShareScreen(None)))
     };
-    vec![
+    let content = [
         heading("You decide what it sees", "Nothing is shared until you say so."),
         item(
             &icons::SCREEN,
@@ -168,7 +165,9 @@ fn access(bar: &Bar) -> Vec<El> {
         ),
         item(&icons::MIC, "Microphone", "It is on only while you talk. Speech is recognized on this computer.".into()),
         item(&icons::KEYBOARD, "Shortcuts", shortcuts),
-        space(),
+    ];
+    vec![
+        scroll("permissions", col().w_full().gap(14.0).children(content)),
         row()
             .w_full()
             .gap(12.0)
@@ -179,11 +178,37 @@ fn access(bar: &Bar) -> Vec<El> {
     ]
 }
 
-fn voice_step(bar: &Bar, menus: &mut Vec<El>) -> El {
+pub(super) fn has_picture(area: (f32, f32)) -> bool {
+    area.1 > 330.0
+}
+
+fn picture(bar: &Bar, is_still: bool) -> El {
+    let picture =
+        canvas(mark::still(74.0, white(1.0))).size(74.0, 74.0).key(if bar.voice_ready { "voice-ready" } else { "voice-picture" });
+    if !bar.ready_pending {
+        return picture.transition(rune::Transition::none());
+    }
+    let fade = rune::Effect::opacity(0.8);
+    let insertion = if is_still { fade } else { rune::Effect::scale(0.95).combined(fade) };
+    picture
+        .origin(0.5, 0.5)
+        .transition(rune::Transition { insertion, ..rune::Transition::identity() })
+        .transition_motion(look::entrance(0.2), rune::Spring::NONE)
+        .on_mount(|bar: &mut Bar, tx| {
+            bar.ready_pending = false;
+            tx.live_only();
+        })
+}
+
+fn voice_step(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) -> El {
     let Some(chosen) = bar.setup.voice() else { return el() };
     let is_ready = chosen.installed;
     let detail = match &bar.setup.download {
-        Download::Running(share) => quiet(format!("Downloading {} · {}", chosen.short_name, voice::percent(*share)), 13.0),
+        Download::Running(share) => col()
+            .items_center()
+            .gap(4.0)
+            .child(quiet(format!("Downloading {} · {}", chosen.short_name, voice::percent(*share)), 13.0))
+            .child(voice::track(bar, 160.0, is_still)),
         _ if is_ready => quiet(format!("{} is ready on this computer.", chosen.short_name), 13.0),
         Download::Failed(message) => voice::problem(message),
         Download::None => col()
@@ -197,12 +222,14 @@ fn voice_step(bar: &Bar, menus: &mut Vec<El>) -> El {
         _ if is_ready => primary("start", "Start using Cloudglide").on_press(Bar::finish),
         _ => voice::download(),
     };
+    // Without room for it the mark is what can go.
+    let picture = has_picture(area).then(|| picture(bar, is_still));
     col()
         .w_full()
         .grow(1.0)
         .gap(8.0)
         .items_center()
-        .child(el().grow(1.0).center().child(canvas(mark::still(74.0, white(1.0))).size(74.0, 74.0)))
+        .child(el().grow(1.0).center().children(picture))
         .child(strong(chosen.name, 21.0))
         .child(detail)
         .child(el().h(6.0))

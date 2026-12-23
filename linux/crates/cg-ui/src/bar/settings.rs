@@ -1,7 +1,7 @@
 //! The settings.
 
-use super::{Bar, agents, compact, handle, voice};
-use crate::look::{enabled, kit, link, primary, quiet, round, secondary, space, strong, style, white};
+use super::{Bar, Fields, PAGE_PADDING, agents, compact, handle, voice};
+use crate::look::{enabled, kit, link, primary, quiet, reachable, round, secondary, space, strong, style, white};
 use crate::placement::Position;
 use crate::setup::{NoteKind, SetupOrder};
 use crate::{icons, look};
@@ -13,10 +13,10 @@ use rune_kit::{SegmentedControl, Switch, TextInput};
 const PAGES: [(Page, &str); 4] =
     [(Page::Agent, "Agent"), (Page::General, "General"), (Page::Access, "Access"), (Page::Memory, "Memory")];
 
-pub(super) fn view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>) -> El {
+pub(super) fn view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) -> El {
     let content = match page {
         Page::General => general(bar, menus),
-        Page::Access => access(bar, menus),
+        Page::Access => access(bar, menus, is_still),
         Page::Memory => memory(bar, menus),
         _ => return frame(bar, page, area).child(scroll("agents", agents::list(bar, menus))).child(agents::footer(bar)),
     };
@@ -25,10 +25,14 @@ pub(super) fn view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>)
 
 fn frame(bar: &Bar, page: Page, area: (f32, f32)) -> El {
     let names = PAGES.map(|(_, name)| name);
+    let stops = bar.is_active() || bar.is_sharing();
+    // The buttons beside the tabs, and the gaps between everything.
+    let others = if stops { 140.0 } else { 100.0 };
+    let tab = ((bar.page_content() - others) / PAGES.len() as f32).min(80.0);
     let tabs = SegmentedControl::new(&names, PAGES.iter().position(|(shown, _)| *shown == page))
         .label("Settings")
         .as_tabs()
-        .segment_size(80.0, 28.0)
+        .segment_size(tab, 28.0)
         .on_pick(|bar: &mut Bar, index, _| bar.order(Order::Open(PAGES[index].0)))
         .build(&kit());
     let header = handle(bar, row().key("grip"), area)
@@ -40,13 +44,15 @@ fn frame(bar: &Bar, page: Page, area: (f32, f32)) -> El {
         .child(space())
         .child(tabs)
         .child(space())
-        .children((bar.is_active() || bar.is_sharing()).then(compact::stop))
+        .children(stops.then(compact::stop))
         .child(round("collapse", &icons::CHEVRON_DOWN, "Collapse", None).on_press(|bar: &mut Bar| bar.order(Order::Close)));
-    col().w_full().h_full().padding(20.0).gap(13.0).child(header)
+    col().w_full().h_full().padding(PAGE_PADDING).gap(13.0).child(header)
 }
 
 pub(super) fn scroll(key: &str, content: El) -> El {
-    col().key(key.to_owned()).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(content)
+    // It cuts off what is outside of it, so it leaves room for the focus ring.
+    let area = col().key(key.to_owned()).mx(-look::RING).my(-look::RING).padding(look::RING).grow(1.0).min_h(0.0);
+    area.scroll(ScrollSpec { stick_bottom: false }).child(content)
 }
 
 /// What the menu calls the screen that Cloudglide picks.
@@ -89,11 +95,12 @@ fn general(bar: &Bar, menus: &mut Vec<El>) -> El {
                 el().size(66.0, 44.0).radius(8.0).fill(white(0.06)).border(1.0, white(if is_chosen { 0.7 } else { 0.16 })).child(
                     el().absolute(spot.0, spot.1).size(20.0, 5.0).radius(2.5).fill(white(if is_chosen { 1.0 } else { 0.5 })),
                 );
-            col()
+            reachable(col())
                 .key(name)
                 .role("radio")
+                .checked(is_chosen)
+                .focus_selected(is_chosen)
                 .label(name)
-                .focusable(true)
                 .grow(1.0)
                 .py(12.0)
                 .gap(8.0)
@@ -105,19 +112,19 @@ fn general(bar: &Bar, menus: &mut Vec<El>) -> El {
                 .child(text(name).font(style(12.0, 500.0)).color(white(if is_chosen { 1.0 } else { 0.65 })))
                 .on_press(move |bar: &mut Bar| bar.move_to(position))
         });
-    col()
+    let places = row().w_full().gap(8.0).role("radiogroup").label("Position of the bar").focus_group().children(tiles);
+    let content = col()
         .w_full()
-        .grow(1.0)
         .gap(12.0)
         .child(strong("Position of the bar", 13.0))
-        .child(row().w_full().gap(8.0).children(tiles))
+        .child(places)
         .child(quiet("You can also drag the bar anywhere. It moves out of the way at the edges.", 12.0).wrap())
-        .children(screen(bar, menus))
-        .child(space())
-        .child(quiet(format!("Cloudglide {} for {}", env!("CARGO_PKG_VERSION"), cg_core::system::NAME), 11.5))
+        .children(screen(bar, menus));
+    let version = quiet(format!("Cloudglide {} for {}", env!("CARGO_PKG_VERSION"), cg_core::system::NAME), 12.0);
+    col().w_full().grow(1.0).min_h(0.0).gap(12.0).child(scroll("general", content)).child(version)
 }
 
-fn access(bar: &Bar, menus: &mut Vec<El>) -> El {
+fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
     let shortcuts = if bar.setup.shortcuts.is_empty() {
         row().child(quiet("No global shortcuts. Use the buttons of the bar.", 12.0))
     } else {
@@ -133,7 +140,10 @@ fn access(bar: &Bar, menus: &mut Vec<El>) -> El {
         .flat()
         .on_toggle(move |bar: &mut Bar| bar.order(Order::RememberSharing(!remembers)))
         .build(&kit());
-    let detail = "Keep the screen ready during voice sessions so requests respond immediately.";
+    let detail = format!(
+        "Share the screen with {} whenever you talk or send an instruction, without asking in Cloudglide.",
+        bar.setup.model()
+    );
     let context = row()
         .w_full()
         .gap(12.0)
@@ -148,12 +158,10 @@ fn access(bar: &Bar, menus: &mut Vec<El>) -> El {
             .children(bar.is_active().then_some(end))
     } else {
         let is_ready = bar.setup.has_voice() && bar.assistant.microphone == Microphone::Off;
-        let label = if remembers { "Start listening" } else { "Share once & listen" };
-        row().child(enabled(primary("listen", label), is_ready).on_press(move |bar: &mut Bar| {
-            if is_ready {
-                bar.order(Order::ShareScreen(None));
-                bar.order(Order::ToggleVoice);
-            }
+        let label = if remembers { "Share & listen" } else { "Share once & listen" };
+        row().child(enabled(primary("listen", label), is_ready, |bar: &mut Bar| {
+            bar.order(Order::ShareScreen(None));
+            bar.order(Order::ToggleVoice);
         }))
     };
     let explanation =
@@ -162,7 +170,7 @@ fn access(bar: &Bar, menus: &mut Vec<El>) -> El {
     let content = col()
         .w_full()
         .gap(13.0)
-        .child(voice::setting(bar, menus))
+        .child(voice::setting(bar, menus, is_still))
         .child(look::line())
         .child(shortcuts)
         .child(context)
@@ -209,20 +217,39 @@ fn memory(bar: &Bar, menus: &mut Vec<El>) -> El {
         .child(kind.width(112.0).build(&kit(), menus))
         .child(name)
         .child(el().grow(1.0).min_w(0.0).child(content))
-        .child(enabled(primary("add-note", "Add"), is_complete).on_press(remember));
+        .child(enabled(primary("add-note", "Add"), is_complete, remember));
     let groups = KINDS.map(|(kind, _, title)| notes(bar, kind, title));
     let problem = bar.setup.note_problem.as_deref().map(voice::problem);
-    let form = col().w_full().gap(4.0).child(form).children(problem);
+    let form = col().w_full().gap(4.0).child(form).children(problem).children(undo(bar));
     col().w_full().grow(1.0).min_h(0.0).gap(10.0).child(form).child(scroll("notes", col().w_full().gap(10.0).children(groups)))
 }
 
+impl Fields {
+    /// The note the user is writing.
+    pub(super) fn note(&self) -> (NoteKind, String, String) {
+        let kind = self.note_kind.unwrap_or(NoteKind::Preference);
+        (kind, self.note_name.text.trim().to_owned(), self.note_text.text.trim().to_owned())
+    }
+}
+
+/// What was deleted, in words.
+pub(super) fn deleted(notes: &[Note]) -> Option<String> {
+    match notes {
+        [] => None,
+        [note] => Some(format!("Deleted “{}”.", note.key)),
+        notes => Some(format!("Deleted {} notes.", notes.len())),
+    }
+}
+
+fn undo(bar: &Bar) -> Option<El> {
+    let deleted = deleted(&bar.setup.forgotten)?;
+    let undo = link("undo", "Undo").on_press(|bar: &mut Bar| bar.set_up(SetupOrder::RestoreNotes));
+    Some(row().w_full().gap(6.0).items_center().child(quiet(deleted, 12.0).wrap().min_w(0.0)).child(undo))
+}
+
 fn remember(bar: &mut Bar) {
-    let kind = bar.fields.note_kind.unwrap_or(NoteKind::Preference);
-    let name = bar.fields.note_name.text.trim().to_owned();
-    let text = bar.fields.note_text.text.trim().to_owned();
+    let (kind, name, text) = bar.fields.note();
     if !name.is_empty() && !text.is_empty() {
-        bar.fields.note_name.replace_text("");
-        bar.fields.note_text.replace_text("");
         bar.set_up(SetupOrder::Remember { kind, name, text });
     }
 }
@@ -232,31 +259,31 @@ fn notes(bar: &Bar, kind: NoteKind, title: &str) -> El {
     // The notes of a task go away with it.
     let clear = (kind != NoteKind::Task && !notes.is_empty()).then(|| {
         link(&format!("clear-{title}"), "Clear")
-            .h(18.0)
+            .h(24.0)
             .label(format!("Clear {title}"))
             .on_press(move |bar: &mut Bar| bar.set_up(SetupOrder::ForgetAll(kind)))
     });
     let heading = row()
         .w_full()
-        .h(18.0)
+        .h(24.0)
         .items_center()
-        .child(text(title.to_owned()).font(style(11.5, 600.0)).color(white(0.6)))
+        .child(text(title.to_owned()).role("heading").font(style(12.0, 600.0)).color(white(0.6)))
         .child(space())
         .children(clear);
     let group = col().w_full().gap(4.0).child(heading);
     if notes.is_empty() {
-        return group.child(quiet("No notes", 12.0).color(white(0.4)));
+        return group.child(quiet("No notes", 12.0));
     }
     group.children(notes.into_iter().map(note))
 }
 
 fn note(note: &Note) -> El {
     let id = note.id.clone();
-    let forget = el()
+    let forget = reachable(el())
         .key(format!("forget-{id}"))
         .role("button")
         .label(format!("Forget {}", note.key))
-        .focusable(true)
+        .help("Forget")
         .size(24.0, 24.0)
         .radius(12.0)
         .center()
@@ -271,7 +298,7 @@ fn note(note: &Note) -> El {
         .radius(9.0)
         .items_center()
         .fill(white(0.06))
-        .child(strong(note.key.clone(), 12.0))
-        .child(quiet(note.content.clone(), 12.0).color(white(0.78)).wrap().max_lines(2).grow(1.0).min_w(0.0))
+        .child(strong(note.key.clone(), 12.0).wrap().max_w(150.0))
+        .child(quiet(note.content.clone(), 12.0).color(white(0.78)).wrap().grow(1.0).min_w(0.0))
         .child(forget)
 }

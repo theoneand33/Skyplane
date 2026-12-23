@@ -54,6 +54,22 @@ impl Overlay {
         self.runtime.presented(key).is_some()
     }
 
+    fn answer(&self, text: &str) -> Rect {
+        let labels: Vec<_> = self
+            .runtime
+            .elements()
+            .into_iter()
+            .filter(|el| el.key.as_deref() == Some("cloudglide-answer") && !el.exiting)
+            .map(|el| el.label.unwrap())
+            .collect();
+        assert_eq!(labels, [text]);
+        self.card("cloudglide-answer")
+    }
+
+    fn alpha(&self, key: &str) -> f32 {
+        self.runtime.presented(key).expect(key).1
+    }
+
     fn card(&self, text: &str) -> Rect {
         let [x, y, w, h] = self.runtime.presented(text).unwrap_or_else(|| panic!("no card {text:?}")).0;
         Rect { x, y, w, h }
@@ -120,7 +136,7 @@ fn added_marks_are_drawn_after_the_ones_that_are_there() {
 fn an_answer_is_next_to_what_it_is_about_and_never_on_the_bar() {
     let mut overlay = Overlay::new();
     overlay.change(|ink, now| ink.say("It is half past two.", now));
-    let above_bar = overlay.card("It is half past two.");
+    let above_bar = overlay.answer("It is half past two.");
     assert!(above_bar.bottom() <= BAR.y && is_inside(above_bar), "{above_bar:?}");
     overlay.change(|ink, _| ink.clear());
 
@@ -128,11 +144,36 @@ fn an_answer_is_next_to_what_it_is_about_and_never_on_the_bar() {
     overlay.draw(&[mark("a", "", [500.0, 640.0, 200.0, 40.0])]);
     let text = "This is the button that sends the message to everyone in the conversation.";
     overlay.change(|ink, now| ink.say(text, now));
-    let answer = overlay.card(text);
+    let answer = overlay.answer(text);
     assert!(is_inside(answer) && answer.overlap(&target) == 0.0 && answer.overlap(&BAR) == 0.0, "{answer:?}");
     assert!(answer.grown(60.0).overlap(&target) > 0.0, "{answer:?} is far from the mark");
     overlay.wait(20.0);
     assert!(overlay.is_empty());
+}
+
+#[test]
+fn a_long_answer_stays_until_it_can_be_read() {
+    let mut overlay = Overlay::new();
+    // Some 500 letters, which take half a minute.
+    let text = "The invoice is in the folder of last month. ".repeat(12);
+    overlay.change(|ink, now| ink.say(&text, now));
+    overlay.wait(30.0);
+    assert!(!overlay.is_empty());
+    overlay.wait(35.0);
+    assert!(overlay.is_empty());
+}
+
+#[test]
+fn cards_are_larger_for_a_user_who_reads_larger_text() {
+    let mut overlay = Overlay::new();
+    overlay.change(|ink, now| ink.say("It is half past two.", now));
+    let usual = overlay.answer("It is half past two.");
+    overlay.change(|ink, now| {
+        ink.enlarge(1.5);
+        ink.say("It is half past two.", now);
+    });
+    let large = overlay.answer("It is half past two.");
+    assert!(large.h > usual.h * 1.3 && large.w > usual.w * 1.3 && is_inside(large), "{usual:?} {large:?}");
 }
 
 #[test]
@@ -180,4 +221,86 @@ fn marks_without_a_place_are_left_out() {
     overlay.draw(&[off_screen, mark("c", "Here", [10.0, 10.0, 20.0, 20.0])]);
     overlay.wait(DRAWN);
     assert!(is_inside(overlay.card("Far away")));
+}
+
+#[test]
+fn a_revealed_drawing_stays_complete_when_motion_returns() {
+    let mut overlay = Overlay::new();
+    let mut items = vec![
+        mark("a", "Open", [100.0, 100.0, 80.0, 30.0]),
+        mark("b", "Save", [300.0, 100.0, 80.0, 30.0]),
+        ScreenAnnotation {
+            point: Some(Point2D::new(700.0, 600.0)),
+            to_point: Some(Point2D::new(900.0, 800.0)),
+            ..ScreenAnnotation::new(AnnotationKind::Arrow)
+        },
+    ];
+    overlay.draw(&items);
+    overlay.wait(0.05);
+    assert!(!overlay.shows("line-1"));
+    overlay.runtime.set_system_reduced_motion(true);
+    overlay.wait(0.1);
+    for key in ["Open", "Save", "line-2", "shadow-2"] {
+        assert_eq!(overlay.alpha(key), 1.0);
+    }
+    overlay.runtime.set_system_reduced_motion(false);
+    overlay.wait(0.0);
+    assert!(overlay.shows("line-2") && overlay.shows("Save"));
+    items.push(mark("c", "More", [500.0, 100.0, 80.0, 30.0]));
+    overlay.draw(&items);
+    assert!(!overlay.shows("More"));
+    overlay.wait(DRAWN);
+    assert!(overlay.shows("More"));
+    overlay.change(|ink, _| ink.clear());
+    assert!(!overlay.shows("shadow-2") && !overlay.shows("line-2"));
+}
+
+#[test]
+fn rapid_clicks_keep_independent_ripples_and_a_lit_pointer() {
+    let mut o = Overlay::new();
+    o.change(|ink, t| ink.point([200.0, 200.0], "A", t));
+    assert_eq!(o.alpha("pointer"), 0.0);
+    o.wait(0.075);
+    assert!((o.alpha("pointer") - rune::Easing::cubic(0.23, 1.0, 0.32, 1.0).eval(0.5)).abs() < 0.01);
+    o.wait(0.075);
+    o.change(|ink, t| ink.click(t));
+    o.wait(0.05);
+    o.change(|ink, t| {
+        ink.point([600.0, 200.0], "B", t);
+        ink.click(t)
+    });
+    assert_eq!(o.alpha("pointer"), 1.0);
+    assert!(o.shows("B") && !o.shows("A"));
+    o.wait(0.125);
+    assert!(o.shows("ripple-0") && o.shows("ripple-1"));
+    o.wait(0.076);
+    assert!(!o.shows("ripple-0") && o.shows("ripple-1"));
+    o.wait(0.05);
+    assert!(!o.shows("ripple-1") && o.shows("pointer"));
+    o.change(|ink, t| {
+        ink.click(t);
+        ink.clear()
+    });
+    assert!(o.is_empty() && !o.shows("ripple-2"));
+}
+
+#[test]
+fn replacing_an_answer_keeps_its_current_opacity() {
+    let mut o = Overlay::new();
+    let key = "cloudglide-answer";
+    o.change(|ink, t| ink.say("A", t));
+    o.wait(0.075);
+    let half = o.alpha(key);
+    assert!(half > 0.5 && half < 1.0);
+    o.change(|ink, t| ink.say("B", t));
+    assert_eq!(o.alpha(key), half);
+    o.wait(0.2);
+    o.change(|ink, t| ink.say("C", t));
+    o.answer("C");
+    assert_eq!(o.alpha(key), 1.0);
+    o.wait(3.9);
+    o.change(|ink, t| ink.say("D", t));
+    assert!((o.alpha(key) - 0.5).abs() < 0.01);
+    o.wait(4.01);
+    assert!(o.is_empty());
 }

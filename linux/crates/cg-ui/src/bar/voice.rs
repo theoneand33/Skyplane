@@ -1,10 +1,16 @@
 //! Choosing and downloading a voice model.
 
+mod progress;
+
 use super::Bar;
 use super::agents::select;
 use crate::look::{self, kit, primary, quiet, secondary, strong};
 use crate::setup::{Download, SetupOrder};
+pub(super) use progress::{Progress, percent, track};
 use rune::{El, col, row};
+
+/// What is beside the menu in the settings: the name on one side, the progress and a button on the other.
+const OTHERS: f32 = 246.0;
 
 pub(super) fn menu(bar: &Bar, menus: &mut Vec<El>) -> El {
     let names: Vec<_> = bar.setup.voices.iter().map(|voice| voice.name).collect();
@@ -16,7 +22,7 @@ pub(super) fn menu(bar: &Bar, menus: &mut Vec<El>) -> El {
         }
     });
     let details: Vec<_> = bar.setup.voices.iter().map(|voice| Some(format!("{} · {}", voice.badge, voice.size))).collect();
-    menu.details(&details).width(250.0).build(&kit(), menus)
+    menu.details(&details).width((bar.page_content() - OTHERS).min(250.0)).build(&kit(), menus)
 }
 
 pub(super) fn download() -> El {
@@ -27,16 +33,12 @@ pub(super) fn cancel() -> El {
     secondary("cancel-download", "Cancel").on_press(|bar: &mut Bar| bar.set_up(SetupOrder::CancelDownload))
 }
 
-pub(super) fn percent(share: f32) -> String {
-    format!("{} %", (share * 100.0) as u32)
-}
-
 pub(super) fn problem(message: &str) -> El {
-    quiet(message, 11.5).key("problem").color(look::WARNING).wrap().max_lines(2)
+    quiet(message, 12.0).key("problem").color(look::WARNING).wrap()
 }
 
 /// The voice model in the settings.
-pub(super) fn setting(bar: &Bar, menus: &mut Vec<El>) -> El {
+pub(super) fn setting(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
     let is_ready = bar.setup.has_voice();
     let mut entry = row()
         .w_full()
@@ -48,13 +50,17 @@ pub(super) fn setting(bar: &Bar, menus: &mut Vec<El>) -> El {
                 .w(96.0)
                 .gap(1.0)
                 .child(strong("Voice", 12.5))
-                .child(quiet(if is_ready { "On this computer" } else { "Not installed" }, 11.0)),
+                .child(quiet(if is_ready { "On this computer" } else { "Not installed" }, 12.0)),
         )
         .child(menu(bar, menus))
         .child(look::space());
     let mut error = None;
     match &bar.setup.download {
-        Download::Running(share) => entry = entry.child(quiet(percent(*share), 12.0)).child(cancel()),
+        Download::Running(share) => {
+            entry = entry
+                .child(col().items_center().gap(4.0).child(quiet(percent(*share), 12.0)).child(track(bar, 36.0, is_still)))
+                .child(cancel())
+        }
         _ if is_ready => entry = entry.child(quiet("Ready", 12.0)),
         Download::Failed(message) => {
             error = Some(problem(message));

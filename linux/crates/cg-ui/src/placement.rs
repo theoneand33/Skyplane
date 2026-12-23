@@ -5,7 +5,7 @@ use cg_core::models::{Point2D, Rect2D};
 use serde::{Deserialize, Serialize};
 
 /// The space between the bar and the edges of the area.
-const EDGE: f32 = 10.0;
+pub const EDGE: f32 = 10.0;
 const BOTTOM: f32 = 22.0;
 /// How near the bar must come to the middle or to an edge to snap to it.
 const SNAP_TO_MIDDLE: f32 = 18.0;
@@ -49,6 +49,11 @@ impl Rect {
 
     pub fn middle(&self) -> [f32; 2] {
         [self.x + self.w / 2.0, self.y + self.h / 2.0]
+    }
+
+    /// The same place in points of which there are `by` times as many.
+    pub fn scaled(&self, by: f32) -> Self {
+        Self { x: self.x * by, y: self.y * by, w: self.w * by, h: self.h * by }
     }
 
     /// Larger by `by` on every side.
@@ -131,9 +136,10 @@ pub fn opens_down(corner: [f32; 2], area: (f32, f32)) -> bool {
 }
 
 /// The place of a bar of this size that rests at `corner`: the same middle, and the same edge on the
-/// side from which it opens. A small bar stays centred on the resting one.
+/// side from which it opens. A small bar stays centred on the resting one, and one that is larger than
+/// the area gets what there is.
 pub fn frame(corner: [f32; 2], size: (f32, f32), area: (f32, f32)) -> Rect {
-    let (w, h) = size;
+    let (w, h) = (size.0.min(area.0 - 2.0 * EDGE).max(0.0), size.1.min(area.1 - 2.0 * EDGE).max(0.0));
     let growth = h - RESTING.1;
     let small = growth <= 8.0;
     let y = match (small, opens_down(corner, area)) {

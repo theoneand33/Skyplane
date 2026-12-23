@@ -20,7 +20,8 @@ async fn an_instruction_waits_until_the_screen_is_shared() {
     let mut user = careful_user(answer());
     user.order(Order::Submit("Summarise this".into()));
     let view = user.view_until(|view| view.request.is_some()).await;
-    assert_eq!((view.notice.as_deref(), view.sharing), (Some("Screen off"), SharingState::Off));
+    assert_eq!(view.notice.as_deref(), Some("Click to review screen sharing."));
+    assert_eq!(view.sharing, SharingState::Off);
     user.signal(|signal| *signal == Signal::Draft("Summarise this".into())).await;
     assert_eq!((user.world.model.calls(), user.desktop.log().len()), (0, 0));
     user.order(Order::ShareScreen(None));
@@ -119,5 +120,25 @@ async fn another_model_needs_consent_of_its_own() {
         user.order(Order::Open(Page::Memory));
         let view = user.view_until(|view| view.page.is_some()).await;
         assert_eq!(view.sharing == SharingState::On, remembers);
+    }
+}
+
+#[tokio::test]
+async fn only_an_accepted_keyboard_dismissal_counts() {
+    let user = careful_user(answer());
+    user.order(Order::Open(Page::Welcome));
+    user.view_until(|v| v.page == Some(Page::Welcome)).await;
+    user.voice.set_ready(false);
+    user.order(Order::CloseFromKeyboard);
+    user.order(Order::ToggleVoice);
+    let blocked = user.view_until(|v| v.notice.is_some()).await;
+    assert_eq!((blocked.page, blocked.keyboard_composer_closes), (Some(Page::Welcome), 0));
+    user.voice.set_ready(true);
+    for (order, count) in [(Order::Close, 0), (Order::CloseFromKeyboard, 1)] {
+        user.order(Order::Open(Page::Composer));
+        user.view_until(|v| v.page == Some(Page::Composer)).await;
+        user.order(order);
+        let closed = user.view_until(|v| v.page.is_none()).await;
+        assert_eq!(closed.keyboard_composer_closes, count);
     }
 }
