@@ -242,17 +242,22 @@ async fn a_click_that_opens_closes_or_moves_something_ends_the_answer() {
 
 #[tokio::test]
 async fn a_click_on_the_text_of_a_control_is_a_click_on_the_control() {
-    let cases = [("check box", "Day 0", 2), ("check box", "Help", 1), ("link", "Day 0", 1)];
-    for (role, text, runs) in cases {
+    let cases = [
+        ("check box", "static", "Day 0", 2),
+        ("check box", "static", "Help", 1),
+        ("check box", "slider", "Day 0", 1),
+        ("link", "static", "Day 0", 1),
+    ];
+    for (role, inside, text, runs) in cases {
         let mut screen = checkboxes();
         change_controls(&mut screen, |named| {
             named[0].role = role.into();
-            let inside = Some(Rect2D::new(120.0, 104.0, 40.0, 16.0));
-            named.push(Control { place: inside, ..control("static", text, 0.0, 0.0) });
+            let place = Some(Rect2D::new(120.0, 104.0, 40.0, 16.0));
+            named.push(Control { place, ..control(inside, text, 0.0, 0.0) });
         });
         let model = Model::script(vec![check(vec![tick(0), tick(1)]), done(vec![])]);
         let (world, _) = world(model).showing(screen).run("Click both").await;
-        assert_eq!(world.desktop.kinds().len(), runs, "{text} in a {role}");
+        assert_eq!(world.desktop.kinds().len(), runs, "{inside} {text} in a {role}");
     }
 }
 

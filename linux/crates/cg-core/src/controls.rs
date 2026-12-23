@@ -12,7 +12,7 @@ pub struct Control {
     /// Global screen points, if it says where it is.
     pub place: Option<Rect2D>,
     /// Whether a click on the middle of it gets there: it is switched on, not scrolled out of view
-    /// and not covered.
+    /// and not covered, and has no part that was not read and could get the click instead.
     pub is_reachable: bool,
 }
 
@@ -50,6 +50,9 @@ const CLICKABLE: &[&str] = &[
     "toggle button",
 ];
 
+/// Roles of plain text.
+const TEXTS: &[&str] = &["label", "static"];
+
 /// Words that say what kind of control is meant, and the roles of that kind.
 const KINDS: &[(&[&str], &[&str])] = &[
     (&["button", "boton"], &["button", "push button", "push button menu", "toggle button"]),
@@ -77,7 +80,7 @@ impl Controls {
         there.sort_by(|a, b| area(a).total_cmp(&area(b)));
         let target = there.iter().position(|control| control.takes_clicks())?;
         let (smaller, target) = (&there[..target], there[target]);
-        let is_its_text = |other: &&Control| !other.label.trim().is_empty() && target.label.contains(other.label.trim());
+        let is_its_text = |other: &&Control| TEXTS.contains(&other.role.as_str()) && target.label.contains(other.label.trim());
         (target.is_reachable && smaller.iter().all(is_its_text)).then_some(target)
     }
 

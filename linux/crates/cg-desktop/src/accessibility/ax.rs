@@ -97,10 +97,12 @@ fn read(pid: u32, place: Rect2D, until: Instant) -> Option<(Vec<Element>, usize)
             }
             if elements.len() >= MAX_ELEMENTS {
                 unread += 1;
+                elements[found.parent].is_cut = true;
                 continue;
             }
             let Some((element, children)) = describe(&found.object) else {
                 unread += 1;
+                elements[found.parent].is_cut = true;
                 continue;
             };
             let is_there = |within: Rect2D| element.place.is_none_or(|place| place.overlaps(within));
@@ -113,6 +115,7 @@ fn read(pid: u32, place: Rect2D, until: Instant) -> Option<(Vec<Element>, usize)
             elements[found.parent].children.push(index);
             if found.has_parts {
                 unread += children.len().saturating_sub(MAX_CHILDREN);
+                elements[index].is_cut = children.len() > MAX_CHILDREN;
                 let children = children.into_iter().take(MAX_CHILDREN);
                 next.extend(children.map(|object| Found { parent: index, object, within: found.within, has_parts: true }));
             }
@@ -121,6 +124,9 @@ fn read(pid: u32, place: Rect2D, until: Instant) -> Option<(Vec<Element>, usize)
         if level.is_empty() {
             break;
         }
+    }
+    for found in &level {
+        elements[found.parent].is_cut = true;
     }
     Some((elements, unread + level.len()))
 }

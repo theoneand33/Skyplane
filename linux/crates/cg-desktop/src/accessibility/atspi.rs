@@ -66,15 +66,16 @@ impl AtSpi {
         for _ in 0..MAX_DEPTH {
             let room = MAX_ELEMENTS - elements.len();
             unread += level.len().saturating_sub(room);
-            level.truncate(room);
+            cut(&mut elements, level.drain(room.min(level.len())..));
             let read = join_all(level.iter().map(|(_, object)| self.element(object, window))).await;
             let mut next = Vec::new();
             for ((parent, object), read) in level.iter().zip(read) {
-                let (element, children, is_complete) = match read {
+                let (mut element, children, is_complete) = match read {
                     Ok(Some(read)) => read,
                     Ok(None) => continue,
                     Err(_) => {
                         unread += 1;
+                        cut(&mut elements, [(*parent, object.clone())]);
                         continue;
                     }
                 };
@@ -85,6 +86,7 @@ impl AtSpi {
                     // An event is more exact, since a container can say that it has the focus as well.
                     lock(&self.focused).get_or_insert_with(|| object.clone());
                 }
+                element.is_cut = !is_complete || children.len() > MAX_CHILDREN;
                 let index = elements.len();
                 elements.push(element);
                 if let Some(parent) = parent {
@@ -102,7 +104,9 @@ impl AtSpi {
         // Without this answer nothing follows on another action, but the outline is still good.
         let field = async { if is_certain { self.field(window, &top).await } else { None } };
         let field = timeout(FOCUS_LIMIT, field).await.ok().flatten();
-        Some(Reading { elements, unread: unread + level.len(), is_certain, field })
+        unread += level.len();
+        cut(&mut elements, level);
+        Some(Reading { elements, unread, is_certain, field })
     }
 
     /// The text field that has the keyboard, if it is one in this window and nothing about it must stay
@@ -255,6 +259,13 @@ impl Inspector for AtSpi {
 impl Drop for AtSpi {
     fn drop(&mut self) {
         self.follower.abort();
+    }
+}
+
+/// Marks what `unread` belongs to, each given with its parent.
+fn cut(elements: &mut [Element], unread: impl IntoIterator<Item = (Option<usize>, ObjectRefOwned)>) {
+    for parent in unread.into_iter().filter_map(|(parent, _)| parent) {
+        elements[parent].is_cut = true;
     }
 }
 
