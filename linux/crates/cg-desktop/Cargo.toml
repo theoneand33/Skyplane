@@ -24,6 +24,9 @@ async-trait.workspace = true
 cg-core.workspace = true
 fast_image_resize = "6"
 jpeg-encoder = "0.7"
+# Without the `luau-jit` feature: the signed macOS app may not make code at run time, and what takes time in a
+# script is Skyplane's own part.
+mlua = { version = "0.12.3", features = ["luau", "vendored"] }
 serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["process"] }

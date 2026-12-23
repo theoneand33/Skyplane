@@ -6,6 +6,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Added
 
+- Skyplane can play simple reaction games. The model writes a short script once, and Skyplane then watches the window and clicks by itself, without asking the model each time. A script can wait for a colour or a change in a spot, and find and click a coloured target, also one that moves. It has no access to your files or the network, always has a time limit, and ends at once with the usual Stop shortcut, or when another window comes to the front. Not on niri, labwc and Wayfire, which do not tell where a window is.
 - Minimal mode, in the General settings: at rest the bar is only its mark, and opens when you point at it.
 - Confirmations can be answered with the keyboard: Ctrl+Enter (Command+Return on macOS) allows the action and Escape cancels it. The confirmation takes the keyboard while it is open. On GNOME this works only while the text field or the settings are open.
 - Choose who turns your speech into text, in the Access settings: a local voice model as before, OpenAI, Groq, Mistral, OpenRouter, Deepgram, ElevenLabs or a server of your own, each with your own API key, or on Linux your installed Superwhisper. The setting says where your speech goes.

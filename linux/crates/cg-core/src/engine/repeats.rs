@@ -33,7 +33,7 @@ impl Fingerprint {
                 (action.kind, app, format!("{:.0?} {:.0?} {files:?}", action.end(), action.resolved_strokes()))
             }
             Kind::Scroll => (action.kind, app, format!("{:.0?} {:.0?} {:.0?}", action.start(), action.delta_x, action.delta_y)),
-            Kind::TypeText => (action.kind, app, action.text.clone().unwrap_or_default()),
+            Kind::TypeText | Kind::RunScript => (action.kind, app, action.text.clone().unwrap_or_default()),
             Kind::PressKey => {
                 let mut modifiers: Vec<_> = action.modifiers.iter().map(|m| normal(m)).filter(|m| !m.is_empty()).collect();
                 modifiers.sort();
@@ -150,6 +150,8 @@ fn is_repeatable(action: &DesktopAction) -> bool {
     ];
     match action.kind {
         Kind::Scroll | Kind::Move | Kind::Annotate | Kind::ClearAnnotations | Kind::SystemNotify => true,
+        // A game can take longer than one run may.
+        Kind::RunScript => true,
         // Each field that gets another text needs it.
         Kind::PressKey if selects_all(action) => true,
         Kind::PressKey => {

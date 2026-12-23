@@ -197,11 +197,12 @@ pub enum DesktopActionKind {
     Annotate,
     ClearAnnotations,
     SystemNotify,
+    RunScript,
     Finish,
 }
 
 impl DesktopActionKind {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Click,
         Self::DoubleClick,
         Self::RightClick,
@@ -217,6 +218,7 @@ impl DesktopActionKind {
         Self::Annotate,
         Self::ClearAnnotations,
         Self::SystemNotify,
+        Self::RunScript,
         Self::Finish,
     ];
 
@@ -237,6 +239,7 @@ impl DesktopActionKind {
             Self::Annotate => "annotate",
             Self::ClearAnnotations => "clearAnnotations",
             Self::SystemNotify => "systemNotify",
+            Self::RunScript => "runScript",
             Self::Finish => "finish",
         }
     }
@@ -265,6 +268,7 @@ pub struct DesktopAction {
     pub strokes: Option<Vec<Vec<Point2D>>>,
     pub delta_x: Option<f64>,
     pub delta_y: Option<f64>,
+    /// For `runScript` its source.
     pub text: Option<String>,
     pub key: Option<String>,
     pub modifiers: Vec<String>,
@@ -395,8 +399,8 @@ pub struct ActionOutcome {
     pub duration_ms: f64,
     pub skipped_due_to_stale_frame: bool,
     pub cancelled: bool,
-    /// Set on a failure the executor knows left the desktop unchanged, so the model may observe and
-    /// replan instead of the turn stopping.
+    /// Set on a failure the executor knows left the desktop unchanged, or left nothing about its input in
+    /// doubt, so the model may observe and replan instead of the turn stopping.
     pub safe_to_replan: bool,
 }
 
