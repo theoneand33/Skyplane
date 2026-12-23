@@ -396,6 +396,9 @@ for long-text (before 1.4 to 11, after 11 to 5), slow-app (5 to 10, 10 to 14) an
 The first action of long-text comes after 1615 ms instead of 3146. Apart from very-slow-app before, no run did
 anything else than asked.
 
+Later `main` at fd0e2d5 was merged (interface only). one-screen, form, long-text and typed took the same time
+with and without it, within 11 ms (6 runs each, side by side).
+
 The live cases, two passes each. The desktop is a stand-in, the model is real:
 
 | | Before | After | How |
