@@ -129,6 +129,11 @@ fn breaks_off(text: &str) -> bool {
     text.ends_with([',', '…', '-', ':']) || text.ends_with("..")
 }
 
+/// Whether a sentence ends in the middle of `text`. What comes then can be another instruction.
+fn has_several_sentences(text: &str) -> bool {
+    pattern!(r"[.?!…]\s+\S").is_match(text)
+}
+
 /// The text without what is only polite. `None` if it asks for nothing that is to be done now.
 fn plain(input: &str) -> Option<String> {
     if input.contains(char::is_control) {

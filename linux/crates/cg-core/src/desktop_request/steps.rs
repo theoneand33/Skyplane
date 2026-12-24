@@ -1,8 +1,8 @@
 //! Splits "click Search, type quarterly report and press Enter" into its steps, if every one of them is clear.
 
 use super::{
-    DesktopRequest, Openable, Opening, Shortcut, breaks_off, is_unfinished, parse, plain, trim_outer, website, without_quotes,
-    without_request,
+    DesktopRequest, Openable, Opening, Shortcut, breaks_off, has_several_sentences, is_unfinished, parse, plain, trim_outer,
+    website, without_quotes, without_request,
 };
 use crate::text::{contains_term, fold_words, pattern, patterns};
 
@@ -113,7 +113,7 @@ fn literal(request: &str) -> Option<String> {
         return Some(text.to_owned());
     }
     // "Type hello and send" is more than a text, and in half of a quotation the rest is missing.
-    if next_link(said).is_some() || said.contains(['"', '“', '”']) {
+    if next_link(said).is_some() || has_several_sentences(said) || said.contains(['"', '“', '”']) {
         return None;
     }
     const DESCRIBING: &[&str] = &[

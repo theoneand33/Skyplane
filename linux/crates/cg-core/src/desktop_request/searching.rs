@@ -3,7 +3,7 @@
 
 use super::opening::names_something_new;
 use super::websites::{self, Website};
-use super::{MAX_QUERY_LENGTH, PRONOUNS, trim_outer, without_quotes};
+use super::{MAX_QUERY_LENGTH, PRONOUNS, has_several_sentences, trim_outer, without_quotes};
 use crate::text::{fold_words, pattern};
 
 /// "Google Chrome" is more likely that application than a search for "chrome". Those with an address are known already.
@@ -52,7 +52,7 @@ pub(super) fn parse(request: &str) -> Option<Website> {
     let (site, query) = google.or_else(|| on_site(request)).or_else(|| after_opening(request))?;
     let query = without_quotes(trim_outer(query)).trim();
     // Another step could follow, or a name with such a word in it.
-    let is_one = !pattern!(r"(?i)[,;:]|\s(?:and|then|y|luego)\s").is_match(query);
+    let is_one = !has_several_sentences(query) && !pattern!(r"(?i)[,;:]|\s(?:and|then|y|luego)\s").is_match(query);
     let words = fold_words(query);
     let names_it = names_something_new(&words) && !PRONOUNS.contains(&&*words);
     if is_one && names_it && query.chars().count() <= MAX_QUERY_LENGTH { websites::results(site, query) } else { None }
