@@ -222,6 +222,14 @@ async fn a_name_that_is_not_clear_goes_to_the_model() {
 }
 
 #[tokio::test]
+async fn an_address_that_the_safety_rules_would_block_goes_to_the_model() {
+    for said in ["go to github.com/settings/password", "open example.com/reset-password", "open bitwarden.com"] {
+        let (world, result) = world(Model::script(vec![done(vec![])])).installed(apps).run(said).await;
+        assert_eq!((result.end, world.model.calls(), opened(&world)), (TurnEnd::Succeeded, 1, vec![]), "{said}");
+    }
+}
+
+#[tokio::test]
 async fn the_model_goes_on_after_something_was_opened() {
     let setup = world(Model::script(vec![done(vec![type_text("cats")])])).installed(apps);
     let (world, result) = setup

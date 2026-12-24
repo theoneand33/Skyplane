@@ -8,6 +8,7 @@ use crate::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, opens_
 use crate::key_chord::{KeyChord, Modifier};
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D, ScreenFrame};
 use crate::ports::{DesktopExecutor, Installed};
+use crate::safety::apps::{AppClass, classify};
 
 pub(super) struct Direct {
     pub decision: ModelDecision,
@@ -96,6 +97,11 @@ pub(super) async fn open(what: Openable, desktop: &dyn DesktopExecutor) -> Optio
         },
         Openable::Website(site) => site,
     };
+    // The safety rules take an address with a word such as "password" for a password manager, which would end
+    // the turn. The model can find another way to the page.
+    if classify(&site.url, &site.url) == AppClass::Credentials {
+        return None;
+    }
     Some((format!("Opening {}", site.name), action(Kind::OpenApp, &site.url)))
 }
 
