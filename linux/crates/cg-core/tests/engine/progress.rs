@@ -120,6 +120,21 @@ async fn a_step_with_a_secret_in_it_is_still_known_to_be_done() {
 }
 
 #[tokio::test]
+async fn why_it_ended_is_told_without_secrets_and_in_short() {
+    for (error, expected) in
+        [("Bad key sk-abcdefghijklmnopqrstuvwx".to_owned(), "cut off (not shown)"), ("no route ".repeat(100), "cut off (")]
+    {
+        let world = world(Model::answering(move |_| Err(ProviderError::Other(error.clone())))).start();
+        world.engine.submit("Open the draft", None).await;
+        let task = world.engine.current_task().unwrap();
+        let reason = world.memory.unfinished(task.id).unwrap().unwrap().reason.unwrap();
+        assert!(!reason.contains("sk-") && reason.chars().count() <= 120, "{reason}");
+        world.engine.submit(CONTINUE, None).await;
+        assert!(told(&world).contains(expected), "{}", told(&world));
+    }
+}
+
+#[tokio::test]
 async fn what_the_user_changes_on_the_way_is_kept() {
     let model = Model::answering(|_| Err(ProviderError::Other("no route".into())));
     let world = world(model).start();

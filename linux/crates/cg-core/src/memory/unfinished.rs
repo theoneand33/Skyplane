@@ -41,17 +41,13 @@ impl MemoryStore {
 
     /// Writes down how far it got. Once it has a reason, it takes the place of what was cut off before it.
     pub fn save_work(&self, work: &Unfinished) -> Result<()> {
-        let lines = work.steps.iter().map(|step| match likely_secret(step) {
-            // It was done all the same.
-            Some(kind) => format!("a step that is not shown, because it has {kind} in it"),
-            None => collapse_spaces(step),
-        });
-        let steps = lines.collect::<Vec<_>>().join("\n");
+        let steps = work.steps.iter().map(|step| line(step)).collect::<Vec<_>>().join("\n");
+        let reason = work.reason.as_deref().map(line);
         let mut db = self.db();
         let write = db.transaction()?;
         write.execute(
             "UPDATE unfinished SET instruction = ?1, steps = ?2, forgotten = ?3, reason = ?4 WHERE id = ?5",
-            params![work.instruction, steps, work.forgotten, work.reason, work.id],
+            params![work.instruction, steps, work.forgotten, reason, work.id],
         )?;
         if work.reason.is_some() {
             write.execute("DELETE FROM unfinished WHERE task_id = ?1 AND id < ?2", params![work.task_id, work.id])?;
@@ -72,6 +68,14 @@ impl MemoryStore {
     pub fn unfinished(&self, task_id: i64) -> Result<Option<Unfinished>> {
         let sql = "SELECT id, task_id, instruction, steps, forgotten, reason FROM unfinished WHERE task_id = ?1 ORDER BY id DESC LIMIT 1";
         Ok(self.db().query_row(sql, [task_id], read).optional()?)
+    }
+}
+
+/// `text` as it may be written down. A step with a secret in it was done all the same, so something stays.
+fn line(text: &str) -> String {
+    match likely_secret(text) {
+        Some(kind) => format!("not shown, because it has {kind} in it"),
+        None => collapse_spaces(text),
     }
 }
 

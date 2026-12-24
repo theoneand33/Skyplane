@@ -10,7 +10,7 @@ use std::fmt::Write;
 
 /// Older steps are only counted.
 const MAX_STEPS: usize = 20;
-/// Of each of the two parts of a step: what it was for, and what came of it.
+/// Of what a step was for, of what came of it, and of why the work ended.
 const MAX_PART_CHARS: usize = 120;
 const UNCERTAIN: &str = "was cut off, so it may or may not have happened";
 
@@ -96,7 +96,7 @@ fn describe(kind: Kind, reason: &str) -> String {
     if reason.is_empty() { kind.as_str().to_owned() } else { format!("{} ({})", kind.as_str(), shorten(reason)) }
 }
 
-/// A secret is left out, but not the step it belongs to: that it was done has to be known.
+/// A secret is left out, but not what it belongs to: that a step was done has to be known.
 fn shorten(text: &str) -> String {
     if likely_secret(text).is_some() {
         return "not shown".into();
@@ -142,7 +142,7 @@ impl Shared {
 
     /// It was cut off, and the user may want to go on with it. Tells whether they can.
     pub(super) fn cut_off(&self, progress: Option<Progress>, reason: &str) -> bool {
-        let work = progress.map(|progress| Unfinished { reason: Some(reason.to_owned()), ..progress.as_of_now() });
+        let work = progress.map(|progress| Unfinished { reason: Some(shorten(reason)), ..progress.as_of_now() });
         work.and_then(|work| self.remember(self.memory.save_work(&work))).is_some()
     }
 
