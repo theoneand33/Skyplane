@@ -91,6 +91,9 @@ impl Actor {
         self.hearing.stopped_turn = false;
         self.dismiss_notice();
         self.view.page = None;
+        if self.is_about_teaching(&instruction.text) {
+            return;
+        }
         if !self.has_provider {
             self.put_back(&instruction);
             return self.fail("Finish connecting your model first.");
@@ -158,6 +161,7 @@ impl Actor {
     pub(super) fn stop_turn(&mut self, reason: &'static str) -> bool {
         self.set_confirmation(None);
         let Some(turn) = self.turn.take() else { return false };
+        self.learn_later(&turn.instruction.text);
         // It may have ended by itself.
         let _ = turn.stop.send(reason);
         self.signal(Signal::Clear);
@@ -236,6 +240,7 @@ impl Actor {
     pub(super) fn turn_over(&mut self, id: u64, result: TurnResult) {
         let Some(turn) = self.turn.take_if(|turn| turn.id == id) else { return };
         self.set_confirmation(None);
+        self.learn(&turn.instruction.text, &result);
         self.look_for_unfinished();
         let reply = result.reply.trim();
         match result.end {

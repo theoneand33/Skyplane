@@ -81,6 +81,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     engine.resume_last_task();
     let (assistant, signals) = Assistant::start(assistant::Setup {
         engine: engine.clone(),
+        memory: memory.clone(),
         voice: voices.voice(),
         sharing: desktop,
         remembers_sharing: chosen.remembers_sharing,

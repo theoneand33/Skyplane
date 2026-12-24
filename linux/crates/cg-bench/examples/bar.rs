@@ -44,16 +44,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let desk = Desk::new(Scene::editor());
     let (reduced_motion, reduced) = watch::channel(true);
     let desktop = Arc::new(SharedDesktop::new(desk.clone()).with_reduced_motion(reduced));
+    let memory = Arc::new(MemoryStore::in_memory()?);
     let engine = TurnEngine::new(
         provider.clone(),
         desktop.clone(),
         desktop.clone(),
-        Arc::new(MemoryStore::in_memory()?),
+        memory.clone(),
         SafetyPolicy::new("/home/user"),
         EngineConfig::default(),
     );
     let (assistant, signals) = Assistant::start(Setup {
         engine: Arc::new(engine),
+        memory,
         voice: Arc::new(Recorded::saying("")),
         sharing: desktop,
         remembers_sharing: true,

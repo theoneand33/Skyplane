@@ -8,5 +8,6 @@ mod memory;
 mod movement;
 mod pointer;
 mod requests;
+mod routines;
 mod safety;
 mod voice;

@@ -230,16 +230,19 @@ pub enum NoteKind {
     General,
     /// About the task at hand.
     Task,
+    /// Saved by voice or in the text field, never on the page.
+    Routine,
 }
 
 impl NoteKind {
-    pub const ALL: [Self; 3] = [Self::Preference, Self::General, Self::Task];
+    pub const ALL: [Self; 4] = [Self::Preference, Self::General, Self::Task, Self::Routine];
 
     pub fn holds(self, note: &Note) -> bool {
         match self {
             Self::Preference => note.scope == MemoryScope::Preference,
             Self::General => note.scope == MemoryScope::Global,
             Self::Task => matches!(note.scope, MemoryScope::Task(_)),
+            Self::Routine => note.scope == MemoryScope::Routine,
         }
     }
 }

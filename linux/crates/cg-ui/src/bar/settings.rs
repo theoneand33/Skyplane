@@ -7,6 +7,7 @@ use crate::setup::{NoteKind, SetupOrder};
 use crate::{icons, look};
 use cg_core::assistant::{Microphone, Order, Page};
 use cg_core::memory::Note;
+use cg_core::routines::Routine;
 use rune::{El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{SegmentedControl, Switch, TextInput};
 
@@ -179,6 +180,7 @@ fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
     scroll("access", content)
 }
 
+/// The kinds of notes that can be written on the page.
 const KINDS: [(NoteKind, &str, &str); 3] = [
     (NoteKind::Preference, "Preference", "Preferences"),
     (NoteKind::General, "General", "General"),
@@ -217,10 +219,17 @@ fn memory(bar: &Bar, menus: &mut Vec<El>) -> El {
         .child(name)
         .child(el().grow(1.0).min_w(0.0).child(content))
         .child(enabled(primary("add-note", "Add"), is_complete, remember));
-    let groups = KINDS.map(|(kind, _, title)| notes(bar, kind, title));
+    let [preferences, general, task] = KINDS.map(|(kind, _, title)| notes(bar, kind, title, "No notes"));
+    let routines = notes(bar, NoteKind::Routine, "Routines", "Say “teach a routine” to add one.");
     let problem = bar.setup.note_problem.as_deref().map(voice::problem);
     let form = col().w_full().gap(4.0).child(form).children(problem).children(undo(bar));
-    col().w_full().grow(1.0).min_h(0.0).gap(10.0).child(form).child(scroll("notes", col().w_full().gap(10.0).children(groups)))
+    col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(10.0)
+        .child(form)
+        .child(scroll("notes", col().w_full().gap(10.0).children([preferences, general, routines, task])))
 }
 
 impl Fields {
@@ -253,7 +262,7 @@ fn remember(bar: &mut Bar) {
     }
 }
 
-fn notes(bar: &Bar, kind: NoteKind, title: &str) -> El {
+fn notes(bar: &Bar, kind: NoteKind, title: &str, none: &'static str) -> El {
     let notes: Vec<_> = bar.setup.notes.iter().filter(|note| kind.holds(note)).collect();
     // The notes of a task go away with it.
     let clear = (kind != NoteKind::Task && !notes.is_empty()).then(|| {
@@ -271,13 +280,14 @@ fn notes(bar: &Bar, kind: NoteKind, title: &str) -> El {
         .children(clear);
     let group = col().w_full().gap(4.0).child(heading);
     if notes.is_empty() {
-        return group.child(quiet("No notes", 12.0));
+        return group.child(quiet(none, 12.0));
     }
     group.children(notes.into_iter().map(note))
 }
 
 fn note(note: &Note) -> El {
     let id = note.id.clone();
+    let content = Routine::read(note).map_or_else(|| note.content.clone(), |routine| routine.outline());
     let forget = reachable(el())
         .key(format!("forget-{id}"))
         .role("button")
@@ -298,6 +308,6 @@ fn note(note: &Note) -> El {
         .items_center()
         .fill(white(0.06))
         .child(strong(note.key.clone(), 12.0).wrap().max_w(150.0))
-        .child(quiet(note.content.clone(), 12.0).color(white(0.78)).wrap().grow(1.0).min_w(0.0))
+        .child(quiet(content, 12.0).color(white(0.78)).wrap().grow(1.0).min_w(0.0))
         .child(forget)
 }

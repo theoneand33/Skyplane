@@ -37,6 +37,7 @@ use crate::ports::{DesktopExecutor, ModelProvider, ScreenCapture};
 use crate::safety::SafetyPolicy;
 use observer::Observer;
 use progress::Progress;
+pub(crate) use progress::{adds_nothing, goes_on};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};

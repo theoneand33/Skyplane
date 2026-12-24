@@ -103,6 +103,21 @@ Skyplane begins while you are still talking: it opens Firefox at "open Firefox a
 
 Routine prompts sent to the active chat execute directly. Sensitive or destructive actions (such as deleting files, sending external mail, broadcasts, or payments) ask for confirmation first (`"yes"`, `"sí, dale"` to allow; `"no"`, `"cancel"` to stop). On the keyboard, `Command + Return` allows and `Escape` cancels; on Linux and Windows it is `Ctrl + Enter`.
 
+### Saved routines
+
+Teach a task of several steps once, then have it done by its name. All of this works by voice and in the text field, in English and Spanish:
+
+1. Say “teach a routine”.
+2. Give the steps one at a time, as ordinary instructions. Skyplane carries out each one, and keeps those that work.
+3. Say “save the routine as morning setup”, or “cancel the routine”. A name that exists already is replaced.
+
+“Morning setup” or “run my morning setup” then does all the steps. You can also ask for it as a part of something else, such as “do my morning setup and then open the budget”: the model knows your routines and runs the one you mean.
+
+- Skyplane keeps what you asked for and what it did, in words, and no places on the screen. For every step the model looks at the screen as it is then. If a step does not fit or does not work, the routine stops there and says why.
+- Risky actions ask for confirmation each time. If the model chose the routine as a part of something else, sending a message asks too.
+- Stop, Escape, the mouse or a new instruction end a routine at once.
+- **Settings → Memory** lists the routines, and there you can delete them.
+
 ## Speech Recognition
 
 Choose who turns your speech into text in **Settings → Access → Voice**. The setting always says where your speech goes. It never goes to another service or model than the one you chose, also when that one fails.

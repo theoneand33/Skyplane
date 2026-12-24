@@ -1,5 +1,9 @@
 //! One turn: the rounds of looking, deciding and acting that carry out one instruction.
 
+mod replay;
+
+pub(super) use replay::Taught;
+
 use super::ahead::{HeadStart, Question};
 use super::context::{Asked, HISTORY_IN_CONTEXT};
 use super::early::{Early, Ran, only_typed};
@@ -50,6 +54,8 @@ pub(super) struct Turn {
     hand: Hand,
     /// What began before the user had finished, until the round comes that it belongs to.
     begun: HeadStart,
+    /// Set for a step of a routine.
+    taught: Option<Taught>,
     id: String,
     task: TaskRecord,
     /// What the user wants to go on with, as it was before this turn.
@@ -148,13 +154,19 @@ impl Turn {
             }
         }
         let has_acted = Arc::default();
+        let hand = Hand { shared, cancel, instruction: instruction.to_owned(), started_ms: monotonic_ms(), has_acted };
+        Self { left, is_recorded, ..Self::with(hand, task, begun, None) }
+    }
+
+    fn with(hand: Hand, task: TaskRecord, begun: HeadStart, taught: Option<Taught>) -> Self {
         Self {
-            hand: Hand { shared, cancel, instruction: instruction.to_owned(), started_ms: monotonic_ms(), has_acted },
+            hand,
             begun,
+            taught,
             id: new_id(),
             task,
-            left,
-            is_recorded,
+            left: None,
+            is_recorded: false,
             outcomes: Vec::new(),
             reply: String::new(),
             rounds: 0,
@@ -254,7 +266,11 @@ impl Turn {
     }
 
     async fn round(&mut self, started_ms: f64) -> Step<Round> {
-        self.show(AssistantState::Thinking { label: if self.rounds == 0 { "Observing" } else { "Checking" }.into() })?;
+        let label = match &self.taught {
+            Some(taught) => taught.place(),
+            None => if self.rounds == 0 { "Observing" } else { "Checking" }.into(),
+        };
+        self.show(AssistantState::Thinking { label })?;
         let now = self.observe().await?;
         let early = Early::new(&self.hand);
         if let Some((decision, ran)) = self.opened().await? {
@@ -370,7 +386,14 @@ impl Turn {
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early, question: Option<Question>) -> Step<(ModelDecision, f64)> {
         let desktop = &*self.hand.shared.desktop;
         let last_scroll = self.hand.shared.state().last_scroll.clone();
-        let direct = super::direct::decide(&self.hand.instruction, self.rounds, frame, desktop, last_scroll.as_ref()).await;
+        let direct = match self.taught {
+            // Whoever taught it saw that the screen was right for it. Now the model has to.
+            Some(_) => None,
+            None => {
+                let routines = self.routines();
+                super::direct::decide(&self.hand.instruction, self.rounds, frame, desktop, &routines, last_scroll.as_ref()).await
+            }
+        };
         self.hand.live()?;
         self.is_direct = direct.is_some();
         // Anything else in between, and "more" or "keep going" no longer mean the scroll before it.
@@ -416,7 +439,8 @@ impl Turn {
         let asked = Asked {
             turn_id: self.id.clone(),
             task: &self.task,
-            instruction: &self.hand.instruction,
+            instruction: self.taught.as_ref().map_or(&self.hand.instruction, |taught| &taught.instruction),
+            taught: self.taught.as_ref(),
             left: self.left.as_ref(),
             history: shared.remember(shared.memory.recent_history(self.task.id, HISTORY_IN_CONTEXT)).unwrap_or_default(),
             outcomes: self.outcomes.clone(),
@@ -456,7 +480,7 @@ impl Turn {
         let memory = &self.hand.shared.memory;
         if let Some(title) = decision.task_title.as_deref().filter(|title| !title.is_empty()) {
             self.hand.shared.remember(memory.update_task(self.task.id, Some(title), None, None));
-            if let Some(task) = &mut self.hand.shared.state().task {
+            if let Some(task) = self.hand.shared.state().task.as_mut().filter(|task| task.id == self.task.id) {
                 task.title = title.to_owned();
             }
         }
@@ -600,6 +624,21 @@ impl Turn {
                         self.outcomes.push(ActionOutcome::failure(&action, objection));
                         acted.duplicate = true;
                         return Ok(acted);
+                    }
+                    if action.kind == Kind::RunRoutine {
+                        let outcome = self.run_routine(&action, &frame, &decision.status_label).await?;
+                        let is_done = outcome.succeeded;
+                        self.record_outcome(outcome)?;
+                        if !is_done {
+                            return Ok(acted);
+                        }
+                        self.repeats.record(&action, fingerprint, &frame);
+                        self.hand.shared.state().observer.screen_changed();
+                        (acted.did_something, acted.used_desktop) = (true, true);
+                        if self.defer_rest(&action, &decision.actions[index + 1..], None) {
+                            return Ok(acted);
+                        }
+                        continue;
                     }
                     if let Some(outcome) = self.draw(&action, &mut drawn, &frame)? {
                         self.outcomes.push(outcome);
@@ -821,7 +860,8 @@ impl Turn {
         if draws_on || action.kind == Kind::SystemNotify {
             return false;
         }
-        let depends = |kind| needs_same_screen(kind) || matches!(kind, Kind::OpenApp | Kind::FocusApp | Kind::RunScript);
+        let depends =
+            |kind| needs_same_screen(kind) || matches!(kind, Kind::OpenApp | Kind::FocusApp | Kind::RunScript | Kind::RunRoutine);
         let before = self.outcomes.len();
         let because = objection.map(|reason| format!(": {reason}")).unwrap_or_default();
         self.outcomes.extend(rest.iter().filter(|next| depends(next.kind)).map(|next| {

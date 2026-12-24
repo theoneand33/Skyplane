@@ -117,6 +117,8 @@ impl SafetyPolicy {
             | Kind::Annotate
             | Kind::ClearAnnotations
             | Kind::SystemNotify
+            // Each action of its steps is judged by itself.
+            | Kind::RunRoutine
             | Kind::Finish => SafetyAssessment::new(Safe, "Non-mutating observation, notification, or visual action."),
 
             Kind::OpenApp | Kind::FocusApp => match action.app_name.as_deref() {

@@ -10,12 +10,14 @@ mod cut_off;
 mod hearing;
 mod hold;
 mod parts;
+mod routines;
 mod sharing;
 mod spoken;
 mod turns;
 
 use crate::confirmation::prompt_hint;
 use crate::engine::{TurnEngine, TurnResult};
+use crate::memory::MemoryStore;
 use crate::models::{AssistantState, DisplayDescriptor, PendingConfirmation, Point2D, ScreenAnnotation, TurnEvent};
 use crate::ports::{ModelProvider, Sharing, SharingError, SharingEvent, Voice, VoiceError, VoiceEvent};
 use hearing::Hearing;
@@ -214,6 +216,8 @@ pub struct Assistant {
 
 pub struct Setup {
     pub engine: Arc<TurnEngine>,
+    /// Where the routines are.
+    pub memory: Arc<MemoryStore>,
     pub voice: Arc<dyn Voice>,
     pub sharing: Arc<dyn Sharing>,
     pub remembers_sharing: bool,
@@ -241,6 +245,7 @@ impl Assistant {
             view: state,
             shown: view,
             engine: setup.engine,
+            memory: setup.memory,
             voice: setup.voice,
             desktop: setup.sharing,
             level,
@@ -250,6 +255,7 @@ impl Assistant {
             request: None,
             expiry: None,
             turn: None,
+            lesson: None,
             settled,
             attempts: 0,
             session: None,
@@ -309,6 +315,7 @@ enum Message {
 
 struct Actor {
     engine: Arc<TurnEngine>,
+    memory: Arc<MemoryStore>,
     voice: Arc<dyn Voice>,
     desktop: Arc<dyn Sharing>,
     /// The state, and where it is published after every change.
@@ -323,6 +330,8 @@ struct Actor {
     /// When the notice, and a request that waits with it, goes away.
     expiry: Option<Instant>,
     turn: Option<Running>,
+    /// The routine that the user is teaching.
+    lesson: Option<routines::Lesson>,
     /// Cancelled once everything that used the desktop so far has let go of it.
     settled: CancellationToken,
     /// Numbers speeches, turns and attempts to listen or share.

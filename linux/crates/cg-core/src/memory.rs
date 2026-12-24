@@ -1,6 +1,6 @@
 //! What Skyplane remembers between sessions, in one SQLite file.
 //!
-//! It holds preferences and notes, one record per task, how far an instruction got that was cut off,
+//! It holds preferences, notes and routines, one record per task, how far an instruction got that was cut off,
 //! and the text of past conversations. It never holds screenshots, and refuses text that looks like a key or a token. Every note can be
 //! listed, searched and forgotten.
 
@@ -20,6 +20,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 pub enum MemoryScope {
     Preference,
     Global,
+    /// One [`Routine`](crate::routines::Routine) per note. The model is told of them apart from the notes.
+    Routine,
     Task(i64),
 }
 
@@ -28,6 +30,7 @@ impl MemoryScope {
         match self {
             Self::Preference => "preference",
             Self::Global => "global",
+            Self::Routine => "routine",
             Self::Task(_) => "task",
         }
     }
@@ -231,7 +234,7 @@ impl MemoryStore {
         collect(&self.db(), &sql, params![scope.map(MemoryScope::task_id), scope.map(MemoryScope::kind)], read_note)
     }
 
-    /// Notes holding a word that starts with any word of `query`, best match first.
+    /// Notes holding a word that starts with any word of `query`, best match first. Routines are left out.
     pub fn search_notes(&self, query: &str, limit: usize) -> Result<Vec<Note>> {
         // Quoting makes each word literal: it cannot be an FTS5 operator.
         let words: Vec<_> =
@@ -241,7 +244,7 @@ impl MemoryStore {
         }
         let sql = format!(
             "SELECT {NOTE} FROM note_search JOIN note_files n ON n.id = record_id
-             WHERE note_search MATCH ?1 ORDER BY bm25(note_search) LIMIT ?2"
+             WHERE note_search MATCH ?1 AND n.scope_kind != 'routine' ORDER BY bm25(note_search) LIMIT ?2"
         );
         collect(&self.db(), &sql, params![words.join(" OR "), limit as i64], read_note)
     }
@@ -322,6 +325,7 @@ fn read_note(row: &Row<'_>) -> rusqlite::Result<Note> {
     let scope = match row.get_ref(2)?.as_str()? {
         "preference" => MemoryScope::Preference,
         "global" => MemoryScope::Global,
+        "routine" => MemoryScope::Routine,
         _ => MemoryScope::Task(row.get(1)?),
     };
     Ok(Note { id: row.get(0)?, scope, key: row.get(3)?, content: row.get(4)?, updated_at: row.get(5)? })

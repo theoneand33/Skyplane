@@ -6,6 +6,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Added
 
+- Saved routines: say “teach a routine”, do a task one step at a time, and say “save the routine as” and a name. From then on, saying the name does all of it again. The model can also run a routine by itself when your instruction needs it. Every step is checked against the screen as it is then, and the first one that does not fit stops the rest. Risky actions still ask each time. The Memory settings list the routines, and there you can delete them.
 - Scrolling follows what you say, without asking the model: "scroll down a tiny bit", "a bit", "a page", sideways, "to the bottom" and "to the top". After a scroll, "more", "a bit more" and "too far" go on from it, and "keep scrolling" goes on slowly until you say stop. In English and Spanish.
 - To find something further down, Skyplane scrolls by itself until the text is in view, instead of asking the model after every step.
 - Go on with a task that was cut off: say or type “continue”, or press **Continue** in the notice or the text field. It works after you took the mouse, pressed Stop, a noise, an error or a restart. Skyplane keeps each step on your computer and does only what is left. An action that you denied is not tried again.

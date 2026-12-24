@@ -27,7 +27,7 @@ impl Dice {
     }
 }
 
-const TEXTS: [&str; 18] = [
+const TEXTS: [&str; 22] = [
     "click",
     "ask",
     "wait",
@@ -44,6 +44,10 @@ const TEXTS: [&str; 18] = [
     "",
     "not sure",
     "open Firefox",
+    "teach a routine",
+    "save the routine as Daily",
+    "cancel the routine",
+    "daily",
     "open Firefox and",
     "continue",
 ];

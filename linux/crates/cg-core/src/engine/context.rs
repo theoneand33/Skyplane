@@ -1,12 +1,16 @@
 //! What the model is told with a picture of the screen, and which task it is for.
 
 use super::progress::{goes_on, render};
+use super::turn::Taught;
 use super::{Shared, State};
 use crate::clock::{monotonic_ms, unix_seconds};
 use crate::memory::{TaskRecord, TaskState, Unfinished};
 use crate::models::{ActionOutcome, ConversationMessage, ScreenFrame, TurnContext};
+use crate::routines::Routine;
 
 pub(super) const HISTORY_IN_CONTEXT: usize = 10;
+const ROUTINES_IN_CONTEXT: usize = 12;
+const MAX_OUTLINE: usize = 200;
 /// A tool that keeps one conversation has also seen the answers that were thrown away.
 const UNUSED_ANSWER: &str = "An answer that you may have given just before this, while the user was still speaking, was not used. \
                              None of its actions were done.";
@@ -16,6 +20,7 @@ pub(super) struct Asked<'a> {
     pub turn_id: String,
     pub task: &'a TaskRecord,
     pub instruction: &'a str,
+    pub taught: Option<&'a Taught>,
     /// What the user wants to go on with.
     pub left: Option<&'a Unfinished>,
     pub history: Vec<ConversationMessage>,
@@ -29,12 +34,23 @@ pub(super) struct Asked<'a> {
 
 impl Shared {
     pub(super) fn context(&self, asked: Asked<'_>, frame: &ScreenFrame) -> TurnContext {
-        let Asked { turn_id, task, instruction, left, history, outcomes, last_action_ms, step_index, max_steps, display_changed } =
-            asked;
+        let Asked {
+            turn_id,
+            task,
+            instruction,
+            taught,
+            left,
+            history,
+            outcomes,
+            last_action_ms,
+            step_index,
+            max_steps,
+            display_changed,
+        } = asked;
         let notes = self.remember(self.memory.render_context(task.id, instruction));
         let observed = if step_index == 0 { self.observed_context(frame) } else { None };
         let unused = std::mem::take(&mut self.state().has_unused_answer).then(|| UNUSED_ANSWER.to_owned());
-        let memory_context = [notes, left.map(render), observed, unused]
+        let memory_context = [taught.map(replay_note), self.routines_note(taught), notes, left.map(render), observed, unused]
             .into_iter()
             .flatten()
             .filter(|s| !s.is_empty())
@@ -54,6 +70,17 @@ impl Shared {
             ms_since_last_action: last_action_ms.map(|last| (frame.monotonic_ms - last).max(0.0)),
             display_changed_since_last_step: display_changed,
         }
+    }
+
+    /// The routines that the model may run.
+    fn routines_note(&self, taught: Option<&Taught>) -> Option<String> {
+        let routines = self.routines(taught.map_or(&[], |taught| &taught.within));
+        let line = |routine: &Routine| {
+            let outline: String = routine.outline().chars().take(MAX_OUTLINE).collect();
+            format!("- {}: {outline}", routine.name)
+        };
+        let lines: Vec<_> = routines.iter().take(ROUTINES_IN_CONTEXT).map(line).collect();
+        (!lines.is_empty()).then(|| format!("[Saved Routines]\n{}", lines.join("\n")))
     }
 
     /// The conversation as it will be once `instruction` is a part of it.
@@ -105,6 +132,23 @@ impl Shared {
             None => self.screen.fresh_frame().await,
         }
     }
+}
+
+/// How the model is to do a step again that the user taught on another screen.
+fn replay_note(taught: &Taught) -> String {
+    let Taught { routine, step, steps, actions, .. } = taught;
+    let how = if actions.is_empty() {
+        String::new()
+    } else {
+        format!(" When the user taught it, these actions did it: {}.", actions.join("; "))
+    };
+    format!(
+        "[Running Routine]\nThe instruction is step {step} of {steps} of the routine \"{routine}\". Do only this step.{how} The \
+         screen may differ from then, so check first that this step fits what you see now, and find everything on the current \
+         screen. If the wrong window or page is in front, or something the step needs is missing, do not guess: return actions: \
+         [], done: false, needsVerification: false, and say briefly in spokenReply what is different. This step is \
+         the whole request that done is about: the next one begins as soon as it is done, and rests on it."
+    )
 }
 
 fn new_task(instruction: &str) -> TaskRecord {

@@ -290,6 +290,7 @@ impl Question {
                 turn_id: new_id(),
                 task: &task,
                 instruction: &instruction,
+                taught: None,
                 left: left.as_ref(),
                 history: shared.history_with(&task, &instruction),
                 last_action_ms: ran.as_ref().map(|ran| ran.ended_ms),
@@ -361,7 +362,10 @@ async fn look(
         None => {
             let frame = shared.current_frame().await.ok()?;
             let last_scroll = shared.state().last_scroll.clone();
-            if direct::decide(instruction, 0, &frame, &*shared.desktop, last_scroll.as_ref()).await.is_some() {
+            if direct::decide(instruction, 0, &frame, &*shared.desktop, &shared.routines(&[]), last_scroll.as_ref())
+                .await
+                .is_some()
+            {
                 return None;
             }
             (frame, None)

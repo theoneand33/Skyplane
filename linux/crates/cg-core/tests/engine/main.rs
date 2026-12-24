@@ -10,6 +10,7 @@ mod join;
 mod observation;
 mod progress;
 mod proof;
+mod routines;
 mod scrolling;
 mod support;
 mod turns;

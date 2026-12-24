@@ -203,11 +203,13 @@ pub enum DesktopActionKind {
     ClearAnnotations,
     SystemNotify,
     RunScript,
+    /// Does the steps of a saved routine again. The engine does it.
+    RunRoutine,
     Finish,
 }
 
 impl DesktopActionKind {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Click,
         Self::DoubleClick,
         Self::RightClick,
@@ -225,6 +227,7 @@ impl DesktopActionKind {
         Self::ClearAnnotations,
         Self::SystemNotify,
         Self::RunScript,
+        Self::RunRoutine,
         Self::Finish,
     ];
 
@@ -247,6 +250,7 @@ impl DesktopActionKind {
             Self::ClearAnnotations => "clearAnnotations",
             Self::SystemNotify => "systemNotify",
             Self::RunScript => "runScript",
+            Self::RunRoutine => "runRoutine",
             Self::Finish => "finish",
         }
     }
@@ -287,7 +291,8 @@ pub struct DesktopAction {
     /// How far to scroll, in pixels of the picture: positive is left and up, as a wheel turns.
     pub delta_x: Option<f64>,
     pub delta_y: Option<f64>,
-    /// For `runScript` its source, and for `scrollTo` what has to come into view.
+    /// For `runScript` its source, for `runRoutine` the name of the routine, and for `scrollTo` what has to come into
+    /// view.
     pub text: Option<String>,
     pub key: Option<String>,
     pub modifiers: Vec<String>,

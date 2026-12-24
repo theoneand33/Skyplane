@@ -7,6 +7,7 @@ use super::scrolling::measured;
 use crate::file_drop;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ScreenFrame};
 use crate::movement::Movement;
+use crate::text::fold_words;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -58,6 +59,7 @@ impl Fingerprint {
                 let text = action.text.as_ref().unwrap_or(&action.reason);
                 (action.kind, String::new(), format!("{:?} {text}", action.app_name))
             }
+            Kind::RunRoutine => (action.kind, String::new(), fold_words(action.text.as_deref().unwrap_or_default())),
             Kind::ClearAnnotations | Kind::Finish => (action.kind, String::new(), String::new()),
         };
         Self { kind, app, detail }

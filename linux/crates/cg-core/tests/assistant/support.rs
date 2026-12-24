@@ -261,8 +261,14 @@ pub fn start(scene: Scene, remembers_sharing: bool) -> User {
         seen: 0.into(),
         is_shared: false.into(),
     });
-    let setup =
-        Setup { engine: world.engine.clone(), voice: voice.clone(), sharing: desktop.clone(), remembers_sharing, page: None };
+    let setup = Setup {
+        engine: world.engine.clone(),
+        memory: world.memory.clone(),
+        voice: voice.clone(),
+        sharing: desktop.clone(),
+        remembers_sharing,
+        page: None,
+    };
     let (assistant, shown) = Assistant::start(setup);
     let orders = assistant.orders();
     User { world, voice, desktop, assistant, orders, shown, seen: Vec::new() }

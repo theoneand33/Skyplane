@@ -23,7 +23,7 @@ macro_rules! go_on {
 
 /// Whether the user asks to go on with what was cut off, and names nothing else. "Continue with the second
 /// one" does, "continue with Google" and "resume the video" do not.
-pub(super) fn goes_on(instruction: &str) -> bool {
+pub(crate) fn goes_on(instruction: &str) -> bool {
     pattern!(
         concat!(go_on!(), r"(?:$|[,.\s]+(?:please|por favor|porfa|now|ahora|(?:with|con) (?:the (?:task|rest|first|second|third|next|last|other)|it|that|this|what|eso|esto|la tarea|lo|el resto)|where|donde|from where|desde donde|what|lo que|but|pero|it|that|this|eso|esto|the task|la tarea|working|trabajando|you left off)\b)")
     )
@@ -32,7 +32,7 @@ pub(super) fn goes_on(instruction: &str) -> bool {
 }
 
 /// Whether a request to go on says nothing about what to do, unlike "go on, but use blue".
-fn adds_nothing(request: &str) -> bool {
+pub(crate) fn adds_nothing(request: &str) -> bool {
     pattern!(concat!(
         go_on!(),
         r"(?:[,.\s]+(?:please|por favor|porfa|now|ahora|it|that|this|with it|with that|with this|eso|esto|con eso|con esto|the task|la tarea|working|trabajando|(?:from )?where (?:you|we|i) (?:left|stopped)(?: off)?|donde lo dejaste|you left off))*$"

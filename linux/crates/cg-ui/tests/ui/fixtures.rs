@@ -86,6 +86,12 @@ pub fn setup() -> SetupView {
         notes: vec![
             note("1", MemoryScope::Preference, "Browser", "Use Firefox for links."),
             note("2", MemoryScope::Global, "Invoices", "They are in the folder Documents/Invoices, one per month."),
+            note(
+                "3",
+                MemoryScope::Routine,
+                "Monthly report",
+                r#"[{"instruction":"Open the budget","actions":[]},{"instruction":"Export it as a PDF","actions":["Click Export"]}]"#,
+            ),
         ],
         note_problem: None,
         forgotten: Vec::new(),
