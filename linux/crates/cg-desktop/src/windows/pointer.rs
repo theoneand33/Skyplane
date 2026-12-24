@@ -1,6 +1,6 @@
 #![allow(unsafe_code)]
 
-use super::Pointer;
+use super::{Pointer, PointerPosition};
 use cg_core::models::Point2D;
 use objc2_core_foundation::{CFMachPort, CFRetained, CFRunLoop, kCFRunLoopCommonModes};
 use objc2_core_graphics::{
@@ -16,13 +16,13 @@ const MOVES: [CGEventType; 4] =
     [CGEventType::MouseMoved, CGEventType::LeftMouseDragged, CGEventType::RightMouseDragged, CGEventType::OtherMouseDragged];
 
 struct Watch {
-    reports: watch::Sender<Option<Point2D>>,
+    reports: watch::Sender<Option<PointerPosition>>,
     tap: OnceLock<CFRetained<CFMachPort>>,
 }
 
 /// Follows the pointer on a thread that ends once nobody listens any more.
 pub async fn follow() -> std::io::Result<Pointer> {
-    let reports = watch::Sender::new(Some(place(CGEvent::new(None).as_deref())));
+    let reports = watch::Sender::new(Some(place(CGEvent::new(None).as_deref()).into()));
     let pointer = reports.subscribe();
     let (started, is_started) = oneshot::channel();
     std::thread::Builder::new().name("pointer".into()).spawn(move || run(reports, started))?;
@@ -30,7 +30,7 @@ pub async fn follow() -> std::io::Result<Pointer> {
     if is_started.await == Ok(true) { Ok(pointer) } else { Err(refused()) }
 }
 
-fn run(reports: watch::Sender<Option<Point2D>>, started: oneshot::Sender<bool>) {
+fn run(reports: watch::Sender<Option<PointerPosition>>, started: oneshot::Sender<bool>) {
     let watch = Watch { reports, tap: OnceLock::new() };
     let mask = MOVES.iter().fold(0, |mask, kind| mask | (1 << kind.0)) as CGEventMask;
     // SAFETY: `watch` stays until the run loop below has ended, and only that calls `moved`.
@@ -73,7 +73,7 @@ unsafe extern "C-unwind" fn moved(
     } else if watch.reports.is_closed() {
         CFRunLoop::current().inspect(|run_loop| run_loop.stop());
     } else {
-        watch.reports.send_replace(Some(place(Some(moved))));
+        watch.reports.send_replace(Some(place(Some(moved)).into()));
     }
     event.as_ptr()
 }

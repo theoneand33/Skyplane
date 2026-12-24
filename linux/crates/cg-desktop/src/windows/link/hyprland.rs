@@ -1,4 +1,4 @@
-use super::{Desktop, Pointer, Screen, Window, Windows, publish};
+use super::{Desktop, Pointer, PointerPosition, Screen, Window, Windows, publish};
 use async_trait::async_trait;
 use cg_core::models::{Point2D, Rect2D};
 use serde::Deserialize;
@@ -6,10 +6,11 @@ use serde::de::DeserializeOwned;
 use std::env::var_os;
 use std::io::Error;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
-use tokio::sync::watch;
+use tokio::sync::{Mutex, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
@@ -17,12 +18,15 @@ use tokio::time::{sleep, timeout};
 const LOOK_INTERVAL: Duration = Duration::from_millis(400);
 /// How often it is asked for the pointer while the desktop is in use. A click waits for the answer.
 const POINTER_INTERVAL: Duration = Duration::from_millis(16);
+/// Hyprland separates replies in a batch with three newlines.
+const BATCH_SEPARATOR: &str = "\n\n\n";
 /// Events come in groups.
 const EVENT_PAUSE: Duration = Duration::from_millis(5);
 
 /// Follows Hyprland through the sockets that its own tools use.
 pub struct Hyprland {
-    folder: PathBuf,
+    cursor: Arc<Cursor>,
+    polling: JoinHandle<()>,
     desktop: watch::Receiver<Desktop>,
     follower: JoinHandle<()>,
 }
@@ -85,6 +89,7 @@ impl Hyprland {
     pub async fn connect(folder: PathBuf) -> Result<Self, Error> {
         let mut events = BufReader::new(UnixStream::connect(folder.join(".socket2.sock")).await?).lines();
         let (sender, desktop) = watch::channel(read(&folder).await?);
+        let at = Self::place(&ask(&folder, "cursorpos").await?).map(PointerPosition::from);
         let follower = tokio::spawn({
             let folder = folder.clone();
             async move {
@@ -101,26 +106,13 @@ impl Hyprland {
                 }
             }
         });
-        Ok(Self { folder, desktop, follower })
+        let cursor = Arc::new(Cursor { folder, reports: watch::Sender::new(at), order: Mutex::new(()) });
+        let polling = tokio::spawn(cursor.clone().poll());
+        Ok(Self { cursor, polling, desktop, follower })
     }
 
-    /// Follows the pointer by asking for it. The common protocol for this reports a move only with the next
-    /// picture that Hyprland draws, and on a still screen a move often draws none.
-    pub async fn pointer(folder: PathBuf) -> Result<Pointer, Error> {
-        let (sender, pointer) = watch::channel(Self::place(&ask(&folder, "cursorpos").await?));
-        tokio::spawn(async move {
-            while !sender.is_closed() {
-                // Only the one that is kept for later users.
-                if sender.receiver_count() == 1 {
-                    sleep(LOOK_INTERVAL).await;
-                    continue;
-                }
-                sleep(POINTER_INTERVAL).await;
-                let Ok(Some(at)) = ask(&folder, "cursorpos").await.map(|answer| Self::place(&answer)) else { continue };
-                sender.send_if_modified(|reported| reported.replace(at) != Some(at));
-            }
-        });
-        Ok(pointer)
+    pub fn pointer(&self) -> Pointer {
+        self.cursor.reports.subscribe()
     }
 
     /// The pointer's place from an answer like `320, 180`. Hyprland rounds both numbers down, which can hide
@@ -129,6 +121,55 @@ impl Hyprland {
         let (x, y) = answer.split_once(',')?;
         let middle = |number: &str| Some(number.trim().parse::<f64>().ok()? + 0.5);
         Some(Point2D::new(middle(x)?, middle(y)?))
+    }
+}
+
+/// Serialise polls with focus requests so an older reply cannot undo a newer position.
+struct Cursor {
+    folder: PathBuf,
+    reports: watch::Sender<Option<PointerPosition>>,
+    order: Mutex<()>,
+}
+
+impl Cursor {
+    /// The screen capture protocol reports moves only with a new picture, which a still screen often lacks.
+    async fn poll(self: Arc<Self>) {
+        loop {
+            // The link keeps one receiver for later users.
+            if self.reports.receiver_count() <= 1 {
+                sleep(LOOK_INTERVAL).await;
+                continue;
+            }
+            sleep(POINTER_INTERVAL).await;
+            let _order = self.order.lock().await;
+            let Ok(answer) = ask(&self.folder, "cursorpos").await else { continue };
+            if let Some(at) = Hyprland::place(&answer) {
+                self.report(at, at);
+            }
+        }
+    }
+
+    /// Hyprland runs these three commands together, without processing mouse events between them.
+    /// A move up to the first reading still counts, even if focus immediately moves the pointer again.
+    async fn focus(&self, command: &str) -> Result<bool, Error> {
+        let _order = self.order.lock().await;
+        let answer = ask(&self.folder, &format!("[[BATCH]]cursorpos;dispatch {command};cursorpos")).await?;
+        let Some((before, rest)) = answer.split_once(BATCH_SEPARATOR) else { return Ok(false) };
+        let Some((result, after)) = rest.rsplit_once(BATCH_SEPARATOR) else { return Ok(false) };
+        if let (Some(from), Some(to)) = (Hyprland::place(before), Hyprland::place(after)) {
+            self.report(from, to);
+        }
+        Ok(result.trim() == "ok")
+    }
+
+    fn report(&self, from: Point2D, to: Point2D) {
+        self.reports.send_if_modified(|last| {
+            let mut next = last.unwrap_or_else(|| from.into());
+            next.at = to;
+            next.warp_offset.0 += to.x - from.x;
+            next.warp_offset.1 += to.y - from.y;
+            last.replace(next) != Some(next)
+        });
     }
 }
 
@@ -143,7 +184,7 @@ impl Windows for Hyprland {
         // Which of its two languages for commands it takes depends on the user's configuration.
         for command in [format!("focuswindow address:{id}"), format!("hl.dsp.focus({{ window = 'address:{id}' }})")] {
             // A failure shows in the desktop reports, where the window does not come to the front.
-            if ask(&self.folder, &format!("dispatch {command}")).await.is_ok_and(|answer| answer.trim() == "ok") {
+            if self.cursor.focus(&command).await.is_ok_and(|ok| ok) {
                 return;
             }
         }
@@ -153,6 +194,7 @@ impl Windows for Hyprland {
 impl Drop for Hyprland {
     fn drop(&mut self) {
         self.follower.abort();
+        self.polling.abort();
     }
 }
 

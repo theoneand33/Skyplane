@@ -1,6 +1,6 @@
 use super::{Given, Input, InputError, Keymap, SpareKeys, TextUse};
 use crate::wayland::{Outputs, dispatch, follow_outputs, offers};
-use crate::windows::{Pointer, bounds_of};
+use crate::windows::{Pointer, PointerPosition, bounds_of};
 use cg_core::clock::monotonic_ms;
 use cg_core::key_chord::KeyChord;
 use cg_core::models::{Point2D, Rect2D};
@@ -30,7 +30,7 @@ pub struct VirtualInput {
     keyboard: Keyboard,
     shared: Arc<Mutex<Shared>>,
     /// Where the pointer was sent last.
-    sent: watch::Sender<Option<Point2D>>,
+    sent: watch::Sender<Option<PointerPosition>>,
     follower: JoinHandle<()>,
 }
 
@@ -117,7 +117,7 @@ impl Input for VirtualInput {
         self.pointer.motion_absolute(now(), x, y, whole(bounds.width), whole(bounds.height));
         self.pointer.frame();
         self.flush()?;
-        self.sent.send_replace(Some(to));
+        self.sent.send_replace(Some(to.into()));
         Ok(())
     }
 

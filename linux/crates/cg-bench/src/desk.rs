@@ -16,7 +16,7 @@ use cg_desktop::apps::{Application, Programs, StartError};
 use cg_desktop::capture::{Inspector, Outline, PICTURES_PER_SECOND, Picture, Pictures, Screen};
 use cg_desktop::input::{Input, InputError, TextUse};
 use cg_desktop::session::{Access, Gate, Grant};
-use cg_desktop::windows::{Desktop, Screen as Monitor, Window, Windows};
+use cg_desktop::windows::{Desktop, PointerPosition, Screen as Monitor, Window, Windows};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::runtime::Handle;
@@ -30,7 +30,7 @@ pub struct Desk(Arc<Inner>);
 struct Inner {
     runtime: Handle,
     desktop: watch::Sender<Desktop>,
-    pointer: watch::Sender<Option<Point2D>>,
+    pointer: watch::Sender<Option<PointerPosition>>,
     /// Where the pointer is, before anyone is told.
     place: Mutex<Point2D>,
     canvas: Mutex<Canvas>,
@@ -70,7 +70,7 @@ impl Desk {
         let desk = Self(Arc::new(Inner {
             runtime: Handle::current(),
             desktop: watch::Sender::new(desktop),
-            pointer: watch::Sender::new(Some(start)),
+            pointer: watch::Sender::new(Some(start.into())),
             place: Mutex::new(start),
             canvas: Mutex::new(canvas),
             pictures: watch::Sender::new(None),
@@ -337,7 +337,7 @@ impl Input for Desk {
         let inner = self.0.clone();
         self.0.runtime.spawn(async move {
             tokio::time::sleep(POINTER_REPORT).await;
-            inner.pointer.send_replace(Some(*lock(&inner.place)));
+            inner.pointer.send_replace(Some((*lock(&inner.place)).into()));
         });
         Ok(())
     }

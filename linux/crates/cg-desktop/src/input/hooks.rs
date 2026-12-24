@@ -2,7 +2,7 @@
 
 use super::send_input::{MARK, named};
 use crate::hotkeys::{Wanted, positions};
-use crate::windows::{Pointer, bounds, is_own};
+use crate::windows::{Pointer, PointerPosition, bounds, is_own};
 use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::models::Point2D;
 use std::cell::RefCell;
@@ -47,7 +47,7 @@ pub struct UserInput {
 }
 
 struct Watch {
-    pointer: watch::Sender<Option<Point2D>>,
+    pointer: watch::Sender<Option<PointerPosition>>,
     noticed: Arc<Notify>,
     /// Skyplane's own shortcuts, which the user presses to talk to it.
     shortcuts: watch::Receiver<Wanted>,
@@ -61,7 +61,7 @@ thread_local! {
 impl UserInput {
     pub async fn watch(shortcuts: watch::Receiver<Wanted>) -> std::io::Result<Self> {
         let noticed = Arc::new(Notify::new());
-        let reports = watch::Sender::new(place());
+        let reports = watch::Sender::new(place().map(PointerPosition::from));
         let pointer = reports.subscribe();
         let (started, is_started) = oneshot::channel();
         let watch = Watch { pointer: reports, noticed: noticed.clone(), shortcuts };
@@ -115,7 +115,7 @@ unsafe extern "system" fn mouse(code: i32, kind: WPARAM, event: LPARAM) -> LRESU
         let event = unsafe { &*(event.0 as *const MSLLHOOKSTRUCT) };
         with_watch(|watch| match kind.0 as u32 {
             WM_MOUSEMOVE => {
-                watch.pointer.send_replace(Some(on_screen(event.pt)));
+                watch.pointer.send_replace(Some(on_screen(event.pt).into()));
             }
             WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL
                 // SAFETY: only a question.

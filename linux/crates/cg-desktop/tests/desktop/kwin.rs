@@ -79,10 +79,10 @@ async fn kwin_and_nobody_else_reports_the_desktop() {
     let desktop = windows.desktop().borrow().clone();
     assert_eq!(desktop.front().unwrap().title, "a \"q\"");
     assert_eq!(desktop.displays()[0].scale_factor, 1.25);
-    assert_eq!(*windows.pointer().borrow(), Some(Point2D::new(3.5, 4.0)));
+    assert_eq!(*windows.pointer().borrow(), Some(Point2D::new(3.5, 4.0).into()));
 
     assert!(report(&stranger, &own, "Pointer", "[9,9]").await.is_err());
-    assert_eq!(*windows.pointer().borrow(), Some(Point2D::new(3.5, 4.0)));
+    assert_eq!(*windows.pointer().borrow(), Some(Point2D::new(3.5, 4.0).into()));
 
     let reports = windows.desktop();
     let end = async |from: &Connection| {

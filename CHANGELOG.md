@@ -94,6 +94,7 @@ The first release of Skyplane. Its version numbers start over; the versions belo
 - Undo stays in reach after you delete a note with a long name, and the bar's menu stays on the screen.
 - Hyprland: clicks no longer fail with "Could not complete the action" at targets that lie between two whole screen points.
 - Hyprland: clicks no longer fail with "Could not complete the action" after the pointer has moved to its target on a screen where nothing else changes.
+- Hyprland: Skyplane no longer pauses after a click when it brings another open application to the front and Hyprland moves the pointer there.
 
 ### Removed on macOS
 

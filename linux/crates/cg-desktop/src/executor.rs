@@ -12,7 +12,7 @@ pub use way_back::LateReturn;
 
 use crate::apps::{Application, Programs};
 use crate::input::{Input, InputError};
-use crate::windows::{Pointer, Windows};
+use crate::windows::{Pointer, PointerPosition, Windows};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
 use cg_core::coordinates::ImageMapping;
@@ -47,7 +47,7 @@ pub struct Executor {
     held: HeldInputs,
     /// Where `prepare_pointer` left the pointer, and for which action.
     prepared: Mutex<Option<(String, Point2D, Instant)>>,
-    /// Where the pointer rests after Skyplane moved it. `None` while it moves.
+    /// Where the pointer rests after Skyplane moved it, as [`PointerPosition::without_warps`]. `None` while it moves.
     resting: watch::Sender<Option<Point2D>>,
     late: LateReturn,
 }
@@ -79,13 +79,13 @@ impl Executor {
 
     /// Returns when the user moves the pointer away from where Skyplane put it. Wayland does not
     /// let an application see the user's keys or tell real from synthetic events, so there this is the
-    /// one sign of a takeover.
+    /// one sign of a takeover. Exclude the displacement from our own focus commands.
     pub async fn user_takes_over(&self) {
         let mut pointer = self.pointer.clone();
         while pointer.changed().await.is_ok() {
             let (now, rest) = (*pointer.borrow_and_update(), *self.resting.borrow());
             if let (Some(now), Some(rest)) = (now, rest)
-                && now.distance(rest) > TAKEOVER_DISTANCE
+                && now.without_warps().distance(rest) > TAKEOVER_DISTANCE
             {
                 self.resting.send_replace(None);
                 return;
@@ -93,6 +93,12 @@ impl Executor {
         }
         // Without reports there is nothing to notice.
         std::future::pending().await
+    }
+
+    /// Notes that Skyplane left the pointer on `at`.
+    fn rest(&self, at: Point2D) {
+        let here = self.pointer.borrow().map_or(at.into(), |place| PointerPosition { at, ..place });
+        self.resting.send_replace(Some(here.without_warps()));
     }
 
     async fn perform(
@@ -325,7 +331,7 @@ impl DesktopExecutor for Executor {
     }
 
     fn pointer(&self) -> Option<Point2D> {
-        *self.pointer.borrow()
+        self.pointer.borrow().map(|place| place.at)
     }
 
     async fn way_back(&self, action: &DesktopAction) -> Option<WayBack> {

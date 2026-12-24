@@ -232,7 +232,7 @@ impl Capture {
     }
 
     fn display(&self, desktop: &Desktop) -> Result<DisplayDescriptor, CaptureError> {
-        let pointer = self.pointer.borrow().unwrap_or(Point2D::new(0.0, 0.0));
+        let pointer = self.pointer.borrow().map_or(Point2D::new(0.0, 0.0), |place| place.at);
         desktop.display_at(pointer).ok_or_else(|| CaptureError("The desktop reports no screen.".into()))
     }
 

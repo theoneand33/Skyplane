@@ -138,7 +138,7 @@ async fn it_reports_when_the_user_takes_the_pointer_the_keyboard_or_the_consent(
     assert!(click(&desktop).await);
     let (event, ()) = tokio::join!(desktop.event(), async {
         tokio::task::yield_now().await;
-        desk.pointer.send_replace(Some(Point2D::new(900.0, 900.0)));
+        desk.pointer.send_replace(Some(Point2D::new(900.0, 900.0).into()));
     });
     assert_eq!(event, SharingEvent::UserTookOver);
     let (event, ()) = tokio::join!(desktop.event(), async { consent.typed.notify_one() });
