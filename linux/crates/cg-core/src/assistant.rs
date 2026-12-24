@@ -14,6 +14,9 @@ mod routines;
 mod sharing;
 mod spoken;
 mod turns;
+mod vocabulary;
+
+pub(crate) use spoken::is_command;
 
 use crate::confirmation::prompt_hint;
 use crate::engine::{TurnEngine, TurnResult};
@@ -233,7 +236,7 @@ pub struct Assistant {
 
 pub struct Setup {
     pub engine: Arc<TurnEngine>,
-    /// Where the routines and the user's history are.
+    /// Where the routines, the user's words and their history are.
     pub memory: Arc<MemoryStore>,
     pub voice: Arc<dyn Voice>,
     pub sharing: Arc<dyn Sharing>,

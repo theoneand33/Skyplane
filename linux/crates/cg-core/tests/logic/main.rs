@@ -10,4 +10,5 @@ mod pointer;
 mod requests;
 mod routines;
 mod safety;
+mod vocabulary;
 mod voice;

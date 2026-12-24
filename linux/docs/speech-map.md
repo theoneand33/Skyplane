@@ -16,6 +16,7 @@
 
 ## Differences from Swift
 
+- `voice` puts the user's own words right in every transcript, with `vocabulary` of `cg-core`. Models that take hints (Parakeet, Whisper) also get the latest 50 words. Services do not: some charge more for it, and the words are private.
 - Speech services and Superwhisper get finished sentences only. Previews would send each sentence about once a second, and services charge for every request or allow only a few.
 - The connection to a speech service is opened with the microphone, by a request without the key.
 - No request is repeated, redirected or sent to another service or model. A failure says why.

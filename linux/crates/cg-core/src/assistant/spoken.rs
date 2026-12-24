@@ -11,6 +11,11 @@ pub(super) enum Command {
     Type,
 }
 
+/// Whether `text` steers Skyplane itself.
+pub(crate) fn is_command(text: &str) -> bool {
+    command(text).is_some()
+}
+
 const PHRASES: &[(Command, &[&str])] = &[
     (
         Command::ShareScreen,

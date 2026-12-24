@@ -6,6 +6,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Added
 
+- Personal vocabulary: Skyplane learns names, web addresses and titles, and puts them right when speech recognition mishears them. Say or type “learn the word Siobhan” or “when I say shove on I mean Siobhan”, or add them in the Memory settings. It also learns addresses that you type, and names whose spelling the model finds on the screen. Applications open when their name was misheard, as in “open fire fox”. It works with every voice, and your words are not sent to speech services.
 - Say “undo that” to take back the last thing Skyplane did. A typed text is undone in its application, a scroll goes back, a switch is switched back, and after opening something the window from before comes to the front. Where the way back is not certain the model looks for it, or says that there is none, such as for a message that was sent. Say it again for the step before. Before, it only pressed the undo shortcut in the front window, which could take back something of yours; “undo” alone still does that.
 - History, a new page in the settings: what Skyplane heard, clicked, typed, pressed and opened, with the time and the application, and why something was not done. It stays on your computer, keeps the latest 500 entries, and can be cleared. What is typed on a screen that looks private, such as a sign-in, is not kept.
 - **Settings → Access → Edit before sending** puts what you say into the text field, so that you can fix a misheard word before Skyplane acts. It is off by default.

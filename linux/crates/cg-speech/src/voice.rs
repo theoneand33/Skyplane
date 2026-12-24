@@ -3,7 +3,9 @@
 use crate::microphone::Microphone;
 use crate::recognizer::Recognizer;
 use async_trait::async_trait;
+use cg_core::memory::MemoryStore;
 use cg_core::ports::{Voice, VoiceError, VoiceEvent};
+use cg_core::vocabulary;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::mpsc;
@@ -13,11 +15,18 @@ pub struct LocalVoice {
     recognizer: Mutex<Arc<dyn Recognizer>>,
     microphone: Mutex<Option<Arc<Microphone>>>,
     assistant_is_busy: AtomicBool,
+    memory: Arc<MemoryStore>,
 }
 
 impl LocalVoice {
-    pub fn new(recognizer: Arc<dyn Recognizer>) -> Self {
-        Self { recognizer: Mutex::new(recognizer), microphone: Mutex::default(), assistant_is_busy: AtomicBool::default() }
+    /// `memory` holds the user's words, which are put right whoever the recognizer is.
+    pub fn new(recognizer: Arc<dyn Recognizer>, memory: Arc<MemoryStore>) -> Self {
+        Self {
+            recognizer: Mutex::new(recognizer),
+            microphone: Mutex::default(),
+            assistant_is_busy: AtomicBool::default(),
+            memory,
+        }
     }
 
     /// Uses another recognizer from the next clip on.
@@ -79,7 +88,8 @@ impl Voice for LocalVoice {
     }
 
     async fn transcribe(&self, samples: Arc<[f32]>, cancel: &CancellationToken) -> Result<String, VoiceError> {
-        self.recognizer().transcribe(samples, cancel).await
+        let text = self.recognizer().transcribe(samples, cancel).await?;
+        Ok(vocabulary::correct(&text, &vocabulary::all(&self.memory).unwrap_or_default()))
     }
 }
 

@@ -86,6 +86,8 @@ pub fn setup() -> SetupView {
         notes: vec![
             note("1", MemoryScope::Preference, "Browser", "Use Firefox for links."),
             note("2", MemoryScope::Global, "Invoices", "They are in the folder Documents/Invoices, one per month."),
+            note("4", MemoryScope::Vocabulary, "Siobhan", "shove on"),
+            note("5", MemoryScope::Vocabulary, "skyplane.dev", ""),
             note(
                 "3",
                 MemoryScope::Routine,

@@ -194,10 +194,11 @@ fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
 }
 
 /// The kinds of notes that can be written on the page.
-const KINDS: [(NoteKind, &str, &str); 3] = [
+const KINDS: [(NoteKind, &str, &str); 4] = [
     (NoteKind::Preference, "Preference", "Preferences"),
     (NoteKind::General, "General", "General"),
     (NoteKind::Task, "Task", "Current task"),
+    (NoteKind::Word, "Word", "Words"),
 ];
 
 fn memory(bar: &Bar, menus: &mut Vec<El>) -> El {
@@ -207,7 +208,6 @@ fn memory(bar: &Bar, menus: &mut Vec<El>) -> El {
     let kind = agents::select(bar, "note-kind".into(), "Kind of note", &names, current, |bar, name| {
         bar.fields.note_kind = KINDS.iter().find(|(_, shown, _)| *shown == name).map(|(kind, ..)| *kind);
     });
-    let is_complete = !bar.fields.note_name.text.trim().is_empty() && !bar.fields.note_text.text.trim().is_empty();
     let name = TextInput::new(&bar.fields.note_name)
         .label("Name")
         .placeholder("Name")
@@ -216,9 +216,14 @@ fn memory(bar: &Bar, menus: &mut Vec<El>) -> El {
         .on_submit(|bar: &mut Bar, _| remember(bar))
         .build(&kit())
         .key("note-name");
+    let (label, placeholder) = if chosen == NoteKind::Word {
+        ("What it is heard as", "Heard as… (optional)")
+    } else {
+        ("What to remember", "Remember…")
+    };
     let content = TextInput::new(&bar.fields.note_text)
-        .label("What to remember")
-        .placeholder("Remember…")
+        .label(label)
+        .placeholder(placeholder)
         .width(None)
         .on_edit(|bar: &mut Bar| &mut bar.fields.note_text)
         .on_submit(|bar: &mut Bar, _| remember(bar))
@@ -231,8 +236,12 @@ fn memory(bar: &Bar, menus: &mut Vec<El>) -> El {
         .child(kind.width(112.0).build(&kit(), menus))
         .child(name)
         .child(el().grow(1.0).min_w(0.0).child(content))
-        .child(enabled(primary("add-note", "Add"), is_complete, remember));
-    let [preferences, general, task] = KINDS.map(|(kind, _, title)| notes(bar, kind, title, "No notes"));
+        .child(enabled(primary("add-note", "Add"), bar.fields.has_note(), remember));
+    let [preferences, general, task, words] = KINDS.map(|(kind, _, title)| {
+        let none =
+            if kind == NoteKind::Word { "Say “learn the word” and a name that is often misheard." } else { "No notes" };
+        notes(bar, kind, title, none)
+    });
     let routines = notes(bar, NoteKind::Routine, "Routines", "Say “teach a routine” to add one.");
     let problem = bar.setup.note_problem.as_deref().map(voice::problem);
     let form = col().w_full().gap(4.0).child(form).children(problem).children(undo(bar));
@@ -242,7 +251,7 @@ fn memory(bar: &Bar, menus: &mut Vec<El>) -> El {
         .min_h(0.0)
         .gap(10.0)
         .child(form)
-        .child(scroll("notes", col().w_full().gap(10.0).children([preferences, general, routines, task])))
+        .child(scroll("notes", col().w_full().gap(10.0).children([preferences, general, words, routines, task])))
 }
 
 impl Fields {
@@ -250,6 +259,12 @@ impl Fields {
     pub(super) fn note(&self) -> (NoteKind, String, String) {
         let kind = self.note_kind.unwrap_or(NoteKind::Preference);
         (kind, self.note_name.text.trim().to_owned(), self.note_text.text.trim().to_owned())
+    }
+
+    /// Whether it can be saved. A word needs nothing but itself.
+    fn has_note(&self) -> bool {
+        let (kind, name, text) = self.note();
+        !name.is_empty() && (kind == NoteKind::Word || !text.is_empty())
     }
 }
 
@@ -269,8 +284,9 @@ fn undo(bar: &Bar) -> Option<El> {
 }
 
 fn remember(bar: &mut Bar) {
-    let (kind, name, text) = bar.fields.note();
-    if !name.is_empty() && !text.is_empty() {
+    if bar.fields.has_note() {
+        let (kind, name, text) = bar.fields.note();
+        bar.fields.is_saving_note = true;
         bar.set_up(SetupOrder::Remember { kind, name, text });
     }
 }

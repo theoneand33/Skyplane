@@ -1032,6 +1032,33 @@ fn notes_are_added_and_forgotten() {
 }
 
 #[test]
+fn a_word_needs_nothing_but_itself() {
+    let mut screen = Screen::new(fixtures::on(Page::Memory), fixtures::setup());
+    screen.write("note-name", "Nguyen");
+    screen.click("add-note");
+    assert!(screen.setup_orders.try_recv().is_err(), "a preference needs a text");
+    let (x, y) = screen.runtime.find("note-kind").unwrap();
+    // The last one in the menu below.
+    for at in [(x, y), (x, y + 32.0 * 4.0)] {
+        screen.runtime.pointer_down(at.0, at.1);
+        screen.runtime.pointer_up(at.0, at.1);
+        screen.settle();
+    }
+    // One with this name is there already, but the user is still writing.
+    let mut setup = fixtures::setup();
+    setup.notes[2].key = "Nguyen".into();
+    setup.notes[2].content.clear();
+    screen.set_up(setup.clone());
+    screen.click("add-note");
+    let SetupOrder::Remember { kind, name, text } = screen.setup_order() else { panic!("a word") };
+    assert_eq!((kind, name.as_str(), text.as_str()), (NoteKind::Word, "Nguyen", ""));
+    setup.minimal = true;
+    screen.set_up(setup);
+    screen.click("add-note");
+    assert!(screen.setup_orders.try_recv().is_err(), "the fields are empty again");
+}
+
+#[test]
 fn the_first_run_tells_why_the_screen_is_not_shared() {
     let mut view = fixtures::on(Page::Welcome);
     let mut screen = Screen::new(view.clone(), fixtures::fresh());

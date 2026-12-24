@@ -3,7 +3,9 @@
 use crate::models::VoiceModel;
 use crate::transcriber::{SpeechError, Transcriber};
 use async_trait::async_trait;
+use cg_core::memory::MemoryStore;
 use cg_core::ports::VoiceError;
+use cg_core::vocabulary;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -39,17 +41,21 @@ pub trait Recognizer: Send + Sync {
     async fn transcribe(&self, samples: Arc<[f32]>, cancel: &CancellationToken) -> Result<String, VoiceError>;
 }
 
+/// Words of the user's that a voice model is told. It has room for few.
+const MAX_HINTS: usize = 50;
+
 /// A voice model on this computer.
 pub struct Local {
     folder: PathBuf,
     model: &'static VoiceModel,
     transcriber: Transcriber,
+    memory: Arc<MemoryStore>,
 }
 
 impl Local {
-    /// `folder` is where the voice models are.
-    pub fn new(folder: PathBuf, model: &'static VoiceModel) -> Self {
-        Self { transcriber: Transcriber::new(folder.clone(), model), folder, model }
+    /// `folder` is where the voice models are, and `memory` holds the user's words.
+    pub fn new(folder: PathBuf, model: &'static VoiceModel, memory: Arc<MemoryStore>) -> Self {
+        Self { transcriber: Transcriber::new(folder.clone(), model), folder, model, memory }
     }
 }
 
@@ -74,7 +80,10 @@ impl Recognizer for Local {
     }
 
     async fn transcribe(&self, samples: Arc<[f32]>, cancel: &CancellationToken) -> Result<String, VoiceError> {
-        Ok(self.transcriber.transcribe(samples, cancel).await?)
+        // Without them it hears as well as it can.
+        let words = vocabulary::all(&self.memory).unwrap_or_default();
+        let hints = words.into_iter().take(MAX_HINTS).map(|word| word.text).collect();
+        Ok(self.transcriber.transcribe(samples, hints, cancel).await?)
     }
 }
 

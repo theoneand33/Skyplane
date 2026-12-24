@@ -105,7 +105,7 @@ impl Actor {
         self.hearing.stopped_turn = false;
         self.dismiss_notice();
         self.view.page = None;
-        if self.is_about_teaching(&instruction.text) {
+        if self.is_about_teaching(&instruction.text) || self.is_about_words(&instruction.text) {
             return;
         }
         // "Continue" and "go on, but use blue" mean nothing without the instruction before them.
@@ -274,6 +274,9 @@ impl Actor {
         let reply = result.reply.trim();
         match result.end {
             TurnEnd::Succeeded => {
+                if turn.instruction.spoken_ms.is_none() {
+                    self.pick_up_addresses(&turn.instruction.text);
+                }
                 self.signal(Signal::Cue(Cue::Done));
                 self.rest();
             }

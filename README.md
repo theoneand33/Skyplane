@@ -132,6 +132,18 @@ Teach a task of several steps once, then have it done by its name. All of this w
 - What Skyplane types on a screen that looks private, such as a sign-in or a payment, is listed without the text, and what it clicks there without the name. So is anything that looks like an API key. What you say is listed as it was heard, so do not dictate passwords.
 - **Clear** deletes the list. The conversation that the model goes on with is kept apart from it, and stays.
 
+### Personal vocabulary
+
+Skyplane puts names, web addresses and titles right that speech recognition gets wrong, whichever voice you use.
+
+- **Teach it:** say or type “learn the word Kubernetes”, “add skyplane.dev to my vocabulary”, or “when I say shove on I mean Siobhan”. Type it if the spelling matters. **Settings → Memory → Word** does the same.
+- **It learns by itself:** web addresses in instructions that you type, and names that you mention and the model sees spelled on the screen.
+- **Applications need no teaching:** “open fire fox” opens Firefox.
+
+“Sky plane” becomes Skyplane, “cooper netties” Kubernetes and “sky plane dot dev” skyplane.dev. Single words that only sound alike are not replaced, such as “mark” for Marc or Christine for Christian: the model decides from what you say and see. What you teach with “when I say” is always replaced.
+
+The words stay in Skyplane's memory on your computer. Speech services do not get them; the model of your agent does, with your other notes. Parakeet and Whisper also listen for them. **Settings → Memory** lists the words, and there you can delete them.
+
 ## Speech Recognition
 
 Turn on **Settings → Access → Edit before sending** to look over what was heard before Skyplane acts. What you say then goes into the text field and the microphone closes: fix a word, or talk again to add more, and press Return. Answers such as "yes" and commands such as "stop" still work at once.

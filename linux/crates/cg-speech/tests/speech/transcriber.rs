@@ -25,7 +25,7 @@ fn moonshine() -> Transcriber {
 async fn a_recording_becomes_text() {
     let transcriber = moonshine();
     println!("runs on {}", transcriber.prepare().await.unwrap());
-    let text = transcriber.transcribe(speech(), &CancellationToken::new()).await.unwrap().to_lowercase();
+    let text = transcriber.transcribe(speech(), Vec::new(), &CancellationToken::new()).await.unwrap().to_lowercase();
     println!("{text}");
     for words in ["my fellow americans", "what your country can do for you", "what you can do for your country"] {
         assert!(text.contains(words), "{text}");
@@ -38,7 +38,7 @@ async fn a_stopped_clip_makes_way_for_the_next() {
     let transcriber = moonshine();
     transcriber.prepare().await.unwrap();
     let start = Instant::now();
-    transcriber.transcribe(speech(), &CancellationToken::new()).await.unwrap();
+    transcriber.transcribe(speech(), Vec::new(), &CancellationToken::new()).await.unwrap();
     let full = start.elapsed();
 
     let cancel = CancellationToken::new();
@@ -47,11 +47,11 @@ async fn a_stopped_clip_makes_way_for_the_next() {
         cancel.cancel();
     };
     let start = Instant::now();
-    let (stopped, ()) = tokio::join!(transcriber.transcribe(speech(), &cancel), stop);
+    let (stopped, ()) = tokio::join!(transcriber.transcribe(speech(), Vec::new(), &cancel), stop);
     assert_eq!(stopped, Err(SpeechError::Cancelled));
     assert!(start.elapsed() < full / 2, "{:?} of {full:?}", start.elapsed());
     // A short clip, so most of the time would be spent waiting for the stopped one.
-    transcriber.transcribe(speech()[..16_000].into(), &CancellationToken::new()).await.unwrap();
+    transcriber.transcribe(speech()[..16_000].into(), Vec::new(), &CancellationToken::new()).await.unwrap();
     assert!(start.elapsed() < full, "{:?} of {full:?}", start.elapsed());
 }
 
@@ -61,7 +61,7 @@ async fn an_unloaded_model_comes_back() {
     let transcriber = moonshine();
     transcriber.prepare().await.unwrap();
     transcriber.unload().await;
-    assert!(!transcriber.transcribe(speech(), &CancellationToken::new()).await.unwrap().is_empty());
+    assert!(!transcriber.transcribe(speech(), Vec::new(), &CancellationToken::new()).await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -69,7 +69,7 @@ async fn a_missing_model_is_named_as_the_problem() {
     let folder = tempfile::tempdir().unwrap();
     let transcriber = Transcriber::new(folder.path().into(), VoiceModel::find(None));
     assert_eq!(transcriber.prepare().await, Err(SpeechError::ModelMissing));
-    assert_eq!(transcriber.transcribe(speech(), &CancellationToken::new()).await, Err(SpeechError::ModelMissing));
+    assert_eq!(transcriber.transcribe(speech(), Vec::new(), &CancellationToken::new()).await, Err(SpeechError::ModelMissing));
 }
 
 #[tokio::test]
@@ -86,7 +86,7 @@ async fn silence_and_long_recordings_are_refused() {
     let transcriber = Transcriber::new(PathBuf::new(), VoiceModel::find(None));
     for length in [0, 16_000 * 60 + 1] {
         let samples: Arc<[f32]> = vec![0.0; length].into();
-        assert_eq!(transcriber.transcribe(samples, &CancellationToken::new()).await, Err(SpeechError::Length));
+        assert_eq!(transcriber.transcribe(samples, Vec::new(), &CancellationToken::new()).await, Err(SpeechError::Length));
     }
 }
 
@@ -95,7 +95,8 @@ async fn nothing_starts_after_a_cancel() {
     let transcriber = Arc::new(Transcriber::new(PathBuf::new(), VoiceModel::find(None)));
     let cancel = CancellationToken::new();
     cancel.cancel();
-    let stopped = tokio::time::timeout(Duration::from_secs(1), transcriber.transcribe(speech(), &cancel)).await.unwrap();
+    let stopped =
+        tokio::time::timeout(Duration::from_secs(1), transcriber.transcribe(speech(), Vec::new(), &cancel)).await.unwrap();
     assert_eq!(stopped, Err(SpeechError::Cancelled));
 }
 

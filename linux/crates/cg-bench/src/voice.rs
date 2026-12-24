@@ -133,7 +133,7 @@ impl Voice for Recorded {
                 cancel.run_until_cancelled(delays::take(TRANSCRIPTION)).await.map(|()| text.clone()).ok_or(stopped)
             }
             Words::Recognized(recognizer) => {
-                recognizer.transcribe(samples, cancel).await.map_err(|error| VoiceError(error.to_string()))
+                recognizer.transcribe(samples, Vec::new(), cancel).await.map_err(|error| VoiceError(error.to_string()))
             }
         }
     }

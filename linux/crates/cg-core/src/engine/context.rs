@@ -7,9 +7,11 @@ use crate::clock::{monotonic_ms, unix_seconds};
 use crate::memory::{TaskRecord, TaskState, Unfinished};
 use crate::models::{ActionOutcome, ConversationMessage, ScreenFrame, TurnContext};
 use crate::routines::Routine;
+use crate::vocabulary::{self, Word};
 
 pub(super) const HISTORY_IN_CONTEXT: usize = 10;
 const ROUTINES_IN_CONTEXT: usize = 12;
+const WORDS_IN_CONTEXT: usize = 50;
 const MAX_OUTLINE: usize = 200;
 /// A tool that keeps one conversation has also seen the answers that were thrown away.
 const UNUSED_ANSWER: &str = "An answer that you may have given just before this, while the user was still speaking, was not used. \
@@ -51,13 +53,14 @@ impl Shared {
         let observed = if step_index == 0 { self.observed_context(frame) } else { None };
         let unused = std::mem::take(&mut self.state().has_unused_answer).then(|| UNUSED_ANSWER.to_owned());
         let undo = self.undo_note(instruction);
-        let memory_context =
-            [taught.map(replay_note), self.routines_note(taught), notes, left.map(render), undo, observed, unused]
-                .into_iter()
-                .flatten()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join("\n\n");
+        let taught_note = taught.map(replay_note);
+        let routines = self.routines_note(taught);
+        let memory_context = [taught_note, routines, self.words_note(), notes, left.map(render), undo, observed, unused]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
         TurnContext {
             turn_id,
             task_id: task.id,
@@ -83,6 +86,17 @@ impl Shared {
         };
         let lines: Vec<_> = routines.iter().take(ROUTINES_IN_CONTEXT).map(line).collect();
         (!lines.is_empty()).then(|| format!("[Saved Routines]\n{}", lines.join("\n")))
+    }
+
+    /// The words that speech recognition may have got wrong in the instruction.
+    fn words_note(&self) -> Option<String> {
+        let words = self.remember(vocabulary::all(&self.memory))?;
+        let line = |Word { text, heard }: &Word| match &heard[..] {
+            [] => format!("- {text}"),
+            heard => format!("- {text} (heard as: {})", heard.join(", ")),
+        };
+        let lines: Vec<_> = words.iter().take(WORDS_IN_CONTEXT).map(line).collect();
+        (!lines.is_empty()).then(|| format!("[Personal Vocabulary]\n{}", lines.join("\n")))
     }
 
     /// The conversation as it will be once `instruction` is a part of it.
