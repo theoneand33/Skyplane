@@ -10,7 +10,7 @@ use super::fence::same_geometry;
 use super::progress::shorten;
 use super::{Shared, join, proof};
 use crate::desktop_request::{DesktopRequest, Shortcut, parse};
-use crate::key_chord::{KeyChord, Modifier};
+use crate::key_chord::Modifier;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, ScreenFrame};
 use crate::movement::Movement;
 use crate::safety::apps::{AppClass, classify};
@@ -22,12 +22,11 @@ use std::sync::Arc;
 const MAX_STEPS: usize = 20;
 const NOTHING_LEFT: &str = "There is no step of mine left to undo. Say “undo” for the last change in this window.";
 
-/// Shortcuts that take each other back.
+/// Shortcuts that take each other back. Tab is none: in a text it writes something.
 const OPPOSITES: &[(Shortcut, Shortcut)] = &[
     (Shortcut::NextTab, Shortcut::PreviousTab),
     (Shortcut::GoBack, Shortcut::GoForward),
     (Shortcut::ZoomIn, Shortcut::ZoomOut),
-    (Shortcut::Tab, Shortcut::ShiftTab),
     (Shortcut::Undo, Shortcut::Redo),
 ];
 
@@ -46,7 +45,7 @@ pub(super) struct Done {
     is_whole: bool,
     /// Whether taking it back has begun, so that a part of it may be undone.
     is_tried: bool,
-    /// Whether the user did something after it, as far as the desktop tells.
+    /// Whether the user did something after it, or may have while the screen was not shared.
     is_followed: bool,
 }
 
@@ -107,7 +106,7 @@ impl Steps {
         }
     }
 
-    /// The user did something of their own.
+    /// The user did something of their own, or may have.
     pub fn user_acted(&mut self) {
         self.0.iter_mut().for_each(|done| done.is_followed = true);
     }
@@ -143,7 +142,9 @@ pub(super) fn plan(last: Option<&Done>, now: &ScreenFrame) -> Option<Direct> {
     let is_in_place = is_there && same_geometry(on, now) && place(on) == place(now);
     let mut target = None;
     let (status, back) = match action.kind {
-        Kind::TypeText | Kind::PressKey if is_there && is_edit(action) && join::keeps_field(on, now) => {
+        // A line break can send something. A key such as Backspace may have changed nothing, and then the undo of the
+        // application would take back something else.
+        Kind::TypeText if is_there && join::stays_in_field(action) && join::keeps_field(on, now) => {
             let (status, modifiers, key) = keys(Shortcut::Undo);
             (status.to_owned(), press(modifiers, key))
         }
@@ -178,7 +179,7 @@ pub(super) fn plan(last: Option<&Done>, now: &ScreenFrame) -> Option<Direct> {
         _ => return None,
     };
     // Whether the application undid a change, and all of it, has to be seen.
-    let needs_verification = is_edit(action) || action.kind == Kind::Click;
+    let needs_verification = matches!(action.kind, Kind::TypeText | Kind::Click);
     Some(Direct { decision: ModelDecision { needs_verification, ..decision(status, back, true) }, target })
 }
 
@@ -186,19 +187,6 @@ pub(super) fn plan(last: Option<&Done>, now: &ScreenFrame) -> Option<Direct> {
 fn again(action: &DesktopAction) -> DesktopAction {
     let DesktopAction { kind, x, y, modifiers, .. } = action.clone();
     DesktopAction { x, y, modifiers, ..DesktopAction::new(kind) }
-}
-
-/// Whether it changes a text or what is selected, and does nothing else. A line break can send something.
-fn is_edit(action: &DesktopAction) -> bool {
-    match action.kind {
-        Kind::TypeText => join::stays_in_field(action),
-        Kind::PressKey => join::chord(action).is_some_and(|KeyChord { key, modifiers }| match key.as_str() {
-            "x" | "v" => modifiers == [Modifier::MAIN].into(),
-            "backspace" | "delete" => modifiers.is_empty(),
-            _ => false,
-        }),
-        _ => false,
-    }
 }
 
 fn opposite(action: &DesktopAction) -> Option<Shortcut> {
@@ -247,7 +235,7 @@ fn render(last: &Done) -> String {
     .concat();
     let whole = if *is_whole { "" } else { " It was cut off or failed, so it may have happened only in part, or not at all." };
     let tried = if *is_tried { " Undoing it has begun, so look first at how much of it is still there." } else { "" };
-    let followed = if *is_followed { " The user has done something since, which has to stay." } else { "" };
+    let followed = if *is_followed { " The user may have done something since, which has to stay." } else { "" };
     format!(
         "[Undo]\nThe user wants you to take back the last step that Skyplane did, and nothing else. It was: {what}.{whole}{tried}{followed}\n\
          Use what the application has for it: its undo ({}+Z) after a change to its content, the opposite action, an Undo button, \

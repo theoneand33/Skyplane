@@ -91,11 +91,17 @@ async fn a_text_that_is_only_partly_undone_goes_to_the_model() {
 
 #[tokio::test]
 async fn what_the_user_did_since_is_left_to_the_model_to_judge() {
-    let (world, _) = editor(finished(type_text("Lisbon"))).run("write Lisbon").await;
-    world.engine.notify_user_input(false).await;
-    undo(&world).await;
-    assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
-    assert!(note(&world).contains("The user has done something since"), "{}", note(&world));
+    for is_seen in [true, false] {
+        let (world, _) = editor(finished(type_text("Lisbon"))).run("write Lisbon").await;
+        if is_seen {
+            world.engine.notify_user_input(false).await;
+        } else {
+            world.engine.lose_sight();
+        }
+        undo(&world).await;
+        assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
+        assert!(note(&world).contains("The user may have done something since"), "{}", note(&world));
+    }
 }
 
 #[tokio::test]

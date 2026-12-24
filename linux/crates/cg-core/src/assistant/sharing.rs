@@ -96,7 +96,7 @@ impl Actor {
         let Some(session) = self.session.take() else { return };
         self.hearing.ahead = None;
         self.view.sharing = SharingState::Off;
-        self.engine.stop_observing();
+        self.engine.lose_sight();
         self.stop_turn(reason);
         self.rest();
         let (desktop, (settled, done)) = (self.desktop.clone(), self.take_turns());

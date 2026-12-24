@@ -67,6 +67,13 @@ impl TurnEngine {
         self.0.state().observer.stop();
     }
 
+    /// The screen is no longer shared. What the user does from now on is not noticed.
+    pub fn lose_sight(&self) {
+        let mut state = self.0.state();
+        state.observer.stop();
+        state.steps.user_acted();
+    }
+
     /// Frees the provider for the instruction the user has started to speak.
     pub fn pause_observing_for_speech(&self) {
         self.0.state().observer.pause(self.0.config.observation.speech_pause);
