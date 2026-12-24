@@ -74,6 +74,15 @@ impl Actor {
     /// The same, with what began before the user had finished saying it.
     pub(super) fn instruct_begun(&mut self, instruction: Instruction, ahead: Option<Ahead>) {
         self.spanish = looks_spanish(&instruction.text, self.spanish);
+        if self.saves_too_early(&instruction.text) {
+            if self.hearing.is_held() {
+                self.stop_listening();
+            }
+            self.hearing.speech = None;
+            self.hearing.ahead = None;
+            self.put_back(&instruction);
+            return self.notify("This step is not done yet. Save the routine once it is.");
+        }
         if !self.stop_turn("New instruction") {
             // The answer to the one before may still be there.
             self.signal(Signal::Clear);
@@ -102,7 +111,6 @@ impl Actor {
         let (stop, stopped) = oneshot::channel();
         let (engine, messages) = (self.engine.clone(), self.messages.clone());
         let ((settled, done), work) = (self.take_turns(), instruction.clone());
-        let lesson = self.new_lesson();
         tokio::spawn(async move {
             let _done = done;
             tokio::pin!(stopped);
@@ -122,10 +130,6 @@ impl Actor {
             let Some(begun) = begun else { return };
             if work.spoken_ms.is_none() {
                 tokio::time::sleep(FOCUS_RETURN).await;
-            }
-            if let Some(title) = lesson {
-                // Without its memory the assistant goes on with the task it had.
-                let _ = engine.start_new_task(&title);
             }
             let mut events = engine.subscribe();
             let latency_ms = work.spoken_ms.map(|end| monotonic_ms() - end);

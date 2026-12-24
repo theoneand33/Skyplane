@@ -270,3 +270,29 @@ async fn a_routine_cannot_be_saved_as_one_of_its_own_steps() {
     notice(&user, "one of its own steps").await;
     assert_eq!(Routine::all(&user.world.memory).unwrap()[0].steps, [step("One")], "the first one is still there");
 }
+
+#[tokio::test]
+async fn saving_waits_for_the_step_that_is_being_done() {
+    let user = user(world(report_model().delay(ms(400))));
+    user.order(Order::Submit("Teach a routine".into()));
+    notice(&user, "Teach me one step").await;
+    user.order(Order::Submit("One".into()));
+    until(|| user.world.model.calls() == 1).await;
+    user.order(Order::Submit("Save the routine as Daily report".into()));
+    notice(&user, "This step is not done yet").await;
+    notice(&user, "Learned step 1").await;
+    user.order(Order::Submit("Save the routine as Daily report".into()));
+    notice(&user, "with 1 step").await;
+}
+
+#[tokio::test]
+async fn a_lesson_begins_without_the_conversation_before_it() {
+    let user = user(world(report_model()));
+    user.order(Order::Submit("Before".into()));
+    until(|| user.world.desktop.count(Kind::Click) == 1).await;
+    user.view_until(|view| view.state == AssistantState::Idle).await;
+    user.order(Order::Submit("Teach a routine".into()));
+    notice(&user, "Teach me one step").await;
+    // Also what is asked while the user still speaks goes by the task that is current now.
+    assert_ne!(user.world.engine.current_task().unwrap().id, user.world.model.contexts.lock().unwrap()[0].task_id);
+}

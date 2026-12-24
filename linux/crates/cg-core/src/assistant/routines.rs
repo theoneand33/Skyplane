@@ -11,8 +11,6 @@ use crate::routines::{self, Request, Routine, Step};
 pub(super) struct Lesson {
     name: Option<String>,
     steps: Vec<Step>,
-    /// Whether its conversation has begun.
-    has_begun: bool,
     /// The last instruction, if it did not get finished, and what Skyplane said to that.
     unfinished: Option<(Step, String)>,
 }
@@ -39,6 +37,9 @@ impl Actor {
         if let Some(objection) = name.as_deref().and_then(objection) {
             return objection;
         }
+        // The steps are taught without what was talked about before, because they are done again without it too.
+        // Without its memory the assistant goes on with the task it had.
+        let _ = self.engine.start_new_task(name.as_deref().unwrap_or("New routine"));
         self.lesson = Some(Lesson { name, ..Lesson::default() });
         "Teach me one step at a time. Then say “save the routine as” and a name, or “cancel the routine”.".into()
     }
@@ -71,12 +72,9 @@ impl Actor {
         }
     }
 
-    /// The title of the task that begins with the first step. The steps are taught without what was talked about
-    /// before, because they are done again without it too.
-    pub(super) fn new_lesson(&mut self) -> Option<String> {
-        let lesson = self.lesson.as_mut().filter(|lesson| !lesson.has_begun)?;
-        lesson.has_begun = true;
-        Some(lesson.name.clone().unwrap_or_else(|| "New routine".into()))
+    /// Whether `text` would save the routine without the step that is still being done.
+    pub(super) fn saves_too_early(&self, text: &str) -> bool {
+        self.turn.is_some() && self.lesson.is_some() && matches!(routines::parse(text), Some(Request::Save(_)))
     }
 
     /// Keeps an instruction that worked as a step of the routine that is being taught.
