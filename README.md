@@ -154,6 +154,10 @@ Say or type “tell me when this download finishes”, “let me know when the b
 - Up to five things can be watched at once, each for up to 12 hours. They end when Skyplane quits.
 - It only tells you. For “when it is done, close the window”, Skyplane waits instead, for up to five minutes.
 
+### Natural writing
+
+Skyplane has a small version of the Humanizer skill built in. When you ask it to write an email, a message or a post, it leaves out the usual signs of AI writing and follows your own style if some of your writing is on the screen. Say “make this sound human” to rewrite a text that is there. All of it has to be in view, so take a long one in parts. What you dictate is typed as you say it.
+
 ### Saved routines
 
 Teach a task of several steps once, then have it done by its name. All of this works by voice and in the text field, in English and Spanish:

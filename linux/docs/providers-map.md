@@ -5,6 +5,7 @@
 | Swift | Rust module | Notes |
 |---|---|---|
 | `DecisionPrompt`: the prompt | `prompt`, `prompt/instructions.md` | `prompt/controls` has what differs between the systems |
+| None | `prompt/writing.md` | The built-in Humanizer: how to word a text for the user |
 | `DecisionPrompt`: decisions, `StreamingDecisionParser` | `decision`, `decision/stream` | |
 | `DecisionPrompt`: `CancellableProcess` | `cli/process` | A process group on Linux and macOS, and a job on Windows. There it also finds the program behind the `.cmd` file of npm, which takes no line breaks |
 | `ClaudeSubscriptionProvider` | `cli`, `cli/claude`, `cli/json_lines` | |
