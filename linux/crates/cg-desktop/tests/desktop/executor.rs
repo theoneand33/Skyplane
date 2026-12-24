@@ -467,6 +467,16 @@ async fn the_user_takes_over_by_moving_the_mouse_after_a_click() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_grab_still_counts_when_focus_returns_the_pointer_before_the_next_read() {
+    let (desk, executor) = on(Desk::new());
+    run(&executor, &at(Kind::Click, 200.0, 100.0)).await.unwrap();
+    // Publish both moves without yielding. The watcher sees only the return to the click target.
+    desk.pointer.send_replace(Some(Point2D::new(500.0, 200.0).into()));
+    desk.pointer.send_replace(Some(PointerPosition { at: Point2D::new(400.0, 200.0), warp_offset: (-100.0, 0.0) }));
+    tokio::time::timeout(Duration::from_secs(1), executor.user_takes_over()).await.expect("a takeover");
+}
+
+#[tokio::test(start_paused = true)]
 async fn focus_warps_do_not_mask_a_grab_after_repeated_clicks() {
     let (desk, executor) = on(Desk::new());
     let takeover = tokio::spawn({
