@@ -180,6 +180,10 @@ async fn a_text_that_broke_off_is_continued_and_not_typed_twice() {
         let contexts = world.model.contexts.lock().unwrap();
         let told = &contexts[1].previous_outcomes[0];
         assert!(!told.succeeded && told.detail.starts_with("Only the first "), "{told:?}");
+        let log = world.memory.action_log().unwrap();
+        let typed: String =
+            log.iter().rev().map(|entry| entry.text.trim_start_matches("Typed “").trim_end_matches('”')).collect();
+        assert_eq!(typed.replace(' ', ""), LETTER.replace(' ', ""), "the history lists each part once");
         assert!(told.detail.contains("its whole text again"), "{told:?}");
     }
 }
@@ -284,6 +288,9 @@ async fn stopping_ends_a_text_that_is_still_being_written() {
     let typed = world.desktop.typed();
     tokio::time::sleep(ms(30)).await;
     assert_eq!(world.desktop.typed(), typed);
+    let listed = world.memory.action_log().unwrap();
+    let why = listed[0].problem.as_deref();
+    assert_eq!((listed.len(), why), (2, Some("Stopped, so it may not have happened")), "{listed:?}");
 }
 
 /// The first click is aimed at, and its whole action comes after a pause.

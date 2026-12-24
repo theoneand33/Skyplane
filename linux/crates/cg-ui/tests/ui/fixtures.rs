@@ -2,7 +2,7 @@
 
 use cg_core::assistant::{Activity, ActivityKind, Confirmation, Microphone, Page, SharingState, View};
 use cg_core::hotkey::Hotkey;
-use cg_core::memory::{MemoryScope, Note};
+use cg_core::memory::{LogEntry, LogKind, MemoryScope, Note};
 use cg_core::models::{AssistantState, DesktopAction, DesktopActionKind, PendingConfirmation};
 use cg_core::onboarding::DetectedAgent;
 use cg_ui::placement::Position;
@@ -95,6 +95,8 @@ pub fn setup() -> SetupView {
         ],
         note_problem: None,
         forgotten: Vec::new(),
+        history: history(),
+        history_problem: None,
         shortcuts: vec![
             shortcut(Hotkey::Voice, "Voice", "Ctrl+Space"),
             shortcut(Hotkey::Composer, "Type", "Ctrl+Shift+J"),
@@ -107,6 +109,29 @@ pub fn setup() -> SetupView {
         minimal: false,
         pinned: Vec::new(),
     }
+}
+
+fn history() -> Vec<LogEntry> {
+    use LogKind::{Action, Asked, Heard};
+    let entries = [
+        (Action, "Click “Send”", "Kontact", Some("You did not allow it"), "Today", "14:06"),
+        (Action, "Typed “See you at eight”", "Kontact", None, "Today", "14:05"),
+        (Action, "Clicked “New message”", "Kontact", None, "Today", "14:05"),
+        (Action, "Opened Kontact", "", None, "Today", "14:05"),
+        (Heard, "Write to Sam that I will see them at eight", "", None, "Today", "14:05"),
+        (Action, "Pressed Ctrl+S", "KWrite", None, "Yesterday", "09:12"),
+        (Asked, "Save the draft", "", None, "Yesterday", "09:12"),
+    ];
+    let entry = |(id, (kind, text, app, problem, day, time)): (i64, (_, &str, &str, Option<&str>, &str, &str))| LogEntry {
+        id,
+        kind,
+        text: text.into(),
+        app: app.into(),
+        problem: problem.map(Into::into),
+        day: day.into(),
+        time: time.into(),
+    };
+    (1..).zip(entries).map(entry).collect()
 }
 
 /// The setup of someone who has pinned some instructions.
@@ -136,6 +161,7 @@ pub fn fresh() -> SetupView {
     setup.agents.iter_mut().for_each(|agent| agent.active = false);
     setup.voices.iter_mut().for_each(|voice| voice.is_ready = false);
     setup.notes.clear();
+    setup.history.clear();
     setup
 }
 

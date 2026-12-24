@@ -204,6 +204,10 @@ impl Setup {
                         // The assistant takes notes too.
                         self.list_notes();
                     }
+                    if before == Some(Page::History) || page == Some(Page::History) {
+                        // It grows while the page is open.
+                        self.list_history();
+                    }
                     if before != page {
                         // The user may have installed Superwhisper since.
                         self.list_voices();
@@ -323,6 +327,13 @@ impl Setup {
                 }
             }
             SetupOrder::RestoreNotes => self.restore_notes(),
+            SetupOrder::ClearHistory => {
+                let cleared = self.parts.memory.clear_action_log();
+                self.list_history();
+                if let Err(error) = cleared {
+                    self.view.history_problem = Some(error.to_string());
+                }
+            }
             SetupOrder::Finish => {
                 self.parts.settings.change(|settings| settings.is_set_up = true);
                 (self.parts.play)(Cue::Done);
@@ -786,6 +797,14 @@ impl Setup {
     fn noted(&mut self, result: Result<(), String>) {
         self.view.note_problem = result.err();
         self.list_notes();
+    }
+
+    /// Reads the history while its page is open.
+    fn list_history(&mut self) {
+        let is_open = self.page == Some(Page::History);
+        let listed = if is_open { self.parts.memory.action_log() } else { Ok(Vec::new()) };
+        self.view.history_problem = listed.as_ref().err().map(ToString::to_string);
+        self.view.history = listed.unwrap_or_default();
     }
 
     fn list_notes(&mut self) {

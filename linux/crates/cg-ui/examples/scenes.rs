@@ -90,6 +90,8 @@ fn main() {
                 setup.forgotten = vec![setup.notes.remove(1)];
                 *bar = scene(fixtures::on(Page::Memory), setup);
             }),
+            ("history", |bar| *bar = scene(fixtures::on(Page::History), fixtures::setup())),
+            ("history-empty", |bar| *bar = scene(fixtures::on(Page::History), fixtures::fresh())),
             ("welcome", |bar| *bar = scene(fixtures::on(Page::Welcome), fixtures::fresh())),
             ("welcome-key", |bar| *bar = scene(fixtures::on(Page::Welcome), fixtures::with_voice("openai", false))),
         ],

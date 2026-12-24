@@ -2,7 +2,7 @@
 
 use crate::placement::Position;
 use cg_core::hotkey::Hotkey;
-use cg_core::memory::{MemoryScope, Note};
+use cg_core::memory::{LogEntry, MemoryScope, Note};
 use cg_core::onboarding::DetectedAgent;
 
 /// More would leave too little of a small screen for the text field.
@@ -29,6 +29,10 @@ pub struct SetupView {
     pub note_problem: Option<String>,
     /// The deleted notes, the latest first, while they can still come back.
     pub forgotten: Vec<Note>,
+    /// What was heard and done, the latest first. Empty while its page is closed.
+    pub history: Vec<LogEntry>,
+    /// Why the history could not be read or deleted.
+    pub history_problem: Option<String>,
     /// Global shortcuts. Empty if the desktop granted none.
     pub shortcuts: Vec<Shortcut>,
     /// Why the user's new keys were not taken.
@@ -225,6 +229,8 @@ pub enum SetupOrder {
     ForgetAll(NoteKind),
     /// Brings back the notes that were deleted last.
     RestoreNotes,
+    /// Deletes all that is in the history.
+    ClearHistory,
     /// The user has finished the first-run setup.
     Finish,
     /// The keyboard should go back to the application the user was in.

@@ -17,6 +17,7 @@ mod early;
 mod fence;
 mod hand;
 mod join;
+mod log;
 mod observer;
 mod perform;
 mod progress;

@@ -7,6 +7,7 @@ use super::spoken::{self, Command};
 use super::{Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
 use crate::confirmation::{ConfirmationReply, classify};
 use crate::engine::Ahead;
+use crate::memory::LogKind;
 use crate::ports::{Voice, VoiceError, VoiceEvent};
 use crate::trace::{self, Stage};
 use crate::vad::VadEvent;
@@ -436,6 +437,7 @@ impl Actor {
             }
             return;
         }
+        self.write_history(LogKind::Heard, &text);
         if should_stop_voice(&text) {
             return self.stop();
         }

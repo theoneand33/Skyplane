@@ -126,6 +126,8 @@ async fn another_application_takes_its_place() {
         (world.desktop.opened(), world.desktop.went_back()),
         (vec!["Firefox".into(), "Notes".into()], vec!["KWrite".into()])
     );
+    let listed = world.memory.action_log().unwrap();
+    assert!(listed.iter().any(|entry| entry.text == "Went back from Firefox, which you did not ask for"), "{listed:?}");
 }
 
 #[tokio::test]

@@ -3,6 +3,7 @@
 mod agents;
 mod compact;
 mod composer;
+mod history;
 mod pinned;
 mod settings;
 mod shortcuts;
@@ -145,6 +146,8 @@ struct Fields {
     open_select: Option<String>,
     /// The service whose key the user is about to remove.
     removing: Option<String>,
+    /// The user is asked whether to delete the history.
+    clearing_history: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -302,6 +305,7 @@ impl Bar {
             self.menu = false;
             self.fields.open_select = None;
             self.fields.removing = None;
+            self.fields.clearing_history = false;
             if self.fields.recorders.stop() {
                 self.set_up(SetupOrder::KeepShortcuts);
             }
@@ -957,7 +961,9 @@ fn page_view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>, is_st
         Page::Welcome => welcome::view(bar, area, menus, is_still),
         _ if bar.assistant.confirmation.is_some() => compact::confirmation_page(bar),
         Page::Composer => composer::view(bar, area),
-        Page::Agent | Page::General | Page::Access | Page::Memory => settings::view(bar, page, area, menus, is_still),
+        Page::Agent | Page::General | Page::Access | Page::Memory | Page::History => {
+            settings::view(bar, page, area, menus, is_still)
+        }
     }
 }
 

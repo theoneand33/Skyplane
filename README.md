@@ -124,6 +124,14 @@ Teach a task of several steps once, then have it done by its name. All of this w
 - Stop, Escape, the mouse or a new instruction end a routine at once.
 - **Settings → Memory** lists the routines, and there you can delete them.
 
+### History
+
+**Settings → History** lists what Skyplane heard and what you wrote to it, and every click, text, key press and opened application, the latest first. An action that you did not allow, that failed or that was stopped says so.
+
+- It keeps the latest 500 entries, in the same file on your computer as the memory. The model is not shown them.
+- What Skyplane types on a screen that looks private, such as a sign-in or a payment, is listed without the text, and what it clicks there without the name. So is anything that looks like an API key. What you say is listed as it was heard, so do not dictate passwords.
+- **Clear** deletes the list. The conversation that the model goes on with is kept apart from it, and stays.
+
 ## Speech Recognition
 
 Turn on **Settings → Access → Edit before sending** to look over what was heard before Skyplane acts. What you say then goes into the text field and the microphone closes: fix a word, or talk again to add more, and press Return. Answers such as "yes" and commands such as "stop" still work at once.

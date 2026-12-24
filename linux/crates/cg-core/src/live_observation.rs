@@ -79,7 +79,7 @@ const PRIVATE_APPS: &[&str] = &["roboform", "authy", "ledger", "metamask", "trez
 const PASSWORD_FIELDS: &[&str] = &["password text", "password-text", "secure text"];
 
 /// Whether text holds a key or token of a well-known form.
-fn holds_token(text: &str) -> bool {
+pub(crate) fn holds_token(text: &str) -> bool {
     let tokens = patterns![
         "(?<![A-Za-z0-9])sk[-_](?:ant-|proj-|live[-_]|test[-_]|[A-Za-z0-9_-]{16,})",
         "(?<![A-Za-z0-9])pk_(?:live|test)_[A-Za-z0-9]{12,}",

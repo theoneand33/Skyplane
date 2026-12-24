@@ -819,11 +819,17 @@ impl Turn {
             ActionOutcome::failure(action, detail + &so_far)
         };
         if assessment.tier == RiskTier::Forbidden {
-            self.record_outcome(refused(format!("Blocked: {}", assessment.reason)))?;
+            let problem = format!("Blocked: {}", assessment.reason);
+            self.hand.shared.log(action, frame, Some(&problem));
+            self.record_outcome(refused(problem))?;
             return Err(Stop::Refused("Controlling this app is not allowed.".into()));
         }
         let asks = risky && self.hand.shared.safety.confirm_consequential;
-        if asks && !self.confirm(action, frame, assessment.reason).await? {
+        let allowed = if asks { self.confirm(action, frame, assessment.reason).await } else { Ok(true) };
+        if !matches!(allowed, Ok(true)) {
+            self.hand.shared.log(action, frame, Some("You did not allow it"));
+        }
+        if !allowed? {
             self.record_outcome(refused("Denied by user".into()))?;
             return Err(Stop::Refused("Action denied.".into()));
         }

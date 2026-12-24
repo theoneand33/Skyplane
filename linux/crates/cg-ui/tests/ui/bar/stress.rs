@@ -1,6 +1,7 @@
 //! A user who presses anything, in every state that the bar can be asked to show, on any screen.
 
 use super::*;
+use cg_core::memory::{LogEntry, LogKind};
 use cg_core::models::AssistantState;
 use cg_ui::setup::{AgentKind, Download};
 
@@ -42,7 +43,7 @@ impl Dice {
     }
 
     fn view(&mut self) -> View {
-        let pages = [Page::Welcome, Page::Composer, Page::Agent, Page::General, Page::Access, Page::Memory];
+        let pages = [Page::Welcome, Page::Composer, Page::Agent, Page::General, Page::Access, Page::Memory, Page::History];
         let text = self.text();
         let state = match self.roll(6) {
             0 => AssistantState::Idle,
@@ -112,6 +113,12 @@ impl Dice {
             let scope = self.pick(&[MemoryScope::Preference, MemoryScope::Global, MemoryScope::Task(1)]);
             setup.notes.push(Note { id: format!("n{at}"), scope, key: self.text(), content: self.text(), updated_at: 0.0 });
         }
+        let kinds = [LogKind::Heard, LogKind::Asked, LogKind::Action];
+        for id in 100..100 + self.pick(&[0, 2, 20]) {
+            let (kind, problem, day) = (self.pick(&kinds), self.maybe(), self.pick(&["Today", "2026-12-01"]).into());
+            setup.history.push(LogEntry { id, kind, text: self.text(), app: self.text(), problem, day, time: "14:05".into() });
+        }
+        setup.history_problem = self.maybe();
         setup.forgotten = setup.notes.iter().take(self.roll(3)).cloned().collect();
         setup.notes.drain(..setup.forgotten.len());
         setup.note_problem = self.maybe();

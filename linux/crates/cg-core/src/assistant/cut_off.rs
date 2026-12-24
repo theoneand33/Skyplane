@@ -6,6 +6,7 @@ use super::parts::Parts;
 use super::{Actor, Instruction, Microphone, OFFER, Signal};
 use crate::desktop_request::is_unfinished;
 use crate::engine::{Ahead, CONTINUE};
+use crate::memory::LogKind;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -108,6 +109,7 @@ impl Actor {
 
     /// Goes on with it.
     pub(super) fn go_on(&mut self) {
+        self.write_history(LogKind::Asked, CONTINUE);
         if let Some(text) = self.view.unfinished.clone() {
             self.signal(Signal::Sent(text));
         }

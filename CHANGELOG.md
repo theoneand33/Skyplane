@@ -7,6 +7,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 ### Added
 
 - Say “undo that” to take back the last thing Skyplane did. A typed text is undone in its application, a scroll goes back, a switch is switched back, and after opening something the window from before comes to the front. Where the way back is not certain the model looks for it, or says that there is none, such as for a message that was sent. Say it again for the step before. Before, it only pressed the undo shortcut in the front window, which could take back something of yours; “undo” alone still does that.
+- History, a new page in the settings: what Skyplane heard, clicked, typed, pressed and opened, with the time and the application, and why something was not done. It stays on your computer, keeps the latest 500 entries, and can be cleared. What is typed on a screen that looks private, such as a sign-in, is not kept.
 - **Settings → Access → Edit before sending** puts what you say into the text field, so that you can fix a misheard word before Skyplane acts. It is off by default.
 - Pinned instructions: press the star in the text field's page to keep an instruction there, and click it to carry it out.
 - A soft sound when Skyplane needs you: it asks for a confirmation, has a question, or could not finish. The sound at the end of a finished task stays.
