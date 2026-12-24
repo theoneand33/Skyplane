@@ -3,7 +3,7 @@
 use super::{ActivityKind, Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
 use crate::clock::monotonic_ms;
 use crate::confirmation::{ConfirmationReply, classify, looks_spanish};
-use crate::engine::{Ahead, CAPTURE_ERROR, HeadStart, MODEL_ERROR, TurnEnd, TurnResult, goes_on, shorten};
+use crate::engine::{Ahead, CAPTURE_ERROR, HeadStart, MODEL_ERROR, TurnEnd, TurnResult, adds_nothing, goes_on, shorten};
 use crate::models::{DesktopActionKind as Kind, TurnEvent};
 use crate::trace::{self, Stage};
 use std::time::Duration;
@@ -278,7 +278,13 @@ impl Actor {
             // The answer on the screen already says it.
             TurnEnd::Failed if turn.said.as_deref() == Some(reply) => self.rest(),
             TurnEnd::Failed => {
-                self.put_back(&turn.instruction);
+                match &self.view.unfinished {
+                    // "Continue" says less than what it was to go on with.
+                    Some(text) if adds_nothing(&turn.instruction.text) => {
+                        self.put_back(&Instruction { text: text.clone(), ..turn.instruction });
+                    }
+                    _ => self.put_back(&turn.instruction),
+                }
                 if let Some(reason) = reply.strip_prefix(MODEL_ERROR) {
                     let model = self.engine.provider_capabilities().display_name;
                     self.fail(&with_reason(&format!("Couldn't get an answer from {model}"), reason, "Agent"));

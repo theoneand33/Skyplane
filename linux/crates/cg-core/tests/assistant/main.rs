@@ -96,6 +96,10 @@ async fn trying_again_takes_the_instruction_back_out_of_the_text_field() {
         user.order(again);
         until(|| user.world.model.calls() == 2).await;
         assert_eq!(sent(&mut user), before + 1);
+        // It fails again, and comes back as the user wrote it.
+        user.view_until(|view| view.offers_to_retry).await;
+        let last = user.signals().iter().rfind(|signal| matches!(signal, Signal::Draft(_)));
+        assert_eq!(last, Some(&Signal::Draft("Open the draft".into())));
     }
 }
 

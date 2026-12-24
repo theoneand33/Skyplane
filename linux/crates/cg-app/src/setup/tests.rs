@@ -13,7 +13,9 @@ use cg_speech::models::{CATALOG, VoiceModel};
 use cg_speech::services::Service;
 use cg_speech::superwhisper::Mode;
 use cg_ui::placement::Position;
-use cg_ui::setup::{AgentStatus, Download, KeyChoice, NoteKind, SetupOrder, SetupView, Shortcut, VoiceKind, VoiceService};
+use cg_ui::setup::{
+    AgentStatus, Download, KeyChoice, MOST_PINNED, NoteKind, SetupOrder, SetupView, Shortcut, VoiceKind, VoiceService,
+};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

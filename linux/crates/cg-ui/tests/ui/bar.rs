@@ -609,6 +609,20 @@ fn sharing_for_a_pinned_instruction_leaves_what_the_user_is_writing() {
 }
 
 #[test]
+fn sharing_sends_what_the_user_made_of_an_instruction_that_was_left_out_before() {
+    let mut screen = Screen::new(fixtures::asking_for_the_screen(Some(Page::Composer)), fixtures::setup());
+    let request = "What does this chart show?";
+    screen.write("draft", "Email Sam");
+    screen.runtime.update(|bar, _| bar.draft(request.into()));
+    screen.runtime.update(|bar, _| bar.sent("Email Sam"));
+    screen.runtime.update(|bar, _| bar.draft(request.into()));
+    screen.settle();
+    screen.write("draft", "x");
+    screen.click("share");
+    assert!(matches!(screen.order(), Order::ShareScreen(Some(text)) if text != request));
+}
+
+#[test]
 fn an_open_page_says_what_went_wrong() {
     let refused = Activity { kind: ActivityKind::Problem, text: "Skyplane was not allowed to see the screen.".into() };
     for page in [Page::Composer, Page::Access] {

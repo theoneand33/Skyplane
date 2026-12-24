@@ -473,6 +473,7 @@ impl Bar {
 
     /// Puts an instruction back into the text field, unless the user has started another.
     pub fn draft(&mut self, text: String) {
+        self.fields.left_out = None;
         if self.fields.draft.text.trim().is_empty() {
             self.fields.draft.replace_text(text);
         } else if self.fields.draft.text.trim() != text.trim() {
