@@ -35,7 +35,7 @@ const NOTICE: Duration = Duration::from_millis(5_500);
 const OFFER: Duration = Duration::from_secs(15);
 /// How long an instruction waits for the user to share the screen.
 const REQUEST: Duration = Duration::from_secs(15);
-const MAX_NOTICE_LENGTH: usize = 180;
+const MAX_NOTICE_LENGTH: usize = 240;
 const MAX_ACTIVITY: usize = 40;
 
 /// What the user can ask of the assistant.
@@ -55,6 +55,8 @@ pub enum Order {
     /// Ends everything: the turn, listening and sharing.
     Stop,
     Submit(String),
+    /// Carries out an instruction, whatever else the user was asked. `Submit` may take it as the answer.
+    Run(String),
     /// Goes on with what was cut off last.
     Continue,
     /// Carries out the last instruction again, from its beginning.
@@ -408,6 +410,7 @@ impl Actor {
             Order::ReleaseTalk { held } => self.release_talk(held),
             Order::Stop => self.stop(),
             Order::Submit(text) => self.submit(text.trim()),
+            Order::Run(text) => self.instruct(Instruction { text, spoken_ms: None }),
             Order::Continue => self.go_on(),
             Order::Repeat => self.repeat(),
             Order::Answer { id, approved } => self.answer(&id, approved),

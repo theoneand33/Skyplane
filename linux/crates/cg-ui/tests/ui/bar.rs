@@ -598,6 +598,17 @@ fn sharing_sends_the_instruction_that_waits() {
 }
 
 #[test]
+fn sharing_for_a_pinned_instruction_leaves_what_the_user_is_writing() {
+    let mut screen = Screen::new(fixtures::asking_for_the_screen(Some(Page::Composer)), fixtures::setup());
+    screen.write("draft", "Email Sam about");
+    screen.runtime.update(|bar, _| bar.draft("What does this chart show?".into()));
+    screen.settle();
+    screen.click("share");
+    assert!(matches!(screen.order(), Order::ShareScreen(None)));
+    assert!(screen.has_text("Email Sam about"));
+}
+
+#[test]
 fn an_open_page_says_what_went_wrong() {
     let refused = Activity { kind: ActivityKind::Problem, text: "Skyplane was not allowed to see the screen.".into() };
     for page in [Page::Composer, Page::Access] {
@@ -787,7 +798,7 @@ fn a_pinned_instruction_runs_with_one_click_and_its_star_removes_it() {
     let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::pinned());
     screen.write("draft", "unfinished");
     screen.click("run-Play some jazz");
-    assert!(matches!(screen.order(), Order::Submit(text) if text == "Play some jazz"));
+    assert!(matches!(screen.order(), Order::Run(text) if text == "Play some jazz"));
     screen.click("send");
     assert!(matches!(screen.order(), Order::Submit(text) if text == "unfinished"), "the draft is still there");
     screen.click("unpin-Play some jazz");

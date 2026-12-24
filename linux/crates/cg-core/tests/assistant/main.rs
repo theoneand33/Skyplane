@@ -70,6 +70,50 @@ async fn what_the_user_denied_is_not_offered_again() {
 }
 
 #[tokio::test]
+async fn a_continue_that_fails_does_not_offer_what_is_done_already() {
+    let model = Model::answering(|context| match context.user_instruction.as_str() {
+        "Send the report" => Ok(done(vec![])),
+        _ => Err(cg_core::ports::ProviderError::Other("no route".into())),
+    });
+    let mut user = user(world(model));
+    user.order(Order::Submit("Send the report".into()));
+    user.signal(|signal| *signal == Signal::Cue(Cue::Done)).await;
+    user.order(Order::Submit("Continue".into()));
+    let view = user.view_until(|view| view.notice.is_some()).await;
+    assert!(!view.offers_to_retry);
+}
+
+#[tokio::test]
+async fn trying_again_takes_the_instruction_back_out_of_the_text_field() {
+    for again in [Order::Continue, Order::Repeat] {
+        let mut user = user(world(Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())))));
+        user.order(Order::Submit("Open the draft".into()));
+        user.view_until(|view| view.offers_to_retry && view.unfinished.is_some()).await;
+        assert!(user.signals().contains(&Signal::Draft("Open the draft".into())));
+        // Sharing the screen for the first try may have sent one already.
+        let sent = |user: &mut User| user.signals().iter().filter(|signal| matches!(signal, Signal::Sent(_))).count();
+        let before = sent(&mut user);
+        user.order(again);
+        until(|| user.world.model.calls() == 2).await;
+        assert_eq!(sent(&mut user), before + 1);
+    }
+}
+
+#[tokio::test]
+async fn a_pinned_instruction_is_no_answer_to_a_question() {
+    let model = Model::answering(|context| {
+        Ok(done(if context.user_instruction == "Quit" { vec![press("q", &[Modifier::MAIN_NAME])] } else { vec![] }))
+    });
+    let user = user(world(model));
+    user.order(Order::Submit("Quit".into()));
+    user.view_until(|view| view.confirmation.is_some()).await;
+    user.order(Order::Run("Send the email".into()));
+    until(|| user.world.model.calls() == 2).await;
+    user.view_until(|view| view.state == AssistantState::Idle).await;
+    assert!(user.world.desktop.kinds().is_empty());
+}
+
+#[tokio::test]
 async fn a_sound_calls_the_user_when_they_are_needed() {
     let quits = Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]);
     let fails = Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())));

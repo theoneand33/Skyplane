@@ -5,6 +5,7 @@ use crate::icons;
 use crate::look::{enabled, reachable, round, style, white};
 use crate::setup::{MOST_PINNED, SetupOrder};
 use cg_core::assistant::{ActivityKind, Order};
+use cg_core::engine::CONTINUE;
 use rune::{El, col, el, icon, row, text};
 
 const IN_A_ROW: usize = 3;
@@ -51,14 +52,16 @@ fn entry(instruction: &str, width: f32) -> El {
         .radius(ROW / 2.0)
         .items_center()
         .child(text(instruction.replace('\n', " ")).font(style(12.0, 500.0)).color(white(1.0)).truncate())
-        .on_press(move |bar: &mut Bar| bar.order(Order::Submit(run.clone())));
+        .on_press(move |bar: &mut Bar| bar.order(Order::Run(run.clone())));
     row().w(width).h(ROW).radius(ROW / 2.0).items_center().fill(white(0.085)).hover_fill(white(0.15)).child(star).child(name)
 }
 
 /// Pins what is in the text field, or else the last instruction. `None` if there is neither.
 pub(super) fn pin(bar: &Bar) -> Option<El> {
     let draft = bar.fields.draft.text.trim();
-    let last = || bar.assistant.activity.iter().rfind(|activity| activity.kind == ActivityKind::Instruction);
+    let last = || {
+        bar.assistant.activity.iter().rfind(|activity| activity.kind == ActivityKind::Instruction && activity.text != CONTINUE)
+    };
     let instruction = if draft.is_empty() { last()?.text.as_str() } else { draft }.to_owned();
     if bar.setup.pinned.contains(&instruction) {
         let button = round("pin", &icons::STAR_FILLED, "Unpin this instruction", None);

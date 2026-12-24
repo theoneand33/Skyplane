@@ -83,7 +83,7 @@ bindsym --no-repeat Ctrl+Space exec skyplane-desktop press voice --hold
 bindsym --release Ctrl+Space exec skyplane-desktop release voice
 bindsym --no-repeat Ctrl+Shift+j exec skyplane-desktop press composer
 bindsym --no-repeat Ctrl+Mod1+Space exec skyplane-desktop press stop
-bindsym --no-repeat Ctrl+Mod1+r exec skyplane-desktop press repeat
+bindsym --release Ctrl+Mod1+r exec skyplane-desktop press repeat
 ```
 
 **Other desktops** without the GlobalShortcuts portal can run the same commands. If yours binds only presses, leave out `--hold`; the voice key then starts and stops listening:

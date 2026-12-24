@@ -3,7 +3,7 @@
 use super::{ActivityKind, Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
 use crate::clock::monotonic_ms;
 use crate::confirmation::{ConfirmationReply, classify, looks_spanish};
-use crate::engine::{Ahead, CAPTURE_ERROR, HeadStart, MODEL_ERROR, TurnEnd, TurnResult, adds_nothing, shorten};
+use crate::engine::{Ahead, CAPTURE_ERROR, HeadStart, MODEL_ERROR, TurnEnd, TurnResult, goes_on, shorten};
 use crate::models::{DesktopActionKind as Kind, TurnEvent};
 use crate::trace::{self, Stage};
 use std::time::Duration;
@@ -75,7 +75,11 @@ impl Actor {
 
     pub(super) fn repeat(&mut self) {
         match self.last.clone() {
-            Some(text) => self.instruct(Instruction { text, spoken_ms: None }),
+            Some(text) => {
+                // It may be in the text field since it failed.
+                self.signal(Signal::Sent(text.clone()));
+                self.instruct(Instruction { text, spoken_ms: None });
+            }
             None => self.notify("There is nothing to repeat yet."),
         }
     }
@@ -101,8 +105,8 @@ impl Actor {
         if self.is_about_teaching(&instruction.text) {
             return;
         }
-        // "Continue" means nothing without the instruction before it.
-        if !adds_nothing(&instruction.text) {
+        // "Continue" and "go on, but use blue" mean nothing without the instruction before them.
+        if !goes_on(&instruction.text) {
             self.last = Some(instruction.text.clone());
         }
         if !self.has_provider {
@@ -254,7 +258,8 @@ impl Actor {
         self.set_confirmation(None);
         self.learn(&turn.instruction.text, &result);
         self.look_for_unfinished();
-        if result.end == TurnEnd::Failed {
+        // After their own "no" the user knows.
+        if result.can_retry {
             self.signal(Signal::Cue(Cue::Attention));
         }
         let reply = result.reply.trim();
@@ -285,7 +290,8 @@ impl Actor {
                 if result.can_continue {
                     self.offer_to_continue();
                 }
-                if result.can_retry {
+                // Without a rest, the last instruction before a "continue" may be done already.
+                if result.can_retry && (result.can_continue || !goes_on(&turn.instruction.text)) {
                     self.offer_to_retry();
                 }
             }

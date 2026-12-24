@@ -108,6 +108,9 @@ impl Actor {
 
     /// Goes on with it.
     pub(super) fn go_on(&mut self) {
+        if let Some(text) = self.view.unfinished.clone() {
+            self.signal(Signal::Sent(text));
+        }
         self.instruct(Instruction { text: CONTINUE.into(), spoken_ms: None });
     }
 

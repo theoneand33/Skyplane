@@ -128,6 +128,8 @@ pub struct Bar {
 #[derive(Default)]
 struct Fields {
     draft: TextEdit,
+    /// The last instruction that came back while the user was writing another one.
+    left_out: Option<String>,
     /// API keys, by the id of their service.
     keys: HashMap<String, TextEdit>,
     custom_agent: TextEdit,
@@ -473,6 +475,8 @@ impl Bar {
     pub fn draft(&mut self, text: String) {
         if self.fields.draft.text.trim().is_empty() {
             self.fields.draft.replace_text(text);
+        } else if self.fields.draft.text.trim() != text.trim() {
+            self.fields.left_out = Some(text);
         }
     }
 
