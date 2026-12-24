@@ -96,6 +96,29 @@ async fn actions_whose_effect_can_be_read_end_the_turn() {
     }
 }
 
+/// A control called by its name can have been there all along, which says nothing about the step before it.
+#[tokio::test]
+async fn a_name_proves_the_step_before_only_if_that_brought_it_up() {
+    let bold = || DesktopAction { named: Some("Bold".into()), reason: "Choose it".into(), ..DesktopAction::new(Kind::Click) };
+    let loses_text: Effect = |action, screen| {
+        if action.text.is_none() {
+            answers(action, screen);
+        }
+    };
+    let typed_first = || vec![type_text("report"), bold()];
+    assert_eq!(asked(shown(search()), typed_first(), answers).await, 1, "the text is there");
+    assert_eq!(asked(shown(search()), typed_first(), loses_text).await, 2, "the text is lost");
+
+    let opens: Effect = |action, screen| {
+        if action.start().is_some_and(|at| at.x < 600.0) {
+            *screen = ScreenFrame { ax_summary: "Format".into(), ..shown(None) };
+        } else {
+            answers(action, screen);
+        }
+    };
+    assert_eq!(asked(form(None), vec![click(540.0, 112.0), bold()], opens).await, 1, "the click brought it up");
+}
+
 /// An error message is a change as well.
 #[tokio::test]
 async fn a_change_alone_proves_nothing() {

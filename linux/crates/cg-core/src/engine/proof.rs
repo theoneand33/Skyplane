@@ -160,8 +160,9 @@ fn is_harmless(tier: RiskTier) -> bool {
 
 fn took_effect(step: &Step, next: Option<&DesktopAction>, after: &ScreenFrame) -> bool {
     let Step { action, on, tier } = step;
-    // What it was to bring up is there.
-    if next.is_some_and(|next| next.named.is_some() || join::gives_field(action, next)) {
+    // What it was to bring up is there. A named control that was there before proves nothing.
+    let has_come = |next| join::control_at(after, next).is_some_and(|new| on.controls.as_ref().is_some_and(|was| !was.has(new)));
+    if next.is_some_and(|next| next.named.is_some() && has_come(next) || join::gives_field(action, next)) {
         return is_harmless(*tier);
     }
     if !is_harmless(*tier) || join::lost_ground(on, after).is_some() {

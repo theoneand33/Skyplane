@@ -584,6 +584,9 @@ fn dialog(action: &DesktopAction, screen: &mut ScreenFrame) {
         set_focus(screen, field("File name", 100.0, 300.0));
     } else if is_at(action, 340.0, 312.0) || is_at(action, 540.0, 312.0) {
         *screen = form(None);
+    } else if let Some(text) = &action.text {
+        let field = screen.ground.as_mut().unwrap().field.as_mut().unwrap();
+        field.text.as_mut().unwrap().push_str(text);
     }
 }
 
