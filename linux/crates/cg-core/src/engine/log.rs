@@ -30,7 +30,7 @@ pub(super) fn problem(outcome: &ActionOutcome, frame: &ScreenFrame) -> Option<St
         return None;
     } else if outcome.cancelled {
         return Some("Stopped, so it may not have happened".into());
-    } else if outcome.safe_to_replan || outcome.skipped_due_to_stale_frame {
+    } else if outcome.safe_to_replan {
         "Failed"
     } else {
         // After a failed click nobody knows whether it arrived.

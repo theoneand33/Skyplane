@@ -61,6 +61,15 @@ impl Shared {
         cancel: &CancellationToken,
     ) -> Performed {
         let _in_use = self.desktop_in_use.lock().await;
+        let performed = self.carry_out(action, frame, lead, cancel).await;
+        // One that was skipped is tried again or planned anew, and that is listed.
+        if !performed.outcome.skipped_due_to_stale_frame {
+            self.log(action, frame, log::problem(&performed.outcome, frame).as_deref());
+        }
+        performed
+    }
+
+    async fn carry_out(&self, action: &DesktopAction, frame: &ScreenFrame, lead: Lead, cancel: &CancellationToken) -> Performed {
         let started = monotonic_ms();
         let failed = |error: DesktopError| match error {
             DesktopError::Cancelled => ActionOutcome::cancelled(action),
@@ -75,11 +84,7 @@ impl Shared {
                 Ok(false) => {
                     let _ = cancel.run_until_cancelled(tokio::time::sleep(PREVIEW)).await;
                 }
-                Err(error) => {
-                    let outcome = failed(error);
-                    self.log(action, frame, log::problem(&outcome, frame).as_deref());
-                    return outcome.into();
-                }
+                Err(error) => return failed(error).into(),
             }
         }
         if lead.check_frame
@@ -100,7 +105,6 @@ impl Shared {
         if action.kind == Kind::TypeText && outcome.succeeded {
             outcome.detail = self.typed(action);
         }
-        self.log(action, frame, log::problem(&outcome, frame).as_deref());
         outcome.into()
     }
 

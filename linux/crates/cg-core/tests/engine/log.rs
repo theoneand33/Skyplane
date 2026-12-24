@@ -3,7 +3,7 @@
 use crate::support::*;
 use cg_core::engine::TurnEnd;
 use cg_core::key_chord::Modifier;
-use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ScreenFrame};
+use cg_core::models::{ActionOutcome, AssistantState, DesktopAction, DesktopActionKind as Kind, ScreenFrame};
 
 /// The history, oldest first, as "what | where | why not".
 fn log(world: &World) -> Vec<String> {
@@ -107,4 +107,13 @@ async fn an_action_that_was_stopped_is_listed_as_uncertain() {
     world.engine.interrupt("Stop").await;
     turn.await.unwrap();
     assert_eq!(log(&world), ["Open Notes |  | Stopped, so it may not have happened"]);
+
+    // The pointer is only shown on its way there.
+    let world = crate::support::world(Model::script(vec![done(vec![click(10.0, 10.0)])])).start();
+    let turn = world.submit("Click it");
+    until(|| matches!(world.engine.state(), AssistantState::Acting { .. })).await;
+    world.engine.interrupt("Stop").await;
+    turn.await.unwrap();
+    assert_eq!((world.desktop.count(Kind::Click), log(&world).len()), (0, 1), "{:?}", log(&world));
+    assert!(log(&world)[0].ends_with("| Stopped, so it may not have happened"), "{:?}", log(&world));
 }
