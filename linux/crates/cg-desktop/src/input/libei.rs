@@ -169,7 +169,7 @@ impl Input for Libei {
         state.keymap.keys(chord, state.group)
     }
 
-    fn text_use(&self) -> TextUse {
+    fn text_use(&self, _: char) -> TextUse {
         match self.0.state().device::<ei::Text>() {
             None => TextUse::Never,
             Some(_) if self.0.keys_first => TextUse::MissingKeys,

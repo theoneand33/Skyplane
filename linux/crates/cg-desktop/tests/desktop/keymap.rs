@@ -10,7 +10,7 @@ const KEY_ENTER: u32 = 28;
 const LEFT_SHIFT: u32 = 42;
 const LEFT_CTRL: u32 = 29;
 
-fn layout(names: &str) -> xkb::Keymap {
+pub fn layout(names: &str) -> xkb::Keymap {
     let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
     let map = xkb::Keymap::new_from_names(&context, "evdev", "pc105", names, "", None, xkb::KEYMAP_COMPILE_NO_FLAGS);
     map.expect("the system has the usual layouts")

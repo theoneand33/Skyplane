@@ -157,7 +157,7 @@ impl Input for Desk {
         Some(modifiers.chain([key.into()]).collect())
     }
 
-    fn text_use(&self) -> TextUse {
+    fn text_use(&self, _: char) -> TextUse {
         self.text_use
     }
 

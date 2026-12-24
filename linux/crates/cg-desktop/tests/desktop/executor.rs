@@ -194,6 +194,19 @@ async fn text_the_layout_cannot_type_is_refused_as_a_whole() {
     assert_eq!(desk.sent(), []);
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_emoji_that_no_key_types_is_left_out_and_told() {
+    let (desk, executor) = on(Desk::new());
+    let (typed, result) = type_pieces(&executor, &["a😀", "b"]).await;
+    assert_eq!((typed, result.is_ok()), (3, true));
+    let expected: Vec<Sent> = ['a', 'b'].iter().flat_map(|c| [Sent::Key(*c as u32, true), Sent::Key(*c as u32, false)]).collect();
+    assert_eq!((desk.sent(), executor.left_out("a😀b")), (expected, "😀".to_owned()));
+
+    // A letter up there is part of a word.
+    let (_, result) = type_pieces(&executor, &["a𠮷"]).await;
+    assert!(result.is_err());
+}
+
 async fn type_pieces(executor: &Executor, pieces: &[&str]) -> (usize, Result<(), DesktopError>) {
     let (sender, receiver) = mpsc::unbounded_channel();
     pieces.iter().for_each(|piece| sender.send((*piece).to_owned()).unwrap());

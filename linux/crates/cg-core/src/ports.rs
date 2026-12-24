@@ -149,6 +149,11 @@ pub trait DesktopExecutor: Send + Sync {
     async fn type_pieces(&self, _pieces: Pieces, _cancel: &CancellationToken) -> (usize, Result<(), DesktopError>) {
         (0, Ok(()))
     }
+
+    /// The emoji of a text that typing leaves out, because no key types them on this desktop.
+    fn left_out(&self, _text: &str) -> String {
+        String::new()
+    }
 }
 
 /// The parts of a text in order, each of them judged already.

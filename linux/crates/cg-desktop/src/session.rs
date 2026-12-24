@@ -194,4 +194,8 @@ impl DesktopExecutor for SharedDesktop {
             Err(error) => (0, Err(error)),
         }
     }
+
+    fn left_out(&self, text: &str) -> String {
+        self.open().map(|open| open.executor.left_out(text)).unwrap_or_default()
+    }
 }

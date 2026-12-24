@@ -121,7 +121,13 @@ pub(super) fn objection(
     }
     let Some(field) = focused(now) else { return because("no text field is known to have the keyboard") };
     let is_meant = match last.action.kind {
-        Kind::Click if field.place.is_none() => given_focus(&last, now).is_some_and(|given| given.id == field.id),
+        Kind::Click if field.place.is_none() => {
+            // A field that had the keyboard before keeps it as well when the click goes to a toolbar.
+            let Some(given) = given_focus(&last, now) else {
+                return because("it is not known whether the click reached the field");
+            };
+            given.id == field.id
+        }
         Kind::Click => is_at(field, last.action, now),
         _ => keeps_field(last.on, now),
     };

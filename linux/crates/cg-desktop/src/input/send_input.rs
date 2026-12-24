@@ -121,7 +121,7 @@ impl Input for Events {
         Some(held.into_iter().map(modifier).chain([key]).map(|key| key.0.into()).collect())
     }
 
-    fn text_use(&self) -> TextUse {
+    fn text_use(&self, _: char) -> TextUse {
         TextUse::Always
     }
 
