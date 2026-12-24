@@ -243,6 +243,9 @@ impl Worker {
         let feed = self.feed(part, parts, &on, sender);
         let ((typed, end), fed) = tokio::join!(shared.desktop.type_pieces(pieces, &self.hand.cancel), feed);
         let Fed { action, whole, reason } = fed;
+        // A stop ends the feed too, and the desktop may take that for the end of the text.
+        let is_stopped = !whole && self.hand.cancel.is_cancelled();
+        let end = if is_stopped { end.and(Err(DesktopError::Cancelled)) } else { end };
         if typed == 0 && end.is_ok() {
             return None;
         }
