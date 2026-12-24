@@ -264,3 +264,20 @@ async fn a_search_without_result_is_told_to_the_model() {
     let contexts = world.model.contexts.lock().unwrap();
     assert_eq!(contexts[1].previous_outcomes[0].detail, "Reached the end without “Appendix” in any text that this window tells");
 }
+
+#[tokio::test]
+async fn undoing_a_scroll_goes_back_only_as_far_as_the_view_went() {
+    let ground = form(None).ground;
+    let world = reading(silent(), 45, 1.0).start();
+    world.screen.change(|now| now.ground = ground);
+    for said in ["scroll down a page", "scroll down a page", "undo that", "undo that"] {
+        assert_eq!(world.engine.submit(said, None).await.end, TurnEnd::Succeeded, "{said}");
+    }
+    assert_eq!(scrolled(&world), [-191.0, -191.0, 34.0, 191.0]);
+    assert!(sees(&world, "Line 0"));
+
+    // A scroll at the end moves nothing, so there is nothing of it to undo.
+    world.engine.submit("scroll up", None).await;
+    let result = world.engine.submit("undo that", None).await;
+    assert!(result.reply.contains("no step of mine"), "{}", result.reply);
+}

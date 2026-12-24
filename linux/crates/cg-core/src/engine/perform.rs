@@ -82,6 +82,7 @@ impl Shared {
             && !cancel.is_cancelled()
             && let Err(stale) = self.check_frame(frame, lead.target.as_ref(), lead.keeps_field, lead.approved).await
         {
+            self.state().steps.drop(action);
             return Performed::stale(action, stale);
         }
         if cancel.is_cancelled() {

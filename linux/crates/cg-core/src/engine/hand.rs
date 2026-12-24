@@ -20,6 +20,8 @@ pub(super) struct Hand {
     pub shared: Arc<Shared>,
     pub cancel: CancellationToken,
     pub instruction: String,
+    /// It takes back the last step, and does none of its own.
+    pub is_undoing: bool,
     pub started_ms: f64,
     pub has_acted: Arc<AtomicBool>,
 }
@@ -51,6 +53,11 @@ impl Hand {
                 state.samples.intent_to_first_action.push(monotonic_ms() - self.started_ms);
             }
             self.shared.step_begins(&mut state.progress, action);
+            if self.is_undoing {
+                state.steps.try_last();
+            } else {
+                state.steps.begin(action, frame);
+            }
             state.set_assistant(AssistantState::Acting { label });
             state.emit(TurnEvent::ActionStarted { action: action.clone(), screen_point: preview_point(action, frame) });
         })

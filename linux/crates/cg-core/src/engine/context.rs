@@ -50,12 +50,14 @@ impl Shared {
         let notes = self.remember(self.memory.render_context(task.id, instruction));
         let observed = if step_index == 0 { self.observed_context(frame) } else { None };
         let unused = std::mem::take(&mut self.state().has_unused_answer).then(|| UNUSED_ANSWER.to_owned());
-        let memory_context = [taught.map(replay_note), self.routines_note(taught), notes, left.map(render), observed, unused]
-            .into_iter()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n");
+        let undo = self.undo_note(instruction);
+        let memory_context =
+            [taught.map(replay_note), self.routines_note(taught), notes, left.map(render), undo, observed, unused]
+                .into_iter()
+                .flatten()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n");
         TurnContext {
             turn_id,
             task_id: task.id,

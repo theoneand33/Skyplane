@@ -1,8 +1,10 @@
 //! Instructions that need no model: the name of a saved routine, one keyboard shortcut or the keys to press, a search
-//! on the page, one scroll, a click on the only control with that label, or an application or a website to open.
+//! on the page, one scroll, the last step to take back, a click on the only control with that label, or an application
+//! or a website to open.
 //! They go through the same checks as a model's decision.
 
 use super::scrolling::{LastScroll, plan};
+use super::undo;
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
 use crate::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, opens_first, parse, website};
@@ -27,6 +29,7 @@ pub(super) async fn decide(
     desktop: &dyn DesktopExecutor,
     routines: &[Routine],
     last_scroll: Option<&LastScroll>,
+    last_step: Option<&undo::Done>,
 ) -> Option<Direct> {
     if round > 1 {
         return None;
@@ -56,6 +59,7 @@ pub(super) async fn decide(
             let (status, action) = plan(scrolling, frame, last_scroll, desktop.pointer())?;
             (status, action, true)
         }
+        (DesktopRequest::UndoStep, 0) => return undo::plan(last_step, frame),
         (DesktopRequest::Click { label }, 0) => {
             let control = frame.controls.as_ref()?.only(&label)?;
             // The safety rules read the control's own label here, not what the user called it.
@@ -84,7 +88,7 @@ pub(super) async fn opening(instruction: &str, desktop: &dyn DesktopExecutor) ->
     Some(decision(status, action, !opening.goes_on))
 }
 
-fn decision(status_label: String, action: DesktopAction, done: bool) -> ModelDecision {
+pub(super) fn decision(status_label: String, action: DesktopAction, done: bool) -> ModelDecision {
     ModelDecision { status_label, actions: vec![action], done, needs_verification: !done, ..ModelDecision::default() }
 }
 
@@ -118,7 +122,7 @@ fn at(point: Point2D, kind: Kind, frame: &ScreenFrame) -> Option<DesktopAction> 
     Some(DesktopAction { x: Some(pixel.x), y: Some(pixel.y), ..DesktopAction::new(kind) })
 }
 
-fn press(modifiers: &[&str], key: &str) -> DesktopAction {
+pub(super) fn press(modifiers: &[&str], key: &str) -> DesktopAction {
     let modifiers = modifiers.iter().map(|&name| name.to_owned()).collect();
     DesktopAction { key: Some(key.into()), modifiers, ..DesktopAction::new(Kind::PressKey) }
 }
@@ -126,7 +130,7 @@ fn press(modifiers: &[&str], key: &str) -> DesktopAction {
 const MAIN: &str = Modifier::MAIN_NAME;
 
 /// What to say meanwhile, and the keys that the applications of this system agree on.
-fn keys(shortcut: Shortcut) -> (&'static str, &'static [&'static str], &'static str) {
+pub(super) fn keys(shortcut: Shortcut) -> (&'static str, &'static [&'static str], &'static str) {
     let is_mac = cfg!(target_os = "macos");
     match shortcut {
         Shortcut::Copy => ("Copying selection", &[MAIN], "c"),

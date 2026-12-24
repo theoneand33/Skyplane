@@ -94,6 +94,7 @@ Open the composer with `Command + Shift + J`, or `Ctrl + Shift + J` on Windows, 
 | Press keys | `"press ctrl shift T"`, `"press Enter"`, `"press the down arrow"`, `"pulsa control C"` |
 | Find on page | `"find X on this page"`, `"busca la palabra X en esta página"` |
 | Scroll | `"scroll down a tiny bit"`, `"scroll to the bottom"`, `"keep scrolling"`, then `"a bit more"`, `"too far"`, `"stop"`, `"baja una página"` |
+| Undo Skyplane's last step | `"undo that"`, `"take that back"`, `"deshaz eso"`. `"undo"` alone presses the undo shortcut of the application |
 | Smooth zoom | `"zoom in"`, `"zoom out"`, `"acerca"`, `"aleja"` |
 | Tabs & navigation | `"new tab"`, `"close tab"`, `"reload"`, `"go back"`, `"save"`, `"undo"`, `"copy"` |
 

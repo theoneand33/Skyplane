@@ -97,7 +97,7 @@ fn describe(kind: Kind, reason: &str) -> String {
 }
 
 /// A secret is left out, but not what it belongs to: that a step was done has to be known.
-fn shorten(text: &str) -> String {
+pub(super) fn shorten(text: &str) -> String {
     if likely_secret(text).is_some() {
         return "not shown".into();
     }
