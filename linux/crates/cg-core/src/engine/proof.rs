@@ -33,7 +33,8 @@ fn took_effect(step: &Step, next: Option<&DesktopAction>, after: &ScreenFrame) -
         // Before the text it was checked that the right field has the keyboard.
         Kind::Click | Kind::PressKey if next.is_some_and(|next| matches!(next.kind, Kind::TypeText | Kind::PressKey)) => true,
         Kind::Click => was_switched(action, on, after),
-        Kind::TypeText => {
+        // What a line break or a tab did cannot be read off the field.
+        Kind::TypeText if join::stays_in_field(action) => {
             // The end of a long text could be missing.
             let Some(shown) = whole_value(action.text.as_deref().unwrap_or_default()) else { return false };
             let count = |frame: &ScreenFrame| frame.ax_summary.matches(&shown).count();

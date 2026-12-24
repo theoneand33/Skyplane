@@ -156,6 +156,9 @@ async fn a_text_counts_only_if_it_is_what_the_field_has_in_it() {
     for (length, calls) in [(49, 1), (50, 2), (80, 2)] {
         assert_eq!(asked(shown(search()), vec![type_text(&"a".repeat(length))], shows_the_beginning).await, calls, "{length}");
     }
+    // It was sent off as well, and nothing tells what came of that.
+    let keeps_the_text: Effect = |_, screen| screen.ax_summary.push_str("\n[1] entry \"Search\" val=\"report\"");
+    assert_eq!(asked(shown(search()), vec![type_text("report\n")], keeps_the_text).await, 2);
     // It was there before.
     let mut screen = shown(search());
     answers(&type_text("report"), &mut screen);

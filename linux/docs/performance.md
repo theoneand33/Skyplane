@@ -446,7 +446,7 @@ every task that it had a part in. Now it may say with the last action that nothi
 on the picture of the result whether that is so (`engine/proof`). Two things count: a field has exactly the typed
 text in it, or what was clicked is on now instead of off, or the other way round. The same window
 has to be in front, without a new dialog or menu. After anything else the model looks again as before: another button,
-Enter, a shortcut, a text of 50 characters or more, of which the outline shows only the beginning, a text added to an older one, an application or web address that was opened, an action that the user had to allow, and a
+Enter, a shortcut, a text of 50 characters or more, of which the outline shows only the beginning, a text with a line break, a text added to an older one, an application or web address that was opened, an action that the user had to allow, and a
 window that cannot be read. A change alone does not count, since an error message is one too.
 
 One run at a time, 20 for `typed` after and 6 for all others. Load 1 to 12. Medians of the whole request in milliseconds, all

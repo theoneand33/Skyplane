@@ -47,7 +47,7 @@ pub(super) fn can_follow(last: &DesktopAction, next: &DesktopAction) -> bool {
 }
 
 /// A new line can send a form, and a tab leaves the field.
-fn stays_in_field(typing: &DesktopAction) -> bool {
+pub(super) fn stays_in_field(typing: &DesktopAction) -> bool {
     !typing.text.as_deref().unwrap_or_default().contains(['\n', '\r', '\t'])
 }
 
