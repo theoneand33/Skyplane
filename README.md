@@ -92,8 +92,8 @@ Open the composer with `Command + Shift + J`, or `Ctrl + Shift + J` on Windows, 
 | Turn off voice mode | `"stop listening"`, `"turn off"`, `"apágate"`, `"deja de escuchar"` |
 | Open | `"open Firefox"`, `"switch to Spotify"`, `"go to example.com"`, `"abre YouTube"` |
 | Press keys | `"press ctrl shift T"`, `"press Enter"`, `"press the down arrow"`, `"pulsa control C"` |
-| Scroll | `"scroll down"`, `"page up"`, `"desplázate hacia abajo"` |
 | Find on page | `"find X on this page"`, `"busca la palabra X en esta página"` |
+| Scroll | `"scroll down a tiny bit"`, `"scroll to the bottom"`, `"keep scrolling"`, then `"a bit more"`, `"too far"`, `"stop"`, `"baja una página"` |
 | Smooth zoom | `"zoom in"`, `"zoom out"`, `"acerca"`, `"aleja"` |
 | Tabs & navigation | `"new tab"`, `"close tab"`, `"reload"`, `"go back"`, `"save"`, `"undo"`, `"copy"` |
 

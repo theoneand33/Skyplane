@@ -54,6 +54,8 @@ pub struct Controls {
     pub unread: usize,
     /// What is shown inside the window, if the application describes that apart from the window.
     pub page: Option<Page>,
+    /// The parts of the window that scroll, as far as it tells, in global screen points.
+    pub scroll_areas: Vec<Rect2D>,
 }
 
 /// The content of a window whose application does not say where in the window it is. Some browsers draw
@@ -127,7 +129,7 @@ impl Controls {
     /// What a click at this place reaches, if that is certain: the smallest named thing there that a click
     /// is for. Something smaller may only be its own text, which many web pages have as a part of a control.
     pub fn at(&self, point: Point2D) -> Option<&Control> {
-        let area = |control: &Control| control.place.map_or(f64::INFINITY, |place| place.width * place.height);
+        let area = |control: &Control| control.place.map_or(f64::INFINITY, size);
         let mut there: Vec<_> =
             self.named.iter().filter(|control| control.place.is_some_and(|place| place.contains(point))).collect();
         there.sort_by(|a, b| area(a).total_cmp(&area(b)));
@@ -149,6 +151,26 @@ impl Controls {
         let (x, y) = (self.window.x + place.x, self.window.y + place.y);
         let reach = Rect2D::new(x, y, place.width + free_width.max(0.0), place.height + free_height.max(0.0));
         reach.contains(point).then_some(page.focused.as_ref()?)
+    }
+
+    /// The innermost part that scrolls at this place.
+    pub fn scroll_area_at(&self, at: Point2D) -> Option<Rect2D> {
+        let there = self.scroll_areas.iter().filter(|area| area.contains(at));
+        there.min_by(|a, b| size(**a).total_cmp(&size(**b))).copied()
+    }
+
+    /// A place where this part scrolls and nothing inside it does: its middle, if possible.
+    pub fn spot_in(&self, area: Rect2D) -> Point2D {
+        const PARTS: [f64; 5] = [0.5, 0.25, 0.75, 0.1, 0.9];
+        let spots =
+            PARTS.iter().flat_map(|y| PARTS.iter().map(move |x| Point2D::new(area.x + area.width * x, area.y + area.height * y)));
+        let is_own = |spot: &Point2D| self.scroll_area_at(*spot).is_none_or(|there| there == area);
+        spots.into_iter().find(is_own).unwrap_or(area.center())
+    }
+
+    /// The largest part that scrolls, or the window if it tells of none.
+    pub fn scroll_area(&self) -> Rect2D {
+        self.scroll_areas.iter().max_by(|a, b| size(**a).total_cmp(&size(**b))).copied().unwrap_or(self.window)
     }
 
     /// Whether nothing is missing.
@@ -227,6 +249,10 @@ fn readings(name: &str) -> Vec<Reading> {
 fn words(text: &str) -> String {
     let is_part = |c: char| c.is_alphanumeric() || "+#*%&/@$€£=<>|~^\\".contains(c);
     fold(text).split(|c: char| !is_part(c)).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+fn size(area: Rect2D) -> f64 {
+    area.width * area.height
 }
 
 fn encloses(outer: Rect2D, inner: Rect2D) -> bool {

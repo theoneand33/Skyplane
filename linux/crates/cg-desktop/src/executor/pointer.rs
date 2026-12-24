@@ -135,9 +135,14 @@ impl Executor {
         cancel: &CancellationToken,
     ) -> Result<(), DesktopError> {
         let distance = x.abs().max(y.abs());
-        // With a modifier a scroll is a zoom, which needs more and smaller steps.
-        let steps =
-            if modifiers.is_empty() { (distance / 60.0).clamp(1.0, 8.0) } else { (distance / 20.0).clamp(6.0, 12.0) }.floor();
+        // With a modifier a scroll is a zoom, which needs smaller steps, all alike.
+        let is_zoom = !modifiers.is_empty();
+        let steps = if is_zoom { (distance / 20.0).clamp(6.0, 12.0) } else { (distance / 50.0).clamp(1.0, 12.0) }.floor();
+        // It starts and ends gently. Whole points, which some systems round to, add up to all of the way.
+        let after = |step: usize, whole: f64| {
+            let part = step as f64 / steps;
+            if is_zoom { whole * part } else { (whole * part * part * (3.0 - 2.0 * part)).round() }
+        };
         let mut held = Vec::new();
         for name in modifiers {
             let modifier = Modifier::parse(name).ok_or_else(|| DesktopError::Failed(format!("Unknown modifier: {name}")))?;
@@ -151,7 +156,8 @@ impl Executor {
                 pause(16.0, cancel).await?;
             }
             trace::mark(Stage::InputDispatched);
-            self.input.scroll(x / steps, y / steps).map_err(failed)?;
+            let part = |whole: f64| after(step + 1, whole) - after(step, whole);
+            self.input.scroll(part(x), part(y)).map_err(failed)?;
         }
         for key in held.iter().rev() {
             self.release(HeldInput::Key(*key))?;

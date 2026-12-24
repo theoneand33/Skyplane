@@ -9,6 +9,7 @@ use super::join;
 use super::perform::{Lead, Performed, needs_same_screen};
 use super::proof;
 use super::repeats::{Fingerprint, Repeats};
+use super::scrolling::{LastScroll, measured, told};
 use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult};
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
@@ -18,6 +19,7 @@ use crate::models::{
     ActionOutcome, AssistantState, DesktopAction, DesktopActionKind as Kind, ModelDecision, PendingConfirmation, Rect2D,
     ScreenAnnotation, ScreenFrame, TurnContext, TurnEvent, new_id,
 };
+use crate::movement::Movement;
 use crate::ports::{DecisionChunk, ProviderError};
 use crate::safety::RiskTier;
 use crate::trace::{self, Stage};
@@ -29,6 +31,7 @@ use tokio_util::sync::CancellationToken;
 
 const UNVERIFIED_REPLY: &str = "Could not verify the task in this turn.";
 const NOT_UNDERSTOOD: &str = "An action of your answer could not be understood. Neither it nor anything after it was done.";
+const NOTHING_MOVED_REPLY: &str = "Nothing moved. This may be the end of it.";
 const EXPIRED_REPLY: &str = "Screen capture expired before acting.";
 /// Rounds in a row that only look at an unchanged screen.
 const MAX_EMPTY_STEPS: usize = 2;
@@ -40,6 +43,8 @@ const MAX_WAIT_MS: i64 = 5_000;
 const DEFAULT_WAIT_MS: i64 = 250;
 /// A picture this soon after an action may not show yet what the action did.
 const EFFECT_MS: f64 = 2_000.0;
+/// How long a view that has not moved yet may still take.
+const LATE_SCROLL: Duration = Duration::from_millis(300);
 
 pub(super) struct Turn {
     hand: Hand,
@@ -67,6 +72,10 @@ pub(super) struct Turn {
     result: Option<ScreenFrame>,
     /// The control this round's click was matched to by its label, without the model.
     target: Option<Control>,
+    /// This round's decision is not the model's.
+    is_direct: bool,
+    /// The last scroll of this round, and the screen before it.
+    scrolled: Option<(DesktopAction, ScreenFrame)>,
     repeats: Repeats,
     typed: Option<Beginning>,
     duplicate_steps: usize,
@@ -156,6 +165,8 @@ impl Turn {
             ended_ms: 0.0,
             result: None,
             target: None,
+            is_direct: false,
+            scrolled: None,
             repeats: Repeats::default(),
             typed: None,
             duplicate_steps: 0,
@@ -302,6 +313,10 @@ impl Turn {
         if acted.used_desktop && self.result.is_none() {
             self.verify(waiting_since).await?;
         }
+        let is_stuck = self.measure_scroll().await?;
+        if is_stuck && self.is_direct {
+            return failed(NOTHING_MOVED_REPLY);
+        }
         let round = if waiting_since.is_some() { Round::Waited } else { Round::Step };
         if acted.duplicate {
             self.duplicate_steps += 1;
@@ -315,7 +330,7 @@ impl Turn {
             self.last_empty_frame = None;
         }
         let is_shown = || self.result.as_ref().is_some_and(|now| proof::shows(&acted.steps, now));
-        let is_done = acted.complete && decision.done && (!decision.needs_verification || is_shown());
+        let is_done = acted.complete && decision.done && !is_stuck && (!decision.needs_verification || is_shown());
         Ok(if is_done { Round::Done } else { round })
     }
 
@@ -354,8 +369,19 @@ impl Turn {
 
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early, question: Option<Question>) -> Step<(ModelDecision, f64)> {
         let desktop = &*self.hand.shared.desktop;
-        let direct = super::direct::decide(&self.hand.instruction, self.rounds, frame, desktop).await;
+        let last_scroll = self.hand.shared.state().last_scroll.clone();
+        let direct = super::direct::decide(&self.hand.instruction, self.rounds, frame, desktop, last_scroll.as_ref()).await;
         self.hand.live()?;
+        self.is_direct = direct.is_some();
+        // Anything else in between, and "more" or "keep going" no longer mean the scroll before it.
+        let scroll = direct.as_ref().and_then(|direct| LastScroll::of(direct.decision.actions.first()?, frame));
+        let shared = &self.hand.shared;
+        if scroll.is_some() {
+            // It must not take the place of a task that was cut off, whether it is stopped or finds nothing to scroll.
+            self.hand.with_state(|state| shared.forget(state.progress.take(), self.left.as_ref()))?;
+            self.is_recorded = false;
+        }
+        shared.state().last_scroll = scroll;
         self.target = direct.as_ref().and_then(|direct| direct.target.clone());
         if let Some(direct) = direct {
             return Ok((direct.decision, 0.0));
@@ -603,6 +629,9 @@ impl Turn {
             if !self.accept(performed)? {
                 return Ok(acted);
             }
+            if action.kind == Kind::Scroll {
+                self.scrolled = Some((action.clone(), frame.clone()));
+            }
             self.repeats.record(&action, fingerprint, &frame);
             self.hand.shared.state().observer.screen_changed();
             acted.did_something = true;
@@ -776,8 +805,8 @@ impl Turn {
         }
         // Nothing was changed, so the model may read the error and try another way. After a failed
         // click nobody knows whether it arrived, and trying again could submit something twice.
-        let harmless =
-            matches!(outcome.kind, Kind::OpenApp | Kind::FocusApp | Kind::Move | Kind::Scroll) || outcome.safe_to_replan;
+        let harmless = matches!(outcome.kind, Kind::OpenApp | Kind::FocusApp | Kind::Move | Kind::Scroll | Kind::ScrollTo)
+            || outcome.safe_to_replan;
         if outcome.skipped_due_to_stale_frame || (harmless && !self.is_last_step()) {
             return Ok(false);
         }
@@ -830,6 +859,27 @@ impl Turn {
         trace::mark_since(Stage::ScreenSettled, started);
         self.hand.shared.state().samples.action_to_verification.push(monotonic_ms() - started);
         Ok(())
+    }
+
+    /// Tells the model how far a scroll went, and returns whether nothing moved at all.
+    async fn measure_scroll(&mut self) -> Step<bool> {
+        let (Some((action, before)), Some(now)) = (self.scrolled.take(), &self.result) else { return Ok(false) };
+        let mut movement = measured(&action, &before, now);
+        if movement == Movement::Still {
+            // The application may only be slow.
+            self.hand.sleep(LATE_SCROLL).await?;
+            if let Ok(later) = self.hand.shared.screen.fresh_frame().await {
+                movement = measured(&action, &before, &later);
+                self.result = Some(later);
+            }
+            self.hand.live()?;
+        }
+        if let Some(detail) = told(&action, movement)
+            && let Some(outcome) = self.outcomes.iter_mut().rfind(|outcome| outcome.action_id == action.id)
+        {
+            outcome.detail = detail;
+        }
+        Ok(movement == Movement::Still)
     }
 
     // Helpers
@@ -922,7 +972,7 @@ impl Beginning {
     /// What is left of it after `action`, which found `typed` of its text there.
     fn after(self, action: &DesktopAction, frame: &ScreenFrame, typed: &str) -> Option<Self> {
         let is_replaced = join::selects_all(action) && join::keeps_field(&self.on, frame);
-        let has_moved = self.has_moved || !matches!(action.kind, Kind::Wait | Kind::Scroll | Kind::Move);
+        let has_moved = self.has_moved || !matches!(action.kind, Kind::Wait | Kind::Move) && !action.kind.scrolls();
         (typed.is_empty() && !is_replaced).then_some(Self { has_moved, ..self })
     }
 }

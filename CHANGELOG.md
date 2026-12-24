@@ -6,13 +6,23 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Added
 
+- Scrolling follows what you say, without asking the model: "scroll down a tiny bit", "a bit", "a page", sideways, "to the bottom" and "to the top". After a scroll, "more", "a bit more" and "too far" go on from it, and "keep scrolling" goes on slowly until you say stop. In English and Spanish.
+- To find something further down, Skyplane scrolls by itself until the text is in view, instead of asking the model after every step.
 - Go on with a task that was cut off: say or type “continue”, or press **Continue** in the notice or the text field. It works after you took the mouse, pressed Stop, a noise, an error or a restart. Skyplane keeps each step on your computer and does only what is left. An action that you denied is not tried again.
 - A sentence that breaks off, such as “write an email to…”, waits three seconds for its end instead of running half. Tap the talk key to send it at once. If speech recognition fails, the words understood so far are in the text field.
 
 ### Changed
 
 - Tasks that end with typing a short text into an empty field or with switching something on or off finish about 1.5 seconds sooner. Skyplane reads the result by itself instead of asking the model once more. After anything else the model still looks again.
-- More simple instructions, in English or Spanish, run at once without asking the model: any web address (“go to example.com/news”), keys by their names (“press Ctrl Shift T”, “press Enter”, “press the down arrow”), and “page down” or “scroll down more”. What is not clear still goes to the model, such as “press delete”, which can be a button, or “go to notes.md”, which can be a file.
+- More simple instructions, in English or Spanish, run at once without asking the model: any web address (“go to example.com/news”) and keys by their names (“press Ctrl Shift T”, “press Enter”, “press the down arrow”). What is not clear still goes to the model, such as “press delete”, which can be a button, or “go to notes.md”, which can be a file.
+- How far a scroll goes depends on the height of what scrolls, and not on a fixed number. It starts and ends gently.
+- With several scrolling parts in a window, the one under the pointer scrolls, else the one that scrolled last, else the largest, as far as the application tells which parts scroll.
+- Skyplane sees how far a view really moved. It says so when nothing moves, and goes on through a long page as long as it moves. Before, it gave up after three scrolls.
+
+### Fixed
+
+- A scroll to the side no longer scrolls down as well.
+- Scrolls that the model asks for go as far as it sees them on its smaller picture of the screen.
 
 ## [0.1.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.1.0) · 2026-12-23
 

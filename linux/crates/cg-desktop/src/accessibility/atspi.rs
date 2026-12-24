@@ -1,4 +1,4 @@
-use super::{Element, Layout, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups};
+use super::{Element, Layout, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas};
 use crate::capture::{Inspector, Outline};
 use crate::windows::Window;
 use ::atspi::connection::set_session_accessibility;
@@ -389,6 +389,7 @@ impl Inspector for AtSpi {
             named: named(&tree.elements),
             unread: tree.unread + page.as_ref().map_or(0, |(page, _)| page.unread),
             page: page.as_ref().map(|(_, page)| page.clone()),
+            scroll_areas: scroll_areas(&tree.elements, window),
         });
         // The model gets no places on the page, since they would be wrong.
         Outline { text: outline(&tree.elements, picture), controls, popups: count(popups), lists: count(lists), field }

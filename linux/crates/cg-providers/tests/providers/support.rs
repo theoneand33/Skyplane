@@ -29,6 +29,7 @@ pub fn context() -> TurnContext {
             ax_summary: "[0] Button \"Save\"".into(),
             controls: None,
             ground: None,
+            shades: None,
         },
         recent_history: Vec::new(),
         memory_context: String::new(),

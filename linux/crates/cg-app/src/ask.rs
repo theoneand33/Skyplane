@@ -72,5 +72,6 @@ fn no_screen() -> ScreenFrame {
         ax_summary: String::new(),
         controls: None,
         ground: None,
+        shades: None,
     }
 }

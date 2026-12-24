@@ -360,7 +360,8 @@ async fn look(
         }
         None => {
             let frame = shared.current_frame().await.ok()?;
-            if direct::decide(instruction, 0, &frame, &*shared.desktop).await.is_some() {
+            let last_scroll = shared.state().last_scroll.clone();
+            if direct::decide(instruction, 0, &frame, &*shared.desktop, last_scroll.as_ref()).await.is_some() {
                 return None;
             }
             (frame, None)

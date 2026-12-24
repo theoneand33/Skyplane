@@ -112,6 +112,7 @@ impl SafetyPolicy {
         match action.kind {
             Kind::Move
             | Kind::Scroll
+            | Kind::ScrollTo
             | Kind::Wait
             | Kind::Annotate
             | Kind::ClearAnnotations
@@ -259,6 +260,7 @@ fn sends_input(kind: Kind) -> bool {
             | Kind::Drag
             | Kind::DrawPath
             | Kind::Scroll
+            | Kind::ScrollTo
             | Kind::TypeText
             | Kind::PressKey
             | Kind::RunScript

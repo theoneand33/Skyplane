@@ -1,6 +1,6 @@
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::desktop_request::{
-    DesktopRequest, Openable, Opening, Shortcut, Website, is_unfinished, opens_first, parse, website,
+    Amount, DesktopRequest, Openable, Opening, Scrolling, Shortcut, Way, Website, is_unfinished, opens_first, parse, website,
 };
 use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::onboarding::{AgentStep, CatalogEntry, agent_step};
@@ -123,16 +123,35 @@ fn a_click_keeps_the_name_as_it_was_said() {
 }
 
 #[test]
-fn scrolling_has_a_direction() {
-    for (said, delta_y) in [
-        ("scroll down", -420.0),
-        ("scroll down some more", -420.0),
-        ("Scroll up, please", 420.0),
-        ("desplázate hacia abajo", -420.0),
-        ("page down", -900.0),
-        ("page up", 900.0),
+fn scrolling_has_a_direction_and_an_amount() {
+    let by = |way, amount| Scrolling::By { way, amount };
+    let again = |amount, is_back| Scrolling::Again { amount, is_back };
+    for (said, scrolling) in [
+        ("scroll down", by(Way::Down, Amount::Half)),
+        ("scroll down some more", by(Way::Down, Amount::Half)),
+        ("scroll down again", by(Way::Down, Amount::Half)),
+        ("scroll further up", by(Way::Up, Amount::Half)),
+        ("page down", by(Way::Down, Amount::Page)),
+        ("Scroll up, please", by(Way::Up, Amount::Half)),
+        ("desplázate hacia abajo", by(Way::Down, Amount::Half)),
+        ("scroll down a bit", by(Way::Down, Amount::Bit)),
+        ("Scroll down just a tiny bit.", by(Way::Down, Amount::Tiny)),
+        ("scroll a tiny bit down", by(Way::Down, Amount::Tiny)),
+        ("could you scroll up a little more", by(Way::Up, Amount::Bit)),
+        ("haz scroll hacia arriba un poquito", by(Way::Up, Amount::Tiny)),
+        ("scroll a page down", by(Way::Down, Amount::Page)),
+        ("baja una página", by(Way::Down, Amount::Page)),
+        ("scroll to the right", by(Way::Right, Amount::Half)),
+        ("scroll left a bit", by(Way::Left, Amount::Bit)),
+        ("scroll to the bottom", Scrolling::ToEnd(Way::Down)),
+        ("scroll all the way up", Scrolling::ToEnd(Way::Up)),
+        ("keep scrolling", Scrolling::On(None)),
+        ("sigue bajando", Scrolling::On(Some(Way::Down))),
+        ("more", again(None, false)),
+        ("a bit more", again(Some(Amount::Bit), false)),
+        ("too far", again(Some(Amount::Bit), true)),
     ] {
-        assert_eq!(parse(said), Some(DesktopRequest::Scroll { delta_y }), "{said}");
+        assert_eq!(parse(said), Some(DesktopRequest::Scroll(scrolling)), "{said}");
     }
 }
 
@@ -305,7 +324,9 @@ fn anything_unclear_goes_to_the_model() {
         "click Save and close the window",
         "double click Save",
         "scroll down until you see the total",
-        "keep scrolling",
+        "scroll down to the total",
+        "scroll up and down",
+        "scroll",
         "busca eso en esta página",
         "don't zoom in yet",
         "zoom in and click on the chart",

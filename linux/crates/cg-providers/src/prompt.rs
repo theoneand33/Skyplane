@@ -69,7 +69,7 @@ pub fn for_step(context: &TurnContext) -> String {
     }
     if !context.previous_outcomes.is_empty() {
         line(format_args!(
-            "\nPrevious action outcomes in this turn (do not repeat actions marked ok, except wait while an operation is still in progress; replan any deferred action from the current screen):"
+            "\nPrevious action outcomes in this turn (do not repeat actions marked ok, except wait while an operation is still in progress and scroll while the view still moves; replan any deferred action from the current screen):"
         ));
         for outcome in last(&context.previous_outcomes, MAX_OUTCOMES) {
             let reason = if outcome.reason.is_empty() { String::new() } else { format!("{}: ", outcome.reason) };

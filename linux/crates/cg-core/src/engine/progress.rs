@@ -146,6 +146,17 @@ impl Shared {
         work.and_then(|work| self.remember(self.memory.save_work(&work))).is_some()
     }
 
+    /// The instruction turned out to be nothing that one goes on with later. What it would have gone on with stays as
+    /// it was `left`.
+    pub(super) fn forget(&self, progress: Option<Progress>, left: Option<&Unfinished>) {
+        match left {
+            Some(left) => {
+                self.remember(self.memory.save_work(left));
+            }
+            None => self.settle(progress),
+        }
+    }
+
     /// There is nothing left of it to go on with.
     pub(super) fn settle(&self, progress: Option<Progress>) {
         if let Some(progress) = progress {

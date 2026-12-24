@@ -2,7 +2,7 @@
 // The names of the system for its kinds of controls.
 #![allow(non_upper_case_globals)]
 
-use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups};
+use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas};
 use crate::capture::{Inspector, Outline};
 use crate::windows::{Window, handle_of, popups_over, rect};
 use async_trait::async_trait;
@@ -71,6 +71,8 @@ impl Uia {
                 UIA_ValueValuePropertyId,
                 UIA_ValueIsReadOnlyPropertyId,
                 UIA_IsTextPatternAvailablePropertyId,
+                UIA_ScrollVerticallyScrollablePropertyId,
+                UIA_ScrollHorizontallyScrollablePropertyId,
             ] {
                 questions.AddProperty(property)?;
             }
@@ -111,7 +113,13 @@ impl Inspector for Uia {
             Some((elements, unread, field))
         });
         let Some((elements, unread, field)) = read.await.ok().flatten() else { return Outline::default() };
-        let controls = Some(Controls { window: content, named: named(&elements), unread, page: None });
+        let controls = Some(Controls {
+            window: content,
+            named: named(&elements),
+            unread,
+            page: None,
+            scroll_areas: scroll_areas(&elements, content),
+        });
         Outline { text: outline(&elements, picture), controls, popups: popups(&elements), lists: lists(&elements), field }
     }
 }
@@ -276,7 +284,10 @@ fn describe(object: &IUIAutomationElement) -> Result<(UIA_CONTROLTYPE_ID, Elemen
         };
         let label = object.CachedName().map(|name| name.to_string()).unwrap_or_default();
         let is_disabled = !object.CachedIsEnabled()?.as_bool();
-        Ok((kind, Element { role: role.into(), label, value, place, is_disabled, has_focus, ..Element::default() }))
+        let scrolls =
+            flag(object, UIA_ScrollVerticallyScrollablePropertyId) || flag(object, UIA_ScrollHorizontallyScrollablePropertyId);
+        let element = Element { role: role.into(), label, value, place, is_disabled, has_focus, scrolls, ..Element::default() };
+        Ok((kind, element))
     }
 }
 
