@@ -175,10 +175,11 @@ impl Desk {
 impl Inner {
     fn change(&self, cause: Cause) {
         let mut scene = lock(&self.scene);
-        if let Cause::Click(name) = cause
-            && scene.part(name).takes_text()
-        {
-            scene.focused = Some(name);
+        if let Cause::Click(name) = cause {
+            if scene.part(name).takes_text() {
+                scene.focused = Some(name);
+            }
+            scene.parts.iter_mut().filter(|part| part.name == name).for_each(Part::toggle);
         }
         let effects: Vec<_> = scene.effects.iter().filter(|effect| effect.on == cause).copied().collect();
         for effect in effects {

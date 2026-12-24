@@ -383,7 +383,10 @@ pub struct ModelDecision {
     pub actions: Vec<DesktopAction>,
     pub annotations: Vec<ScreenAnnotation>,
     pub memory_updates: Vec<MemoryUpdate>,
+    /// The result of the actions has to be seen first.
     pub needs_verification: bool,
+    /// Nothing is left to do after the actions. If they also need verification, the engine checks by itself
+    /// that they took effect, and asks again only if it cannot tell.
     pub done: bool,
     /// Set if an action could not be understood. It and everything after it is missing in `actions`.
     pub is_cut: bool,

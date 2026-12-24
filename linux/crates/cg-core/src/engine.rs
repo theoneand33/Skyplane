@@ -17,6 +17,7 @@ mod hand;
 mod join;
 mod observer;
 mod perform;
+mod proof;
 mod repeats;
 mod scrolling;
 mod turn;

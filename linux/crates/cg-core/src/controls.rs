@@ -14,6 +14,8 @@ pub struct Control {
     /// Whether a click on the middle of it gets there: it is switched on, not scrolled out of view
     /// and not covered, and has no part that was not read and could get the click instead.
     pub is_reachable: bool,
+    /// Whether it is ticked or pressed in, for something that can be.
+    pub is_on: Option<bool>,
 }
 
 /// How far, in points, a control can move without having moved. A border that appears with the keyboard focus

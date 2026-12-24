@@ -8,6 +8,7 @@ mod fence;
 mod interruption;
 mod join;
 mod observation;
+mod proof;
 mod scrolling;
 mod support;
 mod turns;
