@@ -81,6 +81,24 @@ async fn a_new_instruction_replaces_the_turn_and_its_reports() {
 }
 
 #[tokio::test]
+async fn the_last_instruction_is_carried_out_again() {
+    let user = user(world(Model::script(vec![done(vec![])])));
+    let asked = || user.world.model.contexts.lock().unwrap().iter().map(|c| c.user_instruction.clone()).collect::<Vec<_>>();
+    user.order(Order::Repeat);
+    let view = user.view_until(|view| view.notice.is_some()).await;
+    assert_eq!(view.notice.unwrap(), "There is nothing to repeat yet.");
+    // "Continue" is not what the user wants to have again.
+    for (count, order) in
+        [Order::Submit("Archive the invoices".into()), Order::Continue, Order::Repeat, Order::Repeat].into_iter().enumerate()
+    {
+        user.order(order);
+        until(|| asked().len() == count + 1).await;
+        user.view_until(|view| view.state == AssistantState::Idle).await;
+    }
+    assert_eq!(asked(), ["Archive the invoices", "Continue", "Archive the invoices", "Archive the invoices"]);
+}
+
+#[tokio::test]
 async fn moving_the_mouse_takes_over() {
     let mut user = user(world(Model::script(vec![check(vec![wait(5_000)])])));
     user.order(Order::Submit("Wait".into()));

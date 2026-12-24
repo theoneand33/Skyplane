@@ -89,6 +89,7 @@ Open the composer with `Command + Shift + J`, or `Ctrl + Shift + J` on Windows, 
 | Keep listening | Tap `Control + Space` or click the mic button. Tap again to stop |
 | Type | `Command + Shift + J` or click the bar |
 | Stop or interrupt | `Control + Option + Space`, any key, move the mouse, or speak again |
+| Repeat the last instruction | `Control + Option + R` |
 | Turn off voice mode | `"stop listening"`, `"turn off"`, `"apágate"`, `"deja de escuchar"` |
 | Open | `"open Firefox"`, `"switch to Spotify"`, `"go to example.com"`, `"abre YouTube"` |
 | Press keys | `"press ctrl shift T"`, `"press Enter"`, `"press the down arrow"`, `"pulsa control C"` |

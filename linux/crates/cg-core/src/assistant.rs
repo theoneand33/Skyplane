@@ -57,6 +57,8 @@ pub enum Order {
     Submit(String),
     /// Goes on with what was cut off last.
     Continue,
+    /// Carries out the last instruction again, from its beginning.
+    Repeat,
     /// Answers the confirmation with this id.
     Answer {
         id: String,
@@ -255,6 +257,7 @@ impl Assistant {
             request: None,
             expiry: None,
             turn: None,
+            last: None,
             lesson: None,
             settled,
             attempts: 0,
@@ -330,6 +333,8 @@ struct Actor {
     /// When the notice, and a request that waits with it, goes away.
     expiry: Option<Instant>,
     turn: Option<Running>,
+    /// The last instruction since Skyplane was started, which [`Order::Repeat`] carries out again.
+    last: Option<String>,
     /// The routine that the user is teaching.
     lesson: Option<routines::Lesson>,
     /// Cancelled once everything that used the desktop so far has let go of it.
@@ -390,6 +395,7 @@ impl Actor {
             Order::Stop => self.stop(),
             Order::Submit(text) => self.submit(text.trim()),
             Order::Continue => self.go_on(),
+            Order::Repeat => self.repeat(),
             Order::Answer { id, approved } => self.answer(&id, approved),
             Order::ShareScreen(text) => {
                 if let Some(text) = text {

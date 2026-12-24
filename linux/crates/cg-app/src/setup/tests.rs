@@ -674,7 +674,7 @@ async fn choices_are_kept() {
 async fn new_keys_are_kept_once_the_system_gives_them() {
     let mut user = user(None, |_| {});
     user.grant_all_but("");
-    user.until(|view| view.shortcuts.len() == 3).await;
+    user.until(|view| view.shortcuts.len() == Hotkey::ALL.len()).await;
 
     user.order(SetupOrder::RecordShortcut);
     assert!(user.wanted().await.is_empty(), "the old keys do nothing while the user presses new ones");
@@ -696,7 +696,7 @@ async fn new_keys_are_kept_once_the_system_gives_them() {
 async fn keys_that_are_taken_leave_the_old_ones() {
     let mut user = user(None, |_| {});
     user.grant_all_but("");
-    let before = user.until(|view| view.shortcuts.len() == 3).await.shortcuts;
+    let before = user.until(|view| view.shortcuts.len() == Hotkey::ALL.len()).await.shortcuts;
 
     user.use_keys(Hotkey::Stop, Some("super+l"));
     assert_eq!(user.wanted().await[2], "super+l");
@@ -721,7 +721,7 @@ async fn keys_that_are_taken_leave_the_old_ones() {
 async fn keys_without_an_answer_are_given_up_when_the_user_presses_others() {
     let mut user = user(None, |_| {});
     user.grant_all_but("");
-    user.until(|view| view.shortcuts.len() == 3).await;
+    user.until(|view| view.shortcuts.len() == Hotkey::ALL.len()).await;
     user.use_keys(Hotkey::Voice, Some("super+l"));
     assert_eq!(user.wanted().await[0], "super+l");
 

@@ -6,7 +6,7 @@ pub use system::{HOW_IT_ASKS, IN_THE_KEYRING, NO_SHORTCUTS, who_asks};
 mod system {
     pub const HOW_IT_ASKS: &str = "The desktop asks what you want to share.";
     pub const IN_THE_KEYRING: &str = "In the keyring";
-    pub const NO_SHORTCUTS: &str = "The desktop granted none. Its own settings can bind a key to “skyplane-desktop press voice”, “press composer” or “press stop”.";
+    pub const NO_SHORTCUTS: &str = "The desktop granted none. Its own settings can bind a key to “skyplane-desktop press voice”, “press composer”, “press stop” or “press repeat”.";
 
     /// Who asks the user before anything is shared.
     pub fn who_asks(model: &str) -> String {

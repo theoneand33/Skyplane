@@ -99,6 +99,7 @@ pub fn setup() -> SetupView {
             shortcut(Hotkey::Voice, "Voice", "Ctrl+Space"),
             shortcut(Hotkey::Composer, "Type", "Ctrl+Shift+J"),
             shortcut(Hotkey::Stop, "Stop", "Ctrl+Alt+Space"),
+            shortcut(Hotkey::Repeat, "Repeat", "Ctrl+Alt+R"),
         ],
         shortcut_problem: None,
         position: Position::BottomCenter,

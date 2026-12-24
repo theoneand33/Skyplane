@@ -3,7 +3,7 @@
 use super::{ActivityKind, Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
 use crate::clock::monotonic_ms;
 use crate::confirmation::{ConfirmationReply, classify, looks_spanish};
-use crate::engine::{Ahead, HeadStart, TurnEnd, TurnResult};
+use crate::engine::{Ahead, HeadStart, TurnEnd, TurnResult, adds_nothing};
 use crate::models::{DesktopActionKind as Kind, TurnEvent};
 use crate::trace::{self, Stage};
 use std::time::Duration;
@@ -73,6 +73,13 @@ impl Actor {
         self.instruct_begun(instruction, None);
     }
 
+    pub(super) fn repeat(&mut self) {
+        match self.last.clone() {
+            Some(text) => self.instruct(Instruction { text, spoken_ms: None }),
+            None => self.notify("There is nothing to repeat yet."),
+        }
+    }
+
     /// The same, with what began before the user had finished saying it.
     pub(super) fn instruct_begun(&mut self, instruction: Instruction, ahead: Option<Ahead>) {
         self.spanish = looks_spanish(&instruction.text, self.spanish);
@@ -93,6 +100,10 @@ impl Actor {
         self.view.page = None;
         if self.is_about_teaching(&instruction.text) {
             return;
+        }
+        // "Continue" means nothing without the instruction before it.
+        if !adds_nothing(&instruction.text) {
+            self.last = Some(instruction.text.clone());
         }
         if !self.has_provider {
             self.put_back(&instruction);

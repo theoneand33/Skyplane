@@ -12,16 +12,19 @@ pub enum Hotkey {
     Composer,
     /// Stops everything at once.
     Stop,
+    /// Carries out the last instruction again.
+    Repeat,
 }
 
 impl Hotkey {
-    pub const ALL: [Self; 3] = [Self::Voice, Self::Composer, Self::Stop];
+    pub const ALL: [Self; 4] = [Self::Voice, Self::Composer, Self::Stop, Self::Repeat];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Voice => "voice",
             Self::Composer => "composer",
             Self::Stop => "stop",
+            Self::Repeat => "repeat",
         }
     }
 
@@ -32,6 +35,7 @@ impl Hotkey {
             Self::Composer if cfg!(target_os = "macos") => "shift+super+j",
             Self::Composer => "ctrl+shift+j",
             Self::Stop => "ctrl+alt+space",
+            Self::Repeat => "ctrl+alt+r",
         }
     }
 

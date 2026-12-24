@@ -160,6 +160,7 @@ fn name(key: Hotkey) -> &'static str {
         Hotkey::Voice => "Voice",
         Hotkey::Composer => "Type",
         Hotkey::Stop => "Stop",
+        Hotkey::Repeat => "Repeat",
     }
 }
 
@@ -168,11 +169,13 @@ fn changeable(key: Hotkey, keys: String, shown: String, is_granted: bool) -> Sho
     Shortcut { name: name(key), keys: shown, choice: Some(KeyChoice { key, keys, is_granted }) }
 }
 
-/// Only the voice key does something when it goes up.
 fn order(key: Hotkey, edge: Edge, page: Option<Page>) -> Option<Order> {
     Some(match (key, edge) {
         (Hotkey::Voice, Edge::Pressed { release_follows }) => Order::PressTalk { release_follows },
         (Hotkey::Voice, Edge::Released { held }) => Order::ReleaseTalk { held },
+        // Its action can follow at once, and would meet the keys that are still held.
+        (Hotkey::Repeat, Edge::Pressed { release_follows: true }) => return None,
+        (Hotkey::Repeat, _) => Order::Repeat,
         (_, Edge::Released { .. }) => return None,
         (Hotkey::Composer, _) if page == Some(Page::Composer) => Order::CloseFromKeyboard,
         (Hotkey::Composer, _) => Order::Open(Page::Composer),
@@ -186,4 +189,12 @@ fn composer_shortcut_dismisses_only_the_composer() {
     assert!(matches!(press(Page::Composer), Some(Order::CloseFromKeyboard)));
     assert!(matches!(press(Page::Memory), Some(Order::Open(Page::Composer))));
     assert!(order(Hotkey::Composer, Edge::Released { held: Duration::ZERO }, Some(Page::Composer)).is_none());
+}
+
+#[test]
+fn the_last_instruction_is_repeated_once_the_key_is_up() {
+    let on = |edge| order(Hotkey::Repeat, edge, None);
+    assert!(on(Edge::Pressed { release_follows: true }).is_none());
+    assert!(matches!(on(Edge::Released { held: Duration::ZERO }), Some(Order::Repeat)));
+    assert!(matches!(on(Edge::Pressed { release_follows: false }), Some(Order::Repeat)), "no release would come");
 }
