@@ -69,13 +69,11 @@ fn split(text: &str, left: usize) -> Option<Vec<DesktopRequest>> {
     let text = trim_outer(text);
     let mut from = 0;
     while left > 1
-        && let Some(link) = pattern!(
-            r#"(?i)\s*[,;.]?\s+(?:and\s+then|then|after\s+that|and|y\s+luego|y\s+despu[eé]s|y\s+entonces|luego|despu[eé]s|entonces|y)\s+|\s*[,;]\s+|\.\s+"#
-        )
-        .find(&text[from..])
+        && let Some(link) = next_link(&text[from..])
     {
         let (first, rest) = (&text[..from + link.start], &text[from + link.end..]);
-        let is_order = pattern!(r#"(?i)\b(?:then|after\s+that|luego|despu[eé]s|entonces)\s+$"#).is_match(&text[..from + link.end]);
+        let is_order =
+            pattern!(r#"(?i)\b(?:then|after\s+that|luego|despu[eé]s|entonces)\s+$"#).is_match(&text[..from + link.end]);
         if (is_order || begins_with_verb(rest))
             && let Some(first) = step(first)
             && let Some(rest) = split(rest, left - 1)
@@ -85,6 +83,14 @@ fn split(text: &str, left: usize) -> Option<Vec<DesktopRequest>> {
         from += link.end;
     }
     step(text).map(|step| vec![step])
+}
+
+/// Where one step can end and the next begin.
+fn next_link(text: &str) -> Option<std::ops::Range<usize>> {
+    pattern!(
+        r#"(?i)\s*[,;.]?\s+(?:and\s+then|then|after\s+that|and|y\s+luego|y\s+despu[eé]s|y\s+entonces|luego|despu[eé]s|entonces|y)\s+|\s*[,;]\s+|\.\s+"#
+    )
+    .find(text)
 }
 
 /// Whether it can only be the next thing to do, and not the rest of a name or a text, such as "down" or "copy".
@@ -105,6 +111,10 @@ fn literal(request: &str) -> Option<String> {
     let text = without_quotes(said);
     if text != said {
         return Some(text.to_owned());
+    }
+    // "Type hello and send" is more than a text, and in half of a quotation the rest is missing.
+    if next_link(said).is_some() || said.contains(['"', '“', '”']) {
+        return None;
     }
     const DESCRIBING: &[&str] = &[
         "a",
