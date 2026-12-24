@@ -177,7 +177,8 @@ pub(super) fn render(left: &Unfinished) -> String {
     text.push_str(
         "Look at the screen for how far it really got, because the user may have changed things since. Do only what is \
          left, and nothing twice. If the conversation shows that it was finished or replaced since, say so instead. If you cannot tell whether something was sent, submitted, bought or deleted, do not do \
-         it again, and ask the user.",
+         it again, and ask the user in spokenReply, with no actions and done: false, because it is not finished until \
+         they have answered.",
     );
     text
 }

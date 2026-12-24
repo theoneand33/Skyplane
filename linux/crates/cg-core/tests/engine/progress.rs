@@ -4,7 +4,7 @@ use crate::support::*;
 use cg_core::engine::{CONTINUE, TurnEnd, TurnResult};
 use cg_core::key_chord::Modifier;
 use cg_core::memory::TaskState;
-use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind};
+use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ModelDecision};
 use cg_core::ports::ProviderError;
 
 fn named(action: DesktopAction, reason: &str) -> DesktopAction {
@@ -117,6 +117,22 @@ async fn a_step_with_a_secret_in_it_is_still_known_to_be_done() {
     world.engine.submit(CONTINUE, None).await;
     let told = told(&world);
     assert!(told.contains("click (not shown): failed, but it may have happened") && !told.contains("sk-"), "{told}");
+}
+
+/// The model does not know whether something was sent. Until the user has answered, the work is not over.
+#[tokio::test]
+async fn a_question_from_the_model_keeps_what_was_done() {
+    let model = Model::script(vec![
+        check(vec![named(click(10.0, 10.0), "Send to Sam")]),
+        say("Was the message to Robin sent?", ModelDecision::default()),
+        done(vec![]),
+    ]);
+    let world = world(model).start();
+    let asked = world.engine.submit("Send it to Sam and Robin", None).await;
+    assert_eq!((asked.reply.as_str(), asked.can_continue), ("Was the message to Robin sent?", true));
+    world.engine.submit(CONTINUE, None).await;
+    let told = told(&world);
+    assert!(told.contains("(Send to Sam): ok") && told.contains("with no actions and done: false"), "{told}");
 }
 
 #[tokio::test]
