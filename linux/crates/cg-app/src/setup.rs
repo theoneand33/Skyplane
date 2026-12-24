@@ -184,14 +184,18 @@ impl Setup {
                 Some(message) = self.mail.recv() => self.receive(message),
                 Ok(()) = self.parts.assistant.changed() => {
                     let before = self.page;
-                    let remembers_sharing;
+                    let (remembers_sharing, reviews_speech);
                     {
                         let view = self.parts.assistant.borrow_and_update();
                         (self.page, remembers_sharing) = (view.page, view.remembers_sharing);
+                        reviews_speech = view.reviews_speech;
                     }
                     let page = self.page;
                     if remembers_sharing != self.parts.settings.get().remembers_sharing {
                         self.parts.settings.change(|settings| settings.remembers_sharing = remembers_sharing);
+                    }
+                    if reviews_speech != self.parts.settings.get().reviews_speech {
+                        self.parts.settings.change(|settings| settings.reviews_speech = reviews_speech);
                     }
                     if before != page && (page == Some(Page::Memory) || before == Some(Page::Memory)) {
                         self.view.note_problem = None;

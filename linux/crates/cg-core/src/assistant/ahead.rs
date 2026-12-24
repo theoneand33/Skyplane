@@ -49,9 +49,11 @@ impl Actor {
         words.contains(char::is_alphanumeric).then_some(words)
     }
 
-    /// Only for an instruction that could be carried out at once, and not for an answer to a question.
+    /// Only for an instruction that could be carried out at once, and not for an answer to a question or for what
+    /// the user looks over first.
     fn listen_ahead(&mut self) {
         let is_free = self.turn.is_none() && self.request.is_none() && self.view.confirmation.is_none();
+        let is_free = is_free && !self.view.reviews_speech;
         if self.hearing.ahead.is_none() && is_free && self.has_provider && self.is_sharing() {
             let (settled, done) = self.take_turns();
             self.hearing.ahead = Some(self.engine.listen_ahead(settled, done));

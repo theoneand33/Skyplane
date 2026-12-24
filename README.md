@@ -126,6 +126,8 @@ Teach a task of several steps once, then have it done by its name. All of this w
 
 ## Speech Recognition
 
+Turn on **Settings → Access → Edit before sending** to look over what was heard before Skyplane acts. What you say then goes into the text field and the microphone closes: fix a word, or talk again to add more, and press Return. Answers such as "yes" and commands such as "stop" still work at once.
+
 Choose who turns your speech into text in **Settings → Access → Voice**. The setting always says where your speech goes. It never goes to another service or model than the one you chose, also when that one fails.
 
 ### On this computer

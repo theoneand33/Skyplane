@@ -90,7 +90,7 @@ impl Actor {
     pub(super) fn send_beginning(&mut self) -> bool {
         let Some(Beginning { text, end_ms, .. }) = self.hearing.beginning.take() else { return false };
         let ahead = self.hearing.ahead.take();
-        self.instruct_begun(Instruction { text, spoken_ms: Some(end_ms) }, ahead);
+        self.take_spoken(text, end_ms, ahead);
         true
     }
 

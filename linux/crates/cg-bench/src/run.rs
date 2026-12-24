@@ -191,6 +191,7 @@ impl Scenario {
             voice: voice.clone(),
             sharing: desktop,
             remembers_sharing: true,
+            reviews_speech: false,
             page: None,
         };
         let (assistant, _signals) = Assistant::start(setup);

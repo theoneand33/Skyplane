@@ -544,6 +544,26 @@ fn a_failed_instruction_comes_back_unless_there_is_a_new_one() {
 }
 
 #[test]
+fn what_was_heard_is_added_to_the_text_field_and_sent_by_the_user() {
+    let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+    screen.runtime.update(|bar, _| bar.heard("Open the draft"));
+    screen.runtime.update(|bar, _| bar.heard("and print it"));
+    screen.settle();
+    screen.click("send");
+    assert!(matches!(screen.order(), Order::Submit(text) if text == "Open the draft and print it"));
+}
+
+#[test]
+fn looking_over_what_was_heard_is_turned_on_in_the_settings() {
+    let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::setup());
+    let [x, y, w, h] = screen.runtime.presented("review-row").unwrap().0;
+    screen.runtime.pointer_down(x + w - 10.0, y + h / 2.0);
+    screen.runtime.pointer_up(x + w - 10.0, y + h / 2.0);
+    screen.settle();
+    assert!(matches!(screen.order(), Order::ReviewSpeech(true)));
+}
+
+#[test]
 fn an_instruction_that_ran_after_all_leaves_the_field_unless_it_was_changed() {
     let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
     screen.runtime.update(|bar, _| bar.draft("first".into()));

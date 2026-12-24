@@ -443,6 +443,20 @@ async fn pinned_instructions_are_remembered_once_and_up_to_a_limit() {
 }
 
 #[tokio::test]
+async fn looking_over_what_was_heard_is_remembered() {
+    let user = user(None, |_| {});
+    for is_on in [true, false] {
+        user.assistant.send_modify(|view| view.reviews_speech = is_on);
+        let saved = async {
+            while user.settings.get().reviews_speech != is_on {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), saved).await.expect("it was not saved");
+    }
+}
+
+#[tokio::test]
 async fn minimal_mode_is_remembered() {
     let mut user = user(None, |_| {});
     for is_on in [true, false] {

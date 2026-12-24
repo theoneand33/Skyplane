@@ -150,6 +150,12 @@ fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
         bar.setup.model()
     );
     let context = toggle("Live screen context", detail, remembers, |bar, is_on| bar.order(Order::RememberSharing(is_on)));
+    let review = toggle(
+        "Edit before sending",
+        "Put what you say into the text field, where you can fix a word before you send it.",
+        bar.assistant.reviews_speech,
+        |bar, is_on| bar.order(Order::ReviewSpeech(is_on)),
+    );
     let sharing = if bar.is_sharing() {
         let end = secondary("end", "End session").on_press(|bar: &mut Bar| bar.order(Order::Stop));
         row()
@@ -171,6 +177,7 @@ fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
         .w_full()
         .gap(11.0)
         .child(voice::setting(bar, menus, is_still))
+        .child(el().key("review-row").w_full().child(review))
         .child(look::line())
         .child(shortcuts::list(bar))
         .child(context)

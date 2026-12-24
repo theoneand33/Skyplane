@@ -259,3 +259,39 @@ async fn a_yes_said_before_the_question_does_not_count() {
     assert_eq!(user.view().confirmation, view.confirmation);
     assert_eq!(user.world.desktop.count(Kind::PressKey), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn what_was_heard_can_be_corrected_before_it_is_carried_out() {
+    // A sentence that breaks off waits for its end, and then it is looked over like any other.
+    for (said, heard) in [("Open the daft", "Open the daft"), ("Write an email to...", "Write an email to")] {
+        let mut user = user(world(Model::script(vec![done(vec![])])));
+        user.order(Order::ReviewSpeech(true));
+        user.starts_listening().await;
+        user.voice.starts_speaking();
+        // It is not begun ahead of time either.
+        user.voice.send(VoiceEvent::Speech(VadEvent::Preview(user.voice.sound(said))));
+        user.voice.send(VoiceEvent::Speech(VadEvent::EndpointCandidate(user.voice.sound(said))));
+        user.voice.finishes(user.voice.sound(said));
+        let view = user.view_until(|view| view.page == Some(Page::Composer)).await;
+        assert_eq!((view.microphone, view.state), (Microphone::Off, AssistantState::Idle));
+        assert!(user.signals().contains(&Signal::Heard(heard.into())));
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        assert_eq!(user.world.model.calls(), 0);
+        user.order(Order::Submit("Open the draft".into()));
+        until(|| user.world.model.calls() == 1).await;
+        assert_eq!(user.world.model.contexts.lock().unwrap()[0].user_instruction, "Open the draft");
+    }
+}
+
+#[tokio::test]
+async fn answers_and_commands_are_not_looked_over() {
+    let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
+    user.order(Order::ReviewSpeech(true));
+    user.order(Order::Submit("Quit".into()));
+    user.view_until(|view| view.confirmation.is_some()).await;
+    user.order(Order::PressTalk { release_follows: true });
+    user.view_until(|view| view.microphone == Microphone::On).await;
+    user.voice.is_saying("Yes");
+    user.order(Order::ReleaseTalk { held: ms(900) });
+    until(|| user.world.desktop.kinds() == [Kind::PressKey]).await;
+}

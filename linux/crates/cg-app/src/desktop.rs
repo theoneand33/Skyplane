@@ -85,6 +85,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
         voice: voices.voice(),
         sharing: desktop,
         remembers_sharing: chosen.remembers_sharing,
+        reviews_speech: chosen.reviews_speech,
         page: (!chosen.is_set_up).then_some(Page::Welcome),
     });
 

@@ -476,6 +476,12 @@ impl Bar {
         }
     }
 
+    /// Adds what was heard to the text field.
+    pub fn heard(&mut self, text: &str) {
+        let draft = [self.fields.draft.text.trim(), text].join(" ").trim().to_owned();
+        self.fields.draft.replace_text(draft);
+    }
+
     /// Takes an instruction that is carried out after all from the text field, unless the user has changed it.
     pub fn sent(&mut self, text: &str) {
         if self.fields.draft.text.trim() == text.trim() {

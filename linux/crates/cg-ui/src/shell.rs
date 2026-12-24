@@ -198,6 +198,7 @@ fn follow(links: Links, bar: Bars, stage: Stage, host: AppHandle<Option<Bars>>) 
         while let Some(signal) = signals.recv().await {
             match signal {
                 Signal::Draft(text) => bar.update(move |bar, _| bar.draft(text.clone())),
+                Signal::Heard(text) => bar.update(move |bar, _| bar.heard(&text)),
                 Signal::Sent(text) => bar.update(move |bar, _| bar.sent(&text)),
                 Signal::Cue(cue) => play(cue),
                 signal => stage.show(signal),
@@ -517,7 +518,7 @@ impl Stage {
                 screens.current = screens.bar_on;
             }
             // They are not for the ink.
-            Signal::Draft(_) | Signal::Sent(_) | Signal::Cue(_) => {}
+            Signal::Draft(_) | Signal::Heard(_) | Signal::Sent(_) | Signal::Cue(_) => {}
         }
     }
 }

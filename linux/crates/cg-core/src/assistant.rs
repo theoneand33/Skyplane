@@ -69,6 +69,8 @@ pub enum Order {
     StopSharing,
     /// Whether to share the screen from now on without asking inside Skyplane.
     RememberSharing(bool),
+    /// Whether to put what the user says into the text field instead of carrying it out.
+    ReviewSpeech(bool),
     DismissNotice,
     Open(Page),
     /// Closes the open page.
@@ -138,6 +140,8 @@ pub struct View {
     pub microphone: Microphone,
     pub sharing: SharingState,
     pub remembers_sharing: bool,
+    /// Whether the user looks over what was heard before it is carried out.
+    pub reviews_speech: bool,
     pub confirmation: Option<Confirmation>,
     /// The instruction that waits for the user to share the screen.
     pub request: Option<String>,
@@ -161,6 +165,7 @@ impl Default for View {
             microphone: Microphone::Off,
             sharing: SharingState::Off,
             remembers_sharing: false,
+            reviews_speech: false,
             confirmation: None,
             request: None,
             notice: None,
@@ -177,6 +182,8 @@ impl Default for View {
 pub enum Signal {
     /// Puts an instruction that did not work out back into the text field.
     Draft(String),
+    /// Adds what was heard to the text field, for the user to correct and send.
+    Heard(String),
     /// An instruction that was put back is carried out after all.
     Sent(String),
     /// Something happens at this place on the desktop.
@@ -228,6 +235,7 @@ pub struct Setup {
     pub voice: Arc<dyn Voice>,
     pub sharing: Arc<dyn Sharing>,
     pub remembers_sharing: bool,
+    pub reviews_speech: bool,
     pub page: Option<Page>,
 }
 
@@ -240,6 +248,7 @@ impl Assistant {
         let view = watch::Sender::new(View {
             page: setup.page,
             remembers_sharing: setup.remembers_sharing,
+            reviews_speech: setup.reviews_speech,
             unfinished: setup.engine.unfinished(),
             ..View::default()
         });
@@ -419,6 +428,10 @@ impl Actor {
                 } else if self.view.microphone == Microphone::On || self.request.is_some() {
                     self.share();
                 }
+            }
+            Order::ReviewSpeech(on) => {
+                self.view.reviews_speech = on;
+                self.hearing.ahead = None;
             }
             Order::DismissNotice => self.dismiss_notice(),
             Order::Open(page) => {
