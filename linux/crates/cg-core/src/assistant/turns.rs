@@ -76,15 +76,6 @@ impl Actor {
     /// The same, with what began before the user had finished saying it.
     pub(super) fn instruct_begun(&mut self, instruction: Instruction, ahead: Option<Ahead>) {
         self.spanish = looks_spanish(&instruction.text, self.spanish);
-        if self.saves_too_early(&instruction.text) {
-            if self.hearing.is_held() {
-                self.stop_listening();
-            }
-            self.hearing.speech = None;
-            self.hearing.ahead = None;
-            self.put_back(&instruction);
-            return self.notify("This step is not done yet. Save the routine once it is.");
-        }
         if !self.stop_turn("New instruction") {
             // The answer to the one before may still be there.
             self.signal(Signal::Clear);

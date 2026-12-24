@@ -12,8 +12,9 @@ use crate::routines::{self, Request, Routine, Step};
 pub(super) struct Lesson {
     name: Option<String>,
     steps: Vec<Step>,
-    /// The last instruction, if it did not get finished, and what Skyplane said to that.
-    unfinished: Option<(Step, String)>,
+    /// The last instruction, if it did not get finished, and what Skyplane said to that. It says nothing if the user
+    /// stopped it.
+    unfinished: Option<(Step, Option<String>)>,
 }
 
 impl Actor {
@@ -47,11 +48,16 @@ impl Actor {
     }
 
     fn save_routine(&mut self, name: Option<String>) -> String {
-        let Some(lesson) = &self.lesson else {
+        let Some(lesson) = &mut self.lesson else {
             return "Nothing to save yet. Say “teach a routine” first, then do its steps.".into();
         };
         if lesson.steps.is_empty() {
             return "No step has worked yet. Do the steps first, then save the routine.".into();
+        }
+        // Speaking stops a step, also to ask for this. The user has to know that it would be missing.
+        if let Some((step, said @ None)) = &mut lesson.unfinished {
+            *said = Some(String::new());
+            return format!("“{}” was stopped. Say “continue” to finish it, or save again without it.", step.instruction);
         }
         let Some(name) = name.or_else(|| lesson.name.clone()) else {
             return "Say “save the routine as” and a name.".into();
@@ -74,17 +80,12 @@ impl Actor {
         }
     }
 
-    /// Whether `text` would save the routine without the step that is still being done.
-    pub(super) fn saves_too_early(&self, text: &str) -> bool {
-        self.turn.is_some() && self.lesson.is_some() && matches!(routines::parse(text), Some(Request::Save(_)))
-    }
-
     /// Keeps an instruction that worked as a step of the routine that is being taught.
     pub(super) fn learn(&mut self, instruction: &str, result: &TurnResult) {
         let Some(lesson) = &mut self.lesson else { return };
         let step = lesson.whole(instruction, &result.outcomes);
         if result.end != TurnEnd::Succeeded {
-            lesson.unfinished = Some((step, result.reply.clone()));
+            lesson.unfinished = Some((step, Some(result.reply.clone())));
             return;
         }
         lesson.steps.push(step);
@@ -95,7 +96,7 @@ impl Actor {
     /// Keeps an instruction that was stopped, in case the user goes on with it.
     pub(super) fn learn_later(&mut self, instruction: &str) {
         if let Some(lesson) = &mut self.lesson {
-            lesson.unfinished = Some((lesson.whole(instruction, &[]), String::new()));
+            lesson.unfinished = Some((lesson.whole(instruction, &[]), None));
         }
     }
 }
@@ -107,7 +108,7 @@ impl Lesson {
         // "Continue" or the answer to a question means nothing without the instruction before it.
         match self.unfinished.take() {
             Some((before, _)) if goes_on(instruction) => before.and((!adds_nothing(instruction)).then_some(instruction), step),
-            Some((before, said)) if said.trim_end().ends_with('?') => before.and(Some(instruction), step),
+            Some((before, Some(said))) if said.trim_end().ends_with('?') => before.and(Some(instruction), step),
             _ => step,
         }
     }

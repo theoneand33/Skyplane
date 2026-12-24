@@ -279,17 +279,32 @@ async fn a_routine_cannot_be_saved_as_one_of_its_own_steps() {
 }
 
 #[tokio::test]
-async fn saving_waits_for_the_step_that_is_being_done() {
-    let user = user(world(report_model().delay(ms(400))));
-    user.order(Order::Submit("Teach a routine".into()));
-    notice(&user, "Teach me one step").await;
-    user.order(Order::Submit("One".into()));
-    until(|| user.world.model.calls() == 1).await;
-    user.order(Order::Submit("Save the routine as Daily report".into()));
-    notice(&user, "This step is not done yet").await;
-    notice(&user, "Learned step 1").await;
-    user.order(Order::Submit("Save the routine as Daily report".into()));
-    notice(&user, "with 1 step").await;
+async fn saving_does_not_silently_drop_the_step_that_it_stops() {
+    for goes_on in [true, false] {
+        let model = Model::answering(|context| {
+            let is_long = context.user_instruction == "Two";
+            Ok(if is_long { check(vec![wait(5_000)]) } else { done(vec![click(1.0, 1.0)]) })
+        });
+        let user = user(world(model));
+        user.starts_listening().await;
+        user.view_until(|view| view.sharing == SharingState::On).await;
+        user.says("Teach a routine");
+        notice(&user, "Teach me one step").await;
+        user.says("One");
+        notice(&user, "Learned step 1").await;
+        user.says("Two");
+        until(|| user.world.desktop.count(Kind::Wait) == 1).await;
+        user.says("Save the routine as Daily report");
+        notice(&user, "“Two” was stopped").await;
+        if goes_on {
+            user.says("Continue");
+            notice(&user, "Learned step 2").await;
+        }
+        user.says("Save the routine as Daily report");
+        notice(&user, if goes_on { "with 2 steps" } else { "with 1 step." }).await;
+        let steps = &Routine::all(&user.world.memory).unwrap()[0].steps;
+        assert_eq!(steps.last().unwrap().instruction, if goes_on { "Two" } else { "One" });
+    }
 }
 
 #[tokio::test]
