@@ -50,10 +50,8 @@ fn describe(action: &DesktopAction, frame: &ScreenFrame, is_done: bool) -> Optio
         reason => format!("{verb}: {reason}"),
     };
     let on = |verb: &str| match target(action, frame) {
-        // A code can be entered on a keypad on the screen.
-        Some(label) if label.chars().count() == 1 && is_private(frame) => {
-            format!("{verb} a key, not kept because the screen looked private")
-        }
+        // A code can be entered on a keypad on the screen, whose keys can have any name.
+        Some(_) if is_private(frame) => format!("{verb} something, not kept because the screen looked private"),
         Some(label) => format!("{verb} “{label}”"),
         None => to(verb),
     };

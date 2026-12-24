@@ -56,15 +56,15 @@ async fn what_is_typed_on_a_private_screen_is_not_kept() {
 
 #[tokio::test]
 async fn neither_a_keypad_nor_a_failure_gives_away_a_code() {
-    let keypad = with_controls(vec![control("push button", "7", 100.0, 100.0), control("push button", "Next", 300.0, 100.0)]);
+    let keypad = with_controls(vec![control("push button", "7", 100.0, 100.0), control("push button", "2 ABC", 300.0, 100.0)]);
     let keypad = ScreenFrame { window_title: "Enter PIN".into(), ..keypad };
     let unnamed = named(click(900.0, 700.0), "Press the 4 key");
     let steps = vec![check(vec![click(120.0, 110.0)]), check(vec![unnamed]), done(vec![click(320.0, 110.0)])];
     let (entered, _) = world(Model::script(steps)).showing(keypad.clone()).run("Enter my code").await;
     let expected = [
-        "Clicked a key, not kept because the screen looked private | KWrite | ",
+        "Clicked something, not kept because the screen looked private | KWrite | ",
         "Clicked | KWrite | ",
-        "Clicked “Next” | KWrite | ",
+        "Clicked something, not kept because the screen looked private | KWrite | ",
     ];
     assert_eq!(log(&entered), expected);
 
