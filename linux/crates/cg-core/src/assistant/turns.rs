@@ -189,9 +189,15 @@ impl Actor {
 
     /// Typed text that led nowhere is not lost.
     pub(super) fn put_back(&self, instruction: &Instruction) {
-        if instruction.spoken_ms.is_none() {
-            self.signal(Signal::Draft(instruction.text.clone()));
+        if instruction.spoken_ms.is_some() {
+            return;
         }
+        let text = match &self.view.unfinished {
+            // "Continue" says less than what it was to go on with.
+            Some(unfinished) if adds_nothing(&instruction.text) => unfinished,
+            _ => &instruction.text,
+        };
+        self.signal(Signal::Draft(text.clone()));
     }
 
     pub(super) fn turn_event(&mut self, id: u64, event: TurnEvent) {
@@ -278,13 +284,7 @@ impl Actor {
             // The answer on the screen already says it.
             TurnEnd::Failed if turn.said.as_deref() == Some(reply) => self.rest(),
             TurnEnd::Failed => {
-                match &self.view.unfinished {
-                    // "Continue" says less than what it was to go on with.
-                    Some(text) if adds_nothing(&turn.instruction.text) => {
-                        self.put_back(&Instruction { text: text.clone(), ..turn.instruction });
-                    }
-                    _ => self.put_back(&turn.instruction),
-                }
+                self.put_back(&turn.instruction);
                 if let Some(reason) = reply.strip_prefix(MODEL_ERROR) {
                     let model = self.engine.provider_capabilities().display_name;
                     self.fail(&with_reason(&format!("Couldn't get an answer from {model}"), reason, "Agent"));
