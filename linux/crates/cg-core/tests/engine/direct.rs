@@ -3,7 +3,7 @@
 use crate::support::*;
 use cg_core::controls::{Control, Controls, Page};
 use cg_core::engine::TurnEnd;
-use cg_core::key_chord::Modifier;
+use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::models::{ActionOutcome, DesktopActionKind as Kind, Rect2D, ScreenFrame};
 use cg_core::ports::{DesktopError, Installed};
 use std::sync::Arc;
@@ -19,6 +19,35 @@ async fn a_spoken_shortcut_is_pressed_without_the_model() {
     assert_eq!(result.end, TurnEnd::Succeeded);
     let pressed = &world.desktop.executed.lock().unwrap()[0].0;
     assert_eq!((pressed.key.as_deref(), pressed.modifiers.as_slice()), (Some("t"), &[Modifier::MAIN_NAME.to_owned()][..]));
+}
+
+#[tokio::test]
+async fn named_keys_are_pressed_without_the_model() {
+    let (world, result) = world(silent()).showing(in_app("Firefox", "org.mozilla.firefox")).run("press ctrl shift T").await;
+    assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 1));
+    let pressed = &world.desktop.executed.lock().unwrap()[0].0;
+    let chord = KeyChord::parse(pressed.key.as_deref().unwrap(), &pressed.modifiers);
+    assert_eq!(chord, Some(KeyChord { key: "t".into(), modifiers: [Modifier::Ctrl, Modifier::Shift].into() }));
+}
+
+#[tokio::test]
+async fn named_keys_keep_to_the_safety_rules() {
+    let files = world(silent()).showing(in_app("Dolphin", "org.kde.dolphin")).start();
+    let turn = files.submit("press command backspace");
+    let pending = files.confirmation().await;
+    files.engine.respond_to_confirmation(&pending.id, false);
+    assert_eq!(turn.await.unwrap().end, TurnEnd::Failed);
+    assert!(files.desktop.kinds().is_empty(), "it can move files to the trash");
+
+    let (terminal, result) = world(silent()).showing(in_app("Konsole", "org.kde.konsole")).run("press enter").await;
+    assert_eq!(result.end, TurnEnd::Failed);
+    assert!(terminal.desktop.kinds().is_empty());
+}
+
+#[tokio::test]
+async fn keys_that_may_be_a_button_go_to_the_model() {
+    let (world, _) = world(Model::script(vec![done(vec![])])).run("press delete").await;
+    assert_eq!((world.model.calls(), world.desktop.kinds()), (1, vec![]));
 }
 
 #[tokio::test]
@@ -156,6 +185,7 @@ fn apps(name: &str) -> Installed {
         "chrome" => Installed::One("Google Chrome".into()),
         "Dolphin" => Installed::One("Dolphin".into()),
         "KeePass" => Installed::One("KeePassXC".into()),
+        "draw.io" => Installed::One("draw.io".into()),
         "Google" | "Writer" => Installed::Unclear,
         _ => Installed::None,
     }
@@ -173,6 +203,10 @@ async fn applications_and_websites_open_without_the_model() {
         ("switch to Dolphin", Kind::FocusApp, "Dolphin"),
         ("Abre YouTube, por favor", Kind::OpenApp, "https://www.youtube.com"),
         ("go to github.com", Kind::OpenApp, "https://github.com"),
+        ("open github.com", Kind::OpenApp, "https://github.com"),
+        ("open example.com", Kind::OpenApp, "https://example.com"),
+        ("go to example.com/Some/Page", Kind::OpenApp, "https://example.com/Some/Page"),
+        ("open draw.io", Kind::OpenApp, "draw.io"),
         ("go to Google", Kind::OpenApp, "https://www.google.com"),
     ] {
         let (world, result) = world(silent()).installed(apps).run(said).await;
@@ -182,11 +216,25 @@ async fn applications_and_websites_open_without_the_model() {
 
 #[tokio::test]
 async fn a_name_that_is_not_clear_goes_to_the_model() {
-    for said in
-        ["open Google", "open Writer", "open Photoshop", "switch to YouTube", "open settings", "open Dolphin and paste this"]
-    {
+    for said in [
+        "open Google",
+        "open Writer",
+        "open Photoshop",
+        "switch to YouTube",
+        "open settings",
+        "open notes.md",
+        "open Dolphin and paste this",
+    ] {
         let (world, _) = world(Model::script(vec![done(vec![])])).installed(apps).run(said).await;
         assert_eq!((world.model.calls(), opened(&world)), (1, vec![]), "{said}");
+    }
+}
+
+#[tokio::test]
+async fn an_address_that_the_safety_rules_would_block_goes_to_the_model() {
+    for said in ["go to github.com/settings/password", "open example.com/reset-password", "open bitwarden.com"] {
+        let (world, result) = world(Model::script(vec![done(vec![])])).installed(apps).run(said).await;
+        assert_eq!((result.end, world.model.calls(), opened(&world)), (TurnEnd::Succeeded, 1, vec![]), "{said}");
     }
 }
 

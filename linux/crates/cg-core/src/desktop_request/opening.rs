@@ -19,7 +19,7 @@ pub enum Openable {
     Named(String),
     /// "Switch to X": an application, as the user called it.
     App(String),
-    Website(&'static Website),
+    Website(Website),
 }
 
 const MAX_NAME_LENGTH: usize = 60;
@@ -59,11 +59,9 @@ fn openable(text: &str) -> Option<Openable> {
         Some(name) => (clean(name), false),
         None => (clean(switch.capture(text)?), true),
     };
-    if !is_app
-        && name.contains('.')
-        && let Some(site) = websites::called(name)
-    {
-        return Some(Openable::Website(site));
+    // Without a path it can still be an application: one is called draw.io.
+    if !is_app && name.contains('/') {
+        return websites::called(name).map(Openable::Website);
     }
     is_clear(name).then(|| if is_app { Openable::App(name.to_owned()) } else { Openable::Named(name.to_owned()) })
 }

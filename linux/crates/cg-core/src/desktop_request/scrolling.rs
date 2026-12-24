@@ -76,6 +76,9 @@ const AMOUNTS: &[(Amount, &[&str])] = &[
     (Amount::Page, &["a page", "one page", "a full page", "a screen", "one screen", "una pagina", "una pantalla"]),
 ];
 
+/// Says that it was scrolled before. The longer one comes first.
+const MORE: &[&str] = &["some more", "more", "again", "further", "mas"];
+
 const WHOLE: &[(Scrolling, &[&str])] = &[
     (Scrolling::By { way: Way::Down, amount: Amount::Page }, &["page down", "baja una pagina"]),
     (Scrolling::By { way: Way::Up, amount: Amount::Page }, &["page up", "sube una pagina"]),
@@ -152,7 +155,7 @@ pub(super) fn parse(folded: &str) -> Option<Scrolling> {
         .find_map(|(way, phrase)| Some((way, rest.replacen(&phrase, "  ", 1))).filter(|(_, left)| *left != rest))?;
     let rest = rest.split_whitespace().collect::<Vec<_>>().join(" ");
     let rest = rest.strip_prefix("just ").or(rest.strip_prefix("solo ")).unwrap_or(&rest);
-    let rest = rest.strip_suffix("more").or(rest.strip_suffix("mas")).unwrap_or(rest).trim_end();
+    let rest = MORE.iter().find_map(|more| rest.strip_suffix(more)).unwrap_or(rest).trim_end();
     let (amount, _) = AMOUNTS.iter().find(|(_, phrases)| phrases.contains(&rest))?;
     Some(Scrolling::By { way, amount: *amount })
 }

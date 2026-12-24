@@ -1,33 +1,65 @@
-//! Websites that people call by a name, and that have one address for everybody.
+//! Websites: those that people call by a name and that have one address for everybody, and any other by its
+//! address.
 
-use crate::text::fold;
+use crate::text::{fold, pattern};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Website {
-    pub name: &'static str,
-    pub url: &'static str,
+    pub name: String,
+    pub url: String,
+}
+
+struct Listed {
+    name: &'static str,
+    url: &'static str,
     /// What else it is called, folded.
     also: &'static [&'static str],
 }
 
-/// The website called `said`, by its name or its address. An address with a path is another place, and one
-/// that is not listed can be the name of a file.
-pub fn called(said: &str) -> Option<&'static Website> {
-    let said = fold(said.trim());
-    let host = without_scheme(&said).trim_end_matches('/');
-    WEBSITES.iter().find(|site| fold(site.name) == said || site.also.contains(&host) || without_scheme(site.url) == host)
+/// The website called `said`, by its name or its address.
+pub fn called(said: &str) -> Option<Website> {
+    let folded = fold(said.trim());
+    let host = without_scheme(&folded).trim_end_matches('/');
+    WEBSITES
+        .iter()
+        .find(|site| fold(site.name) == folded || site.also.contains(&host) || without_scheme(site.url) == host)
+        .map(|site| Website { name: site.name.into(), url: site.url.into() })
+        .or_else(|| at_address(said.trim()))
 }
+
+/// The website at an address that is not listed. Without a scheme or "www." it has to end like most
+/// addresses do, because "notes.md" and "setup.sh" are more likely files.
+fn at_address(said: &str) -> Option<Website> {
+    let address =
+        pattern!(r#"^(?i)(?:https?://)?((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(?::\d{1,5})?(?:[/?\#][!-~]*)?$"#);
+    let host = address.capture(said)?.to_lowercase();
+    let has_scheme = said.contains("://") && !said.to_lowercase().starts_with(&host);
+    let ending = host.rsplit('.').next()?;
+    if !has_scheme && !host.starts_with("www.") && !ENDINGS.contains(&ending) {
+        return None;
+    }
+    let url = if has_scheme { said.to_owned() } else { format!("https://{said}") };
+    // The executor knows an address by its scheme in small letters.
+    let (scheme, rest) = url.split_once("://")?;
+    Some(Website { url: format!("{}://{rest}", scheme.to_lowercase()), name: host })
+}
+
+/// Endings of addresses that are no common endings of files.
+const ENDINGS: &[&str] = &[
+    "ar", "at", "au", "be", "br", "ca", "ch", "cl", "co", "com", "de", "dev", "edu", "es", "eu", "fr", "gov", "ie", "io", "it",
+    "jp", "mx", "net", "nl", "nz", "org", "pt", "tv", "uk", "us",
+];
 
 fn without_scheme(url: &str) -> &str {
     let host = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).unwrap_or(url);
     host.strip_prefix("www.").unwrap_or(host)
 }
 
-const fn site(name: &'static str, url: &'static str, also: &'static [&'static str]) -> Website {
-    Website { name, url, also }
+const fn site(name: &'static str, url: &'static str, also: &'static [&'static str]) -> Listed {
+    Listed { name, url, also }
 }
 
-const WEBSITES: &[Website] = &[
+const WEBSITES: &[Listed] = &[
     site("ChatGPT", "https://chatgpt.com", &["chat gpt"]),
     site("Claude", "https://claude.ai", &[]),
     site("Facebook", "https://www.facebook.com", &[]),

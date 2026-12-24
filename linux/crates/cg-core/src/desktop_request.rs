@@ -1,4 +1,4 @@
-//! Recognises instructions that are one keyboard shortcut, a search on the page, one scroll, one
+//! Recognises instructions that are one keyboard shortcut, by its purpose or its keys, a search on the page, one scroll, one
 //! click on something named or one thing to open, in English and Spanish, so they run at once and without a
 //! model. Anything negated or unclear gives `None` and goes to the model, and so does anything compound,
 //! except that something can be opened before the model does the rest.
@@ -6,6 +6,7 @@
 //! The beginning of a sentence can be a request of its own: "open Notes" is one, and "open Notes and paste
 //! this" is none.
 
+mod keys;
 mod opening;
 mod scrolling;
 mod websites;
@@ -14,6 +15,7 @@ pub use opening::{Openable, Opening};
 pub use scrolling::{Amount, Scrolling, Way};
 pub use websites::{Website, called as website};
 
+use crate::key_chord::KeyChord;
 use crate::text::{collapse_spaces, fold_words, pattern, patterns};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +44,8 @@ pub enum Shortcut {
 #[derive(Debug, Clone, PartialEq)]
 pub enum DesktopRequest {
     Shortcut(Shortcut),
+    /// Keys that the user named.
+    Press(KeyChord),
     FindInPage {
         query: String,
     },
@@ -71,6 +75,7 @@ pub fn parse(input: &str) -> Option<DesktopRequest> {
     find_query(&request)
         .map(|query| DesktopRequest::FindInPage { query })
         .or_else(|| shortcut(&fold_words(&request)).map(DesktopRequest::Shortcut))
+        .or_else(|| keys::parse(&request).map(DesktopRequest::Press))
         .or_else(|| scrolling::parse(&fold_words(&request)).map(DesktopRequest::Scroll))
         .or_else(|| click_label(&request).map(|label| DesktopRequest::Click { label }))
         .or_else(opening)

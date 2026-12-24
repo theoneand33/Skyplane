@@ -12,6 +12,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 ### Changed
 
 - Tasks that end with typing a short text into an empty field or with switching something on or off finish about 1.5 seconds sooner. Skyplane reads the result by itself instead of asking the model once more. After anything else the model still looks again.
+- More simple instructions, in English or Spanish, run at once without asking the model: any web address (“go to example.com/news”) and keys by their names (“press Ctrl Shift T”, “press Enter”, “press the down arrow”). What is not clear still goes to the model, such as “press delete”, which can be a button, or “go to notes.md”, which can be a file.
 - How far a scroll goes depends on the height of what scrolls, and not on a fixed number. It starts and ends gently.
 - With several scrolling parts in a window, the one under the pointer scrolls, else the one that scrolled last, else the largest, as far as the application tells which parts scroll.
 - Skyplane sees how far a view really moved. It says so when nothing moves, and goes on through a long page as long as it moves. Before, it gave up after three scrolls.

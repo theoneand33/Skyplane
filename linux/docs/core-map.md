@@ -6,7 +6,7 @@ The Swift files in `Sources/CloudglideCore`, which are in the history up to comm
 |---|---|---|
 | `Capabilities` | `capabilities` | |
 | `CoordinateMapper` | `coordinates`, `held_input` | Also holds the frame hash. Latency summary: `models` |
-| `DesktopRequest` | `desktop_request`, `desktop_request/{opening,scrolling,websites}` | Single shortcuts, find-in-page, one scroll by an amount, to an end or on from the last one, one click on a label, and one application or website to open. A label counts only if exactly one control has it (`controls`), and a name only if the desktop knows exactly one application by it (`DesktopExecutor::installed`). The other click and type commands are part of the unused local path below |
+| `DesktopRequest` | `desktop_request`, `desktop_request/{keys,opening,scrolling,websites}` | Single shortcuts, by their purpose or their keys, find-in-page, one scroll by an amount, to an end or on from the last one, one click on a label, and one application or website to open. A label counts only if exactly one control has it (`controls`), and a name only if the desktop knows exactly one application by it (`DesktopExecutor::installed`). The other click and type commands are part of the unused local path below |
 | `DragGesture` | `drag_gesture` | |
 | `FileDrop` | `file_drop` | Sensitive paths are the Linux ones |
 | `LiveObservation` | `live_observation` | |

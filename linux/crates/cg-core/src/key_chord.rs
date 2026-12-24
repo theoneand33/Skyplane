@@ -19,6 +19,16 @@ impl Modifier {
     /// How to write it in an action.
     pub const MAIN_NAME: &str = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
 
+    /// How to write it in an action, for [`Self::parse`] to read on every system.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ctrl => "ctrl",
+            Self::Shift => "shift",
+            Self::Alt => "alt",
+            Self::Meta => "meta",
+        }
+    }
+
     pub fn parse(name: &str) -> Option<Self> {
         Some(match name.trim().to_lowercase().as_str() {
             "ctrl" | "control" => Self::Ctrl,
