@@ -883,7 +883,7 @@ fn notes_are_added_and_forgotten() {
     assert!(matches!(screen.setup_order(), SetupOrder::Remember { name, .. } if name == "Tone"));
     let mut saved = fixtures::setup();
     saved.notes.push(Note {
-        id: "3".into(),
+        id: "4".into(),
         scope: MemoryScope::Preference,
         key: "Tone".into(),
         content: "Be brief".into(),
@@ -1256,6 +1256,16 @@ fn deleted_notes_can_be_brought_back() {
     screen.set_up(setup);
     screen.click("undo");
     assert!(matches!(screen.setup_order(), SetupOrder::RestoreNotes));
+}
+
+#[test]
+fn routines_are_listed_by_their_steps_and_can_be_deleted() {
+    let mut screen = Screen::new(fixtures::on(Page::Memory), fixtures::setup());
+    assert!(screen.has_text("Open the budget → Export it as a PDF"));
+    screen.click("forget-3");
+    assert!(matches!(screen.setup_order(), SetupOrder::Forget(id) if id == "3"));
+    let screen = Screen::new(fixtures::on(Page::Memory), fixtures::fresh());
+    assert!(screen.has_text("Say “teach a routine” to add one."));
 }
 
 #[test]

@@ -25,6 +25,7 @@ pub mod pointer_glide;
 pub mod pointer_trajectory;
 pub mod ports;
 pub mod private_files;
+pub mod routines;
 pub mod safety;
 pub mod stroke;
 pub mod system;

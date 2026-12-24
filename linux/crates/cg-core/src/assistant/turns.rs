@@ -86,6 +86,9 @@ impl Actor {
         self.hearing.ahead = None;
         self.dismiss_notice();
         self.view.page = None;
+        if self.is_about_teaching(&instruction.text) {
+            return;
+        }
         if !self.has_provider {
             self.put_back(&instruction);
             return self.fail("Finish connecting your model first.");
@@ -99,6 +102,7 @@ impl Actor {
         let (stop, stopped) = oneshot::channel();
         let (engine, messages) = (self.engine.clone(), self.messages.clone());
         let ((settled, done), work) = (self.take_turns(), instruction.clone());
+        let lesson = self.new_lesson();
         tokio::spawn(async move {
             let _done = done;
             tokio::pin!(stopped);
@@ -118,6 +122,10 @@ impl Actor {
             let Some(begun) = begun else { return };
             if work.spoken_ms.is_none() {
                 tokio::time::sleep(FOCUS_RETURN).await;
+            }
+            if let Some(title) = lesson {
+                // Without its memory the assistant goes on with the task it had.
+                let _ = engine.start_new_task(&title);
             }
             let mut events = engine.subscribe();
             let latency_ms = work.spoken_ms.map(|end| monotonic_ms() - end);
@@ -221,6 +229,7 @@ impl Actor {
     pub(super) fn turn_over(&mut self, id: u64, result: TurnResult) {
         let Some(turn) = self.turn.take_if(|turn| turn.id == id) else { return };
         self.set_confirmation(None);
+        self.learn(&turn.instruction.text, &result);
         let reply = result.reply.trim();
         match result.end {
             TurnEnd::Succeeded => {

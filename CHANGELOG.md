@@ -4,6 +4,10 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ## Unreleased
 
+### Added
+
+- Saved routines: say “teach a routine”, do a task one step at a time, and say “save the routine as” and a name. From then on, saying the name does all of it again. The model can also run a routine by itself when your instruction needs it. Every step is checked against the screen as it is then, and the first one that does not fit stops the rest. Risky actions still ask each time. The Memory settings list the routines, and there you can delete them.
+
 ### Changed
 
 - Tasks that end with typing a short text into an empty field or with switching something on or off finish about 1.5 seconds sooner. Skyplane reads the result by itself instead of asking the model once more. After anything else the model still looks again.

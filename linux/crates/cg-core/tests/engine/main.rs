@@ -9,6 +9,7 @@ mod interruption;
 mod join;
 mod observation;
 mod proof;
+mod routines;
 mod support;
 mod turns;
 mod waiting;

@@ -176,7 +176,7 @@ impl Scenario {
             provider.clone(),
             desktop.clone(),
             desktop.clone(),
-            memory,
+            memory.clone(),
             SafetyPolicy::new("/home/user"),
             EngineConfig::default(),
         );
@@ -185,8 +185,14 @@ impl Scenario {
             Input::Typed | Input::Spoken => Recorded::saying(self.instruction),
         });
         let is_spoken = self.input != Input::Typed;
-        let setup =
-            Setup { engine: Arc::new(engine), voice: voice.clone(), sharing: desktop, remembers_sharing: true, page: None };
+        let setup = Setup {
+            engine: Arc::new(engine),
+            memory,
+            voice: voice.clone(),
+            sharing: desktop,
+            remembers_sharing: true,
+            page: None,
+        };
         let (assistant, _signals) = Assistant::start(setup);
         let (orders, mut view) = (assistant.orders(), assistant.view());
         let order = |order: Order| drop(orders.send(order));

@@ -4,6 +4,7 @@ use crate::support::*;
 use cg_core::controls::{Control, Controls};
 use cg_core::engine::TurnEnd;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, ModelDecision, ScreenFrame};
+use cg_core::routines::{Routine, Step};
 use std::sync::Arc;
 
 /// `actions` are the last ones, if they take effect.
@@ -182,4 +183,25 @@ async fn what_the_user_had_to_allow_is_looked_at() {
     let pending = world.confirmation().await;
     world.engine.respond_to_confirmation(&pending.id, true);
     assert_eq!((turn.await.unwrap().end, world.model.calls()), (TurnEnd::Succeeded, 2));
+}
+
+#[tokio::test]
+async fn what_came_before_a_routine_proves_nothing_about_it() {
+    let model = Model::answering(|context| {
+        Ok(match (context.user_instruction.as_str(), context.previous_outcomes.is_empty()) {
+            ("Make it italic", _) => last(vec![click_italic()]),
+            (_, true) => {
+                let run = DesktopAction { text: Some("Slant".into()), ..DesktopAction::new(Kind::RunRoutine) };
+                last(vec![click_bold(), run])
+            }
+            _ => done(vec![]),
+        })
+    });
+    let world = world(model).showing(shown(None)).on_action(answers).start();
+    let step = Step { instruction: "Make it italic".into(), actions: vec![] };
+    Routine { name: "Slant".into(), steps: vec![step] }.save(&world.memory).unwrap();
+    assert_eq!(world.engine.submit("Do it", None).await.end, TurnEnd::Succeeded);
+    assert_eq!(world.desktop.kinds(), [Kind::Click; 2]);
+    // Once for the instruction, once for the step, which its switch proves, and once to look at the result.
+    assert_eq!(world.model.calls(), 3);
 }

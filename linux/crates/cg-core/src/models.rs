@@ -198,11 +198,13 @@ pub enum DesktopActionKind {
     ClearAnnotations,
     SystemNotify,
     RunScript,
+    /// Does the steps of a saved routine again. The engine does it.
+    RunRoutine,
     Finish,
 }
 
 impl DesktopActionKind {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Click,
         Self::DoubleClick,
         Self::RightClick,
@@ -219,6 +221,7 @@ impl DesktopActionKind {
         Self::ClearAnnotations,
         Self::SystemNotify,
         Self::RunScript,
+        Self::RunRoutine,
         Self::Finish,
     ];
 
@@ -240,6 +243,7 @@ impl DesktopActionKind {
             Self::ClearAnnotations => "clearAnnotations",
             Self::SystemNotify => "systemNotify",
             Self::RunScript => "runScript",
+            Self::RunRoutine => "runRoutine",
             Self::Finish => "finish",
         }
     }
@@ -268,7 +272,7 @@ pub struct DesktopAction {
     pub strokes: Option<Vec<Vec<Point2D>>>,
     pub delta_x: Option<f64>,
     pub delta_y: Option<f64>,
-    /// For `runScript` its source.
+    /// For `runScript` its source, and for `runRoutine` the name of the routine.
     pub text: Option<String>,
     pub key: Option<String>,
     pub modifiers: Vec<String>,

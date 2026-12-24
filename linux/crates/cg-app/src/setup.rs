@@ -720,6 +720,7 @@ impl Setup {
         match kind {
             NoteKind::Preference => Some(MemoryScope::Preference),
             NoteKind::General => Some(MemoryScope::Global),
+            NoteKind::Routine => Some(MemoryScope::Routine),
             NoteKind::Task => {
                 let latest = || Some(self.parts.memory.recent_tasks(1).ok()?.first()?.id);
                 (self.parts.current_task)().or_else(latest).map(MemoryScope::Task)

@@ -289,6 +289,7 @@ impl Question {
                 turn_id: new_id(),
                 task: &task,
                 instruction: &instruction,
+                taught: None,
                 history: shared.history_with(&task, &instruction),
                 last_action_ms: ran.as_ref().map(|ran| ran.ended_ms),
                 step_index: usize::from(ran.is_some()),
@@ -358,7 +359,7 @@ async fn look(
         }
         None => {
             let frame = shared.current_frame().await.ok()?;
-            if direct::decide(instruction, 0, &frame, &*shared.desktop).await.is_some() {
+            if direct::decide(instruction, 0, &frame, &*shared.desktop, &shared.routines(&[])).await.is_some() {
                 return None;
             }
             (frame, None)

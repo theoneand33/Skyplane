@@ -125,7 +125,7 @@ fn without_request(text: &str) -> String {
     request.trim().to_owned()
 }
 
-fn without_politeness(input: &str) -> String {
+pub(crate) fn without_politeness(input: &str) -> String {
     let text = collapse_spaces(trim_outer(input));
     let text = pattern!(
         r#"(?i)^(?:(?:hey|ey|oye|eh|mira|hola|buenas|hi|hello|sky[\s-]?plane|please|por\s+favor|porfa|disculpa|perdona|excuse\s+me|sorry|a\s+ver|bueno|vale|ok|okay|alright)[,¿¡!?\s]+)+"#

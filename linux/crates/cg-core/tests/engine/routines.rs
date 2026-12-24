@@ -1,0 +1,145 @@
+//! Saved routines, run by their name or by the model.
+
+use crate::support::*;
+use cg_core::engine::TurnEnd;
+use cg_core::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, TurnContext};
+use cg_core::routines::{Routine, Step};
+
+fn save(world: &World, name: &str, steps: &[&str]) {
+    let step = |text: &&str| Step { instruction: (*text).into(), actions: vec![format!("Click {text}")] };
+    Routine { name: name.into(), steps: steps.iter().map(step).collect() }.save(&world.memory).unwrap();
+}
+
+fn run_routine(name: &str) -> DesktopAction {
+    DesktopAction { text: Some(name.into()), ..DesktopAction::new(Kind::RunRoutine) }
+}
+
+fn is_step(context: &TurnContext) -> bool {
+    context.memory_context.contains("[Running Routine]")
+}
+
+fn asked(world: &World) -> Vec<String> {
+    world.model.contexts.lock().unwrap().iter().map(|context| context.user_instruction.clone()).collect()
+}
+
+/// Runs "Daily report" first and then clicks. Each step of a routine is a click.
+fn agent() -> Model {
+    Model::answering(|context| {
+        Ok(match context.user_instruction.as_str() {
+            "Broken" => say("The budget is not open.", ModelDecision::default()),
+            _ if is_step(context) => done(vec![click(1.0, 1.0)]),
+            _ if context.previous_outcomes.is_empty() => check(vec![run_routine("daily report")]),
+            _ => done(vec![click(2.0, 2.0)]),
+        })
+    })
+}
+
+#[tokio::test]
+async fn the_model_can_run_a_routine_and_go_on() {
+    let world = world(agent()).start();
+    save(&world, "Daily report", &["One", "Two"]);
+    let instruction = "Do my report for today and then tell Anna";
+    let result = world.engine.submit(instruction, None).await;
+    assert_eq!(result.end, TurnEnd::Succeeded, "{}", result.reply);
+    assert_eq!(asked(&world), [instruction, "One", "Two", instruction]);
+    assert_eq!(world.desktop.kinds(), [Kind::Click; 3], "the desktop never hears of the routine itself");
+    let contexts = world.model.contexts.lock().unwrap();
+    assert!(contexts[0].memory_context.contains("[Saved Routines]\n- Daily report: One → Two"));
+    assert!(contexts[1].memory_context.contains("step 1 of 2 of the routine \"Daily report\""));
+    assert!(contexts[1].memory_context.contains("these actions did it: Click One."));
+    assert!(contexts[1].previous_outcomes.is_empty() && contexts[2].previous_outcomes.is_empty());
+    let last = &contexts[3].previous_outcomes;
+    assert_eq!((last.len(), last[0].kind, last[0].succeeded), (1, Kind::RunRoutine, true));
+    assert!(contexts.windows(2).all(|pair| pair[0].frame.sequence < pair[1].frame.sequence), "each has a look of its own");
+    assert_eq!(contexts[0].task_id, contexts[3].task_id);
+    assert_ne!(contexts[0].task_id, contexts[1].task_id, "the steps are not mixed with the conversation");
+}
+
+#[tokio::test]
+async fn a_routine_is_not_begun_while_the_answer_is_still_being_written() {
+    let world = world(agent().streaming().delay(ms(50))).start();
+    save(&world, "Daily report", &["One"]);
+    assert_eq!(world.engine.submit("Do my report", None).await.end, TurnEnd::Succeeded);
+    assert_eq!(asked(&world), ["Do my report", "One", "Do my report"]);
+}
+
+#[tokio::test]
+async fn a_step_that_fails_ends_the_whole_turn() {
+    let world = world(agent()).start();
+    save(&world, "Daily report", &["One", "Broken", "Three"]);
+    let result = world.engine.submit("Do my report", None).await;
+    assert_eq!(result.end, TurnEnd::Failed);
+    assert_eq!(result.reply, "“Daily report” stopped at step 2 of 3. The budget is not open.");
+    assert_eq!(asked(&world), ["Do my report", "One", "Broken"], "nothing is done twice");
+}
+
+#[tokio::test]
+async fn sending_is_asked_about_only_if_the_user_did_not_ask_for_the_routine() {
+    for (said, asks) in [("Daily report", false), ("Get everything ready for the evening", true)] {
+        let model = Model::answering(|context| {
+            Ok(match context.previous_outcomes.is_empty() {
+                true if is_step(context) => {
+                    let send = DesktopAction { reason: "Send the message".into(), ..press("return", &[]) };
+                    done(vec![send])
+                }
+                true => check(vec![run_routine("Daily report")]),
+                false => done(vec![]),
+            })
+        });
+        let world = world(model).showing(in_app("Slack", "com.slack.Slack")).start();
+        save(&world, "Daily report", &["Send this message in the active chat"]);
+        let turn = world.submit(said);
+        if asks {
+            let asked = world.confirmation().await;
+            assert!(world.desktop.kinds().is_empty());
+            world.engine.respond_to_confirmation(&asked.id, true);
+        }
+        assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded, "{said}");
+        assert_eq!(world.desktop.kinds(), [Kind::PressKey]);
+    }
+}
+
+#[tokio::test]
+async fn a_routine_can_hold_another_one_but_not_itself() {
+    let model = Model::answering(|context| {
+        Ok(match (context.user_instruction.as_str(), context.previous_outcomes.last()) {
+            ("Do the report", None) => check(vec![run_routine("Daily report")]),
+            ("Do the evening", None) => check(vec![run_routine("Evening")]),
+            ("Do the evening", Some(outcome)) if !outcome.succeeded => say(&outcome.detail, ModelDecision::default()),
+            (_, None) => done(vec![click(1.0, 1.0)]),
+            _ => done(vec![]),
+        })
+    });
+    let world = world(model).start();
+    save(&world, "Daily report", &["One"]);
+    save(&world, "Evening", &["Do the report", "Do the evening"]);
+    let result = world.engine.submit("Evening", None).await;
+    assert_eq!(result.reply, "“Evening” stopped at step 2 of 2. There is no such routine, or it is running already");
+    assert_eq!(world.desktop.kinds(), [Kind::Click]);
+    let contexts = world.model.contexts.lock().unwrap();
+    assert!(contexts[0].memory_context.contains("[Saved Routines]\n- Daily report: One"));
+    assert!(contexts.iter().all(|context| !context.memory_context.contains("- Evening:")), "it is running");
+}
+
+#[tokio::test]
+async fn an_unknown_routine_leaves_the_model_to_find_another_way() {
+    let world = world(agent()).start();
+    let result = world.engine.submit("Do my report", None).await;
+    assert_eq!((result.end, world.desktop.kinds()), (TurnEnd::Succeeded, vec![Kind::Click]));
+    assert!(!result.outcomes[0].succeeded);
+    assert!(!world.model.contexts.lock().unwrap()[0].memory_context.contains("Routine"));
+}
+
+#[tokio::test]
+async fn interrupting_ends_the_routine_and_the_turn() {
+    let model = Model::answering(|context| {
+        Ok(if is_step(context) { check(vec![wait(5_000)]) } else { check(vec![run_routine("Daily report")]) })
+    });
+    let world = world(model).start();
+    save(&world, "Daily report", &["One", "Two"]);
+    let turn = world.submit("Do my report");
+    until(|| world.desktop.count(Kind::Wait) == 1).await;
+    world.engine.notify_user_input(false).await;
+    assert_eq!(turn.await.unwrap().end, TurnEnd::Cancelled);
+    assert_eq!(asked(&world), ["Do my report", "One"]);
+}

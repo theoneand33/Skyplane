@@ -1,0 +1,90 @@
+//! Teaching a routine step by step. The engine does it again when the user says its name, or when the model
+//! needs it.
+
+use super::{Actor, spoken};
+use crate::engine::{TurnEnd, TurnResult};
+use crate::memory::MemoryError;
+use crate::routines::{self, Request, Routine, Step};
+
+/// The routine that the user is teaching. It outlasts the turns, the microphone and the sharing.
+#[derive(Default)]
+pub(super) struct Lesson {
+    name: Option<String>,
+    steps: Vec<Step>,
+}
+
+impl Actor {
+    /// Does what `text` asks about a lesson. False if it is something else.
+    pub(super) fn is_about_teaching(&mut self, text: &str) -> bool {
+        let Some(request) = routines::parse(text) else { return false };
+        let answer = match request {
+            Request::Teach(name) => self.teach(name),
+            Request::Save(name) => self.save_routine(name),
+            Request::Discard if self.lesson.take().is_some() => "Canceled the routine.".into(),
+            Request::Discard => "No routine is being taught.".into(),
+        };
+        self.rest();
+        self.notify(&answer);
+        true
+    }
+
+    fn teach(&mut self, name: Option<String>) -> String {
+        if self.lesson.is_some() {
+            return "You are already teaching a routine. Save or cancel it first.".into();
+        }
+        if let Some(objection) = name.as_deref().and_then(objection) {
+            return objection;
+        }
+        self.lesson = Some(Lesson { name, steps: Vec::new() });
+        "Teach me one step at a time. Then say “save the routine as” and a name, or “cancel the routine”.".into()
+    }
+
+    fn save_routine(&mut self, name: Option<String>) -> String {
+        let Some(lesson) = &self.lesson else {
+            return "Nothing to save yet. Say “teach a routine” first, then do its steps.".into();
+        };
+        if lesson.steps.is_empty() {
+            return "No step has worked yet. Do the steps first, then save the routine.".into();
+        }
+        let Some(name) = name.or_else(|| lesson.name.clone()) else {
+            return "Say “save the routine as” and a name.".into();
+        };
+        if let Some(objection) = objection(&name) {
+            return objection;
+        }
+        let routine = Routine { name, steps: lesson.steps.clone() };
+        match routine.save(&self.memory) {
+            Ok(was_there) => {
+                self.lesson = None;
+                let done = if was_there { "Replaced" } else { "Saved" };
+                format!("{done} “{}” with {}. Say its name to run it.", routine.name, count(routine.steps.len()))
+            }
+            Err(error @ MemoryError::SecretRejected(_)) => error.to_string(),
+            Err(error) => format!("The routine could not be saved: {error}"),
+        }
+    }
+
+    /// The title of the task that begins with the first step. The steps are taught without what was talked about
+    /// before, because they are done again without it too.
+    pub(super) fn new_lesson(&self) -> Option<String> {
+        let lesson = self.lesson.as_ref().filter(|lesson| lesson.steps.is_empty())?;
+        Some(lesson.name.clone().unwrap_or_else(|| "New routine".into()))
+    }
+
+    /// Keeps an instruction that worked as a step of the routine that is being taught.
+    pub(super) fn learn(&mut self, instruction: &str, result: &TurnResult) {
+        let Some(lesson) = self.lesson.as_mut().filter(|_| result.end == TurnEnd::Succeeded) else { return };
+        lesson.steps.push(Step::new(instruction, &result.outcomes));
+        let learned = format!("Learned step {}. Go on, or save the routine.", lesson.steps.len());
+        self.notify(&learned);
+    }
+}
+
+fn objection(name: &str) -> Option<String> {
+    let is_free = routines::is_free(name) && spoken::command(name).is_none();
+    (!is_free).then(|| format!("A routine cannot be called “{name}”. Choose another name."))
+}
+
+fn count(steps: usize) -> String {
+    if steps == 1 { "1 step".into() } else { format!("{steps} steps") }
+}

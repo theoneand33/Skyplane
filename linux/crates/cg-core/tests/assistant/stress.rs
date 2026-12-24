@@ -27,7 +27,7 @@ impl Dice {
     }
 }
 
-const TEXTS: [&str; 16] = [
+const TEXTS: [&str; 20] = [
     "click",
     "ask",
     "wait",
@@ -44,6 +44,10 @@ const TEXTS: [&str; 16] = [
     "",
     "not sure",
     "open Firefox",
+    "teach a routine",
+    "save the routine as Daily",
+    "cancel the routine",
+    "daily",
 ];
 const PAGES: [Page; 5] = [Page::Composer, Page::Agent, Page::General, Page::Access, Page::Memory];
 

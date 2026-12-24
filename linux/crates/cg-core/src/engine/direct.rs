@@ -1,6 +1,6 @@
-//! Instructions that need no model: one keyboard shortcut or the keys to press, a search on the page, one scroll, a
-//! click on the only control with that label, or an application or a website to open. They go through the
-//! same checks as a model's decision.
+//! Instructions that need no model: the name of a saved routine, one keyboard shortcut or the keys to press, a search
+//! on the page, one scroll, a click on the only control with that label, or an application or a website to open.
+//! They go through the same checks as a model's decision.
 
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
@@ -8,6 +8,7 @@ use crate::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, opens_
 use crate::key_chord::{KeyChord, Modifier};
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D, ScreenFrame};
 use crate::ports::{DesktopExecutor, Installed};
+use crate::routines::{Routine, called};
 use crate::safety::apps::{AppClass, classify};
 
 pub(super) struct Direct {
@@ -23,9 +24,15 @@ pub(super) async fn decide(
     round: usize,
     frame: &ScreenFrame,
     desktop: &dyn DesktopExecutor,
+    routines: &[Routine],
 ) -> Option<Direct> {
     if round > 1 {
         return None;
+    }
+    if let Some(Routine { name, .. }) = called(instruction, routines) {
+        let action =
+            DesktopAction { text: Some(name.clone()), reason: format!("Run {name}"), ..DesktopAction::new(Kind::RunRoutine) };
+        return (round == 0).then(|| Direct { decision: decision(format!("Running {name}"), action, true), target: None });
     }
     let mut target = None;
     let (status_label, action, done) = match (parse(instruction)?, round) {
