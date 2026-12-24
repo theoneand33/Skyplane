@@ -15,6 +15,7 @@ use cg_core::assistant::{Cue, Order, Page, View};
 use cg_core::memory::{MemoryError, MemoryScope, MemoryStore, Note};
 use cg_core::onboarding::{AgentStep, CatalogEntry, agent_step};
 use cg_core::ports::ModelProvider;
+use cg_core::vocabulary::Word;
 use cg_desktop::hotkeys::Wanted;
 use cg_providers::registry::CUSTOM;
 use cg_speech::models::CATALOG;
@@ -311,6 +312,10 @@ impl Setup {
             SetupOrder::RecordShortcut => self.record_shortcut(),
             SetupOrder::KeepShortcuts => self.keep_shortcuts(),
             SetupOrder::UseShortcut { key, keys } => self.use_shortcut(key, keys),
+            SetupOrder::Remember { kind: NoteKind::Word, name, text } => {
+                let saved = Word::new(&name, &text).and_then(|word| word.save(&self.parts.memory));
+                self.noted(saved.map_err(|error| error.to_string()));
+            }
             SetupOrder::Remember { kind, name, text } => {
                 let saved = match self.scope(kind) {
                     Some(scope) => self.parts.memory.upsert_note(scope, &name, &text).map_err(|error| error.to_string()),
@@ -756,6 +761,7 @@ impl Setup {
             NoteKind::Preference => Some(MemoryScope::Preference),
             NoteKind::General => Some(MemoryScope::Global),
             NoteKind::Routine => Some(MemoryScope::Routine),
+            NoteKind::Word => Some(MemoryScope::Vocabulary),
             NoteKind::Task => {
                 let latest = || Some(self.parts.memory.recent_tasks(1).ok()?.first()?.id);
                 (self.parts.current_task)().or_else(latest).map(MemoryScope::Task)
@@ -782,7 +788,10 @@ impl Setup {
         // They are listed newest first, and each becomes the newest again.
         while let Some(note) = self.view.forgotten.last() {
             // One written under the same name since then is what the user wants now.
-            let is_replaced = self.view.notes.iter().any(|kept| kept.scope == note.scope && kept.key == note.key);
+            let word = Word::read(note);
+            let is_same_word = |kept: &Note| word.as_ref().zip(Word::read(kept)).is_some_and(|(word, kept)| word.is_same(&kept));
+            let is_replaced =
+                self.view.notes.iter().any(|kept| (kept.scope == note.scope && kept.key == note.key) || is_same_word(kept));
             if !is_replaced {
                 restored = self.parts.memory.upsert_note(note.scope, &note.key, &note.content).map_err(|error| error.to_string());
             }

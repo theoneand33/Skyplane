@@ -11,6 +11,7 @@ pub use system::{Programs, StartError, System};
 use cg_core::ports::Installed;
 use cg_core::safety::apps::{AppClass, classify};
 use cg_core::text::{Pattern, contains_term, fold, fold_words};
+use cg_core::vocabulary::sounds_like;
 use std::sync::LazyLock;
 
 /// Words around a name: "the app Dolphin", "la aplicación de Dolphin", "die Anwendung Dolphin".
@@ -103,10 +104,13 @@ impl AppIndex {
             let channel = self.matching(|name| is_without_channel(name, &bare));
             if channel.is_empty() { self.matching(|name| is_browser(name, &bare)) } else { channel }
         });
+        // "Fire fox" can only be Firefox, unless it is a part of another name.
+        let is_part = found.is_empty() && !self.matching(|name| holds_words(name, &bare) || begins(name, &bare)).is_empty();
+        let found = if found.is_empty() && !is_part { self.matching(|name| sounds_like(&bare, plain(name))) } else { found };
         match found[..] {
             // Two applications can share the name in one of their languages.
             [app] if self.find(app.name()) == Some(app) => Installed::One(app.name().to_owned()),
-            [] if self.matching(|name| holds_words(name, &bare) || begins(name, &bare)).is_empty() => Installed::None,
+            [] if !is_part => Installed::None,
             _ => Installed::Unclear,
         }
     }
@@ -150,10 +154,21 @@ fn is_without_channel(name: &str, meant: &str) -> bool {
     fold(name).split_once('(').is_some_and(|(before, _)| before.trim() == meant)
 }
 
+const BROWSER_KINDS: [&str; 2] = [" web browser", " esr"];
+
 /// Whether `name` is `meant` and what kind of browser that is: "Firefox Web Browser", "Firefox ESR".
 fn is_browser(name: &str, meant: &str) -> bool {
     let name = fold(name);
-    [" web browser", " esr"].iter().any(|kind| name.strip_suffix(kind) == Some(meant))
+    BROWSER_KINDS.iter().any(|kind| name.strip_suffix(kind) == Some(meant))
+}
+
+/// `name` without its channel and the kind of browser, which nobody says.
+fn plain(name: &str) -> &str {
+    let name = name.split_once('(').map_or(name, |(before, _)| before.trim());
+    let end = |kind: &str| {
+        name.len().checked_sub(kind.len()).filter(|at| name.get(*at..).is_some_and(|end| end.eq_ignore_ascii_case(kind)))
+    };
+    BROWSER_KINDS.iter().find_map(|kind| end(kind)).map_or(name, |at| &name[..at])
 }
 
 fn holds_words(name: &str, meant: &str) -> bool {

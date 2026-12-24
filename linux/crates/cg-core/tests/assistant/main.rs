@@ -7,6 +7,7 @@ mod hold;
 mod routines;
 mod stress;
 mod support;
+mod vocabulary;
 mod voice;
 #[path = "../engine/support.rs"]
 #[allow(dead_code)]

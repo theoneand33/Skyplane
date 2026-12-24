@@ -40,7 +40,7 @@ pub async fn run(runs: usize) -> Result<(), Failure> {
         let mut times = Vec::new();
         for _ in 0..runs.min(10) {
             let start = monotonic_ms();
-            transcriber.transcribe(samples.clone(), &CancellationToken::new()).await?;
+            transcriber.transcribe(samples.clone(), Vec::new(), &CancellationToken::new()).await?;
             times.push(monotonic_ms() - start);
         }
         show(name, &times);

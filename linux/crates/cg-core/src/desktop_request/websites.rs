@@ -27,6 +27,15 @@ pub fn called(said: &str) -> Option<Website> {
         .or_else(|| at_address(said.trim()))
 }
 
+/// The addresses in `text` that are not listed, without what comes after the host.
+pub fn unlisted_in(text: &str) -> Vec<String> {
+    let clean = |word: &str| word.trim_matches(|c: char| !c.is_alphanumeric()).to_owned();
+    let words = text.split_whitespace().map(clean).filter(|word| word.contains('.'));
+    let hosts = words.filter_map(|word| Some(without_scheme(&at_address(&word)?.name).to_owned()));
+    let is_listed = |host: &str| WEBSITES.iter().any(|site| site.also.contains(&host) || without_scheme(site.url) == host);
+    hosts.filter(|host| !is_listed(host)).collect()
+}
+
 /// The website at an address that is not listed. Without a scheme or "www." it has to end like most
 /// addresses do, because "notes.md" and "setup.sh" are more likely files.
 fn at_address(said: &str) -> Option<Website> {

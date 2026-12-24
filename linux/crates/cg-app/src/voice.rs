@@ -49,7 +49,7 @@ pub async fn run(command: Command) -> Result<(), Failure> {
         }
         Command::Transcribe { model, recording } => {
             let samples = wav::read(&recording)?;
-            println!("{}", Transcriber::new(folder, find(model)?).transcribe(samples.into(), &cancel).await?);
+            println!("{}", Transcriber::new(folder, find(model)?).transcribe(samples.into(), Vec::new(), &cancel).await?);
         }
         Command::Listen { model } => {
             let transcriber = Transcriber::new(folder, find(model)?);
@@ -64,7 +64,7 @@ pub async fn run(command: Command) -> Result<(), Failure> {
                 };
                 match event {
                     Some(VoiceEvent::Speech(VadEvent::UtteranceCompleted { samples, .. })) => {
-                        let text = transcriber.transcribe(samples.into(), &cancel).await?;
+                        let text = transcriber.transcribe(samples.into(), Vec::new(), &cancel).await?;
                         // A cough or a click has no words.
                         if !text.is_empty() {
                             println!("{text}");

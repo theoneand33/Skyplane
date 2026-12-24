@@ -113,7 +113,7 @@ impl Actor {
         if let Some(text) = self.view.unfinished.clone() {
             self.signal(Signal::Sent(text));
         }
-        self.instruct(Instruction { text: CONTINUE.into(), spoken_ms: None });
+        self.instruct(Instruction { text: CONTINUE.into(), spoken_ms: None, is_typed: false });
     }
 
     /// Offers with the notice to go on. It stays for longer, because the user has to decide.

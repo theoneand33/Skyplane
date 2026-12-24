@@ -33,4 +33,5 @@ pub mod system;
 pub mod text;
 pub mod trace;
 pub mod vad;
+pub mod vocabulary;
 pub mod voice_sleep;

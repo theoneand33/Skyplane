@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
-use transcribe_cpp::{CancelToken, Model, RunOptions, Session, disable_logging, init_backends_default};
+use transcribe_cpp::{CancelToken, Feature, Model, RunOptions, Session, disable_logging, init_backends_default};
 
 const MAX_SAMPLES: usize = SAMPLE_RATE as usize * 60;
 
@@ -51,8 +51,14 @@ impl Transcriber {
         self.state.lock().await.session = None;
     }
 
-    /// The text spoken in 16 kHz mono audio of up to a minute.
-    pub async fn transcribe(&self, samples: Arc<[f32]>, cancel: &CancellationToken) -> Result<String, SpeechError> {
+    /// The text spoken in 16 kHz mono audio of up to a minute. `vocabulary` holds words that may be in it, the
+    /// most important first. Not every model can use them.
+    pub async fn transcribe(
+        &self,
+        samples: Arc<[f32]>,
+        vocabulary: Vec<String>,
+        cancel: &CancellationToken,
+    ) -> Result<String, SpeechError> {
         if samples.is_empty() || samples.len() > MAX_SAMPLES {
             return Err(SpeechError::Length);
         }
@@ -60,7 +66,9 @@ impl Transcriber {
         let stopper = stop.clone();
         let work = self.with_session(cancel, move |session, model| {
             session.set_cancel_token(&stop);
-            let result = session.run(&samples, &RunOptions::default());
+            let vocabulary = if session.model().supports(Feature::Vocabulary) { vocabulary } else { Vec::new() };
+            let options = RunOptions { vocabulary, ..RunOptions::default() };
+            let result = session.run(&samples, &options);
             match result {
                 Ok(transcript) => Ok(transcript.text.trim().to_owned()),
                 Err(transcribe_cpp::Error::Aborted { .. }) => Err(SpeechError::Cancelled),

@@ -142,13 +142,17 @@ fn only_a_name_that_is_clearly_one_application_opens_without_the_model() {
         ("chrome", "Google Chrome"),
         ("T3 Code", "T3 Code (Nightly)"),
         ("calendar", "Calendar"),
+        // Misheard
+        ("dolfin", "Dolphin"),
+        ("fire fox", "Navegador web Firefox"),
+        ("google crome", "Google Chrome"),
     ] {
         assert_eq!(index.installed(said), Installed::One(name.into()), "{said}");
     }
     for said in ["document", "Writer", "Google", "Notes", "../dolphin", ""] {
         assert_eq!(index.installed(said), Installed::Unclear, "{said}");
     }
-    for said in ["the document", "the calendar", "YouTube"] {
+    for said in ["the document", "the calendar", "YouTube", "nodes"] {
         assert_eq!(index.installed(said), Installed::None, "{said}");
     }
 }

@@ -3,6 +3,7 @@
 use crate::folders;
 use crate::settings::Settings;
 use async_trait::async_trait;
+use cg_core::memory::MemoryStore;
 use cg_providers::keys::KeyStore;
 use cg_speech::download::download;
 use cg_speech::models::VoiceModel;
@@ -91,14 +92,16 @@ pub struct AllVoices {
     voice: Arc<LocalVoice>,
     superwhisper: Superwhisper,
     keys: Arc<dyn KeyStore>,
+    memory: Arc<MemoryStore>,
     client: Client,
 }
 
 impl AllVoices {
-    pub fn new(keys: Arc<dyn KeyStore>, choice: &Choice) -> reqwest::Result<Self> {
+    /// `memory` holds the words that the user says and voice models do not know.
+    pub fn new(keys: Arc<dyn KeyStore>, memory: Arc<MemoryStore>, choice: &Choice) -> reqwest::Result<Self> {
         let (superwhisper, client) = (Superwhisper::default(), client()?);
-        let voice = Arc::new(LocalVoice::new(recognizer(choice, &superwhisper, &keys, &client)));
-        Ok(Self { voice, superwhisper, keys, client })
+        let voice = Arc::new(LocalVoice::new(recognizer(choice, &superwhisper, &keys, &memory, &client), memory.clone()));
+        Ok(Self { voice, superwhisper, keys, memory, client })
     }
 
     /// The microphone, whose speech goes to the selected one.
@@ -107,9 +110,15 @@ impl AllVoices {
     }
 }
 
-fn recognizer(choice: &Choice, superwhisper: &Superwhisper, keys: &Arc<dyn KeyStore>, client: &Client) -> Arc<dyn Recognizer> {
+fn recognizer(
+    choice: &Choice,
+    superwhisper: &Superwhisper,
+    keys: &Arc<dyn KeyStore>,
+    memory: &Arc<MemoryStore>,
+    client: &Client,
+) -> Arc<dyn Recognizer> {
     match choice {
-        Choice::Local(model) => Arc::new(Local::new(folders::models(), model)),
+        Choice::Local(model) => Arc::new(Local::new(folders::models(), model, memory.clone())),
         Choice::Superwhisper => Arc::new(superwhisper.clone()),
         Choice::Service { service, model } => Arc::new(Online::new(service.clone(), model.clone(), keys.clone(), client.clone())),
         Choice::NoServer => Arc::new(NoServer),
@@ -131,7 +140,7 @@ impl Voices for AllVoices {
     }
 
     fn select(&self, choice: &Choice) {
-        self.voice.select(recognizer(choice, &self.superwhisper, &self.keys, &self.client));
+        self.voice.select(recognizer(choice, &self.superwhisper, &self.keys, &self.memory, &self.client));
     }
 
     async fn check(&self) -> Result<bool, String> {
@@ -212,7 +221,7 @@ mod tests {
         let keys = Arc::new(Keys::default());
         let service = Service::other(&server()).unwrap();
         let choice = Choice::Service { service: service.clone(), model: "whisper-1".into() };
-        let voices = AllVoices::new(keys.clone(), &choice).unwrap();
+        let voices = AllVoices::new(keys.clone(), Arc::new(MemoryStore::in_memory().unwrap()), &choice).unwrap();
         assert!(voices.connect(&service, "bad").await.is_err());
         assert!(voices.connect(&service, "").await.is_err(), "it needs a key");
         assert!(keys.0.lock().unwrap().is_empty());

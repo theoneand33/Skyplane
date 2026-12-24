@@ -28,6 +28,7 @@ use crate::movement::Movement;
 use crate::ports::{DecisionChunk, ProviderError};
 use crate::safety::RiskTier;
 use crate::trace::{self, Stage};
+use crate::vocabulary;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -502,6 +503,11 @@ impl Turn {
         }
         for update in &decision.memory_updates {
             let scope = match update.scope.to_lowercase().as_str() {
+                "vocabulary" => {
+                    // One that cannot be a word is of no use.
+                    let _ = vocabulary::pick_up(memory, &update.value);
+                    continue;
+                }
                 "preference" | "preferences" => MemoryScope::Preference,
                 "global" | "permanent" => MemoryScope::Global,
                 _ => MemoryScope::Task(self.task.id),

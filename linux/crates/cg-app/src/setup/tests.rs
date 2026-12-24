@@ -653,6 +653,26 @@ async fn notes_can_be_kept_and_forgotten() {
 }
 
 #[tokio::test]
+async fn words_are_kept_in_one_spelling() {
+    let mut user = user(None, |_| {});
+    let word = |name: &str, heard: &str| SetupOrder::Remember { kind: NoteKind::Word, name: name.into(), text: heard.into() };
+    user.order(word("Github", ""));
+    user.until(|view| view.notes.len() == 1).await;
+    user.order(word("GitHub", "Get up, git tub"));
+    let view = user.until(|view| view.notes.iter().any(|note| note.key == "GitHub")).await;
+    assert_eq!((view.notes.len(), view.notes[0].content.as_str()), (1, "get up, git tub"));
+    // The new spelling wins over a deleted one.
+    user.order(SetupOrder::Forget(view.notes[0].id.clone()));
+    user.order(word("github", ""));
+    user.order(SetupOrder::RestoreNotes);
+    let view = user.until(|view| view.forgotten.is_empty() && !view.notes.is_empty() && view.notes[0].key == "github").await;
+    assert_eq!(view.notes.len(), 1);
+    user.order(word("Cancel culture", "cancel"));
+    let view = user.until(|view| view.note_problem.is_some()).await;
+    assert_eq!(view.notes.len(), 1);
+}
+
+#[tokio::test]
 async fn deleted_notes_come_back_until_the_page_is_left() {
     let mut user = user(None, |_| {});
     for (key, text) in [("Printer", "Second floor"), ("Browser", "Firefox")] {

@@ -14,6 +14,9 @@ mod routines;
 mod sharing;
 mod spoken;
 mod turns;
+mod vocabulary;
+
+pub(crate) use spoken::is_command;
 
 use crate::confirmation::prompt_hint;
 use crate::engine::{TurnEngine, TurnResult};
@@ -233,7 +236,7 @@ pub struct Assistant {
 
 pub struct Setup {
     pub engine: Arc<TurnEngine>,
-    /// Where the routines and the user's history are.
+    /// Where the routines, the user's words and their history are.
     pub memory: Arc<MemoryStore>,
     pub voice: Arc<dyn Voice>,
     pub sharing: Arc<dyn Sharing>,
@@ -314,6 +317,8 @@ struct Instruction {
     text: String,
     /// When the user stopped speaking. `None` for typed text.
     spoken_ms: Option<f64>,
+    /// Whether the user wrote the words themselves. One that is repeated or pinned may have been heard at first.
+    is_typed: bool,
 }
 
 enum Message {
@@ -351,7 +356,7 @@ struct Actor {
     expiry: Option<Instant>,
     turn: Option<Running>,
     /// The last instruction since Skyplane was started, which [`Order::Repeat`] carries out again.
-    last: Option<String>,
+    last: Option<Instruction>,
     /// The routine that the user is teaching.
     lesson: Option<routines::Lesson>,
     /// Cancelled once everything that used the desktop so far has let go of it.
@@ -413,7 +418,7 @@ impl Actor {
             Order::Submit(text) => self.submit(text.trim()),
             Order::Run(text) => {
                 self.write_history(LogKind::Asked, &text);
-                self.instruct(Instruction { text, spoken_ms: None });
+                self.instruct(Instruction { text, spoken_ms: None, is_typed: false });
             }
             Order::Continue => self.go_on(),
             Order::Repeat => self.repeat(),
@@ -424,7 +429,7 @@ impl Actor {
                     if self.request.as_ref().is_none_or(|request| request.text != text) {
                         self.write_history(LogKind::Asked, &text);
                     }
-                    self.request = Some(Instruction { text, spoken_ms: None });
+                    self.request = Some(Instruction { text, spoken_ms: None, is_typed: true });
                 }
                 self.share();
             }

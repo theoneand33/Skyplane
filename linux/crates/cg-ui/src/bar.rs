@@ -17,6 +17,7 @@ use crate::setup::{AgentStatus, Download, NoteKind, SetupOrder, SetupView};
 use cg_core::assistant::{ActivityKind, Confirmation, Microphone, Order, Page, SharingState, View};
 use cg_core::models::AssistantState;
 use cg_core::trace::{self, Stage};
+use cg_core::vocabulary::Word;
 use rune::{Chord, ChordKey, ChordMod, Cx, Drag, El, Key, KeyEvent, LiveRegion, Phase, Spring, TextEdit, Tx, canvas, el};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -141,6 +142,8 @@ struct Fields {
     note_kind: Option<NoteKind>,
     note_name: TextEdit,
     note_text: TextEdit,
+    /// Whether the user has asked to save the note, and it is not known yet how that went.
+    is_saving_note: bool,
     recorders: shortcuts::Recorders,
     /// The key of the open menu.
     open_select: Option<String>,
@@ -449,10 +452,21 @@ impl Bar {
         self.fields.keys.retain(|id, _| !is_saved(id));
         // A key that is gone by itself needs no question any more.
         self.fields.removing = self.fields.removing.take().filter(is_saved);
+        if !std::mem::take(&mut self.fields.is_saving_note) {
+            return;
+        }
         let (kind, name, text) = self.fields.note();
+        // A word is kept in its own form.
+        let (name, text) = match Word::new(&name, &text) {
+            Ok(word) if kind == NoteKind::Word => (word.text, word.heard.join(", ")),
+            _ => (name, text),
+        };
         if self.setup.notes.iter().any(|note| kind.holds(note) && note.key == name && note.content == text) {
             self.fields.note_name.replace_text("");
             self.fields.note_text.replace_text("");
+        } else {
+            // Other news can come first.
+            self.fields.is_saving_note = self.setup.note_problem.is_none();
         }
     }
 

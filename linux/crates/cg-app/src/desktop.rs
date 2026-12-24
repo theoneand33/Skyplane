@@ -66,7 +66,7 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     let chosen = settings.get();
     let registry = Arc::new(registry(&chosen)?);
     let memory = Arc::new(MemoryStore::open(&folders::memory())?);
-    let voices = Arc::new(AllVoices::new(registry.keys.clone(), &Choice::of(&chosen))?);
+    let voices = Arc::new(AllVoices::new(registry.keys.clone(), memory.clone(), &Choice::of(&chosen))?);
     let (wanted, wants) = watch::channel(shortcuts::chosen(&chosen));
     let (local, close_desktop) = system::desktop(&settings, &wants);
     // Jump until the first window reports the system preference.

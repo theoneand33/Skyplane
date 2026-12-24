@@ -366,7 +366,7 @@ impl DesktopAction {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemoryUpdate {
-    /// "preference", "global" or "task".
+    /// "preference", "global", "task", or "vocabulary" for a word of the user's, which is the value.
     pub scope: String,
     pub key: String,
     pub value: String,
