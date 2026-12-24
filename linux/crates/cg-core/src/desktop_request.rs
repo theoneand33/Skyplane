@@ -1,4 +1,4 @@
-//! Recognises instructions that are one keyboard shortcut, a search on the page, one scroll, one
+//! Recognises instructions that are one keyboard shortcut, by its purpose or its keys, a search on the page, one scroll, one
 //! click on something named or one thing to open, in English and Spanish, so they run at once and without a
 //! model. Anything negated or unclear gives `None` and goes to the model, and so does anything compound,
 //! except that something can be opened before the model does the rest.
@@ -6,12 +6,14 @@
 //! The beginning of a sentence can be a request of its own: "open Notes" is one, and "open Notes and paste
 //! this" is none.
 
+mod keys;
 mod opening;
 mod websites;
 
 pub use opening::{Openable, Opening};
 pub use websites::{Website, called as website};
 
+use crate::key_chord::KeyChord;
 use crate::text::{collapse_spaces, fold_words, pattern, patterns};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +42,8 @@ pub enum Shortcut {
 #[derive(Debug, Clone, PartialEq)]
 pub enum DesktopRequest {
     Shortcut(Shortcut),
+    /// Keys that the user named.
+    Press(KeyChord),
     FindInPage {
         query: String,
     },
@@ -72,6 +76,7 @@ pub fn parse(input: &str) -> Option<DesktopRequest> {
     find_query(&request)
         .map(|query| DesktopRequest::FindInPage { query })
         .or_else(|| shortcut(&fold_words(&request)).map(DesktopRequest::Shortcut))
+        .or_else(|| keys::parse(&request).map(DesktopRequest::Press))
         .or_else(|| scroll(&fold_words(&request)).map(|delta_y| DesktopRequest::Scroll { delta_y }))
         .or_else(|| click_label(&request).map(|label| DesktopRequest::Click { label }))
         .or_else(opening)
@@ -177,6 +182,10 @@ const SCROLLS: &[(f64, &[&str])] = &[
             "scroll down",
             "scroll down a bit",
             "scroll down a little",
+            "scroll down more",
+            "scroll down some more",
+            "scroll down again",
+            "scroll further down",
             "scroll abajo",
             "scroll hacia abajo",
             "haz scroll abajo",
@@ -191,6 +200,10 @@ const SCROLLS: &[(f64, &[&str])] = &[
             "scroll up",
             "scroll up a bit",
             "scroll up a little",
+            "scroll up more",
+            "scroll up some more",
+            "scroll up again",
+            "scroll further up",
             "scroll arriba",
             "scroll hacia arriba",
             "haz scroll arriba",
@@ -199,8 +212,8 @@ const SCROLLS: &[(f64, &[&str])] = &[
             "desplazate hacia arriba",
         ],
     ),
-    (-900.0, &["scroll down a page", "scroll down one page", "scroll a page down", "baja una pagina"]),
-    (900.0, &["scroll up a page", "scroll up one page", "scroll a page up", "sube una pagina"]),
+    (-900.0, &["page down", "scroll down a page", "scroll down one page", "scroll a page down", "baja una pagina"]),
+    (900.0, &["page up", "scroll up a page", "scroll up one page", "scroll a page up", "sube una pagina"]),
 ];
 
 fn without_quotes(text: &str) -> &str {
