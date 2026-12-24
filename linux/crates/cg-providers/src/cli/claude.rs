@@ -16,6 +16,9 @@ use serde_json::{Value, json};
 pub const ID: &str = "claude-subscription";
 const MODELS: [&str; 3] = ["sonnet", "haiku", "opus"];
 
+/// The user's own CLAUDE.md is about writing programs. Every question would carry it along.
+const SETTINGS: [(&str, &str); 1] = [("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")];
+
 pub struct Claude {
     program: Program,
     model: String,
@@ -89,7 +92,7 @@ impl Agent for Claude {
     }
 
     async fn start(&self) -> Result<Session, ProviderError> {
-        Ok(Session(JsonLines::start(&self.program, &self.args())?))
+        Ok(Session(JsonLines::start(&self.program, &self.args(), &SETTINGS)?))
     }
 
     async fn renew(&self, _long: Session) -> Result<Session, ProviderError> {

@@ -9,9 +9,10 @@ pub use outline::outline;
 use crate::Failure;
 use cg_bench::picture::Canvas;
 use cg_bench::report::percentile;
-use cg_bench::voice::{phrase, recognizer, recording};
+use cg_bench::voice::{phrase, recognizers, recording};
 use cg_core::clock::monotonic_ms;
 use cg_desktop::capture::Picture;
+use cg_speech::transcriber::Transcriber;
 use std::hint::black_box;
 use tokio_util::sync::CancellationToken;
 
@@ -28,14 +29,22 @@ pub async fn run(runs: usize) -> Result<(), Failure> {
         });
         println!("{:<40}{:>9} bytes", format!("{name}: size"), small.jpeg().len());
     }
-    let Some(transcriber) = recognizer() else {
-        println!("No speech: SKYPLANE_DESKTOP_MODELS_DIR does not name a folder with the voice model.");
-        return Ok(());
-    };
+    let installed = recognizers();
+    if installed.is_empty() {
+        println!("No speech: SKYPLANE_DESKTOP_MODELS_DIR does not name a folder with a voice model.");
+    }
+    for (model, transcriber) in installed {
+        speech(model, &transcriber, runs).await?;
+        transcriber.unload().await;
+    }
+    Ok(())
+}
+
+async fn speech(model: &str, transcriber: &Transcriber, runs: usize) -> Result<(), Failure> {
     let start = monotonic_ms();
     let device = transcriber.prepare().await?;
-    println!("{:<40}{:>9.0}", format!("speech: load the model ({device})"), monotonic_ms() - start);
-    for (name, samples) in [("speech: 2 s", phrase()), ("speech: 11 s", recording())] {
+    println!("{:<40}{:>9.0}", format!("{model}: load ({device})"), monotonic_ms() - start);
+    for (name, samples) in [("2 s", phrase()), ("11 s", recording())] {
         let samples: std::sync::Arc<[f32]> = samples.into();
         let mut times = Vec::new();
         for _ in 0..runs.min(10) {
@@ -43,7 +52,7 @@ pub async fn run(runs: usize) -> Result<(), Failure> {
             transcriber.transcribe(samples.clone(), Vec::new(), &CancellationToken::new()).await?;
             times.push(monotonic_ms() - start);
         }
-        show(name, &times);
+        show(&format!("{model}: {name}"), &times);
     }
     Ok(())
 }

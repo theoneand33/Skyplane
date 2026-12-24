@@ -21,7 +21,10 @@ impl Shared {
     }
 
     fn show_from(&self, brightness: u8, taken_at: f64) {
-        let pixels = vec![brightness; 192 * 108 * 4];
+        self.show_pixels(vec![brightness; 192 * 108 * 4], taken_at);
+    }
+
+    fn show_pixels(&self, pixels: Vec<u8>, taken_at: f64) {
         let raw = RawPicture { width: 192, height: 108, stride: 192 * 4, order: PixelOrder::Bgrx, pixels: &pixels };
         self.0.send_replace(Picture::new(raw, taken_at).map(Arc::new));
     }
@@ -38,6 +41,8 @@ struct Reader {
     password: AtomicBool,
     /// Something that happens while the window is read.
     meanwhile: Option<Box<dyn Fn() + Send + Sync>>,
+    /// What it cannot tell anything about.
+    untold: Option<Vec<Rect2D>>,
 }
 
 #[async_trait]
@@ -50,7 +55,8 @@ impl Inspector for Reader {
         if let Some(meanwhile) = &self.meanwhile {
             meanwhile();
         }
-        Outline { text: format!("[0] frame \"{}\"", window.title), controls: Some(Controls::default()), ..Outline::default() }
+        let (text, untold) = (format!("[0] frame \"{}\"", window.title), self.untold.clone());
+        Outline { text, untold, controls: Some(Controls::default()), ..Outline::default() }
     }
 }
 
@@ -74,6 +80,22 @@ async fn a_frame_describes_the_front_window_and_the_open_apps() {
     assert_eq!(frame.ax_summary, "[Desktop] KDE\n[Open Apps] Dolphin, Kate\n[0] frame \"Window 1\"");
     assert_eq!((frame.image_width, frame.image_height), (192, 108));
     assert_eq!(frame.jpeg[..2], [0xFF, 0xD8]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_window_is_described_if_only_empty_parts_of_it_are_untold() {
+    let desk = Arc::new(Desk::new());
+    // The left half has a pattern on it, the right half is empty.
+    let half = (0..192 * 108 * 4).map(|at| if at / 4 % 192 < 96 { (at / 4 % 7) as u8 * 30 } else { 200 });
+    let pixels: Vec<u8> = half.collect();
+    let part = |x: f64| Rect2D::new(x, 200.0, 300.0, 300.0);
+    for (untold, expected) in
+        [(None, false), (Some(vec![]), true), (Some(vec![part(1_200.0)]), true), (Some(vec![part(1_200.0), part(300.0)]), false)]
+    {
+        let (shared, _, capture) = capture(&desk, Reader { untold: untold.clone(), ..Reader::default() });
+        shared.show_pixels(pixels.clone(), monotonic_ms());
+        assert_eq!(capture.latest_frame().await.unwrap().is_described, expected, "{untold:?}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

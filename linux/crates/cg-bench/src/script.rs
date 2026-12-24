@@ -7,12 +7,17 @@ use std::time::Duration;
 /// Answered at once, to use up a conversation.
 pub const WARM: &str = "warm";
 pub const TWO_CLICKS: &str = "click Save, then click Bold";
+/// The same, in words that only the model understands.
+pub const TWO_CHANGES: &str = "keep the draft and make the text heavier";
 pub const ONE_CLICK: &str = "click Save";
 pub const SCROLL: &str = "scroll down";
 pub const SEARCH: &str = "search for quarterly report, then switch on Bold";
 pub const FORM: &str = "enter the author Ada Lovelace and the city London";
 pub const LONG_TEXT: &str = "write the paragraph about the garden";
 pub const SLOW: &str = "import a file, browse for it";
+pub const EXPORT: &str = "export the document under the name notes";
+pub const MENU: &str = "lay the text out in columns";
+pub const TWO_NAMES: &str = "click Format, then click Two columns";
 pub const VERY_SLOW: &str = "import a file, browse for it, slowly";
 
 /// 120 words.
@@ -33,6 +38,10 @@ pub const JOINING: &str = "Join actions";
 pub const SHORT: &str = "as short lists";
 /// Words of the instructions that let the model say that the actions of an answer are the last ones.
 pub const LAST: &str = "done: true if they complete the whole request";
+/// Words of the instructions that let an answer click something by its name that is not on the screen yet.
+pub const NAMING: &str = "clickNamed";
+/// Words of the instructions that let the model say what the last action will bring up.
+pub const FORETELLING: &str = "add shows whenever";
 /// How the message for a step tells the age of its picture.
 pub const AGE: &str = "Taken ";
 
@@ -42,21 +51,28 @@ struct Step {
     joins: bool,
     /// Has to be on the screen first.
     needs: Option<&'static str>,
+    /// The application does it by itself, so nothing reaches the desktop.
+    is_given: bool,
 }
 
 fn step(want: Want) -> Step {
-    Step { want, joins: false, needs: None }
+    Step { want, joins: false, needs: None, is_given: false }
 }
 
 fn joined(want: Want) -> Step {
     Step { joins: true, ..step(want) }
 }
 
+/// A click on something that only the step before it brings up.
+fn opened(name: &'static str) -> Step {
+    Step { needs: Some(name), ..step(Want::Click(name)) }
+}
+
 fn plan(instruction: &str) -> Vec<Step> {
     use Want::{Click, Key, ScrollDown, Text};
     match instruction {
         ONE_CLICK => vec![step(Click("Save"))],
-        TWO_CLICKS => vec![step(Click("Save")), step(Click("Bold"))],
+        TWO_CLICKS | TWO_CHANGES => vec![step(Click("Save")), step(Click("Bold"))],
         SCROLL => vec![step(ScrollDown)],
         SEARCH => {
             vec![step(Click("Search")), joined(Text("Search", "quarterly report")), joined(Key("return")), step(Click("Bold"))]
@@ -68,20 +84,33 @@ fn plan(instruction: &str) -> Vec<Step> {
             joined(Text("City", "London")),
         ],
         LONG_TEXT => vec![step(Text("Document", PARAGRAPH))],
-        SLOW | VERY_SLOW => vec![step(Click("Import")), Step { needs: Some("Browse files"), ..step(Click("Browse files")) }],
+        SLOW | VERY_SLOW => vec![step(Click("Import")), opened("Browse files")],
+        EXPORT => vec![
+            step(Click("Export")),
+            Step { is_given: true, ..opened("File name") },
+            joined(Text("File name", "notes")),
+            Step { joins: true, ..opened("Export now") },
+        ],
+        MENU | TWO_NAMES => vec![step(Click("Format")), opened("Two columns")],
         _ => Vec::new(),
     }
 }
 
+/// What the last step brings up, as far as anybody can know it beforehand.
+fn outcome(instruction: &str) -> Option<&'static str> {
+    matches!(instruction, SLOW | VERY_SLOW).then_some("Choose a file")
+}
+
 /// The input that carries out an instruction.
 pub fn wants(instruction: &str) -> Vec<Want> {
-    plan(instruction).into_iter().map(|step| step.want).collect()
+    plan(instruction).into_iter().filter(|step| !step.is_given).map(|step| step.want).collect()
 }
 
 /// The window in which it happens.
 pub fn scene(instruction: &str) -> Scene {
     match instruction {
         SEARCH | FORM | LONG_TEXT => Scene::fields(),
+        EXPORT | MENU | TWO_NAMES => Scene::export(),
         SLOW => Scene::slow(),
         VERY_SLOW => Scene { reaction: Duration::from_secs(4), ..Scene::slow() },
         _ => Scene::editor(),
@@ -93,14 +122,24 @@ pub fn scene(instruction: &str) -> Scene {
 pub fn answer(instruction: &str, message: &str, instructions: &str) -> String {
     let done =
         message.lines().filter(|line| line.starts_with("- ") && line.contains(": ok (") && !line.starts_with("- wait")).count();
-    let (plan, scene) = (plan(instruction), scene(instruction));
+    let (mut plan, scene) = (plan(instruction), scene(instruction));
+    let names = instructions.contains(NAMING);
+    plan.retain(|step| names || !step.is_given);
     let mut actions = Vec::new();
     let mut left = plan.len().saturating_sub(done);
     for step in plan.iter().skip(done) {
-        if !actions.is_empty() && !(step.joins && instructions.contains(JOINING)) {
+        let is_missing = step.needs.is_some_and(|name| !message.contains(&format!("\"{name}\"")));
+        let joins = step.joins && instructions.contains(JOINING) || is_missing && names;
+        if !actions.is_empty() && !joins {
             break;
         }
-        if step.needs.is_some_and(|name| !message.contains(name)) {
+        if is_missing && names && !actions.is_empty() {
+            let name = step.needs.unwrap_or_default();
+            actions.push(json!({"kind": "clickNamed", "text": name, "reason": format!("Click {name}")}));
+            left -= 1;
+            continue;
+        }
+        if is_missing {
             // The application has not answered yet.
             let knows_age = message.contains(AGE);
             let before = done.checked_sub(1).map(|before| action(&scene, plan[before].want));
@@ -111,18 +150,26 @@ pub fn answer(instruction: &str, message: &str, instructions: &str) -> String {
         actions.push(action(&scene, step.want));
         left -= 1;
     }
+    let is_pending = |words: &str| !message.contains(&format!("\"{words}\""));
+    if actions.is_empty() && message.contains(AGE) && outcome(instruction).is_some_and(is_pending) {
+        actions.push(json!({"kind": "wait", "durationMs": 1000, "reason": "Wait for the window"}));
+        left = 1;
+    }
     let label = if actions.is_empty() { "Done" } else { "Working on it" };
     let is_done = actions.is_empty() || (left == 0 && instructions.contains(LAST));
+    let foretells = is_done && !actions.is_empty() && instructions.contains(FORETELLING);
+    let shows = outcome(instruction).filter(|_| foretells).map(|words| format!(",\"shows\":{}", json!(words)));
     // Written by hand, since the order of the keys matters.
     format!(
         "{{\"actions\":[{}],\"statusLabel\":\"{label}\",\"taskTitle\":\"Click the buttons\",\
-         \"needsVerification\":{},\"done\":{is_done}}}",
+         \"needsVerification\":{},\"done\":{is_done}{}}}",
         actions
             .iter()
             .map(|action| if instructions.contains(SHORT) { short(action) } else { ordered(action) })
             .collect::<Vec<_>>()
             .join(","),
-        !actions.is_empty()
+        !actions.is_empty(),
+        shows.unwrap_or_default()
     )
 }
 
@@ -139,7 +186,7 @@ fn short(action: &Value) -> String {
     let names: &[&str] = match action["kind"].as_str() {
         Some("click") => &["kind", "x", "y", "reason"],
         Some("scroll") => &["kind", "x", "y", "deltaY", "reason"],
-        Some("typeText") => &["kind", "text", "reason"],
+        Some("typeText" | "clickNamed") => &["kind", "text", "reason"],
         Some("openApp") => &["kind", "appName", "reason"],
         Some("wait") => &["kind", "durationMs", "reason"],
         // Without a modifier.
@@ -199,10 +246,24 @@ mod tests {
     }
 
     #[test]
+    fn it_foretells_only_what_the_last_action_brings_up() {
+        let shows = |message: &str, instructions: &str| {
+            serde_json::from_str::<Value>(&answer(SLOW, message, instructions)).unwrap()["shows"].clone()
+        };
+        let all = format!("{NAMING} {LAST} {FORETELLING}");
+        assert_eq!(shows("", &all), "Choose a file");
+        assert!(shows("", LAST).is_null(), "the instructions do not say so");
+        assert!(shows("", &format!("{LAST} {FORETELLING}")).is_null(), "a click is left");
+    }
+
+    #[test]
     fn it_waits_for_a_slow_application_only_if_it_knows_the_age_of_the_picture() {
         let kind = |message: &str| serde_json::from_str::<Value>(&answer(SLOW, message, "")).unwrap()["actions"][0].clone();
         assert_eq!(kind("- click: ok (a)")["reason"], "Click Import");
         assert_eq!(kind("Taken 0.3 s after your last action\n- click: ok (a)")["kind"], "wait");
         assert_eq!(kind("- click: ok (a)\npush button \"Browse files\"")["reason"], "Click Browse files");
+        let clicked = "Taken 0.3 s after your last action\n- click: ok (a)\n- click: ok (b)";
+        assert_eq!(kind(clicked)["kind"], "wait");
+        assert!(kind(&format!("{clicked}\ndialog \"Choose a file\"")).is_null());
     }
 }

@@ -6,7 +6,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
-use transcribe_cpp::{CancelToken, Feature, Model, RunOptions, Session, disable_logging, init_backends_default};
+use transcribe_cpp::{
+    Backend, CancelToken, DeviceType, Feature, Model, ModelOptions, RunOptions, Session, SessionOptions, devices,
+    disable_logging, init_backends_default,
+};
 
 const MAX_SAMPLES: usize = SAMPLE_RATE as usize * 60;
 
@@ -126,5 +129,23 @@ fn load(model: &'static VoiceModel, folder: &std::path::Path) -> Result<Session,
         init_backends_default().map_err(|error| error.to_string())
     };
     BACKENDS.get_or_init(prepare).clone().map_err(failed)?;
-    Model::load(model.path(folder)).and_then(|model| model.session()).map_err(|error| failed(error.to_string()))
+    let place = ModelOptions { backend: fastest_backend(), ..ModelOptions::default() };
+    let threads = SessionOptions { n_threads: threads(), ..SessionOptions::default() };
+    let session = Model::load_with(model.path(folder), &place).and_then(|model| model.session_with(&threads));
+    session.map_err(|error| failed(error.to_string()))
+}
+
+/// A graphics card of its own, or else the processor. Vulkan on the graphics inside a processor took two to
+/// three times as long as the processor itself.
+fn fastest_backend() -> Backend {
+    let has_card = devices().iter().any(|device| device.device_type == DeviceType::Gpu);
+    if has_card { Backend::Auto } else { Backend::Cpu }
+}
+
+/// Half of the processor. The threads wait for each other at every step, so with one on each core any other
+/// program that runs holds up all of them, and a clip takes four times as long.
+fn threads() -> i32 {
+    const MOST: usize = 8;
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    (cores / 2).clamp(1, MOST) as i32
 }

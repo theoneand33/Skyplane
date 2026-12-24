@@ -1,6 +1,6 @@
 //! Takes the place of `claude -p`: the same messages, with fixed delays and a scripted answer.
 
-use cg_bench::delays::{FIRST_TOKEN, MODEL_START, TOKEN, TOKEN_CHARS};
+use cg_bench::delays::{FIRST_TOKEN, FIRST_TOKEN_SEEING, MODEL_START, TOKEN, TOKEN_CHARS};
 use cg_bench::script::{WARM, answer};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write, stdin, stdout};
@@ -34,11 +34,13 @@ fn main() {
 }
 
 fn tell(message: &Value, instructions: &str, ready_at: Instant, messages: &Receiver<Value>) {
-    let text = message["message"]["content"][0]["text"].as_str().unwrap_or_default();
+    let content = &message["message"]["content"];
+    let first_token = if content[1].is_null() { FIRST_TOKEN } else { FIRST_TOKEN_SEEING };
+    let text = content[0]["text"].as_str().unwrap_or_default();
     let instruction = text.strip_prefix("User instruction: ").and_then(|rest| rest.lines().next()).unwrap_or_default();
     let is_warm = instruction == WARM;
     let answer = answer(instruction, text, instructions);
-    let mut wait = if is_warm { Duration::ZERO } else { ready_at.saturating_duration_since(Instant::now()) + FIRST_TOKEN };
+    let mut wait = if is_warm { Duration::ZERO } else { ready_at.saturating_duration_since(Instant::now()) + first_token };
     let characters: Vec<char> = answer.chars().collect();
     for token in characters.chunks(TOKEN_CHARS) {
         match messages.recv_timeout(wait) {

@@ -8,9 +8,9 @@ use crate::models::{Point2D, Rect2D};
 use crate::pointer_trajectory::PointerTrajectory;
 
 /// Shortest visible travel in seconds, so short hops still read as motion.
-pub const MIN_DURATION: f64 = 0.14;
+pub const MIN_DURATION: f64 = 0.06;
 /// Longest travel in seconds, so a move never holds up its action.
-pub const MAX_DURATION: f64 = 0.48;
+pub const MAX_DURATION: f64 = 0.09;
 /// Moves up to this distance are one event.
 const JUMP_DISTANCE: f64 = 2.0;
 /// Largest distance between the reported pointer and the target that counts as arrived.

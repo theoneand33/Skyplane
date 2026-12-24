@@ -9,6 +9,7 @@ mod interruption;
 mod join;
 mod log;
 mod observation;
+mod picture;
 mod progress;
 mod proof;
 mod routines;

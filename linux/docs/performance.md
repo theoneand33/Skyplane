@@ -1,8 +1,9 @@
 # Where the time goes
 
 How long Skyplane takes from the end of a request to its first action, and for each step after
-that, before and after the work on the `linux-perf` branch. The part [Fewer steps](#fewer-steps) is
-newer: it is about tasks of several steps, and has a baseline of its own.
+that, before and after the work on the `linux-perf` branch. [Fewer steps](#fewer-steps) is newer: it is about
+tasks of several steps. [Speech to finish](#speech-to-finish) is the newest, and holds the times of today. Both have a
+baseline of their own.
 
 Every number says how it was made:
 
@@ -19,7 +20,7 @@ CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- stages    # pictures and speech, real
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- outline --pid PID --title TITLE
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- model     # asks your Claude Code
-CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 36 questions to it, right or wrong
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 37 questions to it, right or wrong
 SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the stages of your own requests
 ```
 
@@ -238,7 +239,7 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 | Give the places of the controls in the picture's pixels | own | **build** | They came in screen points, while the model has to answer in pixels. It thought before it answered the first question of a conversation, for up to 173 tokens, and its first token came after 2634 to 2965 ms. With pixels and shorter answers it did so in one of four such calls (2859 ms). The others took 1350 to 1797 ms |
 | Turn the model's thinking off | own | **drop** | `MAX_THINKING_TOKENS=0` did not prevent it in 2 of 4 calls, and once the model aimed 10 pixels off |
 | Run each action while the model still writes | open-skydive, freefall | **build** nothing, **propose** for API keys | In the port already for every command-line provider: the 298 ms after the first action overlap with aiming. The API providers do not stream at all |
-| Read the controls first, a picture only if needed | open-skydive-alternative, opendive | **drop** | Reading them costs 6 ms and encoding the picture 6 ms, at the same time. A live question without a picture got its answer started at 1188 ms, three with one at 1255 to 1425. That is too little to have the model act on a screen it cannot see |
+| Read the controls first, a picture only if needed | open-skydive-alternative, opendive | **drop**, later **built**, see [below](#speech-to-finish) | Reading them costs 6 ms and encoding the picture 6 ms, at the same time. A live question without a picture got its answer started at 1188 ms, three with one at 1255 to 1425. That is too little to have the model act on a screen it cannot see |
 | Skip unchanged frames | open-skydive, cua | **drop** | Making, encoding and fingerprinting a picture takes 9 to 13 ms, next to the outline's 6 |
 | Wait until the screen stops changing | open-skydive, cua | **drop** | Of the 246 ms, the application itself is busy for 201. The other 45 are at stake, and a button that shows its press before its dialog opens would look settled too early |
 | Start on a partial transcript | open-skydive-alternative | **drop** for single steps | The transcript is started 200 ms into the silence, the action waits for the end of speech at 420 ms. What is left to gain is under 120 ms of 541. Built since then for two cases: opening an application once the second step of the sentence has begun, and asking the model at a pause, which is off (`max_questions_ahead`). The model would get the question 540 ms after the last word, so this helps only if the talk key is held for longer than that |
@@ -247,7 +248,7 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 | KWin input and capture pitfalls | cua-driver-kwin-fixes | **propose** | An application that draws 24 times a second missed a click of 12 ms. The port holds it for 34 ms, which must not get shorter. Laptop only |
 | Compile the patterns for local commands at the start | own | **drop** | 20 ms, once after each start |
 | Notice when the keyboard is back | own | **propose** | 121 ms on every typed request, but only KWin can show how soon it is back. Too early would type into Skyplane's own bar |
-| Move the pointer faster | own | **propose** | 140 to 480 ms by distance. It is made to be seen, so this is a matter of taste |
+| Move the pointer faster | own | **propose**, later **built** | 140 to 175 ms by distance. It is made to be seen, so this is a matter of taste. Now 60 to 90 |
 | Voice and screen in one live connection (Gemini Live, OpenAI Realtime) | paper only | **propose** | It would replace the 541 ms for the transcript and part of the 1250 ms. It needs a paid key, sends the microphone and the screen out all the time, and the safety check would have to stay on our side |
 | Point with a local model (Dexter-1) | paper only | **drop** | It needs a GPU. The model writes a click in 134 to 212 ms, and that is all it could save beside the first token |
 
@@ -464,6 +465,82 @@ button does. Both versions of `typed`, `spoken` and `one-screen`, which end with
 The time until the last input is the same. Live, **real** model and stand-in desktop: 16 of 16 cases right before, and
 32 of 32 after in two passes. `cases` counts a turn as ended only if it did end, and also shows where the model called its
 answer the last one and the engine looked again. Not measured with real applications.
+
+## Speech to finish
+
+The time from the last word, or from Enter, to the end of the task, for every kind of request. `main` at 48e892c against
+this branch.
+
+7 runs each, one at a time, first `main` and right after that this branch. Medians in milliseconds, all **stand-in**. The load was
+12 to 0.4, and highest for `spoken`.
+
+| Scenario | Model asked | First action before | after | Last input before | after | Whole request before | after | |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| spoken: two clicks in two steps | 2 | 2176 | 1353 | 4007 | 3074 | 4318 | 3285 | -24 % |
+| two-names: spoken: "click Save, then click Bold" | 2, now never | 2123 | 708 | 3945 | 1045 | 4238 | 1165 | -73 % |
+| menu: spoken: open a menu and choose from it | 3, now 1 | 2108 | 1352 | 3930 | 1591 | 5711 | 1704 | -70 % |
+| menu-names: spoken: the same, with both names said | 3, now never | 2103 | 653 | 3907 | 890 | 5678 | 1026 | -82 % |
+| export: spoken: open a dialog, fill in a name, confirm (*) | 4, now 1 | 2177 | 1382 | 6347 | 1809 | 8148 | 1948 | -76 % |
+| typed: two clicks in two steps | 2 | 1704 | 1067 | 3546 | 2806 | 3849 | 3036 | -21 % |
+| label: typed: "click Save" | never | 406 | 357 | 406 | 357 | 703 | 479 | -32 % |
+| scroll: typed: "scroll down" | never | 389 | 317 | 528 | 459 | 794 | 709 | -11 % |
+| one-screen: typed: search, then one more click | 2 | 1714 | 1066 | 4236 | 3299 | 4538 | 3501 | -23 % |
+| form: typed: click and fill in two fields | 1 | 1720 | 1063 | 2957 | 1449 | 3266 | 1533 | -53 % |
+| long-text: typed: write 120 words | 2, now 1 | 1608 | 1008 | 6007 | 2441 | 7812 | 2748 | -65 % |
+| slow-app: typed: the window answers after 1 s | 5, now 1 | 1711 | 1058 | 5247 | 2254 | 8741 | 3327 | -62 % |
+| very-slow-app: typed: the window answers after 4 s | 9, now 3 | 1709 | 1059 | 9809 | 5259 | 17881 | 11186 | -37 % |
+| after-stop: typed, right after a stopped request | 2 | 1675 | 1042 | 3508 | 2791 | 3810 | 3008 | -21 % |
+| long-talk: typed, 15th question | 2 | 1715 | 1090 | 3529 | 2826 | 3830 | 3050 | -20 % |
+
+(*) `main` cuts the summary of the window after 1600 characters. In `export` the button of the dialog comes after that, and the stand-in, which
+looks at no picture, did not find it. So for this row alone, 3 runs, `main` was given the longer limit of this branch.
+
+No other run did anything else than asked. The benchmark is the same for both, with the delays of today, except for the transcript: 340 ms
+before (the constant at that time) and 240 after.
+
+### What was changed
+
+| Change | Measured | Before | After |
+|---|---|---:|---:|
+| **No picture** if the outline describes the whole window, and only after a step whose effect it shows. The model can ask for the picture (`needsPicture`), and does then get it | live, first token, median of 6 | 1245 ms | 661 |
+| **Several clear steps** in one sentence need no model: "click Format, then click Two columns" (`desktop_request/steps`) | stand-in, two-names, whole request | 3265 | 1212 |
+| **Plans for what is not on the screen yet**: `clickNamed` waits for a control by its name, so a menu or a dialog is one answer (`engine/follow`) | stand-in, see menu and export above | | |
+| **The model foretells what comes up** (`shows`), so the engine sees by itself that a page or a dialog opened | stand-in, see slow-app above | | |
+| **All of the text in the field** is read, on this computer only, so a long text needs no closing look | stand-in, long-text, whole request | 3660 | 2692 |
+| **The processor instead of Vulkan on the graphics inside it**, and half of the threads | real, 2 s of speech, Cohere | 595 | 236 |
+| | real, the same, Moonshine | 416 | 152 |
+| **The transcript begins after 100 ms of silence** instead of 200, and an instruction that is clearly complete ends after 300 ms instead of 420 or 560 | by design | | |
+| **The user's own `CLAUDE.md`** no longer reaches Skyplane's Claude Code process | fewer words for each question | | |
+| **"Answer directly"** in the instructions, since Sonnet thinks before some answers | live cases, first token, 90 % of the cases within | 3592 | 2455 |
+| **Keys of a text** 2 ms apart on Linux instead of 10 | stand-in, long-text, whole request | 6606 | 3660 |
+| **The pointer** takes less time for its way, 60 to 90 ms | real, 4 ways across a 1080p screen | 140 to 149 | 71 to 86 |
+| **A search on a website** is one address: "search YouTube for cats", "google …" | needs no model | | |
+
+The typing speed was tried with Skyplane's own input in headless sway, 741 characters: Chromium (a text area, a field that
+draws itself anew, an editable page, and a field that takes 12 ms for each key) lost nothing down to 0.4 ms for each character. A
+terminal lost nothing at 1.2 ms and some at 0.4. macOS and Windows keep the 10 ms, since nothing was measured there.
+
+The size of the picture hardly matters: one of half the width gave 1132 ms instead of 1245. A longer outline costs little: 32 ms
+more for 100 lines and 90 for 250. So it now has up to 250 lines instead of 65. Haiku answered not sooner than Sonnet without a picture
+(707 ms against 661).
+
+The delays of the stand-in are those of now, so older numbers in this file cannot be compared: 660 ms to the
+first token without a picture, 1250 with one, and 240 ms for the transcript (340 before).
+
+The live cases, 17 of 17 right. The desktop is a stand-in, the model is **real**, one pass each, median (p90):
+
+| | Before the last changes | After |
+|---|---:|---:|
+| First token | 1399 (3592) | 1236 (1936) |
+| First action written after it | | 173 (323) |
+| Whole answer written after it | | 648 (898) |
+| Tokens of an answer | (421) | 105 (152) |
+
+"Before" is an earlier state of this branch, without "answer directly" and with a picture in more of the questions. It got 16 of 17: the last
+one was a right way that the cases did not know. Where the first token still takes over a second, the model thinks before it answers. Asked for the colour of the tool bar, and to click an icon by its
+look, it answered `needsPicture` both times.
+
+Not measured: real applications under Plasma, macOS and Windows. Both of those were only checked by the compiler.
 
 ## Scripts
 

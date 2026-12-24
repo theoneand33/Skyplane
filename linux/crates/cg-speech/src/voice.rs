@@ -80,6 +80,12 @@ impl Voice for LocalVoice {
         }
     }
 
+    fn expect_end(&self) {
+        if let Some(microphone) = self.microphone() {
+            microphone.expect_end();
+        }
+    }
+
     fn set_assistant_busy(&self, busy: bool) {
         self.assistant_is_busy.store(busy, Ordering::Relaxed);
         if let Some(microphone) = self.microphone() {

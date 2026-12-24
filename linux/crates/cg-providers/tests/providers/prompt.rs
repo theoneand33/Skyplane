@@ -26,7 +26,7 @@ fn the_instructions_describe_this_desktop() {
         "Join actions that rest on the screen you see now",
         "ticking five checkboxes (five clicks)",
         "a click that opens, closes, moves, sends or loads something, any click on a menu, drop-down, tab, link or list item",
-        "Never plan input for a dialog, menu, page or field that you cannot see yet",
+        "Never plan other input for a dialog, menu, page or field that you cannot see yet",
         "if the user only dictates or asks to draft text, ONLY type it",
         "Answer in the user's language",
         "\"filePaths\": null",
@@ -100,11 +100,24 @@ fn an_old_picture_shows_what_an_action_did() {
 fn long_context_is_cut_to_its_latest_part() {
     let say = |n: usize| ConversationMessage { role: "user".into(), text: format!("message {n}."), timestamp: 0.0 };
     let mut step = TurnContext { recent_history: (0..9).map(say).collect(), ..context() };
-    step.frame.ax_summary = "é".repeat(5_000);
+    step.frame.ax_summary = "é".repeat(20_000);
     let text = for_step(&step);
     assert!(!text.contains("your last action"), "there was none");
     assert!(text.contains("message 8.") && text.contains("message 5.") && !text.contains("message 4."));
-    assert_eq!(text.matches('é').count(), 1_600);
+    assert_eq!(text.matches('é').count(), 16_000);
+}
+
+#[test]
+fn a_question_whose_picture_is_left_out_says_so() {
+    let step = TurnContext { leaves_out_picture: true, ..context() };
+    assert!(step.picture().is_empty());
+    let text = for_step(&step);
+    for part in ["The picture is left out", "Screen image size: 1440x810 px", "Kate", "Button \"Save\""] {
+        assert!(text.contains(part), "{part} is missing from:\n{text}");
+    }
+    let seeing = context();
+    assert_eq!(seeing.picture(), seeing.frame.jpeg);
+    assert!(!for_step(&seeing).contains("left out"));
 }
 
 #[test]

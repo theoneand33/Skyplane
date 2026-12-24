@@ -27,7 +27,7 @@ const MAX_HISTORY: usize = 4;
 const MAX_OUTCOMES: usize = 8;
 /// Until then an application may not have shown what an action did.
 const EFFECT_MS: f64 = 2_000.0;
-const MAX_SUMMARY_CHARS: usize = 1600;
+const MAX_SUMMARY_CHARS: usize = 16_000;
 
 /// The message for one step of a turn.
 pub fn for_step(context: &TurnContext) -> String {
@@ -48,6 +48,9 @@ pub fn for_step(context: &TurnContext) -> String {
             "Frontmost app: {} ({}) | Window: {}",
             frame.frontmost_app, frame.frontmost_app_id, frame.window_title
         ));
+    }
+    if context.leaves_out_picture {
+        line(format_args!("The picture is left out, since the summary below describes the window (rule 18)."));
     }
     if let Some(ms) = context.ms_since_last_action.filter(|_| !frame.jpeg.is_empty()) {
         let early = if ms < EFFECT_MS { ". If its effect does not show yet, wait 1000 ms and do not repeat it" } else { "" };

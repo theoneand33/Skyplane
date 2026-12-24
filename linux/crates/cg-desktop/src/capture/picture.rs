@@ -1,4 +1,5 @@
 use cg_core::coordinates::difference_hash;
+use cg_core::models::Rect2D;
 use cg_core::movement::Shades;
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
@@ -96,9 +97,24 @@ impl Picture {
     pub fn shades(&self) -> Shades {
         Shades::new(self.width as usize, self.height as usize, |x, y| {
             let at = (y * self.width as usize + x) * 4;
-            let [red, green, blue] = self.rgb(&self.pixels[at..at + 4]).map(u32::from);
-            ((299 * red + 587 * green + 114 * blue) / 1_000) as u8
+            luma(self.rgb(&self.pixels[at..at + 4]))
         })
+    }
+
+    /// Whether `part` of the picture shows nothing but one shade. A few pixels may differ, such as those of a border.
+    pub fn is_plain(&self, part: Rect2D) -> bool {
+        const TOLERANCE: usize = 6;
+        const MOST_OTHERS: usize = 500;
+        let within = |from: f64, to: f64, length: u32| from.clamp(0.0, length.into()) as u32..to.clamp(0.0, length.into()) as u32;
+        let (columns, rows) = (within(part.min_x(), part.max_x(), self.width), within(part.min_y(), part.max_y(), self.height));
+        let mut counts = [0_usize; 256];
+        for row in rows {
+            columns.clone().for_each(|column| counts[usize::from(luma(self.color(column, row)))] += 1);
+        }
+        let all: usize = counts.iter().sum();
+        let main = counts.iter().enumerate().max_by_key(|(_, count)| **count).map_or(0, |(shade, _)| shade);
+        let alike: usize = counts[main.saturating_sub(TOLERANCE)..=(main + TOLERANCE).min(255)].iter().sum();
+        all > 0 && (all - alike) * MOST_OTHERS <= all
     }
 
     /// The mean brightness of a part of the picture.
@@ -114,6 +130,11 @@ impl Picture {
         }
         (sum / count.max(1)) as u8
     }
+}
+
+fn luma(color: [u8; 3]) -> u8 {
+    let [red, green, blue] = color.map(u32::from);
+    ((299 * red + 587 * green + 114 * blue) / 1_000) as u8
 }
 
 /// The pixels in part `index` of `parts`, at least one.

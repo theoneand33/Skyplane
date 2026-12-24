@@ -4,7 +4,7 @@ use crate::support::*;
 use cg_core::controls::{Control, Controls, Page};
 use cg_core::engine::TurnEnd;
 use cg_core::key_chord::{KeyChord, Modifier};
-use cg_core::models::{ActionOutcome, DesktopActionKind as Kind, Rect2D, ScreenFrame};
+use cg_core::models::{ActionOutcome, DesktopActionKind as Kind, Field, Ground, Rect2D, ScreenFrame};
 use cg_core::ports::{DesktopError, Installed};
 use std::sync::Arc;
 
@@ -208,6 +208,7 @@ async fn applications_and_websites_open_without_the_model() {
         ("go to example.com/Some/Page", Kind::OpenApp, "https://example.com/Some/Page"),
         ("open draw.io", Kind::OpenApp, "draw.io"),
         ("go to Google", Kind::OpenApp, "https://www.google.com"),
+        ("go to YouTube and search for cats", Kind::OpenApp, "https://www.youtube.com/results?search_query=cats"),
     ] {
         let (world, result) = world(silent()).installed(apps).run(said).await;
         assert_eq!((result.end, opened(&world)), (TurnEnd::Succeeded, vec![(kind, name.to_owned())]), "{said}");
@@ -232,7 +233,9 @@ async fn a_name_that_is_not_clear_goes_to_the_model() {
 
 #[tokio::test]
 async fn an_address_that_the_safety_rules_would_block_goes_to_the_model() {
-    for said in ["go to github.com/settings/password", "open example.com/reset-password", "open bitwarden.com"] {
+    for said in
+        ["go to github.com/settings/password", "open example.com/reset-password", "open bitwarden.com", "google password manager"]
+    {
         let (world, result) = world(Model::script(vec![done(vec![])])).installed(apps).run(said).await;
         assert_eq!((result.end, world.model.calls(), opened(&world)), (TurnEnd::Succeeded, 1, vec![]), "{said}");
     }
@@ -271,4 +274,66 @@ async fn the_model_takes_over_when_nothing_opened() {
 async fn opening_keeps_to_the_safety_rules() {
     let (world, result) = world(silent()).installed(apps).run("open KeePass").await;
     assert_eq!((result.end, opened(&world)), (TurnEnd::Failed, vec![]));
+}
+
+// Several steps that need no model
+
+#[tokio::test]
+async fn steps_that_name_everything_need_no_model() {
+    // The menu "Format" opens and closes, and the search field takes the keyboard.
+    let bar = || {
+        vec![
+            control("menu", "Format", 100.0, 40.0),
+            control("push button", "Save", 200.0, 40.0),
+            control("push button", "Bold", 300.0, 40.0),
+            control("entry", "Search", 400.0, 40.0),
+        ]
+    };
+    let ground = |popups, field| Some(Ground { window: "1".into(), popups, lists: 0, field });
+    let shown = move |popups: usize, field: Option<Field>| {
+        let menu = (popups > 0).then(|| control("menu item", "Two columns", 100.0, 80.0));
+        ScreenFrame { ground: ground(popups, field), ..with_controls(bar().into_iter().chain(menu).collect()) }
+    };
+    let apply = move |action: &cg_core::models::DesktopAction, screen: &mut ScreenFrame| match action.start() {
+        Some(at) if at.y > 80.0 => *screen = shown(0, None),
+        Some(at) if at.x < 200.0 => *screen = shown(1, None),
+        Some(at) if at.x > 400.0 => *screen = shown(0, field("Search", 400.0, 40.0)),
+        _ => {}
+    };
+    for (said, wanted) in [
+        ("click Save, then click Bold", vec![Kind::Click, Kind::Click]),
+        ("click Format and click two columns", vec![Kind::Click, Kind::Click]),
+        ("click the search field, type report and press enter", vec![Kind::Click, Kind::TypeText, Kind::PressKey]),
+        ("click Format, then click Two columns, then click Save", vec![Kind::Click; 3]),
+    ] {
+        let (world, result) = world(silent()).showing(shown(0, None)).on_action(apply).run(said).await;
+        assert_eq!((result.end, world.desktop.kinds()), (TurnEnd::Succeeded, wanted), "{said}: {:?}", result.outcomes);
+    }
+}
+
+#[tokio::test]
+async fn the_model_goes_on_where_a_step_does_not_work_out() {
+    let model = Model::script(vec![say("Seen.", done(vec![]))]);
+    let screen = with_controls(vec![control("push button", "Save", 100.0, 40.0)]);
+    let (world, result) = world(model).showing(screen).run("click Save, then click Bold").await;
+    assert_eq!((result.end, world.desktop.kinds()), (TurnEnd::Succeeded, vec![Kind::Click]));
+    let contexts = world.model.contexts.lock().unwrap();
+    let told: Vec<_> = contexts[0].previous_outcomes.iter().map(|outcome| outcome.succeeded).collect();
+    assert_eq!(told, [true, false], "it hears what was done");
+}
+
+#[tokio::test]
+async fn a_text_is_only_typed_where_a_field_has_the_keyboard() {
+    for (focused, calls) in [(field("Search", 100.0, 100.0), 0), (None, 1)] {
+        let (world, _) = world(Model::script(vec![done(vec![])])).showing(form(focused)).run("type quarterly report").await;
+        assert_eq!((world.model.calls(), world.desktop.typed().is_empty()), (calls, calls == 1));
+    }
+}
+
+#[tokio::test]
+async fn a_button_whose_name_sounds_like_two_steps_is_one() {
+    let screen =
+        with_controls(vec![control("push button", "Cut and press Enter", 100.0, 40.0), control("link", "Cut", 300.0, 40.0)]);
+    let (world, _) = world(silent()).showing(screen).run("click Cut and press Enter").await;
+    assert_eq!(world.desktop.kinds(), [Kind::Click]);
 }

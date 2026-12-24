@@ -26,4 +26,4 @@
 - A WAV recording must be at 16 kHz.
 - A download that goes on after an interruption is checked against the whole file, and only if the server sends exactly the part that was asked for.
 - Stopping also stops a recognition that is under way.
-- The model runs on the graphics card if there is one, through Metal on macOS and Vulkan on Linux and Windows, else on the processor.
+- The model runs on the graphics card if there is one, through Metal on macOS and Vulkan on Linux and Windows, else on the processor. Graphics that are a part of the processor do not count on Linux and Windows: they took two to three times as long as the processor itself. On the processor it takes half of the cores, eight at most.

@@ -8,9 +8,10 @@ use super::ahead::{HeadStart, Question};
 use super::context::{Asked, HISTORY_IN_CONTEXT};
 use super::early::{Early, Ran, only_typed};
 use super::fence::{is_unchanged, millis};
+use super::follow::{Next, Trail};
 use super::hand::{Cancelled, Hand};
 use super::join;
-use super::perform::{Lead, Performed, needs_same_screen};
+use super::perform::{Check, Lead, Performed, needs_same_screen};
 use super::progress::shorten;
 use super::proof;
 use super::repeats::{Fingerprint, Repeats};
@@ -86,6 +87,10 @@ pub(super) struct Turn {
     target: Option<Control>,
     /// This round's decision is not the model's.
     is_direct: bool,
+    /// The model said that it cannot do without.
+    needs_picture: bool,
+    /// The screen that the last action was done on.
+    acted_on: Option<ScreenFrame>,
     /// The last scroll of this round, and the screen before it.
     scrolled: Option<(DesktopAction, ScreenFrame)>,
     repeats: Repeats,
@@ -190,6 +195,8 @@ impl Turn {
             result: None,
             target: None,
             is_direct: false,
+            needs_picture: false,
+            acted_on: None,
             scrolled: None,
             repeats: Repeats::default(),
             typed: None,
@@ -363,9 +370,16 @@ impl Turn {
     /// Looks at what the round's actions did, and tells how it ended.
     async fn conclude(&mut self, decision: &ModelDecision, acted: Acted, waiting_since: Option<f64>) -> Step<Round> {
         self.hand.live()?;
+        let goal = proof::Goal { steps: &acted.steps, shows: decision.shows.as_deref() };
         // An answer that broke off between two actions did so on a new look.
         if acted.used_desktop && self.result.is_none() {
-            self.verify(waiting_since).await?;
+            // Without an end that anybody has to see there is nothing to wait for.
+            let is_last = acted.complete && decision.done && self.scrolled.is_none();
+            let shared = self.hand.shared.clone();
+            let mut watch = proof::Watch::new(goal, &shared.config);
+            let limit = if is_last && decision.needs_verification { watch.limit() } else { shared.config.settle };
+            let mut has_answered = |now: &ScreenFrame| !decision.needs_verification || watch.is_over(now);
+            self.verify(waiting_since, limit, is_last.then_some(&mut has_answered)).await?;
         }
         let is_stuck = self.measure_scroll().await?;
         if is_stuck && self.is_direct {
@@ -385,7 +399,7 @@ impl Turn {
         }
         let is_shown = || {
             self.result.as_ref().is_some_and(|now| {
-                proof::shows(&acted.steps, now) || self.hand.is_undoing && self.hand.shared.shows_undone(&acted.steps, now)
+                goal.is_reached(now) || self.hand.is_undoing && self.hand.shared.shows_undone(&acted.steps, now)
             })
         };
         let is_done = acted.complete && decision.done && !is_stuck && (!decision.needs_verification || is_shown());
@@ -456,16 +470,21 @@ impl Turn {
         let display_changed =
             self.display_bounds.replace(frame.display.bounds).is_some_and(|bounds| bounds != frame.display.bounds);
         let started = monotonic_ms();
-        let on_chunk = |chunk| self.receive(chunk, frame, early);
-        let result = if let Some(question) = question {
+        let mut result = if let Some(question) = question {
+            let on_chunk = |chunk| self.receive(chunk, frame, early);
             self.hand.shared.state().has_unused_answer = false;
             let answer = question.answer(&on_chunk);
             self.hand.cancel.run_until_cancelled(answer).await.unwrap_or(Err(ProviderError::Cancelled))
         } else {
-            let context = self.context(frame, display_changed);
-            let provider = self.hand.shared.state().provider.clone();
-            provider.decide(&context, &on_chunk, &self.hand.cancel).await
+            self.ask(frame, early, display_changed).await
         };
+        if let Ok(ModelDecision { needs_picture: true, usage, .. }) = &result
+            && !std::mem::replace(&mut self.needs_picture, true)
+        {
+            self.hand.live()?;
+            self.hand.shared.state().count_usage(*usage);
+            result = self.ask(frame, early, display_changed).await;
+        }
         self.hand.live()?;
         match result {
             Ok(decision) => {
@@ -476,6 +495,12 @@ impl Turn {
             Err(ProviderError::UserFacing(message)) => Err(Stop::Error(message)),
             Err(ProviderError::Other(message)) => Err(Stop::Unreadable(format!("{MODEL_ERROR}{message}"))),
         }
+    }
+
+    async fn ask(&self, frame: &ScreenFrame, early: &Early, display_changed: bool) -> Result<ModelDecision, ProviderError> {
+        let context = self.context(frame, display_changed);
+        let provider = self.hand.shared.state().provider.clone();
+        provider.decide(&context, &|chunk| self.receive(chunk, frame, early), &self.hand.cancel).await
     }
 
     /// What the user asked for, now or when they taught this step.
@@ -497,6 +522,8 @@ impl Turn {
             step_index: self.rounds,
             max_steps: self.allowed_steps + (self.rounds - self.steps),
             display_changed,
+            needs_picture: self.needs_picture,
+            acted_on: self.acted_on.as_ref(),
         };
         shared.context(asked, frame)
     }
@@ -615,12 +642,15 @@ impl Turn {
         // The screen that the next action is judged on. For one that follows on another it is a new one.
         let (seen, mut frame) = (frame, frame.clone());
         let mut footing = Footing::Seen;
+        let is_told = self.is_direct;
+        // The next action, once a name in it has become a place.
+        let mut found: Option<DesktopAction> = None;
         for (index, action) in decision.actions.iter().enumerate() {
             self.hand.live()?;
             if action.kind == Kind::Finish {
                 break;
             }
-            let mut action = action.clone();
+            let mut action = found.take().unwrap_or_else(|| action.clone());
             if let Some(text) = action.text.as_mut().filter(|text| text.contains("\r\n")) {
                 *text = text.replace("\r\n", "\n");
             }
@@ -647,6 +677,20 @@ impl Turn {
                 }
             }
             let begun = ran.pop_front();
+            if action.named.is_some() && action.start().is_none() {
+                if let Some(ran) = &begun {
+                    action = ran.action.clone();
+                } else {
+                    match self.hand.follow(Trail { seen, last: None, since_ms: monotonic_ms(), is_told }, &action).await? {
+                        Next::Ready(ready) => (frame, action) = *ready,
+                        Next::Unclear(reason, now) => {
+                            self.outcomes.push(ActionOutcome::stale(&action, reason));
+                            self.result = now;
+                            return Ok(acted);
+                        }
+                    }
+                }
+            }
             let mut done_early = None;
             if let Some(Ran { on, performed, part, ended_ms, .. }) = begun {
                 frame = on;
@@ -747,23 +791,22 @@ impl Turn {
             }
             last_kind = Some(action.kind);
             let tier = self.hand.judge(&action, &frame).tier;
+            self.acted_on = Some(frame.clone());
             acted.steps.push(proof::Step { action: action.clone(), on: frame.clone(), tier });
             let rest = &decision.actions[index + 1..];
             if !ran.is_empty() {
                 continue;
             }
-            if rest.first().is_some_and(|next| join::can_follow(&action, next)) {
-                let now = self.hand.look_between().await?;
+            if rest.first().is_some_and(|next| is_told || join::can_follow(&action, next)) {
                 let step = join::Step { action: &action, on: &frame };
-                let objection = match &now {
-                    Ok(now) => join::objection(seen, step, &rest[0], now, &self.hand.shared.config),
-                    Err(reason) => Some(reason.clone()),
-                };
-                match (objection, now) {
-                    (None, Ok(now)) => (frame, footing) = (now, Footing::Joined),
-                    (objection, now) => {
-                        self.defer_rest(&action, rest, objection.as_deref());
-                        self.result = now.ok();
+                match self.hand.follow(Trail { seen, last: Some(step), since_ms: ended_ms, is_told }, &rest[0]).await? {
+                    Next::Ready(ready) => {
+                        let (now, next) = *ready;
+                        (frame, found, footing) = (now, Some(next), Footing::Joined);
+                    }
+                    Next::Unclear(reason, now) => {
+                        self.defer_rest(&action, rest, Some(&reason));
+                        self.result = now;
                         return Ok(acted);
                     }
                 }
@@ -897,7 +940,15 @@ impl Turn {
         // The pointer's way there and the user's answer take time, so the screen is checked again.
         let approach = aims && action.primary_point().is_some();
         let keeps_field = footing == Footing::Joined && !aims;
-        let lead = Lead { approach, check_frame: aims || risky, target: self.target.clone(), keeps_field, approved: asks };
+        let named = || action.named.as_ref().and_then(|_| join::control_at(frame, action)).cloned();
+        // It was found for the first action only.
+        let target = self.target.take().or_else(named);
+        let check = match footing {
+            Footing::Joined if aims && !asks => Check::IfOlder,
+            _ if aims || risky => Check::Always,
+            _ => Check::Never,
+        };
+        let lead = Lead { approach, check, target, keeps_field, approved: asks };
         if typed.is_empty() {
             return Ok(self.hand.shared.perform(action, frame, lead, &self.hand.cancel).await);
         }
@@ -971,14 +1022,17 @@ impl Turn {
     }
 
     /// Captures the result, so that a turn cannot succeed when nobody can see what happened.
-    async fn verify(&mut self, waiting_since: Option<f64>) -> Step<()> {
+    async fn verify(
+        &mut self,
+        waiting_since: Option<f64>,
+        limit: Duration,
+        has_answered: Option<&mut (dyn FnMut(&ScreenFrame) -> bool + Send)>,
+    ) -> Step<()> {
         self.show(AssistantState::Verifying)?;
         let started = monotonic_ms();
         // The application has been at it since the action, also while the model wrote the rest of its answer.
-        let settle = self.hand.shared.config.settle.saturating_sub(from_millis(monotonic_ms() - self.ended_ms));
-        self.hand.sleep(waiting_since.map_or(settle, |since| settle.min(self.wait_left(since)))).await?;
-        let seen = self.hand.shared.screen.fresh_frame().await;
-        self.hand.live()?;
+        let limit = waiting_since.map_or(limit, |since| limit.min(self.wait_left(since)));
+        let seen = self.hand.look_after(self.ended_ms, limit, has_answered).await?;
         let Ok(seen) = seen else { return failed("Could not verify the result.") };
         self.result = Some(seen);
         trace::mark_since(Stage::ScreenSettled, started);

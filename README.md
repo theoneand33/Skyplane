@@ -203,7 +203,7 @@ Choose who turns your speech into text in **Settings → Access → Voice**. The
 
 ### On this computer
 
-The default. The local models run on Metal on a Mac and on Vulkan on Windows and Linux, through [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0), and your speech does not leave the computer. Only they show your words while you are still speaking. Models are saved in `~/Library/Application Support/Skyplane/Models/`, or `%LOCALAPPDATA%\Skyplane\Models` on Windows, and verified by SHA-256 on download.
+The default. The local models run on Metal on a Mac, and on Windows and Linux on Vulkan if there is a separate graphics card, else on the processor, through [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0), and your speech does not leave the computer. Only they show your words while you are still speaking. Models are saved in `~/Library/Application Support/Skyplane/Models/`, or `%LOCALAPPDATA%\Skyplane\Models` on Windows, and verified by SHA-256 on download.
 
 | Model | Notes | Size | Languages |
 |---|---|---|---|

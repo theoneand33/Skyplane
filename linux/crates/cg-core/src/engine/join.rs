@@ -35,10 +35,12 @@ const UNREAD: &str = "the controls of the window could not be read";
 /// Whether `next` can rest on the same screen as `last`, going by what the two are.
 pub(super) fn can_follow(last: &DesktopAction, next: &DesktopAction) -> bool {
     match (last.kind, next.kind) {
+        _ if next.named.is_some() => next.kind == Kind::Click && brings_up(last.kind),
+        _ if gives_field(last, next) => true,
         (Kind::Click, Kind::TypeText) => true,
         (Kind::Click, Kind::PressKey) => selects_all(next),
         (Kind::PressKey, Kind::TypeText) => selects_all(last),
-        (Kind::TypeText, Kind::PressKey) => stays_in_field(last) && confirms_text(next),
+        (Kind::TypeText, Kind::PressKey) => stays_in_field(last) && (confirms_text(next) || is_main(next, "s")),
         (Kind::TypeText, Kind::Click) => stays_in_field(last),
         // The same place again would undo the first click, or do it twice.
         (Kind::Click, Kind::Click) => last.start() != next.start(),
@@ -51,12 +53,60 @@ pub(super) fn stays_in_field(typing: &DesktopAction) -> bool {
     !typing.text.as_deref().unwrap_or_default().contains(['\n', '\r', '\t'])
 }
 
+/// Whether something that is not on the screen yet can come of it.
+fn brings_up(kind: Kind) -> bool {
+    use Kind::{Click, DoubleClick, FocusApp, OpenApp, PressKey, RightClick, TypeText};
+    matches!(kind, Click | DoubleClick | RightClick | PressKey | TypeText | OpenApp | FocusApp)
+}
+
+/// Whether `last` is a shortcut that is expected to give a field the keyboard, in which `next` writes.
+pub(super) fn gives_field(last: &DesktopAction, next: &DesktopAction) -> bool {
+    let is_shortcut = || chord(last).is_some_and(|chord| !chord.modifiers.is_empty()) && !selects_all(last);
+    last.kind == Kind::PressKey && next.kind == Kind::TypeText && is_shortcut()
+}
+
+/// Whether another field has the keyboard `now` than `then`.
+pub(super) fn got_field(then: &ScreenFrame, now: &ScreenFrame) -> bool {
+    focused(now).is_some_and(|field| focused(then).map(|before| &before.id) != Some(&field.id))
+}
+
+/// Whether `click` has just given the keyboard to the field that it was meant for.
+pub(super) fn was_given_field(click: &Step<'_>, now: &ScreenFrame) -> bool {
+    click.action.kind == Kind::Click
+        && got_field(click.on, now)
+        && focused(now).is_some_and(|field| {
+            is_at(field, click.action, now) || given_focus(click, now).is_some_and(|given| given.id == field.id)
+        })
+}
+
+/// Whether `click` was meant for the field that had the keyboard already.
+pub(super) fn had_keyboard(click: &Step<'_>) -> bool {
+    click.action.kind == Kind::Click && click.action.named.is_some() && has_keyboard(click.on, click.action)
+}
+
+/// Whether the control that `click` is meant for is the field with the keyboard.
+pub(super) fn has_keyboard(frame: &ScreenFrame, click: &DesktopAction) -> bool {
+    let place = control_at(frame, click).and_then(|control| control.place);
+    place.is_some() && focused(frame).is_some_and(|field| field.place == place)
+}
+
+/// Whether a dialog, a menu, a list or a window opened or closed.
+pub(super) fn has_opened(then: &ScreenFrame, now: &ScreenFrame) -> bool {
+    let open = |frame: &ScreenFrame| frame.ground.as_ref().map(|ground| (ground.window.clone(), ground.popups, ground.lists));
+    open(then) != open(now)
+}
+
 fn confirms_text(press: &DesktopAction) -> bool {
     chord(press).is_some_and(|chord| chord.modifiers.is_empty() && ["return", "tab"].contains(&chord.key.as_str()))
 }
 
 pub(super) fn selects_all(press: &DesktopAction) -> bool {
-    chord(press).is_some_and(|chord| chord.key == "a" && chord.modifiers == [Modifier::MAIN].into())
+    is_main(press, "a")
+}
+
+/// Whether it is this key with Ctrl, or Cmd on macOS.
+fn is_main(press: &DesktopAction, key: &str) -> bool {
+    chord(press).is_some_and(|chord| chord.key == key && chord.modifiers == [Modifier::MAIN].into())
 }
 
 pub(super) fn undoes(press: &DesktopAction) -> bool {
@@ -68,6 +118,7 @@ pub(super) fn chord(press: &DesktopAction) -> Option<KeyChord> {
 }
 
 /// The action that ran last, and the screen it was judged on.
+#[derive(Clone, Copy)]
 pub(super) struct Step<'a> {
     pub action: &'a DesktopAction,
     pub on: &'a ScreenFrame,
@@ -195,7 +246,7 @@ pub(super) fn keeps_field(then: &ScreenFrame, now: &ScreenFrame) -> bool {
     was.is_some() && was.map(|field| &field.id) == is.map(|field| &field.id)
 }
 
-fn focused(frame: &ScreenFrame) -> Option<&Field> {
+pub(super) fn focused(frame: &ScreenFrame) -> Option<&Field> {
     frame.ground.as_ref()?.field.as_ref()
 }
 

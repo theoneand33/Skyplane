@@ -2,7 +2,7 @@ use cg_core::models::{Point2D, Rect2D};
 use cg_core::pointer_glide::{ARRIVAL_TOLERANCE, MAX_DURATION, MIN_DURATION, PointerGlide};
 use cg_core::pointer_trajectory::PointerTrajectory;
 
-const MAX_TRAJECTORY: f64 = 0.175;
+const MAX_TRAJECTORY: f64 = 0.090;
 const SINGLE: [Rect2D; 1] = [Rect2D::new(0.0, 0.0, 1440.0, 900.0)];
 
 fn p(x: f64, y: f64) -> Point2D {

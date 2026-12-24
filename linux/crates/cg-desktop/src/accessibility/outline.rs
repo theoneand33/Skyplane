@@ -1,9 +1,9 @@
 use cg_core::controls::Control;
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::Rect2D;
-use cg_core::text::{one_line, shown_value};
+use cg_core::text::{shortened, shown_value};
 
-const MAX_LINES: usize = 65;
+const MAX_LINES: usize = 250;
 
 /// Containers that only arrange others.
 const CONTAINERS: &[&str] = &[
@@ -53,9 +53,40 @@ pub fn outline(elements: &[Element], picture: ImageMapping<'_>) -> String {
     lines.join("\n")
 }
 
+/// Whether an element has a line of its own.
+fn is_shown(element: &Element) -> bool {
+    let is_blank = |text: &str| text.trim().is_empty();
+    !CONTAINERS.contains(&element.role.as_str()) && !(is_blank(&element.label) && is_blank(&element.value))
+}
+
+/// The ninths of the `window` that the outline tells nothing about. Something can be there that does not describe
+/// itself, such as a drawing or a web page. `None` if the outline is not complete.
+pub fn untold(elements: &[Element], window: Rect2D) -> Option<Vec<Rect2D>> {
+    /// What tells of its own content, however large it is. An empty list would be empty in the picture as well.
+    const CONTENT: &[&str] = &["entry", "label", "list", "list box", "paragraph", "table", "text", "tree", "tree table"];
+    const SIDE: usize = 3;
+    let ninth = |column: usize, row: usize| {
+        let (width, height) = (window.width / SIDE as f64, window.height / SIDE as f64);
+        Rect2D::new(window.x + column as f64 * width, window.y + row as f64 * height, width, height)
+    };
+    let most = window.width * window.height / (SIDE * SIDE) as f64;
+    let tells = |element: &&Element| {
+        let is_content = CONTENT.contains(&element.role.as_str());
+        is_content && !(element.children.is_empty() && !is_shown(element))
+            || is_shown(element) && element.place.is_some_and(|place| place.width * place.height <= most)
+    };
+    let places: Vec<Rect2D> = elements.iter().skip(1).filter(tells).filter_map(|element| element.place).collect();
+    let is_complete = elements.iter().filter(|element| is_shown(element)).count() <= MAX_LINES
+        && !elements.iter().any(|element| element.is_cut);
+    let ninths = (0..SIDE * SIDE).map(|at| ninth(at % SIDE, at / SIDE));
+    is_complete.then(|| ninths.filter(|ninth| !places.iter().any(|place| place.overlaps(*ninth))).collect())
+}
+
+/// What opens over the rest of the window.
+const POPUPS: &[&str] = &["alert", "color chooser", "dialog", "file chooser", "font chooser", "menu", "popup menu"];
+
 /// How many dialogs and menus are open. The entries of a menu bar count as well, but they are always there.
 pub fn popups(elements: &[Element]) -> usize {
-    const POPUPS: &[&str] = &["alert", "color chooser", "dialog", "file chooser", "font chooser", "menu", "popup menu"];
     count(elements, POPUPS)
 }
 
@@ -101,11 +132,12 @@ pub fn named(elements: &[Element]) -> Vec<Control> {
     for (index, element) in elements.iter().enumerate() {
         element.children.iter().for_each(|child| parents[*child] = Some(index));
     }
+    let popups: Vec<usize> = (0..elements.len()).filter(|at| POPUPS.contains(&elements[*at].role.as_str())).collect();
     let control = |(index, element): (usize, &Element)| Control {
         role: element.role.clone(),
         label: element.label.clone(),
         place: element.place,
-        is_reachable: !element.is_disabled && is_in_reach(elements, &parents, index),
+        is_reachable: !element.is_disabled && is_in_reach(elements, &parents, &popups, index),
         is_on: is_on(element),
     };
     elements.iter().enumerate().filter(|(_, element)| is_named(element)).map(control).collect()
@@ -124,17 +156,22 @@ fn is_on(element: &Element) -> Option<bool> {
 /// Whether the middle of an element lies within everything around it, and under nothing else. The
 /// data does not say what is on top, so whatever else is there counts as covering it, and so do unread
 /// parts inside it.
-fn is_in_reach(elements: &[Element], parents: &[Option<usize>], index: usize) -> bool {
+fn is_in_reach(elements: &[Element], parents: &[Option<usize>], popups: &[usize], index: usize) -> bool {
     let Some(middle) = elements[index].place.map(|place| place.center()) else { return false };
     let is_inside = |outer: usize, inner: usize| {
         std::iter::successors(Some(inner), |inner: &usize| parents[*inner]).any(|around| around == outer)
+    };
+    // In a dialog or menu that `other` is not in, while `other` is in none that this one is not in.
+    let is_over = |other: usize| {
+        popups.iter().any(|popup| *popup != index && is_inside(*popup, index) && !is_inside(*popup, other))
+            && popups.iter().all(|popup| !is_inside(*popup, other) || is_inside(*popup, index))
     };
     elements.iter().enumerate().all(|(other, element)| {
         let is_there = element.place.is_none_or(|place| place.contains(middle));
         if is_inside(other, index) {
             is_there
         } else {
-            element.place.is_none() || !is_there || is_inside(index, other) || is_empty_panel(element)
+            element.place.is_none() || !is_there || is_inside(index, other) || is_empty_panel(element) || is_over(other)
         }
     }) && !elements.iter().enumerate().any(|(other, element)| element.is_cut && is_inside(index, other))
 }
@@ -155,15 +192,21 @@ fn describe(elements: &[Element], picture: ImageMapping<'_>, index: usize, depth
     if lines.len() >= MAX_LINES || element.role == "password text" {
         return;
     }
-    let (label, value) = (one_line(&element.label, 60), one_line(&element.value, 50));
-    let is_shown = !CONTAINERS.contains(&element.role.as_str()) && !(label.is_empty() && value.is_empty());
+    let (label, value) = (shortened(&element.label, 60), shortened(&element.value, 50));
+    let is_shown = is_shown(element);
     if is_shown {
         let mut line = format!("{}[{}] {}", "  ".repeat(depth.min(4)), lines.len(), element.role);
         if !label.is_empty() {
             line += &format!(" \"{label}\"");
         }
         if !value.is_empty() && value != label {
-            line += &format!(" {}", shown_value(&value));
+            line += &format!(" {}", shown_value(&element.value));
+        }
+        if element.has_focus {
+            line += " focused";
+        }
+        if element.is_disabled {
+            line += " disabled";
         }
         if let Some(place) = element.place.and_then(|place| picture.rect_from_screen(place)) {
             let middle = place.center();

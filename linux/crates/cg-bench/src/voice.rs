@@ -6,10 +6,10 @@ use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
 use cg_core::ports::{Voice, VoiceError, VoiceEvent};
 use cg_core::vad::{FRAME_SAMPLES, VoiceDetector};
-use cg_speech::models::VoiceModel;
+use cg_speech::models::{CATALOG, VoiceModel};
 use cg_speech::transcriber::Transcriber;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -41,6 +41,13 @@ pub fn recognizer() -> Option<Transcriber> {
     model.is_installed(&folder).then(|| Transcriber::new(folder, model))
 }
 
+/// Every voice model in that folder, by its name.
+pub fn recognizers() -> Vec<(&'static str, Transcriber)> {
+    let Some(folder) = std::env::var_os("SKYPLANE_DESKTOP_MODELS_DIR").map(PathBuf::from) else { return Vec::new() };
+    let installed = CATALOG.iter().filter(|model| model.is_installed(&folder));
+    installed.map(|model| (model.short_name, Transcriber::new(folder.clone(), model))).collect()
+}
+
 /// The recording is a speech with long pauses, each of which would end an utterance. Someone who
 /// dictates makes shorter ones.
 fn without_long_pauses(samples: &[f32]) -> Vec<f32> {
@@ -59,6 +66,7 @@ pub struct Recorded {
     samples: Vec<f32>,
     words: Words,
     events: Mutex<Option<mpsc::UnboundedSender<VoiceEvent>>>,
+    detector: Mutex<VoiceDetector>,
 }
 
 /// Where the text comes from.
@@ -71,14 +79,19 @@ enum Words {
 impl Recorded {
     /// One phrase that is taken to say `text`.
     pub fn saying(text: &str) -> Self {
-        Self { samples: phrase(), words: Words::Given(text.into()), events: Mutex::default() }
+        Self { samples: phrase(), words: Words::Given(text.into()), events: Mutex::default(), detector: Mutex::default() }
     }
 
     /// One long utterance, understood by the real thing.
     pub async fn dictation() -> Self {
         let recognizer = recognizer().expect("SKYPLANE_DESKTOP_MODELS_DIR names the voice models");
         recognizer.prepare().await.expect("the voice model loads");
-        Self { samples: without_long_pauses(&recording()), words: Words::Recognized(recognizer), events: Mutex::default() }
+        let words = Words::Recognized(recognizer);
+        Self { samples: without_long_pauses(&recording()), words, events: Mutex::default(), detector: Mutex::default() }
+    }
+
+    fn detector(&self) -> MutexGuard<'_, VoiceDetector> {
+        self.detector.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Plays the recording, as fast as it was spoken, and then nothing.
@@ -87,10 +100,10 @@ impl Recorded {
         let Some(events) = events else { return };
         let mut samples = self.samples.clone();
         samples.resize(samples.len() + 16_000, 0.0);
-        let mut detector = VoiceDetector::default();
+        *self.detector() = VoiceDetector::default();
         let mut next = Instant::now();
         for frame in samples.as_chunks::<FRAME_SAMPLES>().0 {
-            let (_, heard) = detector.process(frame, monotonic_ms());
+            let (_, heard) = self.detector().process(frame, monotonic_ms());
             for event in heard {
                 let _ = events.send(VoiceEvent::Speech(event));
             }
@@ -122,6 +135,10 @@ impl Voice for Recorded {
 
     async fn finish_utterance(&self) -> bool {
         false
+    }
+
+    fn expect_end(&self) {
+        self.detector().expect_end();
     }
 
     fn set_assistant_busy(&self, _: bool) {}

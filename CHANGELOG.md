@@ -22,11 +22,19 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - Go on with a task that was cut off: say or type “continue”, or press **Continue** in the notice or the text field. It works after you took the mouse, pressed Stop, a noise, an error or a restart. Skyplane keeps each step on your computer and does only what is left. An action that you denied is not tried again.
 - A sentence that breaks off, such as “write an email to…”, waits three seconds for its end instead of running half. Tap the talk key to send it at once. If speech recognition fails, the words understood so far are in the text field.
 - The setup, **Settings → Access** and the tooltip of the microphone say how to talk with the keyboard: hold the Voice shortcut while you speak, or tap it to keep listening.
+- Several clear steps in one sentence run without asking the model: “click Format, then click Two columns”, or “click Search, type quarterly report and press Enter”. If a step does not fit the screen, the model takes over from there.
+- Searches on YouTube, Google, Google Maps, GitHub, Reddit and other known websites open the results directly, without asking the model: “search YouTube for funny cats”, “google …”. In English and Spanish.
 
 ### Changed
 
 - When something fails, the notice says why, such as “The model took too long to answer”, and has a **Retry** button. Steps that are done already are not done again.
-- Tasks that end with typing a short text into an empty field or with switching something on or off finish about 1.5 seconds sooner. Skyplane reads the result by itself instead of asking the model once more. After anything else the model still looks again.
+- Tasks finish sooner. Menus, forms, long texts and slow applications take about half the time or less, and most others a fifth less:
+  - The model gets no picture of the screen if the window describes all of its content by itself. It answers about half a second sooner. If it needs the picture, it asks for it.
+  - Menus and dialogs are planned in one answer, such as opening the dialog, filling in the name and confirming.
+  - Skyplane sees by itself when a text is in its field, something was switched on or off, a choice closed its menu, or what the model foretold came up. Then it does not ask the model once more.
+  - Local speech recognition takes half the time or less on computers without a separate graphics card, and an instruction that is clearly complete needs less silence at its end.
+  - Typing is faster on Linux, and the pointer takes a shorter time for its way.
+- Your own `CLAUDE.md` files do not reach the Claude Code process that Skyplane runs.
 - More simple instructions, in English or Spanish, run at once without asking the model: any web address (“go to example.com/news”) and keys by their names (“press Ctrl Shift T”, “press Enter”, “press the down arrow”). What is not clear still goes to the model, such as “press delete”, which can be a button, or “go to notes.md”, which can be a file.
 - How far a scroll goes depends on the height of what scrolls, and not on a fixed number. It starts and ends gently.
 - With several scrolling parts in a window, the one under the pointer scrolls, else the one that scrolled last, else the largest, as far as the application tells which parts scroll.

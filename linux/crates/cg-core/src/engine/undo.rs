@@ -14,7 +14,6 @@ use crate::key_chord::Modifier;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, ScreenFrame};
 use crate::movement::Movement;
 use crate::safety::apps::{AppClass, classify};
-use crate::text::whole_value;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -190,10 +189,13 @@ fn again(action: &DesktopAction) -> DesktopAction {
 /// Whether the field that `typing` filled shows exactly its text. If the user has typed on, which not every desktop tells, that
 /// would be undone first.
 fn holds_only(typing: &DesktopAction, on: &ScreenFrame, now: &ScreenFrame) -> bool {
-    let Some(shown) = typing.text.as_deref().and_then(whole_value) else { return false };
-    // Another field may have shown the same before.
-    let count = |frame: &ScreenFrame| frame.ax_summary.matches(&shown).count();
-    count(now) > count(on)
+    let is_typed = |text: &str| typing.text.as_deref().is_some_and(|typed| proof::lines(typed) == proof::lines(text));
+    written(now).is_some_and(is_typed) && !written(on).is_some_and(is_typed)
+}
+
+/// All of the text in the field with the keyboard, if the application tells it.
+fn written(frame: &ScreenFrame) -> Option<&str> {
+    join::focused(frame)?.text.as_deref()
 }
 
 impl Shared {
@@ -209,11 +211,9 @@ impl Shared {
     /// same as before it. Some undo a text word by word, or bring back what it replaced only after that.
     pub(super) fn shows_undone(&self, steps: &[proof::Step], now: &ScreenFrame) -> bool {
         let (Some(first), Some(last)) = (steps.first(), self.state().steps.last().cloned()) else { return false };
-        let text = last.action.text.filter(|_| last.action.kind == Kind::TypeText);
-        let Some(shown) = text.as_deref().and_then(whole_value) else { return false };
-        let count = |frame: &ScreenFrame| frame.ax_summary.matches(&shown).count();
-        let is_as_before = now.ax_summary == last.on.ax_summary;
-        join::keeps_field(&first.on, now) && count(now) < count(&first.on) && is_as_before
+        let is_as_before = now.ax_summary == last.on.ax_summary && written(now) == written(&last.on);
+        let is_changed = written(now).is_some() && written(now) != written(&first.on);
+        last.action.kind == Kind::TypeText && join::keeps_field(&first.on, now) && is_changed && is_as_before
     }
 }
 

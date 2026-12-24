@@ -188,6 +188,16 @@ impl Inner {
                 scene.parts[index].is_shown = true;
                 lock(&self.canvas).fill(share(scene.parts[index].place), shade(&scene.parts[index]));
             }
+            for name in effect.hides {
+                let index = scene.parts.iter().position(|part| part.name == *name).expect("a part of the window");
+                scene.parts[index].is_shown = false;
+                let place = scene.parts[index].place;
+                let mut canvas = lock(&self.canvas);
+                canvas.fill(share(place), 235);
+                for behind in scene.parts.iter().filter(|part| part.is_shown && part.place.overlaps(place)) {
+                    canvas.fill(share(behind.place), shade(behind));
+                }
+            }
             scene.focused = effect.focuses.or(scene.focused);
         }
         drop(scene);
@@ -286,11 +296,15 @@ impl Inspector for Desk {
         let elements = elements(&scene, &lock(&self.0.typed));
         let focused = scene.focused.map(|name| scene.part(name));
         let field = focused.filter(|part| part.takes_text() && part.role != "password text");
-        let field = field.map(|part| Field { id: part.name.into(), place: Some(part.place) });
+        let field = field.map(|part| {
+            let text = elements.iter().find(|element| element.label == part.name).map(|element| element.value.clone());
+            Field { id: part.name.into(), place: Some(part.place), text }
+        });
         let controls =
             Controls { window: WINDOW, named: accessibility::named(&elements), unread: 0, page: None, scroll_areas: Vec::new() };
         let (popups, lists) = (accessibility::popups(&elements), accessibility::lists(&elements));
-        Outline { text: accessibility::outline(&elements, picture), controls: Some(controls), popups, lists, field }
+        let untold = accessibility::untold(&elements, WINDOW);
+        Outline { text: accessibility::outline(&elements, picture), untold, controls: Some(controls), popups, lists, field }
     }
 }
 

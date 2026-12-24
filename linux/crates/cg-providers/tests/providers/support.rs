@@ -27,6 +27,7 @@ pub fn context() -> TurnContext {
             frontmost_app_id: "org.kde.kate".into(),
             window_title: "notes.txt".into(),
             ax_summary: "[0] Button \"Save\"".into(),
+            is_described: false,
             controls: None,
             ground: None,
             shades: None,
@@ -38,6 +39,7 @@ pub fn context() -> TurnContext {
         max_steps: 3,
         display_changed_since_last_step: false,
         ms_since_last_action: None,
+        leaves_out_picture: false,
     }
 }
 
