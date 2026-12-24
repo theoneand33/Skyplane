@@ -490,7 +490,7 @@ impl Actor {
     /// Carries out what the user said, or lets them correct it first.
     pub(super) fn take_spoken(&mut self, text: String, end_ms: f64, ahead: Option<Ahead>) {
         if !self.view.reviews_speech {
-            return self.instruct_begun(Instruction { text, spoken_ms: Some(end_ms) }, ahead);
+            return self.instruct_begun(Instruction { text, spoken_ms: Some(end_ms), is_typed: false }, ahead);
         }
         // It takes the place of whatever is going on, as it would when it is carried out.
         self.stop_turn("New instruction");

@@ -55,4 +55,9 @@ async fn words_are_picked_up_from_the_model_and_addresses_only_from_what_is_type
     until(|| user.world.model.contexts.lock().unwrap().len() == 4).await;
     user.view_until(|view| matches!(view.state, AssistantState::Listening { .. })).await;
     assert_eq!(words(&user), ["skyplane.dev", "Siobhan"]);
+    // Doing it again does not make it typed.
+    user.order(Order::Repeat);
+    until(|| user.world.model.contexts.lock().unwrap().len() == 5).await;
+    user.view_until(|view| matches!(view.state, AssistantState::Idle | AssistantState::Listening { .. })).await;
+    assert_eq!(words(&user), ["skyplane.dev", "Siobhan"]);
 }

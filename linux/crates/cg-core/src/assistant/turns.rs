@@ -35,7 +35,7 @@ impl Actor {
         trace::mark(Stage::Submitted);
         self.write_history(LogKind::Asked, text);
         if !self.answered(text) {
-            self.instruct(Instruction { text: text.to_owned(), spoken_ms: None });
+            self.instruct(Instruction { text: text.to_owned(), spoken_ms: None, is_typed: true });
         }
     }
 
@@ -77,11 +77,11 @@ impl Actor {
 
     pub(super) fn repeat(&mut self) {
         match self.last.clone() {
-            Some(text) => {
+            Some(last) => {
                 // It may be in the text field since it failed.
-                self.signal(Signal::Sent(text.clone()));
-                self.write_history(LogKind::Asked, &text);
-                self.instruct(Instruction { text, spoken_ms: None });
+                self.signal(Signal::Sent(last.text.clone()));
+                self.write_history(LogKind::Asked, &last.text);
+                self.instruct(Instruction { spoken_ms: None, ..last });
             }
             None => self.notify("There is nothing to repeat yet."),
         }
@@ -110,7 +110,7 @@ impl Actor {
         }
         // "Continue" and "go on, but use blue" mean nothing without the instruction before them.
         if !goes_on(&instruction.text) {
-            self.last = Some(instruction.text.clone());
+            self.last = Some(instruction.clone());
         }
         if !self.has_provider {
             self.put_back(&instruction);
@@ -274,7 +274,7 @@ impl Actor {
         let reply = result.reply.trim();
         match result.end {
             TurnEnd::Succeeded => {
-                if turn.instruction.spoken_ms.is_none() {
+                if turn.instruction.is_typed {
                     self.pick_up_addresses(&turn.instruction.text);
                 }
                 self.signal(Signal::Cue(Cue::Done));
