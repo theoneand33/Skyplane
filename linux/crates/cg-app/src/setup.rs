@@ -21,7 +21,8 @@ use cg_speech::models::CATALOG;
 use cg_speech::services::{OTHER, Service};
 use cg_speech::superwhisper::Mode;
 use cg_ui::setup::{
-    Agent, AgentKind, AgentStatus, Download, NoteKind, SetupOrder, SetupView, Shortcut, VoiceChoice, VoiceKind, VoiceService,
+    Agent, AgentKind, AgentStatus, Download, MOST_PINNED, NoteKind, SetupOrder, SetupView, Shortcut, VoiceChoice, VoiceKind,
+    VoiceService,
 };
 use shortcuts::Shortcuts;
 use std::future::Future;
@@ -127,8 +128,13 @@ impl Setup {
     pub fn new(parts: Parts) -> (Self, watch::Receiver<SetupView>) {
         let (messages, mail) = mpsc::unbounded_channel();
         let settings = parts.settings.get();
-        let view =
-            SetupView { position: settings.position, screen: settings.screen, minimal: settings.minimal, ..SetupView::default() };
+        let view = SetupView {
+            position: settings.position,
+            screen: settings.screen,
+            minimal: settings.minimal,
+            pinned: settings.pinned,
+            ..SetupView::default()
+        };
         let (shown, seen) = watch::channel(view.clone());
         let shortcuts = Shortcuts::new(parts.wanted.clone());
         let mut setup = Self {
@@ -284,6 +290,16 @@ impl Setup {
                 self.view.minimal = minimal;
                 self.parts.settings.change(|settings| settings.minimal = minimal);
             }
+            SetupOrder::Pin(text) => {
+                if self.view.pinned.len() < MOST_PINNED && !self.view.pinned.contains(&text) {
+                    self.view.pinned.push(text);
+                    self.save_pinned();
+                }
+            }
+            SetupOrder::Unpin(text) => {
+                self.view.pinned.retain(|pinned| *pinned != text);
+                self.save_pinned();
+            }
             SetupOrder::RecordShortcut => self.record_shortcut(),
             SetupOrder::KeepShortcuts => self.keep_shortcuts(),
             SetupOrder::UseShortcut { key, keys } => self.use_shortcut(key, keys),
@@ -412,6 +428,10 @@ impl Setup {
             }
             changed
         });
+    }
+
+    fn save_pinned(&self) {
+        self.parts.settings.change(|settings| settings.pinned.clone_from(&self.view.pinned));
     }
 
     fn order(&self, order: Order) {

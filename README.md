@@ -83,6 +83,8 @@ The integration uses the Go chat endpoint, identifies Skyplane and keeps a sessi
 
 Open the composer with `Command + Shift + J`, or `Ctrl + Shift + J` on Windows, or right-click the bar to open **Settings**. The bar can be dragged anywhere on the screen and snaps to the middle. With **Settings → General → Minimal mode** it shows only its mark until you point at it.
 
+Pin an instruction you use often: press the star in the composer to keep the one you typed, or the last one. A click on a pinned instruction carries it out, and its own star removes it. There is room for six. They are kept in the settings file on your computer.
+
 ## Controls & Shortcuts
 
 | Action | Shortcut or command. On Windows Command is Ctrl, and Option is Alt |

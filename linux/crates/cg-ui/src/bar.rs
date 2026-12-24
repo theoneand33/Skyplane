@@ -3,6 +3,7 @@
 mod agents;
 mod compact;
 mod composer;
+mod pinned;
 mod settings;
 mod shortcuts;
 mod voice;

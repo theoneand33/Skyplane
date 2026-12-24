@@ -15,6 +15,8 @@ Status: **done, not yet tried on a real desktop.** `skyplane-desktop` runs in he
 | `SoundFeedback` | `cg-desktop`: `src/sounds.rs` | Tested with a private PipeWire |
 | `SpatialInk`, `AnnotationOverlayController` | `src/ink.rs`, `src/ink/{pen,place}.rs` | Tested |
 
+Without a Swift file: `src/bar/pinned.rs`, the pinned instructions above the text field.
+
 ## Seams
 
 - `Bar` gets `cg_core::assistant::View` and `SetupView`, and sends `Order` and `SetupOrder`. It performs nothing itself.

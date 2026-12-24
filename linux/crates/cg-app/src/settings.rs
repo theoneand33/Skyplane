@@ -28,6 +28,8 @@ pub struct Settings {
     pub screen: Option<String>,
     /// Whether the resting bar shows only its mark.
     pub minimal: bool,
+    /// The instructions the user has pinned.
+    pub pinned: Vec<String>,
     /// Whether to share the screen without asking inside Skyplane.
     pub remembers_sharing: bool,
     /// Lets the desktop share the screen again without asking.
@@ -55,6 +57,7 @@ impl Default for Settings {
             position: Position::default(),
             screen: None,
             minimal: false,
+            pinned: Vec::new(),
             // The desktop itself still asks the first time, and where it does not, the setup says so.
             remembers_sharing: true,
             restore_token: None,

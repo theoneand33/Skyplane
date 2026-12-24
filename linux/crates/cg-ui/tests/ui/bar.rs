@@ -763,6 +763,34 @@ fn what_failed_can_be_tried_again() {
 }
 
 #[test]
+fn a_pinned_instruction_runs_with_one_click_and_its_star_removes_it() {
+    let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::pinned());
+    screen.write("draft", "unfinished");
+    screen.click("run-Play some jazz");
+    assert!(matches!(screen.order(), Order::Submit(text) if text == "Play some jazz"));
+    screen.click("send");
+    assert!(matches!(screen.order(), Order::Submit(text) if text == "unfinished"), "the draft is still there");
+    screen.click("unpin-Play some jazz");
+    assert!(matches!(screen.setup_order(), SetupOrder::Unpin(text) if text == "Play some jazz"));
+}
+
+#[test]
+fn the_star_pins_what_is_typed_or_else_the_last_instruction() {
+    let asked = "What is on my calendar today?";
+    let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+    assert!(!screen.has("pin"), "there is nothing to pin");
+    screen.show(fixtures::answered("Nothing.".into()));
+    screen.click("pin");
+    assert!(matches!(screen.setup_order(), SetupOrder::Pin(text) if text == asked));
+    screen.set_up(SetupView { pinned: vec![asked.into()], ..fixtures::setup() });
+    screen.click("pin");
+    assert!(matches!(screen.setup_order(), SetupOrder::Unpin(text) if text == asked));
+    screen.write("draft", " Play some jazz ");
+    screen.click("pin");
+    assert!(matches!(screen.setup_order(), SetupOrder::Pin(text) if text == "Play some jazz"));
+}
+
+#[test]
 fn the_text_field_shows_what_was_cut_off_before_a_restart() {
     let view = View { activity: Vec::new(), ..fixtures::cut_off(Some(Page::Composer)) };
     assert!(Screen::new(view, fixtures::setup()).has_text("Archive last month's invoices"));
@@ -1188,7 +1216,7 @@ fn every_page_fits_a_small_screen_and_larger_text() {
     ];
     for (page, button) in last {
         for (area, text_scale) in [((480.0, 320.0), 1.0), ((1100.0, 700.0), 2.0)] {
-            let mut screen = Screen::new(fixtures::on(page), fixtures::setup());
+            let mut screen = Screen::new(fixtures::on(page), fixtures::pinned());
             screen.runtime.set_viewport(area, 1.0);
             screen.runtime.set_system_text_scale(text_scale);
             screen.settle();

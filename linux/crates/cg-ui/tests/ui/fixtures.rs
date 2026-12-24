@@ -105,7 +105,15 @@ pub fn setup() -> SetupView {
         position: Position::BottomCenter,
         screen: None,
         minimal: false,
+        pinned: Vec::new(),
     }
+}
+
+/// The setup of someone who has pinned some instructions.
+pub fn pinned() -> SetupView {
+    let texts =
+        ["Open my calendar", "Archive last month's invoices in the folder Documents", "Play some jazz", "Show my downloads"];
+    SetupView { pinned: texts.map(Into::into).into(), ..setup() }
 }
 
 fn shortcut(key: Hotkey, name: &'static str, keys: &str) -> Shortcut {

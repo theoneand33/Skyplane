@@ -431,6 +431,18 @@ async fn the_screen_of_the_bar_is_remembered() {
 }
 
 #[tokio::test]
+async fn pinned_instructions_are_remembered_once_and_up_to_a_limit() {
+    let mut user = user(None, |_| {});
+    let texts: Vec<_> = (0..=MOST_PINNED).map(|number| format!("Open report {number}")).collect();
+    user.order(SetupOrder::Pin(texts[0].clone()));
+    texts.iter().for_each(|text| user.order(SetupOrder::Pin(text.clone())));
+    user.until(|view| view.pinned == texts[..MOST_PINNED]).await;
+    user.order(SetupOrder::Unpin(texts[0].clone()));
+    user.until(|view| view.pinned == texts[1..MOST_PINNED]).await;
+    assert_eq!(user.settings.get().pinned, texts[1..MOST_PINNED]);
+}
+
+#[tokio::test]
 async fn minimal_mode_is_remembered() {
     let mut user = user(None, |_| {});
     for is_on in [true, false] {
