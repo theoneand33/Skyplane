@@ -553,8 +553,6 @@ impl Turn {
                         }
                         self.repeats.record(&action, fingerprint, &frame);
                         self.hand.shared.state().observer.screen_changed();
-                        // What came before proves nothing about the routine, so the model looks at the result.
-                        acted.steps.clear();
                         (acted.did_something, acted.used_desktop) = (true, true);
                         if self.defer_rest(&action, &decision.actions[index + 1..], None) {
                             return Ok(acted);
@@ -778,7 +776,8 @@ impl Turn {
         if draws_on || action.kind == Kind::SystemNotify {
             return false;
         }
-        let depends = |kind| needs_same_screen(kind) || matches!(kind, Kind::OpenApp | Kind::FocusApp | Kind::RunScript);
+        let depends =
+            |kind| needs_same_screen(kind) || matches!(kind, Kind::OpenApp | Kind::FocusApp | Kind::RunScript | Kind::RunRoutine);
         let before = self.outcomes.len();
         let because = objection.map(|reason| format!(": {reason}")).unwrap_or_default();
         self.outcomes.extend(rest.iter().filter(|next| depends(next.kind)).map(|next| {

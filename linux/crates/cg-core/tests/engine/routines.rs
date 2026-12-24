@@ -75,7 +75,12 @@ async fn a_step_that_fails_ends_the_whole_turn() {
 
 #[tokio::test]
 async fn sending_is_asked_about_only_if_the_user_did_not_ask_for_the_routine() {
-    for (said, asks) in [("Daily report", false), ("Get everything ready for the evening", true)] {
+    for (said, asks) in [
+        ("Daily report", false),
+        ("Get everything ready for the evening", true),
+        // This allows another message.
+        ("Do my report and send Anna a thank you", true),
+    ] {
         let model = Model::answering(|context| {
             Ok(match context.previous_outcomes.is_empty() {
                 true if is_step(context) => {
@@ -142,4 +147,34 @@ async fn interrupting_ends_the_routine_and_the_turn() {
     world.engine.notify_user_input(false).await;
     assert_eq!(turn.await.unwrap().end, TurnEnd::Cancelled);
     assert_eq!(asked(&world), ["Do my report", "One"]);
+}
+
+#[tokio::test]
+async fn a_routine_waits_for_a_look_at_what_the_action_before_it_did() {
+    let model = Model::answering(|context| {
+        Ok(match context.previous_outcomes.last() {
+            _ if is_step(context) => done(vec![click(1.0, 1.0)]),
+            None => ModelDecision { done: true, ..check(vec![open_app("Slack"), run_routine("Daily report")]) },
+            Some(outcome) if !outcome.succeeded => check(vec![run_routine("Daily report")]),
+            Some(_) => done(vec![]),
+        })
+    });
+    let world = world(model).start();
+    save(&world, "Daily report", &["One", "Two"]);
+    assert_eq!(world.engine.submit("Do it", None).await.end, TurnEnd::Succeeded);
+    assert_eq!(asked(&world), ["Do it", "Do it", "One", "Two", "Do it"]);
+    let contexts = world.model.contexts.lock().unwrap();
+    assert!(contexts[1..].iter().all(|context| context.ms_since_last_action.is_some()), "it may still be loading");
+}
+
+#[tokio::test]
+async fn going_on_after_a_routine_stopped_tells_what_is_done() {
+    let world = world(agent()).start();
+    save(&world, "Daily report", &["One", "Broken", "Three"]);
+    world.engine.submit("Daily report", None).await;
+    world.engine.submit("continue", None).await;
+    let contexts = world.model.contexts.lock().unwrap();
+    let after = contexts.iter().find(|context| context.user_instruction == "continue").unwrap();
+    let told = "The routine “Daily report” stopped. Steps done: One. Not finished: Broken → Three.";
+    assert!(after.recent_history.iter().any(|message| message.text == told), "{:?}", after.recent_history);
 }

@@ -65,23 +65,26 @@ impl Turn {
             };
             self.hand.announce(action, frame, status)?;
             // What the user asks for in a step allows it, such as sending a message, if they asked for this routine.
-            // If the model chose it, only what they said now does.
+            // If the model chose it, nothing does: a "send" in what they said now can mean another message.
             let is_asked_for = routines::called(&self.hand.instruction, std::slice::from_ref(&routine)).is_some();
             let mut within = self.taught.as_ref().map(|taught| taught.within.clone()).unwrap_or_default();
             within.push(name);
             let task = self.hand.shared.routine_task(&routine);
             let steps = routine.steps.len();
-            for (index, step) in routine.steps.into_iter().enumerate() {
-                let allowed_by = if is_asked_for { &step.instruction } else { &self.hand.instruction }.clone();
+            for (index, step) in routine.steps.iter().enumerate() {
+                let allowed_by = if is_asked_for { step.instruction.clone() } else { String::new() };
                 let taught = Taught {
                     routine: routine.name.clone(),
                     step: index + 1,
                     steps,
-                    instruction: step.instruction,
-                    actions: step.actions,
+                    instruction: step.instruction.clone(),
+                    actions: step.actions.clone(),
                     within: within.clone(),
                 };
-                self.repeat(taught, allowed_by, task.clone()).await?;
+                if let Err(stop) = self.repeat(taught, allowed_by, task.clone()).await {
+                    self.leave_off(&routine, index);
+                    return Err(stop);
+                }
             }
             // Whatever was typed before, the cursor may be anywhere by now.
             self.typed = self.typed.take().and_then(|before| before.after(action, frame, ""));
@@ -89,14 +92,28 @@ impl Turn {
         })
     }
 
+    /// Tells the conversation which steps are done, so that "continue" does not begin with the first one again.
+    fn leave_off(&self, routine: &Routine, done: usize) {
+        let list = |steps: &[routines::Step]| match steps {
+            [] => "none".to_owned(),
+            steps => steps.iter().map(|step| step.instruction.as_str()).collect::<Vec<_>>().join(" → "),
+        };
+        let (before, left) = routine.steps.split_at(done);
+        let note = format!("The routine “{}” stopped. Steps done: {}. Not finished: {}.", routine.name, list(before), list(left));
+        let shared = &self.hand.shared;
+        shared.remember(shared.memory.append_history(self.task.id, "assistant", &note));
+    }
+
     async fn repeat(&mut self, taught: Taught, allowed_by: String, task: TaskRecord) -> Step<()> {
         let shared = &self.hand.shared;
         shared.remember(shared.memory.append_history(task.id, "user", &taught.instruction));
         let hand = Hand { instruction: allowed_by, ..self.hand.clone() };
         let mut part = Turn::with(hand, task, HeadStart::default(), Some(taught));
+        // The application may still be busy with the step before.
+        part.last_action_ms = self.last_action_ms;
         let end = part.rounds().await;
         self.decisions += part.decisions;
-        self.last_action_ms = part.last_action_ms.or(self.last_action_ms);
+        self.last_action_ms = part.last_action_ms;
         self.ended_ms = self.ended_ms.max(part.ended_ms);
         if !part.reply.is_empty() {
             self.reply = part.reply;

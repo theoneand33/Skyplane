@@ -108,7 +108,7 @@ Teach a task of several steps once, then have it done by its name. All of this w
 “Morning setup” or “run my morning setup” then does all the steps. You can also ask for it as a part of something else, such as “do my morning setup and then open the budget”: the model knows your routines and runs the one you mean.
 
 - Skyplane keeps what you asked for and what it did, in words, and no places on the screen. For every step the model looks at the screen as it is then. If a step does not fit or does not work, the routine stops there and says why.
-- Risky actions ask for confirmation each time. If the model chose the routine and you did not say its name, sending a message asks too.
+- Risky actions ask for confirmation each time. If the model chose the routine as a part of something else, sending a message asks too.
 - Stop, Escape, the mouse or a new instruction end a routine at once.
 - **Settings → Memory** lists the routines, and there you can delete them.
 

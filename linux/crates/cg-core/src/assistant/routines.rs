@@ -11,6 +11,10 @@ use crate::routines::{self, Request, Routine, Step};
 pub(super) struct Lesson {
     name: Option<String>,
     steps: Vec<Step>,
+    /// Whether its conversation has begun.
+    has_begun: bool,
+    /// The last instruction, if it did not get finished, and what Skyplane said to that.
+    unfinished: Option<(Step, String)>,
 }
 
 impl Actor {
@@ -35,7 +39,7 @@ impl Actor {
         if let Some(objection) = name.as_deref().and_then(objection) {
             return objection;
         }
-        self.lesson = Some(Lesson { name, steps: Vec::new() });
+        self.lesson = Some(Lesson { name, ..Lesson::default() });
         "Teach me one step at a time. Then say “save the routine as” and a name, or “cancel the routine”.".into()
     }
 
@@ -53,6 +57,9 @@ impl Actor {
             return objection;
         }
         let routine = Routine { name, steps: lesson.steps.clone() };
+        if routine.steps.iter().any(|step| routines::called(&step.instruction, std::slice::from_ref(&routine)).is_some()) {
+            return format!("“{}” is one of its own steps. Choose another name.", routine.name);
+        }
         match routine.save(&self.memory) {
             Ok(was_there) => {
                 self.lesson = None;
@@ -66,15 +73,27 @@ impl Actor {
 
     /// The title of the task that begins with the first step. The steps are taught without what was talked about
     /// before, because they are done again without it too.
-    pub(super) fn new_lesson(&self) -> Option<String> {
-        let lesson = self.lesson.as_ref().filter(|lesson| lesson.steps.is_empty())?;
+    pub(super) fn new_lesson(&mut self) -> Option<String> {
+        let lesson = self.lesson.as_mut().filter(|lesson| !lesson.has_begun)?;
+        lesson.has_begun = true;
         Some(lesson.name.clone().unwrap_or_else(|| "New routine".into()))
     }
 
     /// Keeps an instruction that worked as a step of the routine that is being taught.
     pub(super) fn learn(&mut self, instruction: &str, result: &TurnResult) {
-        let Some(lesson) = self.lesson.as_mut().filter(|_| result.end == TurnEnd::Succeeded) else { return };
-        lesson.steps.push(Step::new(instruction, &result.outcomes));
+        let Some(lesson) = &mut self.lesson else { return };
+        let step = Step::new(instruction, &result.outcomes);
+        // "Continue" or the answer to a question means nothing without the instruction before it.
+        let step = match lesson.unfinished.take() {
+            Some((before, _)) if routines::goes_on(instruction) => before.and(None, step),
+            Some((before, said)) if said.trim_end().ends_with('?') => before.and(Some(instruction), step),
+            _ => step,
+        };
+        if result.end != TurnEnd::Succeeded {
+            lesson.unfinished = Some((step, result.reply.clone()));
+            return;
+        }
+        lesson.steps.push(step);
         let learned = format!("Learned step {}. Go on, or save the routine.", lesson.steps.len());
         self.notify(&learned);
     }

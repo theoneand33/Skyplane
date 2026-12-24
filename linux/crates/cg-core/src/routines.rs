@@ -35,6 +35,15 @@ impl Step {
             actions: outcomes.iter().filter(counts).map(|outcome| outcome.reason.clone()).collect(),
         }
     }
+
+    /// This step with what finished it, and with what the user had to add for that.
+    pub fn and(mut self, added: Option<&str>, rest: Self) -> Self {
+        if let Some(added) = added {
+            self.instruction = format!("{} ({added})", self.instruction);
+        }
+        self.actions.extend(rest.actions);
+        self
+    }
 }
 
 impl Routine {
@@ -112,6 +121,12 @@ pub fn called<'r>(text: &str, routines: &'r [Routine]) -> Option<&'r Routine> {
     ];
     let names = [Some(text.as_str())].into_iter().chain(with_verb.iter().map(|form| form.capture(&text)));
     names.flatten().map(fold_words).find_map(|name| routines.iter().find(|routine| fold_words(&routine.name) == name))
+}
+
+/// Whether `text` only asks to go on with what did not get finished.
+pub fn goes_on(text: &str) -> bool {
+    const WORDS: &[&str] = &["continue", "go on", "keep going", "resume", "continua", "continuar", "sigue", "reanuda"];
+    WORDS.contains(&fold_words(&without_politeness(text)).as_str())
 }
 
 /// Whether a routine can have this name: one that already means something would never be heard as a name, or no

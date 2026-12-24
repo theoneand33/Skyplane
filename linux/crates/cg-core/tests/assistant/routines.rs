@@ -227,3 +227,46 @@ async fn a_replay_waits_for_consent_to_see_the_screen() {
     user.signal(|signal| *signal == Signal::Cue(Cue::Done)).await;
     assert_eq!(asked(&user), ["One", "Two"]);
 }
+
+#[tokio::test]
+async fn a_step_finished_by_a_second_instruction_is_learned_whole() {
+    let model = Model::answering(|context| {
+        let ask = |text: &str| say(text, ModelDecision::default());
+        Ok(match context.user_instruction.as_str() {
+            "Export the report" => ask("Which report?"),
+            "Print it" => ask("Reached the step limit."),
+            other => done(vec![labelled(&format!("Click {other}"), click(1.0, 1.0))]),
+        })
+    });
+    let user = user(world(model));
+    user.order(Order::Submit("Teach a routine".into()));
+    notice(&user, "Teach me one step").await;
+    user.order(Order::Submit("Export the report".into()));
+    notice(&user, "Which report?").await;
+    user.order(Order::Submit("The June one".into()));
+    notice(&user, "Learned step 1").await;
+    user.order(Order::Submit("Print it".into()));
+    notice(&user, "step limit").await;
+    user.order(Order::Submit("Continue".into()));
+    notice(&user, "Learned step 2").await;
+    user.order(Order::Submit("Save the routine as June".into()));
+    notice(&user, "Saved").await;
+    let steps = &Routine::all(&user.world.memory).unwrap()[0].steps;
+    let learned: Vec<_> = steps.iter().map(|step| step.instruction.as_str()).collect();
+    assert_eq!(learned, ["Export the report (The June one)", "Print it"]);
+    let contexts = user.world.model.contexts.lock().unwrap();
+    assert!(contexts.iter().all(|context| context.task_id == contexts[0].task_id), "an answer needs its question");
+}
+
+#[tokio::test]
+async fn a_routine_cannot_be_saved_as_one_of_its_own_steps() {
+    let user = user(world(report_model()));
+    save(&user, &["One"]);
+    user.order(Order::Submit("Teach a routine".into()));
+    notice(&user, "Teach me one step").await;
+    user.order(Order::Submit("Daily report".into()));
+    notice(&user, "Learned step 1").await;
+    user.order(Order::Submit("Save the routine as daily report".into()));
+    notice(&user, "one of its own steps").await;
+    assert_eq!(Routine::all(&user.world.memory).unwrap()[0].steps, [step("One")], "the first one is still there");
+}
