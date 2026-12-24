@@ -31,6 +31,8 @@ const SCALE: f64 = 1024.0 / 1920.0;
 pub const JOINING: &str = "Join actions";
 /// Words of the instructions that ask for actions as short lists.
 pub const SHORT: &str = "as short lists";
+/// Words of the instructions that let the model say that the actions of an answer are the last ones.
+pub const LAST: &str = "done: true if they complete the whole request";
 /// How the message for a step tells the age of its picture.
 pub const AGE: &str = "Taken ";
 
@@ -86,12 +88,14 @@ pub fn scene(instruction: &str) -> Scene {
     }
 }
 
-/// The answer to one step. Like the real model it looks once more before it says that it is done.
+/// The answer to one step. Like the real model it looks once more before it says that it is done, unless the
+/// instructions let it say so with the last action.
 pub fn answer(instruction: &str, message: &str, instructions: &str) -> String {
     let done =
         message.lines().filter(|line| line.starts_with("- ") && line.contains(": ok (") && !line.starts_with("- wait")).count();
     let (plan, scene) = (plan(instruction), scene(instruction));
     let mut actions = Vec::new();
+    let mut left = plan.len().saturating_sub(done);
     for step in plan.iter().skip(done) {
         if !actions.is_empty() && !(step.joins && instructions.contains(JOINING)) {
             break;
@@ -105,8 +109,10 @@ pub fn answer(instruction: &str, message: &str, instructions: &str) -> String {
             break;
         }
         actions.push(action(&scene, step.want));
+        left -= 1;
     }
-    let (is_done, label) = if actions.is_empty() { (true, "Done") } else { (false, "Working on it") };
+    let label = if actions.is_empty() { "Done" } else { "Working on it" };
+    let is_done = actions.is_empty() || (left == 0 && instructions.contains(LAST));
     // Written by hand, since the order of the keys matters.
     format!(
         "{{\"actions\":[{}],\"statusLabel\":\"{label}\",\"taskTitle\":\"Click the buttons\",\
@@ -116,7 +122,7 @@ pub fn answer(instruction: &str, message: &str, instructions: &str) -> String {
             .map(|action| if instructions.contains(SHORT) { short(action) } else { ordered(action) })
             .collect::<Vec<_>>()
             .join(","),
-        !is_done
+        !actions.is_empty()
     )
 }
 
@@ -176,6 +182,18 @@ mod tests {
             "{short}"
         );
         assert_eq!(PARAGRAPH.split_whitespace().count(), 120);
+    }
+
+    #[test]
+    fn it_calls_the_last_action_the_last_only_if_the_instructions_let_it() {
+        let flags = |message: &str, instructions: &str| {
+            let answer: Value = serde_json::from_str(&answer(TWO_CLICKS, message, instructions)).unwrap();
+            (answer["done"] == true, answer["needsVerification"] == true)
+        };
+        assert_eq!(flags("", LAST), (false, true));
+        assert_eq!(flags("- click: ok (a)", LAST), (true, true));
+        assert_eq!(flags("- click: ok (a)", ""), (false, true));
+        assert_eq!(flags("- click: ok (a)\n- click: ok (b)", ""), (true, false));
     }
 
     #[test]

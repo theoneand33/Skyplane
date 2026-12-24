@@ -4,6 +4,10 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ## Unreleased
 
+### Changed
+
+- Tasks that end with typing a short text into an empty field or with switching something on or off finish about 1.5 seconds sooner. Skyplane reads the result by itself instead of asking the model once more. After anything else the model still looks again.
+
 ## [0.1.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.1.0) · 2026-12-23
 
 The first release of Skyplane. Its version numbers start over; the versions below, up to 0.7.0, are those of Cloudglide. The changes are listed against Cloudglide 0.7.0.

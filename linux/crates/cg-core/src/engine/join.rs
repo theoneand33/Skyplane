@@ -47,7 +47,7 @@ pub(super) fn can_follow(last: &DesktopAction, next: &DesktopAction) -> bool {
 }
 
 /// A new line can send a form, and a tab leaves the field.
-fn stays_in_field(typing: &DesktopAction) -> bool {
+pub(super) fn stays_in_field(typing: &DesktopAction) -> bool {
     !typing.text.as_deref().unwrap_or_default().contains(['\n', '\r', '\t'])
 }
 
@@ -189,7 +189,7 @@ fn focused(frame: &ScreenFrame) -> Option<&Field> {
     frame.ground.as_ref()?.field.as_ref()
 }
 
-fn control_at<'f>(frame: &'f ScreenFrame, action: &DesktopAction) -> Option<&'f Control> {
+pub(super) fn control_at<'f>(frame: &'f ScreenFrame, action: &DesktopAction) -> Option<&'f Control> {
     frame.controls.as_ref()?.at(ImageMapping::from(frame).to_screen(action.start()?))
 }
 
