@@ -205,6 +205,8 @@ pub enum Cue {
     Clicked,
     Drawing,
     Done,
+    /// Skyplane cannot go on without the user: it asks something, or it failed.
+    Attention,
 }
 
 /// The assistant's task. Dropping it ends what is going on; [`Assistant::close`] also waits for it.

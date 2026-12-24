@@ -205,6 +205,7 @@ impl Actor {
                 let typed = turn.instruction.spoken_ms.is_none() && self.view.microphone == Microphone::Off;
                 self.set_state(AssistantState::AwaitingConfirmation(request.clone()));
                 self.set_confirmation(Some(request));
+                self.signal(Signal::Cue(Cue::Attention));
                 if typed {
                     self.view.page = Some(Page::Composer);
                 }
@@ -253,6 +254,9 @@ impl Actor {
         self.set_confirmation(None);
         self.learn(&turn.instruction.text, &result);
         self.look_for_unfinished();
+        if result.end == TurnEnd::Failed {
+            self.signal(Signal::Cue(Cue::Attention));
+        }
         let reply = result.reply.trim();
         match result.end {
             TurnEnd::Succeeded => {

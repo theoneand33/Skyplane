@@ -49,6 +49,18 @@ async fn typed_text_comes_back_when_the_turn_fails() {
 }
 
 #[tokio::test]
+async fn a_sound_calls_the_user_when_they_are_needed() {
+    let quits = Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]);
+    let fails = Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())));
+    for model in [quits, fails] {
+        let mut user = user(world(model));
+        user.order(Order::Submit("Quit".into()));
+        user.signal(|signal| *signal == Signal::Cue(Cue::Attention)).await;
+        assert!(!user.signals().contains(&Signal::Cue(Cue::Done)));
+    }
+}
+
+#[tokio::test]
 async fn a_question_about_a_typed_instruction_opens_the_composer() {
     let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
     user.order(Order::Submit("Quit".into()));
