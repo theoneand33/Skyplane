@@ -3,7 +3,7 @@
 use super::{ActivityKind, Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
 use crate::clock::monotonic_ms;
 use crate::confirmation::{ConfirmationReply, classify, looks_spanish};
-use crate::engine::{Ahead, HeadStart, TurnEnd, TurnResult};
+use crate::engine::{Ahead, CAPTURE_ERROR, HeadStart, MODEL_ERROR, TurnEnd, TurnResult, adds_nothing, goes_on, shorten};
 use crate::memory::LogKind;
 use crate::models::{DesktopActionKind as Kind, TurnEvent};
 use crate::trace::{self, Stage};
@@ -75,6 +75,18 @@ impl Actor {
         self.instruct_begun(instruction, None);
     }
 
+    pub(super) fn repeat(&mut self) {
+        match self.last.clone() {
+            Some(text) => {
+                // It may be in the text field since it failed.
+                self.signal(Signal::Sent(text.clone()));
+                self.write_history(LogKind::Asked, &text);
+                self.instruct(Instruction { text, spoken_ms: None });
+            }
+            None => self.notify("There is nothing to repeat yet."),
+        }
+    }
+
     /// The same, with what began before the user had finished saying it.
     pub(super) fn instruct_begun(&mut self, instruction: Instruction, ahead: Option<Ahead>) {
         self.spanish = looks_spanish(&instruction.text, self.spanish);
@@ -95,6 +107,10 @@ impl Actor {
         self.view.page = None;
         if self.is_about_teaching(&instruction.text) {
             return;
+        }
+        // "Continue" and "go on, but use blue" mean nothing without the instruction before them.
+        if !goes_on(&instruction.text) {
+            self.last = Some(instruction.text.clone());
         }
         if !self.has_provider {
             self.put_back(&instruction);
@@ -176,9 +192,15 @@ impl Actor {
 
     /// Typed text that led nowhere is not lost.
     pub(super) fn put_back(&self, instruction: &Instruction) {
-        if instruction.spoken_ms.is_none() {
-            self.signal(Signal::Draft(instruction.text.clone()));
+        if instruction.spoken_ms.is_some() {
+            return;
         }
+        let text = match &self.view.unfinished {
+            // "Continue" says less than what it was to go on with.
+            Some(unfinished) if adds_nothing(&instruction.text) => unfinished,
+            _ => &instruction.text,
+        };
+        self.signal(Signal::Draft(text.clone()));
     }
 
     pub(super) fn turn_event(&mut self, id: u64, event: TurnEvent) {
@@ -196,6 +218,7 @@ impl Actor {
                 let typed = turn.instruction.spoken_ms.is_none() && self.view.microphone == Microphone::Off;
                 self.set_state(AssistantState::AwaitingConfirmation(request.clone()));
                 self.set_confirmation(Some(request));
+                self.signal(Signal::Cue(Cue::Attention));
                 if typed {
                     self.view.page = Some(Page::Composer);
                 }
@@ -244,6 +267,10 @@ impl Actor {
         self.set_confirmation(None);
         self.learn(&turn.instruction.text, &result);
         self.look_for_unfinished();
+        // After their own "no" the user knows.
+        if result.can_retry {
+            self.signal(Signal::Cue(Cue::Attention));
+        }
         let reply = result.reply.trim();
         match result.end {
             TurnEnd::Succeeded => {
@@ -261,18 +288,28 @@ impl Actor {
             TurnEnd::Failed if turn.said.as_deref() == Some(reply) => self.rest(),
             TurnEnd::Failed => {
                 self.put_back(&turn.instruction);
-                if reply.contains("Model error") {
+                if let Some(reason) = reply.strip_prefix(MODEL_ERROR) {
                     let model = self.engine.provider_capabilities().display_name;
-                    self.fail(&format!("Couldn't connect to {model}. Check Settings → Agent."));
-                } else if reply.contains("Screen capture") {
-                    self.fail("Screen unavailable. Check Settings → Access.");
+                    self.fail(&with_reason(&format!("Couldn't get an answer from {model}"), reason, "Agent"));
+                } else if let Some(reason) = reply.strip_prefix(CAPTURE_ERROR) {
+                    self.fail(&with_reason("Screen unavailable", reason, "Access"));
                 } else {
                     self.fail(reply);
                 }
                 if result.can_continue {
                     self.offer_to_continue();
                 }
+                // Without a rest, the last instruction before a "continue" may be done already.
+                if result.can_retry && (result.can_continue || !goes_on(&turn.instruction.text)) {
+                    self.offer_to_retry();
+                }
             }
         }
     }
+}
+
+/// What went wrong and why, and the page of the settings to look at.
+fn with_reason(problem: &str, reason: &str, page: &str) -> String {
+    let reason = shorten(reason);
+    format!("{problem}: {}. Check Settings → {page}.", reason.trim_end_matches('.'))
 }

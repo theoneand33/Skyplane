@@ -91,7 +91,7 @@ impl Actor {
     pub(super) fn send_beginning(&mut self) -> bool {
         let Some(Beginning { text, end_ms, .. }) = self.hearing.beginning.take() else { return false };
         let ahead = self.hearing.ahead.take();
-        self.instruct_begun(Instruction { text, spoken_ms: Some(end_ms) }, ahead);
+        self.take_spoken(text, end_ms, ahead);
         true
     }
 
@@ -110,12 +110,21 @@ impl Actor {
     /// Goes on with it.
     pub(super) fn go_on(&mut self) {
         self.write_history(LogKind::Asked, CONTINUE);
+        if let Some(text) = self.view.unfinished.clone() {
+            self.signal(Signal::Sent(text));
+        }
         self.instruct(Instruction { text: CONTINUE.into(), spoken_ms: None });
     }
 
     /// Offers with the notice to go on. It stays for longer, because the user has to decide.
     pub(super) fn offer_to_continue(&mut self) {
         self.view.offers_to_continue = true;
+        self.expiry = Some(Instant::now() + OFFER);
+    }
+
+    /// The same for what failed. With `offers_to_continue` only what is left is tried again.
+    pub(super) fn offer_to_retry(&mut self) {
+        self.view.offers_to_retry = true;
         self.expiry = Some(Instant::now() + OFFER);
     }
 }

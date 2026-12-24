@@ -21,7 +21,8 @@ use cg_speech::models::CATALOG;
 use cg_speech::services::{OTHER, Service};
 use cg_speech::superwhisper::Mode;
 use cg_ui::setup::{
-    Agent, AgentKind, AgentStatus, Download, NoteKind, SetupOrder, SetupView, Shortcut, VoiceChoice, VoiceKind, VoiceService,
+    Agent, AgentKind, AgentStatus, Download, MOST_PINNED, NoteKind, SetupOrder, SetupView, Shortcut, VoiceChoice, VoiceKind,
+    VoiceService,
 };
 use shortcuts::Shortcuts;
 use std::future::Future;
@@ -127,8 +128,13 @@ impl Setup {
     pub fn new(parts: Parts) -> (Self, watch::Receiver<SetupView>) {
         let (messages, mail) = mpsc::unbounded_channel();
         let settings = parts.settings.get();
-        let view =
-            SetupView { position: settings.position, screen: settings.screen, minimal: settings.minimal, ..SetupView::default() };
+        let view = SetupView {
+            position: settings.position,
+            screen: settings.screen,
+            minimal: settings.minimal,
+            pinned: settings.pinned,
+            ..SetupView::default()
+        };
         let (shown, seen) = watch::channel(view.clone());
         let shortcuts = Shortcuts::new(parts.wanted.clone());
         let mut setup = Self {
@@ -178,14 +184,18 @@ impl Setup {
                 Some(message) = self.mail.recv() => self.receive(message),
                 Ok(()) = self.parts.assistant.changed() => {
                     let before = self.page;
-                    let remembers_sharing;
+                    let (remembers_sharing, reviews_speech);
                     {
                         let view = self.parts.assistant.borrow_and_update();
                         (self.page, remembers_sharing) = (view.page, view.remembers_sharing);
+                        reviews_speech = view.reviews_speech;
                     }
                     let page = self.page;
                     if remembers_sharing != self.parts.settings.get().remembers_sharing {
                         self.parts.settings.change(|settings| settings.remembers_sharing = remembers_sharing);
+                    }
+                    if reviews_speech != self.parts.settings.get().reviews_speech {
+                        self.parts.settings.change(|settings| settings.reviews_speech = reviews_speech);
                     }
                     if before != page && (page == Some(Page::Memory) || before == Some(Page::Memory)) {
                         self.view.note_problem = None;
@@ -287,6 +297,16 @@ impl Setup {
             SetupOrder::UseMinimal(minimal) => {
                 self.view.minimal = minimal;
                 self.parts.settings.change(|settings| settings.minimal = minimal);
+            }
+            SetupOrder::Pin(text) => {
+                if self.view.pinned.len() < MOST_PINNED && !self.view.pinned.contains(&text) {
+                    self.view.pinned.push(text);
+                    self.save_pinned();
+                }
+            }
+            SetupOrder::Unpin(text) => {
+                self.view.pinned.retain(|pinned| *pinned != text);
+                self.save_pinned();
             }
             SetupOrder::RecordShortcut => self.record_shortcut(),
             SetupOrder::KeepShortcuts => self.keep_shortcuts(),
@@ -423,6 +443,10 @@ impl Setup {
             }
             changed
         });
+    }
+
+    fn save_pinned(&self) {
+        self.parts.settings.change(|settings| settings.pinned.clone_from(&self.view.pinned));
     }
 
     fn order(&self, order: Order) {

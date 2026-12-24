@@ -40,6 +40,8 @@ What Windows keeps from Skyplane:
 
 Say or type **"continue"**, or press **Continue** in the notice or the text field. Skyplane goes on with the last instruction that did not end: you took the mouse, pressed Stop, a noise got in the way, the model could not be reached, or Skyplane itself was closed. It writes down each step as it goes, looks at the screen again, and does only what is left. You can ask for something else in between. An action that you denied is not tried again.
 
+If something fails, the notice says why and has a **Retry** button. It also leaves out what is done already.
+
 If you pause in the middle of a sentence, as in "write an email to…", Skyplane waits three seconds for the rest and takes both parts as one instruction. Tap the talk key to send it off at once. If the microphone or the speech service fails while you talk, what it understood so far is in the text field.
 
 ## Coming from Cloudglide
@@ -81,6 +83,8 @@ The integration uses the Go chat endpoint, identifies Skyplane and keeps a sessi
 
 Open the composer with `Command + Shift + J`, or `Ctrl + Shift + J` on Windows, or right-click the bar to open **Settings**. The bar can be dragged anywhere on the screen and snaps to the middle. With **Settings → General → Minimal mode** it shows only its mark until you point at it.
 
+Pin an instruction you use often: press the star in the composer to keep the one you typed, or the last one. A click on a pinned instruction carries it out, and its own star removes it. There is room for six. They are kept in the settings file on your computer.
+
 ## Controls & Shortcuts
 
 | Action | Shortcut or command. On Windows Command is Ctrl, and Option is Alt |
@@ -89,6 +93,7 @@ Open the composer with `Command + Shift + J`, or `Ctrl + Shift + J` on Windows, 
 | Keep listening | Tap `Control + Space` or click the mic button. Tap again to stop |
 | Type | `Command + Shift + J` or click the bar |
 | Stop or interrupt | `Control + Option + Space`, any key, move the mouse, or speak again |
+| Repeat the last instruction | `Control + Option + R` |
 | Turn off voice mode | `"stop listening"`, `"turn off"`, `"apágate"`, `"deja de escuchar"` |
 | Open | `"open Firefox"`, `"switch to Spotify"`, `"go to example.com"`, `"abre YouTube"` |
 | Press keys | `"press ctrl shift T"`, `"press Enter"`, `"press the down arrow"`, `"pulsa control C"` |
@@ -128,6 +133,8 @@ Teach a task of several steps once, then have it done by its name. All of this w
 - **Clear** deletes the list. The conversation that the model goes on with is kept apart from it, and stays.
 
 ## Speech Recognition
+
+Turn on **Settings → Access → Edit before sending** to look over what was heard before Skyplane acts. What you say then goes into the text field and the microphone closes: fix a word, or talk again to add more, and press Return. Answers such as "yes" and commands such as "stop" still work at once.
 
 Choose who turns your speech into text in **Settings → Access → Voice**. The setting always says where your speech goes. It never goes to another service or model than the one you chose, also when that one fails.
 

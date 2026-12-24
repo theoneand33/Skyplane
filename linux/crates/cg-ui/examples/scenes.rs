@@ -33,8 +33,11 @@ fn main() {
             ("replying", |bar| *bar = scene(fixtures::replying(), fixtures::setup())),
             ("cut-off", |bar| *bar = scene(fixtures::cut_off(None), fixtures::setup())),
             ("composer-cut-off", |bar| *bar = scene(fixtures::cut_off(Some(Page::Composer)), fixtures::setup())),
+            ("failed", |bar| *bar = scene(fixtures::failed(None, true), fixtures::setup())),
+            ("composer-failed", |bar| *bar = scene(fixtures::failed(Some(Page::Composer), true), fixtures::setup())),
             ("asking", |bar| *bar = scene(fixtures::asking_for_the_screen(None), fixtures::setup())),
             ("composer", |bar| *bar = scene(fixtures::on(Page::Composer), fixtures::setup())),
+            ("composer-pinned", |bar| *bar = scene(fixtures::answered("At two.".into()), fixtures::pinned())),
             ("consent", |bar| {
                 *bar = scene(fixtures::asking_for_the_screen(Some(Page::Composer)), fixtures::setup());
             }),

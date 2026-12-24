@@ -267,6 +267,7 @@ pub fn start(scene: Scene, remembers_sharing: bool) -> User {
         voice: voice.clone(),
         sharing: desktop.clone(),
         remembers_sharing,
+        reviews_speech: false,
         page: None,
     };
     let (assistant, shown) = Assistant::start(setup);

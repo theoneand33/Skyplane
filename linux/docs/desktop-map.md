@@ -100,5 +100,5 @@ Most of these were written for Plasma. GNOME and COSMIC need the same look.
 4. Typing in the user's layout, with accents, in Wayland and XWayland windows.
 5. Skyplane's own windows stay out of the pictures (`excludeFromCapture`, Plasma 6.6 and later).
 6. The outline has the right places in Qt, GTK, Firefox and Chromium windows, and a password field in each blocks the picture.
-7. The three shortcuts work and can be changed in the desktop's settings, or on Hyprland in Skyplane's.
+7. The four shortcuts work and can be changed in the desktop's settings, or on Hyprland in Skyplane's.
 8. After the text field closes, the keyboard goes back to the window the user was in.

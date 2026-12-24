@@ -28,8 +28,12 @@ pub struct Settings {
     pub screen: Option<String>,
     /// Whether the resting bar shows only its mark.
     pub minimal: bool,
+    /// The instructions the user has pinned.
+    pub pinned: Vec<String>,
     /// Whether to share the screen without asking inside Skyplane.
     pub remembers_sharing: bool,
+    /// Whether to put what the user says into the text field instead of carrying it out.
+    pub reviews_speech: bool,
     /// Lets the desktop share the screen again without asking.
     pub restore_token: Option<String>,
     /// Whether the user has been through the first-run setup.
@@ -55,8 +59,10 @@ impl Default for Settings {
             position: Position::default(),
             screen: None,
             minimal: false,
+            pinned: Vec::new(),
             // The desktop itself still asks the first time, and where it does not, the setup says so.
             remembers_sharing: true,
+            reviews_speech: false,
             restore_token: None,
             is_set_up: false,
         }

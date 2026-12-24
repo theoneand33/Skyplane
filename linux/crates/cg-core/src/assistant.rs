@@ -35,7 +35,7 @@ const NOTICE: Duration = Duration::from_millis(5_500);
 const OFFER: Duration = Duration::from_secs(15);
 /// How long an instruction waits for the user to share the screen.
 const REQUEST: Duration = Duration::from_secs(15);
-const MAX_NOTICE_LENGTH: usize = 180;
+const MAX_NOTICE_LENGTH: usize = 240;
 const MAX_ACTIVITY: usize = 40;
 
 /// What the user can ask of the assistant.
@@ -55,8 +55,12 @@ pub enum Order {
     /// Ends everything: the turn, listening and sharing.
     Stop,
     Submit(String),
+    /// Carries out an instruction, whatever else the user was asked. `Submit` may take it as the answer.
+    Run(String),
     /// Goes on with what was cut off last.
     Continue,
+    /// Carries out the last instruction again, from its beginning.
+    Repeat,
     /// Answers the confirmation with this id.
     Answer {
         id: String,
@@ -67,6 +71,8 @@ pub enum Order {
     StopSharing,
     /// Whether to share the screen from now on without asking inside Skyplane.
     RememberSharing(bool),
+    /// Whether to put what the user says into the text field instead of carrying it out.
+    ReviewSpeech(bool),
     DismissNotice,
     Open(Page),
     /// Closes the open page.
@@ -137,6 +143,8 @@ pub struct View {
     pub microphone: Microphone,
     pub sharing: SharingState,
     pub remembers_sharing: bool,
+    /// Whether the user looks over what was heard before it is carried out.
+    pub reviews_speech: bool,
     pub confirmation: Option<Confirmation>,
     /// The instruction that waits for the user to share the screen.
     pub request: Option<String>,
@@ -145,6 +153,8 @@ pub struct View {
     pub unfinished: Option<String>,
     /// Whether the notice is about that.
     pub offers_to_continue: bool,
+    /// Whether the notice tells why an instruction failed that can be tried again.
+    pub offers_to_retry: bool,
     pub activity: Vec<Activity>,
 }
 
@@ -158,11 +168,13 @@ impl Default for View {
             microphone: Microphone::Off,
             sharing: SharingState::Off,
             remembers_sharing: false,
+            reviews_speech: false,
             confirmation: None,
             request: None,
             notice: None,
             unfinished: None,
             offers_to_continue: false,
+            offers_to_retry: false,
             activity: Vec::new(),
         }
     }
@@ -173,6 +185,8 @@ impl Default for View {
 pub enum Signal {
     /// Puts an instruction that did not work out back into the text field.
     Draft(String),
+    /// Adds what was heard to the text field, for the user to correct and send.
+    Heard(String),
     /// An instruction that was put back is carried out after all.
     Sent(String),
     /// Something happens at this place on the desktop.
@@ -204,6 +218,8 @@ pub enum Cue {
     Clicked,
     Drawing,
     Done,
+    /// Skyplane cannot go on without the user: it asks something, or it failed.
+    Attention,
 }
 
 /// The assistant's task. Dropping it ends what is going on; [`Assistant::close`] also waits for it.
@@ -222,6 +238,7 @@ pub struct Setup {
     pub voice: Arc<dyn Voice>,
     pub sharing: Arc<dyn Sharing>,
     pub remembers_sharing: bool,
+    pub reviews_speech: bool,
     pub page: Option<Page>,
 }
 
@@ -234,6 +251,7 @@ impl Assistant {
         let view = watch::Sender::new(View {
             page: setup.page,
             remembers_sharing: setup.remembers_sharing,
+            reviews_speech: setup.reviews_speech,
             unfinished: setup.engine.unfinished(),
             ..View::default()
         });
@@ -256,6 +274,7 @@ impl Assistant {
             request: None,
             expiry: None,
             turn: None,
+            last: None,
             lesson: None,
             settled,
             attempts: 0,
@@ -331,6 +350,8 @@ struct Actor {
     /// When the notice, and a request that waits with it, goes away.
     expiry: Option<Instant>,
     turn: Option<Running>,
+    /// The last instruction since Skyplane was started, which [`Order::Repeat`] carries out again.
+    last: Option<String>,
     /// The routine that the user is teaching.
     lesson: Option<routines::Lesson>,
     /// Cancelled once everything that used the desktop so far has let go of it.
@@ -390,7 +411,12 @@ impl Actor {
             Order::ReleaseTalk { held } => self.release_talk(held),
             Order::Stop => self.stop(),
             Order::Submit(text) => self.submit(text.trim()),
+            Order::Run(text) => {
+                self.write_history(LogKind::Asked, &text);
+                self.instruct(Instruction { text, spoken_ms: None });
+            }
             Order::Continue => self.go_on(),
+            Order::Repeat => self.repeat(),
             Order::Answer { id, approved } => self.answer(&id, approved),
             Order::ShareScreen(text) => {
                 if let Some(text) = text {
@@ -413,6 +439,10 @@ impl Actor {
                 } else if self.view.microphone == Microphone::On || self.request.is_some() {
                     self.share();
                 }
+            }
+            Order::ReviewSpeech(on) => {
+                self.view.reviews_speech = on;
+                self.hearing.ahead = None;
             }
             Order::DismissNotice => self.dismiss_notice(),
             Order::Open(page) => {
@@ -539,12 +569,14 @@ impl Actor {
     fn notify(&mut self, text: &str) {
         self.view.notice = Some(text.chars().take(MAX_NOTICE_LENGTH).collect());
         self.view.offers_to_continue = false;
+        self.view.offers_to_retry = false;
         self.expiry = Some(Instant::now() + NOTICE);
     }
 
     fn dismiss_notice(&mut self) {
         self.view.notice = None;
         self.view.offers_to_continue = false;
+        self.view.offers_to_retry = false;
         self.expiry = None;
         self.request = None;
     }

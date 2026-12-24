@@ -8,6 +8,10 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 - Say “undo that” to take back the last thing Skyplane did. A typed text is undone in its application, a scroll goes back, a switch is switched back, and after opening something the window from before comes to the front. Where the way back is not certain the model looks for it, or says that there is none, such as for a message that was sent. Say it again for the step before. Before, it only pressed the undo shortcut in the front window, which could take back something of yours; “undo” alone still does that.
 - History, a new page in the settings: what Skyplane heard, clicked, typed, pressed and opened, with the time and the application, and why something was not done. It stays on your computer, keeps the latest 500 entries, and can be cleared. What is typed on a screen that looks private, such as a sign-in, is not kept.
+- **Settings → Access → Edit before sending** puts what you say into the text field, so that you can fix a misheard word before Skyplane acts. It is off by default.
+- Pinned instructions: press the star in the text field's page to keep an instruction there, and click it to carry it out.
+- A soft sound when Skyplane needs you: it asks for a confirmation, has a question, or could not finish. The sound at the end of a finished task stays.
+- Repeat the last instruction with `Ctrl+Alt+R`, or `Control+Option+R` on macOS. You can choose other keys like for the other shortcuts.
 - Saved routines: say “teach a routine”, do a task one step at a time, and say “save the routine as” and a name. From then on, saying the name does all of it again. The model can also run a routine by itself when your instruction needs it. Every step is checked against the screen as it is then, and the first one that does not fit stops the rest. Risky actions still ask each time. The Memory settings list the routines, and there you can delete them.
 - Scrolling follows what you say, without asking the model: "scroll down a tiny bit", "a bit", "a page", sideways, "to the bottom" and "to the top". After a scroll, "more", "a bit more" and "too far" go on from it, and "keep scrolling" goes on slowly until you say stop. In English and Spanish.
 - To find something further down, Skyplane scrolls by itself until the text is in view, instead of asking the model after every step.
@@ -16,6 +20,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Changed
 
+- When something fails, the notice says why, such as “The model took too long to answer”, and has a **Retry** button. Steps that are done already are not done again.
 - Tasks that end with typing a short text into an empty field or with switching something on or off finish about 1.5 seconds sooner. Skyplane reads the result by itself instead of asking the model once more. After anything else the model still looks again.
 - More simple instructions, in English or Spanish, run at once without asking the model: any web address (“go to example.com/news”) and keys by their names (“press Ctrl Shift T”, “press Enter”, “press the down arrow”). What is not clear still goes to the model, such as “press delete”, which can be a button, or “go to notes.md”, which can be a file.
 - How far a scroll goes depends on the height of what scrolls, and not on a fixed number. It starts and ends gently.

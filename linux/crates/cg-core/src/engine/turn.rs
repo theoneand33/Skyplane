@@ -11,10 +11,11 @@ use super::fence::{is_unchanged, millis};
 use super::hand::{Cancelled, Hand};
 use super::join;
 use super::perform::{Lead, Performed, needs_same_screen};
+use super::progress::shorten;
 use super::proof;
 use super::repeats::{Fingerprint, Repeats};
 use super::scrolling::{LastScroll, measured, told};
-use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult, undo};
+use super::{CAPTURE_ERROR, MODEL_ERROR, STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult, undo};
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
 use crate::key_chord::Modifier;
@@ -252,6 +253,7 @@ impl Turn {
             outcomes: self.outcomes,
             steps: self.decisions,
             can_continue,
+            can_retry: end == TurnEnd::Failed && !is_refused,
         }
     }
 
@@ -371,7 +373,7 @@ impl Turn {
         let shared = &self.hand.shared;
         let frame = if self.rounds == 0 { shared.current_frame().await } else { shared.screen.fresh_frame().await };
         self.hand.live()?;
-        frame.map_err(|error| Stop::Error(format!("Screen capture failed: {error}")))
+        frame.map_err(|error| Stop::Error(format!("{CAPTURE_ERROR}{error}")))
     }
 
     /// What this instruction opened before the user had finished it, once that is over.
@@ -444,7 +446,7 @@ impl Turn {
             }
             Err(ProviderError::Cancelled) => Err(Stop::Cancelled),
             Err(ProviderError::UserFacing(message)) => Err(Stop::Error(message)),
-            Err(ProviderError::Other(message)) => Err(Stop::Unreadable(format!("Model error: {message}"))),
+            Err(ProviderError::Other(message)) => Err(Stop::Unreadable(format!("{MODEL_ERROR}{message}"))),
         }
     }
 
@@ -873,7 +875,8 @@ impl Turn {
         if outcome.skipped_due_to_stale_frame || (harmless && !self.is_last_step()) {
             return Ok(false);
         }
-        failed("Could not complete the action. Check window focus and permissions.")
+        let reason = shorten(&outcome.detail);
+        failed(format!("Could not complete the action: {}. Check window focus and permissions.", reason.trim_end_matches('.')))
     }
 
     /// After an action that can change the screen, input planned for the old screen has to wait for

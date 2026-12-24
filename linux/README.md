@@ -46,6 +46,7 @@ Any other desktop works if it has the layer-shell protocol or XWayland for the b
 | Voice, `Ctrl+Space` | **Tap** it to start listening. Each pause sends off what you said, and another tap stops. **Hold** it to talk: everything until you let go is one instruction, pauses included, and the microphone closes |
 | Type, `Ctrl+Shift+J` | Opens or closes the text field |
 | Stop, `Ctrl+Alt+Space` | Stops Skyplane |
+| Repeat, `Ctrl+Alt+R` | Carries out your last instruction again |
 
 If the desktop does not notice that you let go, press the key once more: that sends off what you said.
 
@@ -61,6 +62,7 @@ Older versions of Hyprland leave the keys to you. While Skyplane runs, `hyprctl 
 bind = CTRL, SPACE, global, io.github.theoneand33.Skyplane:voice
 bind = CTRL SHIFT, J, global, io.github.theoneand33.Skyplane:composer
 bind = CTRL ALT, SPACE, global, io.github.theoneand33.Skyplane:stop
+bind = CTRL ALT, R, global, io.github.theoneand33.Skyplane:repeat
 ```
 
 In `hyprland.lua`, which works on newer versions too:
@@ -69,6 +71,7 @@ In `hyprland.lua`, which works on newer versions too:
 hl.bind("F9", hl.dsp.global("io.github.theoneand33.Skyplane:voice"))
 hl.bind("CTRL + SHIFT + J", hl.dsp.global("io.github.theoneand33.Skyplane:composer"))
 hl.bind("CTRL + ALT + SPACE", hl.dsp.global("io.github.theoneand33.Skyplane:stop"))
+hl.bind("CTRL + ALT + R", hl.dsp.global("io.github.theoneand33.Skyplane:repeat"))
 ```
 
 The voice key has no modifier there because Hyprland 0.56 does not report the end of a hold if you let go of Ctrl before Space. One line for each key is enough: it reports both the press and the release.
@@ -80,6 +83,7 @@ bindsym --no-repeat Ctrl+Space exec skyplane-desktop press voice --hold
 bindsym --release Ctrl+Space exec skyplane-desktop release voice
 bindsym --no-repeat Ctrl+Shift+j exec skyplane-desktop press composer
 bindsym --no-repeat Ctrl+Mod1+Space exec skyplane-desktop press stop
+bindsym --release Ctrl+Mod1+r exec skyplane-desktop press repeat
 ```
 
 **Other desktops** without the GlobalShortcuts portal can run the same commands. If yours binds only presses, leave out `--hold`; the voice key then starts and stops listening:

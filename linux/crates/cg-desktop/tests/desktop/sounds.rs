@@ -3,7 +3,8 @@ use cg_desktop::sounds::samples;
 
 #[test]
 fn every_sound_is_short_quiet_and_free_of_clicks() {
-    let all = [Cue::ListeningStarted, Cue::ListeningStopped, Cue::Cancelled, Cue::Clicked, Cue::Drawing, Cue::Done];
+    let all =
+        [Cue::ListeningStarted, Cue::ListeningStopped, Cue::Cancelled, Cue::Clicked, Cue::Drawing, Cue::Done, Cue::Attention];
     for cue in all {
         let sound = samples(cue);
         let loudest = sound.iter().fold(0.0f32, |loudest, sample| loudest.max(sample.abs()));

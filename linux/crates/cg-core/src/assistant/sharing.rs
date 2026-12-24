@@ -1,6 +1,7 @@
 //! Sharing the screen, and instructions that wait for it.
 
 use super::{Actor, AssistantState, Instruction, Message, Microphone, Page, REQUEST, SharingState, Signal};
+use crate::engine::adds_nothing;
 use crate::ports::{SharingError, SharingEvent};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -63,9 +64,7 @@ impl Actor {
                 self.view.sharing = SharingState::Off;
                 self.session = None;
                 self.fail(&error.0);
-                if let Some(request) = &self.request {
-                    self.put_back(request);
-                }
+                self.put_back_request();
             }
         }
     }
@@ -124,10 +123,18 @@ impl Actor {
             self.set_state(AssistantState::Thinking { label: "Waiting for permission".into() });
             return self.share();
         }
-        self.put_back(&instruction);
         self.request = Some(instruction);
+        self.put_back_request();
         self.rest();
         self.remind_of_request();
+    }
+
+    /// Puts what waits into the text field, where the user can change it before they share the screen. Not a
+    /// bare "continue": sharing sends what is in the field, and what it goes on with would start all over.
+    fn put_back_request(&self) {
+        if let Some(request) = self.request.as_ref().filter(|request| !adds_nothing(&request.text)) {
+            self.put_back(request);
+        }
     }
 
     pub(super) fn remind_of_request(&mut self) {

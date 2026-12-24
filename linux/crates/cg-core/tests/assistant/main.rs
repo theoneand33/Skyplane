@@ -43,9 +43,90 @@ async fn typed_text_comes_back_when_the_turn_fails() {
     let mut user = user(world(Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())))));
     user.order(Order::Submit("Open the draft".into()));
     user.signal(|signal| *signal == Signal::Draft("Open the draft".into())).await;
-    user.view_until(|view| view.notice.is_some()).await;
-    assert_eq!(user.view().notice.unwrap(), "Couldn't connect to Test. Check Settings → Agent.");
-    assert_eq!(user.view().state, AssistantState::Idle);
+    let view = user.view_until(|view| view.notice.is_some()).await;
+    assert_eq!(view.notice.unwrap(), "Couldn't get an answer from Test: no route. Check Settings → Agent.");
+    assert_eq!((view.state, view.offers_to_retry), (AssistantState::Idle, true));
+    user.order(Order::DismissNotice);
+    user.view_until(|view| !view.offers_to_retry).await;
+}
+
+#[tokio::test]
+async fn why_the_model_failed_is_told_without_secrets() {
+    let error = "Bad key sk-abcdefghijklmnopqrstuvwx";
+    let user = user(world(Model::answering(move |_| Err(cg_core::ports::ProviderError::Other(error.into())))));
+    user.order(Order::Submit("Open the draft".into()));
+    let view = user.view_until(|view| view.notice.is_some()).await;
+    assert_eq!(view.notice.unwrap(), "Couldn't get an answer from Test: not shown. Check Settings → Agent.");
+}
+
+#[tokio::test]
+async fn what_the_user_denied_is_not_offered_again() {
+    let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
+    user.order(Order::Submit("Quit".into()));
+    let id = user.view_until(|view| view.confirmation.is_some()).await.confirmation.unwrap().request.id;
+    user.order(Order::Answer { id, approved: false });
+    let view = user.view_until(|view| view.notice.is_some()).await;
+    assert_eq!((view.notice.as_deref(), view.offers_to_retry), (Some("Action denied."), false));
+}
+
+#[tokio::test]
+async fn a_continue_that_fails_does_not_offer_what_is_done_already() {
+    let model = Model::answering(|context| match context.user_instruction.as_str() {
+        "Send the report" => Ok(done(vec![])),
+        _ => Err(cg_core::ports::ProviderError::Other("no route".into())),
+    });
+    let mut user = user(world(model));
+    user.order(Order::Submit("Send the report".into()));
+    user.signal(|signal| *signal == Signal::Cue(Cue::Done)).await;
+    user.order(Order::Submit("Continue".into()));
+    let view = user.view_until(|view| view.notice.is_some()).await;
+    assert!(!view.offers_to_retry);
+}
+
+#[tokio::test]
+async fn trying_again_takes_the_instruction_back_out_of_the_text_field() {
+    for again in [Order::Continue, Order::Repeat] {
+        let mut user = user(world(Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())))));
+        user.order(Order::Submit("Open the draft".into()));
+        user.view_until(|view| view.offers_to_retry && view.unfinished.is_some()).await;
+        assert!(user.signals().contains(&Signal::Draft("Open the draft".into())));
+        // Sharing the screen for the first try may have sent one already.
+        let sent = |user: &mut User| user.signals().iter().filter(|signal| matches!(signal, Signal::Sent(_))).count();
+        let before = sent(&mut user);
+        user.order(again);
+        until(|| user.world.model.calls() == 2).await;
+        assert_eq!(sent(&mut user), before + 1);
+        // It fails again, and comes back as the user wrote it.
+        user.view_until(|view| view.offers_to_retry).await;
+        let last = user.signals().iter().rfind(|signal| matches!(signal, Signal::Draft(_)));
+        assert_eq!(last, Some(&Signal::Draft("Open the draft".into())));
+    }
+}
+
+#[tokio::test]
+async fn a_pinned_instruction_is_no_answer_to_a_question() {
+    let model = Model::answering(|context| {
+        Ok(done(if context.user_instruction == "Quit" { vec![press("q", &[Modifier::MAIN_NAME])] } else { vec![] }))
+    });
+    let user = user(world(model));
+    user.order(Order::Submit("Quit".into()));
+    user.view_until(|view| view.confirmation.is_some()).await;
+    user.order(Order::Run("Send the email".into()));
+    until(|| user.world.model.calls() == 2).await;
+    user.view_until(|view| view.state == AssistantState::Idle).await;
+    assert!(user.world.desktop.kinds().is_empty());
+}
+
+#[tokio::test]
+async fn a_sound_calls_the_user_when_they_are_needed() {
+    let quits = Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]);
+    let fails = Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())));
+    for model in [quits, fails] {
+        let mut user = user(world(model));
+        user.order(Order::Submit("Quit".into()));
+        user.signal(|signal| *signal == Signal::Cue(Cue::Attention)).await;
+        assert!(!user.signals().contains(&Signal::Cue(Cue::Done)));
+    }
 }
 
 #[tokio::test]
@@ -78,6 +159,24 @@ async fn a_new_instruction_replaces_the_turn_and_its_reports() {
     user.signal(|signal| *signal == Signal::Cue(Cue::Done)).await;
     assert_eq!(user.signals().iter().filter(|signal| matches!(signal, Signal::Say(_))).count(), 1);
     assert_eq!(user.world.model.calls(), 2);
+}
+
+#[tokio::test]
+async fn the_last_instruction_is_carried_out_again() {
+    let user = user(world(Model::script(vec![done(vec![])])));
+    let asked = || user.world.model.contexts.lock().unwrap().iter().map(|c| c.user_instruction.clone()).collect::<Vec<_>>();
+    user.order(Order::Repeat);
+    let view = user.view_until(|view| view.notice.is_some()).await;
+    assert_eq!(view.notice.unwrap(), "There is nothing to repeat yet.");
+    // "Continue" is not what the user wants to have again.
+    for (count, order) in
+        [Order::Submit("Archive the invoices".into()), Order::Continue, Order::Repeat, Order::Repeat].into_iter().enumerate()
+    {
+        user.order(order);
+        until(|| asked().len() == count + 1).await;
+        user.view_until(|view| view.state == AssistantState::Idle).await;
+    }
+    assert_eq!(asked(), ["Archive the invoices", "Continue", "Archive the invoices", "Archive the invoices"]);
 }
 
 #[tokio::test]
