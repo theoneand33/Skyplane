@@ -99,6 +99,7 @@ pub struct MemoryStore(Mutex<Connection>);
 const SCHEMA: &str = "
     PRAGMA busy_timeout = 2000;
     PRAGMA journal_mode = WAL;
+    PRAGMA secure_delete = ON;
 
     CREATE TABLE IF NOT EXISTS tasks (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -2,6 +2,7 @@
 
 use super::{MemoryStore, Result, collect, without_secret};
 use crate::clock::unix_seconds;
+use crate::live_observation::holds_token;
 use rusqlite::{Row, params};
 
 /// Older entries are deleted.
@@ -83,12 +84,15 @@ impl MemoryStore {
     }
 
     pub fn clear_action_log(&self) -> Result<()> {
-        self.db().execute("DELETE FROM action_log", [])?;
-        Ok(())
+        // Until the checkpoint the texts are still in the file of the latest changes.
+        Ok(self.db().execute_batch("DELETE FROM action_log; PRAGMA wal_checkpoint(TRUNCATE);")?)
     }
 }
 
 fn short(text: &str) -> String {
+    if holds_token(text) {
+        return "not shown, because it seems to have a key or token in it".into();
+    }
     let text = without_secret(text);
     match text.char_indices().nth(MAX_CHARS) {
         Some((end, _)) => format!("{}…", &text[..end]),

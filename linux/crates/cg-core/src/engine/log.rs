@@ -15,20 +15,29 @@ impl Shared {
         let app = if is_elsewhere { "" } else { &frame.frontmost_app };
         self.remember(self.memory.log(LogKind::Action, &text, app, problem));
     }
+
+    /// Adds that `opening`, which was done before the user had finished speaking, was not wanted.
+    pub(super) fn log_way_back(&self, opening: &DesktopAction) {
+        let app = opening.app_name.as_deref().unwrap_or_default();
+        let text = format!("Went back from {app}, which you did not ask for");
+        self.remember(self.memory.log(LogKind::Action, &text, "", None));
+    }
 }
 
 /// What is wrong with an action that was carried out.
-pub(super) fn problem(outcome: &ActionOutcome) -> Option<String> {
-    if outcome.succeeded {
-        None
+pub(super) fn problem(outcome: &ActionOutcome, frame: &ScreenFrame) -> Option<String> {
+    let failed = if outcome.succeeded {
+        return None;
     } else if outcome.cancelled {
-        Some("Stopped, so it may not have happened".into())
-    } else if outcome.safe_to_replan {
-        Some(format!("Failed: {}", outcome.detail))
+        return Some("Stopped, so it may not have happened".into());
+    } else if outcome.safe_to_replan || outcome.skipped_due_to_stale_frame {
+        "Failed"
     } else {
         // After a failed click nobody knows whether it arrived.
-        Some(format!("Failed, but it may have happened: {}", outcome.detail))
-    }
+        "Failed, but it may have happened"
+    };
+    // The detail can name a character that was to be typed, or hold what a script printed.
+    Some(if is_private(frame) { failed.into() } else { format!("{failed}: {}", outcome.detail) })
 }
 
 /// `None` for what changes nothing on the desktop.
@@ -38,7 +47,14 @@ fn describe(action: &DesktopAction, frame: &ScreenFrame, is_done: bool) -> Optio
         "" => verb.to_owned(),
         reason => format!("{verb}: {reason}"),
     };
-    let on = |verb: &str| target(action, frame).map_or_else(|| to(verb), |label| format!("{verb} “{label}”"));
+    let on = |verb: &str| match target(action, frame) {
+        // A code can be entered on a keypad on the screen.
+        Some(label) if label.chars().count() == 1 && is_private(frame) => {
+            format!("{verb} a key, not kept because the screen looked private")
+        }
+        Some(label) => format!("{verb} “{label}”"),
+        None => to(verb),
+    };
     let text = action.text.as_deref().unwrap_or_default();
     let app = action.app_name.as_deref().unwrap_or_default();
     Some(match action.kind {

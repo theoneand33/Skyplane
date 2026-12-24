@@ -92,7 +92,7 @@ fn the_history_keeps_the_latest_entries_without_secrets_until_it_is_cleared() {
     store.log(LogKind::Heard, "Type sk-abcdefghijklmnopqrstuvwx", "", None).unwrap();
     let log = store.action_log().unwrap();
     assert_eq!((log.len(), log[0].kind, log[1].text.as_str()), (500, LogKind::Heard, "Pressed 509"));
-    assert_eq!(log[0].text, "not shown, because it has an API key in it");
+    assert_eq!(log[0].text, "not shown, because it seems to have a key or token in it");
     assert!(log[1].day == "Today" && log[1].time.len() == 5, "{:?}", log[1]);
     assert_eq!(store.render_context(1, "Pressed 509").unwrap(), "", "the model is not told");
     store.clear_action_log().unwrap();

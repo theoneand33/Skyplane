@@ -55,6 +55,21 @@ async fn what_is_typed_on_a_private_screen_is_not_kept() {
 }
 
 #[tokio::test]
+async fn neither_a_keypad_nor_a_failure_gives_away_a_code() {
+    let keypad = with_controls(vec![control("push button", "7", 100.0, 100.0), control("push button", "Next", 300.0, 100.0)]);
+    let keypad = ScreenFrame { window_title: "Enter PIN".into(), ..keypad };
+    let steps = vec![check(vec![click(120.0, 110.0)]), done(vec![click(320.0, 110.0)])];
+    let (entered, _) = world(Model::script(steps)).showing(keypad.clone()).run("Enter my code").await;
+    let expected = ["Clicked a key, not kept because the screen looked private | KWrite | ", "Clicked “Next” | KWrite | "];
+    assert_eq!(log(&entered), expected);
+
+    let model = Model::script(vec![done(vec![type_text("7")])]);
+    let failing = world(model).showing(keypad).outcome(|action| Ok(ActionOutcome::failure(action, "No key types 7")));
+    let (failed, _) = failing.run("Enter my code").await;
+    assert!(matches!(&log(&failed)[..], [only] if only.ends_with("| Failed, but it may have happened")), "{:?}", log(&failed));
+}
+
+#[tokio::test]
 async fn an_action_that_was_not_allowed_or_failed_says_so() {
     let quit = || Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]);
     let denied = world(quit()).start();
@@ -62,6 +77,13 @@ async fn an_action_that_was_not_allowed_or_failed_says_so() {
     denied.engine.respond_to_confirmation(&denied.confirmation().await.id, false);
     turn.await.unwrap();
     assert!(matches!(&log(&denied)[..], [only] if only.starts_with("Press ") && only.ends_with("| You did not allow it")));
+
+    let stopped = world(quit()).start();
+    let turn = stopped.submit("Quit");
+    stopped.confirmation().await;
+    stopped.engine.interrupt("Stop").await;
+    turn.await.unwrap();
+    assert!(matches!(&log(&stopped)[..], [only] if only.ends_with("| You did not allow it")), "{:?}", log(&stopped));
 
     let keys = ScreenFrame { frontmost_app: "KeePassXC".into(), frontmost_app_id: "org.keepassxc.KeePassXC".into(), ..frame(1) };
     let (blocked, _) = world(Model::script(vec![done(vec![click(10.0, 10.0)])])).showing(keys).run("Open it").await;

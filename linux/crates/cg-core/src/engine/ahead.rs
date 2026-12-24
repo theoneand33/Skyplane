@@ -216,8 +216,11 @@ impl Opening {
 
     async fn undo(mut self, shared: &Shared) {
         self.cancel.cancel();
-        let Some(Opened { way_back, .. }) = opened(&mut self.result).await else { return };
+        let Some(Opened { way_back, ran }) = opened(&mut self.result).await else { return };
         shared.desktop.go_back(&way_back).await;
+        if ran.performed.outcome.succeeded {
+            shared.log_way_back(&self.action);
+        }
         // A picture from before that shows the wrong window.
         tokio::time::sleep(shared.config.settle).await;
         shared.state().went_back_ms = Some(monotonic_ms());

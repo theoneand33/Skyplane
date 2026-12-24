@@ -75,7 +75,11 @@ impl Shared {
                 Ok(false) => {
                     let _ = cancel.run_until_cancelled(tokio::time::sleep(PREVIEW)).await;
                 }
-                Err(error) => return failed(error).into(),
+                Err(error) => {
+                    let outcome = failed(error);
+                    self.log(action, frame, log::problem(&outcome, frame).as_deref());
+                    return outcome.into();
+                }
             }
         }
         if lead.check_frame
@@ -96,7 +100,7 @@ impl Shared {
         if action.kind == Kind::TypeText && outcome.succeeded {
             outcome.detail = self.typed(action);
         }
-        self.log(action, frame, log::problem(&outcome).as_deref());
+        self.log(action, frame, log::problem(&outcome, frame).as_deref());
         outcome.into()
     }
 
