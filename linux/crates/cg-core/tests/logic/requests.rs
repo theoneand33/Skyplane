@@ -57,15 +57,22 @@ fn keys_are_pressed_by_their_names() {
         ("press the down arrow", &[], "down"),
         ("press F5", &[], "f5"),
         ("press the space bar", &[], "space"),
-        ("press the delete key", &[], "delete"),
+        ("press the delete key", &[], if cfg!(target_os = "macos") { "backspace" } else { "delete" }),
+        ("press the forward delete key", &[], "delete"),
         ("press the K key", &[], "k"),
         ("pulsa Intro", &[], "return"),
         ("presiona control mayúsculas T", &[Ctrl, Shift], "t"),
-        ("pulsa la tecla suprimir", &[], "delete"),
+        ("pulsa la tecla inicio", &[], "home"),
     ] {
         let chord = KeyChord { key: key.into(), modifiers: modifiers.iter().copied().collect() };
         assert_eq!(parse(said), Some(DesktopRequest::Press(chord)), "{said}");
     }
+}
+
+#[test]
+fn suprimir_is_a_clear_key_except_on_a_mac() {
+    let delete = DesktopRequest::Press(KeyChord { key: "delete".into(), modifiers: [].into() });
+    assert_eq!(parse("pulsa la tecla suprimir"), (!cfg!(target_os = "macos")).then_some(delete));
 }
 
 #[test]

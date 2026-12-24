@@ -60,9 +60,12 @@ const UNMISTAKABLE: &[Names] = &[
     ("pagedown", &["page down"]),
 ];
 
+/// The key that a Mac labels "delete" is Backspace. "Suprimir" can be either key there, so the model decides.
+const DELETE: Names = if cfg!(target_os = "macos") { ("backspace", &["delete"]) } else { ("delete", &["supr", "suprimir"]) };
+
 /// Further names of keys, besides those that [`KeyChord`] knows.
 const OTHERS: &[Names] = &[
-    ("delete", &["supr", "suprimir"]),
+    DELETE,
     ("home", &["inicio"]),
     ("end", &["fin"]),
     ("up", &["arriba"]),
