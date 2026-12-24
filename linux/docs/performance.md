@@ -471,26 +471,26 @@ answer the last one and the engine looked again. Not measured with real applicat
 The time from the last word, or from Enter, to the end of the task, for every kind of request. `main` at 48e892c against
 this branch.
 
-7 runs each, one at a time, first `main` and right after that this branch. Medians in milliseconds, all **stand-in**. The load was
-12 to 0.4, and highest for `spoken`.
+7 runs each, one at a time. Medians in milliseconds, all **stand-in**. The load was 12 to 0.4 for `main`, highest for `spoken`, and 1 to 4
+for this branch, which was measured last, with all of `main` up to 6e439a4 in it.
 
 | Scenario | Model asked | First action before | after | Last input before | after | Whole request before | after | |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| spoken: two clicks in two steps | 2 | 2176 | 1353 | 4007 | 3074 | 4318 | 3285 | -24 % |
-| two-names: spoken: "click Save, then click Bold" | 2, now never | 2123 | 708 | 3945 | 1045 | 4238 | 1165 | -73 % |
-| menu: spoken: open a menu and choose from it | 3, now 1 | 2108 | 1352 | 3930 | 1591 | 5711 | 1704 | -70 % |
-| menu-names: spoken: the same, with both names said | 3, now never | 2103 | 653 | 3907 | 890 | 5678 | 1026 | -82 % |
-| export: spoken: open a dialog, fill in a name, confirm (*) | 4, now 1 | 2177 | 1382 | 6347 | 1809 | 8148 | 1948 | -76 % |
-| typed: two clicks in two steps | 2 | 1704 | 1067 | 3546 | 2806 | 3849 | 3036 | -21 % |
-| label: typed: "click Save" | never | 406 | 357 | 406 | 357 | 703 | 479 | -32 % |
-| scroll: typed: "scroll down" | never | 389 | 317 | 528 | 459 | 794 | 709 | -11 % |
-| one-screen: typed: search, then one more click | 2 | 1714 | 1066 | 4236 | 3299 | 4538 | 3501 | -23 % |
-| form: typed: click and fill in two fields | 1 | 1720 | 1063 | 2957 | 1449 | 3266 | 1533 | -53 % |
-| long-text: typed: write 120 words | 2, now 1 | 1608 | 1008 | 6007 | 2441 | 7812 | 2748 | -65 % |
-| slow-app: typed: the window answers after 1 s | 5, now 1 | 1711 | 1058 | 5247 | 2254 | 8741 | 3327 | -62 % |
-| very-slow-app: typed: the window answers after 4 s | 9, now 3 | 1709 | 1059 | 9809 | 5259 | 17881 | 11186 | -37 % |
-| after-stop: typed, right after a stopped request | 2 | 1675 | 1042 | 3508 | 2791 | 3810 | 3008 | -21 % |
-| long-talk: typed, 15th question | 2 | 1715 | 1090 | 3529 | 2826 | 3830 | 3050 | -20 % |
+| spoken: two clicks in two steps | 2 | 2176 | 1396 | 4007 | 3157 | 4318 | 3357 | -22 % |
+| two-names: spoken: "click Save, then click Bold" | 2, now never | 2123 | 641 | 3945 | 981 | 4238 | 1095 | -74 % |
+| menu: spoken: open a menu and choose from it | 3, now 1 | 2108 | 1389 | 3930 | 1583 | 5711 | 1720 | -70 % |
+| menu-names: spoken: the same, with both names said | 3, now never | 2103 | 650 | 3907 | 857 | 5678 | 990 | -83 % |
+| export: spoken: open a dialog, fill in a name, confirm (*) | 4, now 1 | 2177 | 1381 | 6347 | 1805 | 8148 | 2090 | -74 % |
+| typed: two clicks in two steps | 2 | 1704 | 1092 | 3546 | 2860 | 3849 | 3090 | -20 % |
+| label: typed: "click Save" | never | 406 | 387 | 406 | 387 | 703 | 542 | -23 % |
+| scroll: typed: "scroll down" | never | 389 | 371 | 528 | 514 | 794 | 763 | -4 % |
+| one-screen: typed: search, then one more click | 2 | 1714 | 1076 | 4236 | 3361 | 4538 | 3552 | -22 % |
+| form: typed: click and fill in two fields | 1 | 1720 | 1109 | 2957 | 1495 | 3266 | 1560 | -52 % |
+| long-text: typed: write 120 words | 2, now 1 | 1608 | 1040 | 6007 | 2462 | 7812 | 2761 | -65 % |
+| slow-app: typed: the window answers after 1 s | 5, now 1 | 1711 | 1094 | 5247 | 2288 | 8741 | 3351 | -62 % |
+| very-slow-app: typed: the window answers after 4 s | 9, now 3 | 1709 | 1103 | 9809 | 5295 | 17881 | 11213 | -37 % |
+| after-stop: typed, right after a stopped request | 2 | 1675 | 1045 | 3508 | 2832 | 3810 | 3028 | -21 % |
+| long-talk: typed, 15th question | 2 | 1715 | 1086 | 3529 | 2873 | 3830 | 3091 | -19 % |
 
 (*) `main` cuts the summary of the window after 1600 characters. In `export` the button of the dialog comes after that, and the stand-in, which
 looks at no picture, did not find it. So for this row alone, 3 runs, `main` was given the longer limit of this branch.
@@ -527,7 +527,7 @@ more for 100 lines and 90 for 250. So it now has up to 250 lines instead of 65. 
 The delays of the stand-in are those of now, so older numbers in this file cannot be compared: 660 ms to the
 first token without a picture, 1250 with one, and 240 ms for the transcript (340 before).
 
-The live cases, 17 of 17 right. The desktop is a stand-in, the model is **real**, one pass each, median (p90):
+The live cases, 17 of 17 right, before the 20 newer cases and the newer instructions of `main` were merged. The desktop is a stand-in, the model is **real**, one pass each, median (p90):
 
 | | Before the last changes | After |
 |---|---:|---:|
