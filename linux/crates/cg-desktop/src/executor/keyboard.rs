@@ -65,23 +65,26 @@ impl Executor {
 
     /// What types `text`, or the first character that the layout lacks.
     fn strokes(&self, text: &str) -> Result<Vec<Stroke>, char> {
-        let stroke = |c: char| {
-            let key = match c {
-                '\n' => "return".into(),
-                '\t' => "tab".into(),
-                c => c.to_string(),
-            };
-            let text_use = if matches!(c, '\n' | '\t') { TextUse::Never } else { self.input.text_use() };
-            if text_use == TextUse::Always {
-                return Ok(Stroke::Text(key));
-            }
-            match self.input.keys(&KeyChord { key: key.clone(), modifiers: [].into() }) {
-                Some(keys) => Ok(Stroke::Keys(keys)),
-                None if text_use == TextUse::MissingKeys => Ok(Stroke::Text(key)),
-                None => Err(c),
-            }
+        text.replace("\r\n", "\n").chars().map(|c| self.stroke(c)).collect()
+    }
+
+    pub(super) fn stroke(&self, c: char) -> Result<Stroke, char> {
+        let key = match c {
+            '\n' => "return".into(),
+            '\t' => "tab".into(),
+            c => c.to_string(),
         };
-        text.replace("\r\n", "\n").chars().map(stroke).collect()
+        let text_use = if matches!(c, '\n' | '\t') { TextUse::Never } else { self.input.text_use(c) };
+        if text_use == TextUse::Always {
+            return Ok(Stroke::Text(key));
+        }
+        match self.input.keys(&KeyChord { key: key.clone(), modifiers: [].into() }) {
+            Some(keys) => Ok(Stroke::Keys(keys)),
+            None if text_use == TextUse::MissingKeys => Ok(Stroke::Text(key)),
+            // A text can do without its emoji, which are the symbols up there, but not without a letter.
+            None if c.len_utf16() == 2 && !c.is_alphanumeric() => Ok(Stroke::Nothing),
+            None => Err(c),
+        }
     }
 
     /// Asked anew each time: some systems report a change only when asked.
@@ -101,6 +104,7 @@ impl Executor {
                 return Err(DesktopError::Cancelled);
             }
             match stroke {
+                Stroke::Nothing => {}
                 Stroke::Keys(keys) => self.press_keys(&keys, 4.0, cancel).await?,
                 Stroke::Text(text) => {
                     trace::mark(Stage::InputDispatched);
@@ -126,9 +130,11 @@ impl Executor {
     }
 }
 
-enum Stroke {
+pub(super) enum Stroke {
     Keys(Vec<u32>),
     Text(String),
+    /// An emoji that no key types.
+    Nothing,
 }
 
 fn cannot_type(c: char, so_far: &str) -> DesktopError {

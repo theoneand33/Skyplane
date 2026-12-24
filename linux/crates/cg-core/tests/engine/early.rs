@@ -210,6 +210,20 @@ async fn a_text_that_broke_off_does_not_start_again_where_nobody_knows_the_field
 }
 
 #[tokio::test]
+async fn the_model_hears_which_emoji_were_left_out() {
+    const LIST: &str = "- Mid-task corrections, by voice 😀 or by text";
+    let mut written = growing(0, LIST);
+    written.push(whole(0, type_text(LIST)));
+    // Typed while it is written, and once it is whole.
+    for parts in [written, Vec::new()] {
+        let model = Model::script(vec![done(vec![type_text(LIST)])]).writing(parts);
+        let (_, result) = world(model).showing(form(search())).run("Write it").await;
+        assert_eq!(result.end, TurnEnd::Succeeded);
+        assert!(result.outcomes[0].detail.contains("left out 😀"), "{:?}", result.outcomes);
+    }
+}
+
+#[tokio::test]
 async fn an_answer_that_changes_its_mind_stops_the_text() {
     let other = "Dear Anna, thank you, but I cannot come to the party.";
     for last in [type_text(other), click(540.0, 112.0)] {

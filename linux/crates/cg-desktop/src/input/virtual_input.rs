@@ -1,4 +1,4 @@
-use super::{Input, InputError, Keymap, TextUse};
+use super::{Given, Input, InputError, Keymap, SpareKeys, TextUse};
 use crate::wayland::{Outputs, dispatch, follow_outputs, offers};
 use crate::windows::{Pointer, bounds_of};
 use cg_core::clock::monotonic_ms;
@@ -37,16 +37,24 @@ pub struct VirtualInput {
 #[derive(Default)]
 struct Shared {
     keymap: Keymap,
+    spare: SpareKeys,
     /// Around all screens.
     bounds: Rect2D,
     held: Vec<u32>,
+}
+
+impl Shared {
+    /// The modifiers, as XKB's mask, of all keys that are held.
+    fn modifiers(&self) -> u32 {
+        self.held.iter().fold(0, |all, key| all | self.keymap.modifier(*key))
+    }
 }
 
 struct Follower {
     outputs: Outputs,
     shared: Arc<Mutex<Shared>>,
     keyboard: Keyboard,
-    /// The keymap that the virtual keyboard has.
+    /// The user's layout, which the virtual keyboard has too, apart from its spare keys.
     text: String,
     real_keyboard: Option<WlKeyboard>,
 }
@@ -137,9 +145,8 @@ impl Input for VirtualInput {
             if pressed {
                 shared.held.push(key);
             }
-            let (held, keymap) = (&shared.held, &shared.keymap);
             // The compositor does not work out what a modifier key of this keyboard does.
-            (keymap.modifier(key) != 0).then(|| held.iter().fold(0, |all, key| all | keymap.modifier(*key)))
+            (shared.keymap.modifier(key) != 0).then(|| shared.modifiers())
         };
         self.keyboard.key(now(), key, pressed.into());
         if let Some(modifiers) = modifiers {
@@ -153,18 +160,42 @@ impl Input for VirtualInput {
         self.shared().keymap.keys(chord, 0)
     }
 
-    fn text_use(&self) -> TextUse {
-        TextUse::Never
+    fn text_use(&self, c: char) -> TextUse {
+        if self.shared().spare.can_give(c) { TextUse::MissingKeys } else { TextUse::Never }
     }
 
-    fn text(&self, _: &str) -> Result<(), InputError> {
-        Err(InputError("This desktop takes keys and not text.".into()))
+    /// There is no text on this keyboard, so its spare keys get the characters.
+    fn text(&self, text: &str) -> Result<(), InputError> {
+        // Held until the end, so that the user's layout does not change in between.
+        let mut shared = self.shared();
+        for c in text.chars() {
+            let given = shared.spare.give(c);
+            let Given { key, layout } = given.ok_or_else(|| InputError(format!("No key can type \"{c}\".")))?;
+            if let Some(layout) = layout {
+                let sent = send_layout(&self.keyboard, &layout, shared.modifiers());
+                if sent.is_err() {
+                    // The compositor has none of what is on the spare keys by now.
+                    shared.spare = SpareKeys::new(shared.spare.layout().to_owned());
+                }
+                sent?;
+            }
+            for pressed in [true, false] {
+                self.keyboard.key(now(), key, pressed.into());
+            }
+        }
+        self.flush()
     }
 }
 
 impl Drop for VirtualInput {
     fn drop(&mut self) {
         self.follower.abort();
+        let shared = self.shared();
+        if shared.spare.are_used() {
+            // The compositor may go on with the last layout until the user presses a key.
+            let _ = send_layout(&self.keyboard, shared.spare.layout(), 0);
+        }
+        drop(shared);
         self.pointer.destroy();
         self.keyboard.destroy();
         let _ = self.connection.flush();
@@ -180,17 +211,13 @@ impl Follower {
     /// changes nothing for applications.
     fn use_layout(&mut self, text: String) -> Result<(), InputError> {
         // The compositor sends back what it got from here.
-        if text == self.text {
+        if text == self.text || SpareKeys::is_own(&text) {
             return Ok(());
         }
         let Some(keymap) = Keymap::parse(text.clone()) else { return Ok(()) };
-        let mut file = tempfile::tempfile().map_err(failed)?;
-        file.write_all(text.as_bytes()).and_then(|()| file.write_all(&[0])).map_err(failed)?;
-        let size = u32::try_from(text.len() + 1).map_err(failed)?;
-        self.keyboard.keymap(KeymapFormat::XkbV1.into(), file.as_fd(), size);
-        self.keyboard.modifiers(0, 0, 0, 0);
         let mut shared = lock(&self.shared);
-        (shared.keymap, shared.held) = (keymap, Vec::new());
+        send_layout(&self.keyboard, &text, 0)?;
+        (shared.keymap, shared.held, shared.spare) = (keymap, Vec::new(), SpareKeys::new(text.clone()));
         self.text = text;
         Ok(())
     }
@@ -222,6 +249,17 @@ impl Dispatch<WlKeyboard, ()> for Follower {
             let _ = state.use_layout(text);
         }
     }
+}
+
+/// Gives the keyboard a layout, and the modifiers that are held on it.
+fn send_layout(keyboard: &Keyboard, text: &str, modifiers: u32) -> Result<(), InputError> {
+    let unsent = |error: &dyn std::fmt::Display| InputError(format!("The keyboard layout was not sent: {error}"));
+    let mut file = tempfile::tempfile().map_err(|error| unsent(&error))?;
+    file.write_all(text.as_bytes()).and_then(|()| file.write_all(&[0])).map_err(|error| unsent(&error))?;
+    let size = u32::try_from(text.len() + 1).map_err(|error| unsent(&error))?;
+    keyboard.keymap(KeymapFormat::XkbV1.into(), file.as_fd(), size);
+    keyboard.modifiers(modifiers, 0, 0, 0);
+    Ok(())
 }
 
 fn now() -> u32 {

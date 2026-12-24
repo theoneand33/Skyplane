@@ -312,6 +312,10 @@ impl DesktopExecutor for Desktop {
         }
         (all.chars().count(), end)
     }
+
+    fn left_out(&self, text: &str) -> String {
+        text.chars().filter(|c| *c == '😀').collect()
+    }
 }
 
 // Model

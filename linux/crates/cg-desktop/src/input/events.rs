@@ -145,7 +145,7 @@ impl Input for Events {
         self.layout.keys(chord)
     }
 
-    fn text_use(&self) -> TextUse {
+    fn text_use(&self, _: char) -> TextUse {
         TextUse::Always
     }
 

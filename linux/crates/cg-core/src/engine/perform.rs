@@ -91,7 +91,22 @@ impl Shared {
             Kind::ScrollTo => self.scroll_to(action, frame, cancel).await,
             _ => self.desktop.execute(action, frame, cancel).await,
         };
-        done.unwrap_or_else(failed).into()
+        let mut outcome = done.unwrap_or_else(failed);
+        if action.kind == Kind::TypeText && outcome.succeeded {
+            outcome.detail = self.typed(action);
+        }
+        outcome.into()
+    }
+
+    /// Says that the whole text of `action` was typed, and what is missing there all the same.
+    pub(super) fn typed(&self, action: &DesktopAction) -> String {
+        let text = action.text.as_deref().unwrap_or_default();
+        let (count, left_out) = (text.chars().count(), self.desktop.left_out(text));
+        if left_out.is_empty() {
+            format!("Typed {count} chars")
+        } else {
+            format!("Typed {count} chars, but left out {left_out}, which no key types on this desktop")
+        }
     }
 }
 

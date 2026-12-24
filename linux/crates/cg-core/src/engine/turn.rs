@@ -822,7 +822,7 @@ impl Turn {
         let rest = DesktopAction { text, ..action.clone() };
         let mut performed = self.hand.shared.perform(&rest, frame, lead, &self.hand.cancel).await;
         if performed.outcome.succeeded {
-            performed.outcome.detail = format!("Typed {} chars", action.text.as_deref().unwrap_or_default().chars().count());
+            performed.outcome.detail = self.hand.shared.typed(action);
         } else if performed.outcome.skipped_due_to_stale_frame {
             performed.outcome.detail = only_typed(typed, &performed.outcome.detail);
         }

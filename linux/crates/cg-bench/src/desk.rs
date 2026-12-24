@@ -382,7 +382,7 @@ impl Input for Desk {
         Some(vec![index as u32 + 1])
     }
 
-    fn text_use(&self) -> TextUse {
+    fn text_use(&self, _: char) -> TextUse {
         TextUse::Always
     }
 

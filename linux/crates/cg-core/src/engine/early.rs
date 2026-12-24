@@ -251,7 +251,7 @@ impl Worker {
         let count = text.chars().count();
         let so_far: String = text.chars().take(typed).collect();
         let (outcome, part) = match end {
-            Ok(()) if whole && typed == count => (ActionOutcome::success(&action, format!("Typed {count} chars")), None),
+            Ok(()) if whole && typed == count => (ActionOutcome::success(&action, shared.typed(&action)), None),
             Ok(()) => (ActionOutcome::stale(&action, only_typed(&so_far, reason)), Some(so_far)),
             Err(DesktopError::Cancelled) => (ActionOutcome::cancelled(&action), Some(so_far)),
             Err(DesktopError::Failed(detail)) => (ActionOutcome::failure(&action, detail), Some(so_far)),

@@ -8,7 +8,7 @@ use std::os::fd::AsRawFd;
 use xkbcommon::xkb::{self, Keycode, Keysym, keysyms};
 
 /// Key codes of the Linux input system are this much lower than those of XKB.
-const EVDEV_OFFSET: u32 = 8;
+pub(super) const EVDEV_OFFSET: u32 = 8;
 /// X11 programs, which run through XWayland, get no keys above this.
 const LAST_X11_CODE: u32 = 255;
 
@@ -139,17 +139,21 @@ impl Keymap {
     }
 }
 
-fn compile(text: String) -> Option<xkb::Keymap> {
+pub(super) fn compile(text: String) -> Option<xkb::Keymap> {
     let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
     xkb::Keymap::new_from_string(&context, text, xkb::KEYMAP_FORMAT_TEXT_V1, xkb::KEYMAP_COMPILE_NO_FLAGS)
+}
+
+pub(super) fn symbol_of(c: char) -> Option<Keysym> {
+    let symbol = xkb::utf32_to_keysym(c.into());
+    (symbol.raw() != keysyms::KEY_NoSymbol).then_some(symbol)
 }
 
 /// The symbol for a [`KeyChord`] key: one character or a name.
 fn symbol(key: &str) -> Option<Keysym> {
     let mut chars = key.chars();
     if let (Some(only), None) = (chars.next(), chars.next()) {
-        let symbol = xkb::utf32_to_keysym(only.into());
-        return (symbol.raw() != keysyms::KEY_NoSymbol).then_some(symbol);
+        return symbol_of(only);
     }
     Some(Keysym::new(match key {
         "return" => keysyms::KEY_Return,

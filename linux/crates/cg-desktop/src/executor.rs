@@ -20,6 +20,7 @@ use cg_core::held_input::{HeldInput, HeldInputs};
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Point2D, ScreenFrame};
 use cg_core::ports::{DesktopError, DesktopExecutor, Installed, Pieces, WayBack};
 use cg_core::trace::{self, Stage};
+use keyboard::Stroke;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -362,6 +363,10 @@ impl DesktopExecutor for Executor {
             self.release_all();
         }
         (typed, result)
+    }
+
+    fn left_out(&self, text: &str) -> String {
+        text.chars().filter(|c| matches!(self.stroke(*c), Ok(Stroke::Nothing))).collect()
     }
 }
 

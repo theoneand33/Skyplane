@@ -513,8 +513,10 @@ async fn a_text_goes_into_a_field_of_the_page_only_if_the_click_gave_it_the_keyb
             click_on_page(&tick(6), &mut screen);
         }
         let model = Model::script(vec![check(vec![tick(6), type_text("Anna"), enter()]), done(vec![])]);
-        let (world, _) = world(model).showing(screen).on_action(click_on_page).run("Enter the name").await;
+        let (world, result) = world(model).showing(screen).on_action(click_on_page).run("Enter the name").await;
         assert_eq!(world.desktop.kinds().len(), runs, "had it: {had_it}");
+        let is_unclear = result.outcomes.iter().any(|outcome| outcome.detail.ends_with("whether the click reached the field"));
+        assert_eq!(is_unclear, had_it);
     }
 }
 

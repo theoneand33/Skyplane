@@ -146,14 +146,14 @@ async fn input_reaches_the_compositor_in_order() {
     for input in expected {
         assert_eq!(compositor.next(), input);
     }
-    assert_eq!(input.text_use(), TextUse::Never);
+    assert_eq!(input.text_use('a'), TextUse::Never);
 }
 
 #[tokio::test]
 async fn text_is_sent_where_the_compositor_takes_it() {
     let (compositor, socket) = compositor(vec![pointer(), vec![DeviceCapability::Keyboard], vec![DeviceCapability::Text]]);
     let input = Libei::connect(socket, false).await.unwrap();
-    while input.text_use() != TextUse::Always {
+    while input.text_use('a') != TextUse::Always {
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
     input.text("\u{e9}").unwrap();

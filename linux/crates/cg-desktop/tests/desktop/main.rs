@@ -34,6 +34,8 @@ mod session;
 #[cfg(target_os = "linux")]
 mod sockets;
 mod sounds;
+#[cfg(target_os = "linux")]
+mod spare_keys;
 #[cfg(target_os = "windows")]
 mod start_menu;
 mod support;

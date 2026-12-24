@@ -22,6 +22,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Fixed
 
+- Hyprland, Sway and niri: a text with a character that your keyboard layout lacks, such as “—”, “→” or “’”, is typed as a whole. Before, typing stopped in the middle of a word and the task ended with “Could not complete the action”. Emoji cannot be typed there and are left out, instead of ending the task.
 - A scroll to the side no longer scrolls down as well.
 - Scrolls that the model asks for go as far as it sees them on its smaller picture of the screen.
 
