@@ -11,6 +11,10 @@ pub(super) const CONSENT: f32 = 344.0;
 pub(super) const NOTICE: f32 = 414.0;
 /// The buttons at both ends of a notice, and the space around them.
 const NOTICE_ENDS: f32 = 110.0;
+/// What the button that goes on takes beside them.
+const CONTINUE: f32 = 94.0;
+/// How much of an instruction the hint of that button shows.
+const MOST_HINT: usize = 80;
 const CONFIRMATION: f32 = 524.0;
 /// The highest a text gets before it scrolls.
 const MOST_TEXT: f32 = 220.0;
@@ -133,7 +137,7 @@ fn notice_text<'a>(bar: &Bar, width: f32, content: &'a str) -> Passage<'a> {
         content,
         font: look::style(13.0, 500.0),
         color: white(1.0),
-        width: width.min(bar.page_width()) - NOTICE_ENDS,
+        width: width.min(bar.page_width()) - NOTICE_ENDS - if bar.offers_to_continue() { CONTINUE } else { 0.0 },
         most: bar.room(MOST_TEXT, 28.0),
     }
 }
@@ -160,7 +164,15 @@ fn notice(bar: &Bar, width: f32, content: &str, hint: &str, area: (f32, f32), cl
     } else {
         round("dismiss", &icons::CLOSE, "Dismiss", None).on_press(|bar: &mut Bar| bar.order(Order::DismissNotice))
     };
-    row().w_full().h_full().px(14.0).gap(11.0).items_center().child(start).child(message).child(end)
+    let go_on = bar.offers_to_continue().then(|| go_on(bar));
+    row().w_full().h_full().px(14.0).gap(11.0).items_center().child(start).child(message).children(go_on).child(end)
+}
+
+/// Goes on with what was cut off, and tells what that was.
+pub(super) fn go_on(bar: &Bar) -> El {
+    let instruction: String = bar.assistant.unfinished.iter().flat_map(|text| text.chars()).take(MOST_HINT).collect();
+    let button = secondary("continue", "Continue").help(format!("Continue: {instruction}"));
+    button.on_press(|bar: &mut Bar| bar.order(Order::Continue))
 }
 
 fn reason(confirmation: &Confirmation) -> &str {

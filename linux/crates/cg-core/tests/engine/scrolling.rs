@@ -125,11 +125,36 @@ async fn keep_scrolling_goes_on_until_it_is_stopped() {
     let turn = world.submit("keep scrolling down");
     until(|| world.desktop.count(Kind::Scroll) > 3).await;
     world.engine.interrupt("Stopped").await;
-    assert_eq!(turn.await.unwrap().end, TurnEnd::Cancelled);
+    let result = turn.await.unwrap();
+    assert_eq!((result.end, result.can_continue), (TurnEnd::Cancelled, false));
     // It knows what was scrolled.
     let count = scrolled(&world).len();
     assert_eq!(world.engine.submit("too far", None).await.end, TurnEnd::Succeeded);
     assert_eq!(scrolled(&world)[count..], [34.0]);
+}
+
+#[tokio::test]
+async fn a_scroll_leaves_a_task_that_was_cut_off_as_it_is() {
+    let model = Model::answering(|context| {
+        let is_new = context.user_instruction == "Fill in the form";
+        Ok(if is_new { check(vec![wait(5_000)]) } else { done(vec![]) })
+    });
+    let world = reading(model, 200, 1.0).start();
+    let turn = world.submit("Fill in the form");
+    until(|| world.desktop.count(Kind::Wait) == 1).await;
+    world.engine.interrupt("Stop").await;
+    assert!(turn.await.unwrap().can_continue);
+    let asked = world.model.calls();
+    // The first finds nothing to scroll, and the second goes on with the first.
+    for (said, end) in [("scroll up", TurnEnd::Failed), ("keep going", TurnEnd::Succeeded)] {
+        let result = world.engine.submit(said, None).await;
+        assert_eq!((result.end, result.can_continue, world.model.calls()), (end, false, asked), "{said}");
+        assert_eq!(world.engine.unfinished().as_deref(), Some("Fill in the form"), "{said}");
+    }
+    world.engine.submit("continue", None).await;
+    let told = world.model.contexts.lock().unwrap().last().unwrap().memory_context.clone();
+    assert!(told.contains("cut off (Stop). It was: Fill in the form"), "{told}");
+    assert_eq!(world.engine.unfinished(), None);
 }
 
 #[tokio::test]

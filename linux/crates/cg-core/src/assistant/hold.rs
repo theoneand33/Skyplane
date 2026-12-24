@@ -4,7 +4,8 @@
 //! The voice detector still ends an utterance at each pause. Their texts are kept here and joined, so a
 //! hold can last longer than an utterance, and its text is nearly ready when the key goes up.
 
-use super::hearing::{Heard, Speech};
+use super::hearing::Heard;
+use super::parts::{Part, Parts};
 use super::{Actor, AssistantState, Message, Microphone, SharingState};
 use std::time::Duration;
 
@@ -20,7 +21,7 @@ pub(super) struct Hold {
     /// Whether a question was left open because the user may be about to answer it.
     spares_question: bool,
     phase: Phase,
-    parts: Vec<Part>,
+    pub(super) parts: Parts,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,12 +33,6 @@ enum Phase {
     AllHeard,
 }
 
-/// What was said up to a pause.
-struct Part {
-    speech: Speech,
-    heard: Option<Heard>,
-}
-
 impl Hold {
     pub(super) fn waits(&self) -> bool {
         self.waits
@@ -47,50 +42,9 @@ impl Hold {
         self.phase != Phase::Held
     }
 
-    pub(super) fn add(&mut self, speech: Speech) {
-        self.parts.push(Part { speech, heard: None });
-    }
-
-    /// Takes the text of one of the parts. Gives it back if it belongs to something else.
-    pub(super) fn hear(&mut self, id: u64, heard: Heard) -> Result<(), Heard> {
-        match self.parts.iter_mut().find(|part| part.speech.id() == id) {
-            Some(part) => {
-                part.heard = Some(heard);
-                Ok(())
-            }
-            None => Err(heard),
-        }
-    }
-
-    /// The words before the last pause. `None` if a part of them is not known, without which the rest could
-    /// mean something else.
-    pub(super) fn known(&self) -> Option<String> {
-        let is_known = |part: &Part| part.heard.as_ref().is_some_and(|heard| heard.text.is_ok());
-        self.parts.iter().all(is_known).then(|| self.words())
-    }
-
-    /// The words that are known so far.
-    pub(super) fn words(&self) -> String {
-        let texts = self.parts.iter().filter_map(|part| part.heard.as_ref()?.text.as_deref().ok());
-        texts.map(str::trim).filter(|text| text.contains(char::is_alphanumeric)).collect::<Vec<_>>().join(" ")
-    }
-
-    /// Everything that was said, as if there had been no pauses. `None` while a text is missing.
+    /// Everything that was said, once no more can come.
     fn whole(&mut self) -> Option<Heard> {
-        if self.phase != Phase::AllHeard || self.parts.iter().any(|part| part.heard.is_none()) {
-            return None;
-        }
-        let words = self.words();
-        let heard = self.parts.drain(..).filter_map(|part| part.heard);
-        heard
-            .reduce(|first, next| Heard {
-                // Half an instruction can mean something else.
-                text: first.text.and(next.text),
-                end_ms: next.end_ms,
-                // An answer counts for what was asked when it began.
-                question: first.question,
-            })
-            .map(|heard| Heard { text: heard.text.map(|_| words), ..heard })
+        if self.phase == Phase::AllHeard { self.parts.whole() } else { None }
     }
 }
 
@@ -108,7 +62,7 @@ impl Actor {
             Microphone::On | Microphone::Starting => self.toggle_voice(),
         }
         if self.view.microphone != Microphone::Off {
-            let (phase, parts) = (Phase::Held, Vec::new());
+            let (phase, parts) = (Phase::Held, Parts::default());
             self.hearing.hold = Some(Hold { waits: release_follows, was_on, spares_question, phase, parts });
         }
     }
@@ -119,7 +73,12 @@ impl Actor {
         if self.view.confirmation.is_some() {
             return;
         }
-        self.hearing.forget_finished_speech();
+        if !self.hears_the_rest() {
+            self.hearing.forget_finished_speech();
+        }
+        if let Some(beginning) = &mut self.hearing.beginning {
+            beginning.until = None;
+        }
         self.stop_turn("New instruction");
         if self.request.is_none() && !matches!(self.view.state, AssistantState::Listening { .. }) {
             self.rest();
@@ -134,7 +93,7 @@ impl Actor {
         if hold.spares_question {
             self.drop_question();
         }
-        match hold.parts.into_iter().last() {
+        match hold.parts.into_last() {
             // It ended just after the press, which would have sent it off.
             Some(part) => self.go_on_with(part),
             None if hold.was_on && hold.waits => self.toggle_voice(),
@@ -158,6 +117,10 @@ impl Actor {
     }
 
     fn let_go(&mut self, hold: Hold) {
+        // A hold is an instruction of its own.
+        if self.hearing.beginning.take().is_some() {
+            self.hearing.forget_finished_speech();
+        }
         if self.view.microphone == Microphone::On {
             self.hearing.hold = Some(Hold { phase: Phase::Released, ..hold });
             self.finish_utterance();
@@ -206,6 +169,10 @@ impl Actor {
 
     /// Treats what was said as if no key had been held.
     fn go_on_with(&mut self, part: Part) {
+        if let Some(beginning) = &mut self.hearing.beginning {
+            beginning.rest.add(part);
+            return self.take_rest();
+        }
         if self.hearing.speech.is_some() {
             // They are saying something else by now.
             return;
@@ -231,17 +198,31 @@ impl Actor {
     }
 
     /// Asks the microphone for what is being said, without waiting for a pause.
-    pub(super) fn finish_utterance(&self) {
+    pub(super) fn finish_utterance(&mut self) {
+        if let Some(beginning) = &mut self.hearing.beginning {
+            // The answer decides what becomes of it.
+            beginning.until = None;
+        }
         let (attempt, voice, messages) = (self.hearing.attempt, self.voice.clone(), self.messages.clone());
         tokio::spawn(async move { messages.send(Message::Finished(attempt, voice.finish_utterance().await)) });
     }
 
     /// Shows what was said before the last pause, and after it.
     pub(super) fn show_words(&mut self, latest: &str) {
-        let before = self.hearing.hold.as_ref().map(Hold::words).unwrap_or_default();
+        let words = [self.words_before().as_str(), latest].join(" ").trim().to_owned();
+        self.hearing.words.clone_from(&words);
         // In any other state the whole of it is already being worked on.
         if let AssistantState::Listening { partial_transcript } = &mut self.view.state {
-            *partial_transcript = [before.as_str(), latest].join(" ").trim().to_owned();
+            *partial_transcript = words;
+        }
+    }
+
+    /// The part of it that came before the last pause.
+    fn words_before(&self) -> String {
+        match (&self.hearing.hold, &self.hearing.beginning) {
+            (Some(hold), _) if hold.waits() => hold.parts.words(),
+            (_, Some(beginning)) => beginning.with(&beginning.rest.words()),
+            _ => String::new(),
         }
     }
 }

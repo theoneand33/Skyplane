@@ -11,6 +11,10 @@ fn everything_survives_a_restart() {
         store.upsert_note(MemoryScope::Global, "workspace", "Default editor is Kate").unwrap();
         store.upsert_note(MemoryScope::Task(task.id), "progress", "April done, May pending").unwrap();
         store.append_history(task.id, "user", "Organize my April and May invoices").unwrap();
+        // Skyplane crashes in the middle of this one, so nobody says why it ended.
+        let mut work = store.begin_work(task.id, "Organize my April and May invoices").unwrap();
+        work.steps.push("drag (Move April): ok".into());
+        store.save_work(&work).unwrap();
         task
     };
     #[cfg(unix)]
@@ -23,6 +27,11 @@ fn everything_survives_a_restart() {
     let store = MemoryStore::open(&path).unwrap();
     assert_eq!(store.latest_resumable_task().unwrap(), Some(task.clone()));
     assert_eq!(store.recent_history(task.id, 5).unwrap()[0].text, "Organize my April and May invoices");
+    let work = store.unfinished(task.id).unwrap().unwrap();
+    assert_eq!((work.instruction.as_str(), work.reason), ("Organize my April and May invoices", None));
+    assert_eq!(work.steps, ["drag (Move April): ok"]);
+    store.end_work(&store.unfinished(task.id).unwrap().unwrap()).unwrap();
+    assert_eq!(store.unfinished(task.id).unwrap(), None);
     let context = store.render_context(task.id, "invoices").unwrap();
     for part in ["[User Preferences]", "concise English", "Kate", "April done, May pending"] {
         assert!(context.contains(part), "{part} is missing from:\n{context}");

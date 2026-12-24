@@ -8,6 +8,8 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 - Scrolling follows what you say, without asking the model: "scroll down a tiny bit", "a bit", "a page", sideways, "to the bottom" and "to the top". After a scroll, "more", "a bit more" and "too far" go on from it, and "keep scrolling" goes on slowly until you say stop. In English and Spanish.
 - To find something further down, Skyplane scrolls by itself until the text is in view, instead of asking the model after every step.
+- Go on with a task that was cut off: say or type “continue”, or press **Continue** in the notice or the text field. It works after you took the mouse, pressed Stop, a noise, an error or a restart. Skyplane keeps each step on your computer and does only what is left. An action that you denied is not tried again.
+- A sentence that breaks off, such as “write an email to…”, waits three seconds for its end instead of running half. Tap the talk key to send it at once. If speech recognition fails, the words understood so far are in the text field.
 
 ### Changed
 

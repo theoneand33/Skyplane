@@ -18,8 +18,8 @@ The Swift files in `Sources/CloudglideCore`, which are in the history up to comm
 | `SafetyPolicy` | `safety`, `safety/apps`, `safety/fields`, `confirmation`, `voice_sleep` | App lists are the Linux ones: keyrings, polkit, terminals, settings, password managers |
 | `SpeechVAD` | `vad` | |
 | `StrokeTrajectory` | `stroke`, `key_chord` | |
-| `TurnEngine` | `engine` and `engine/{turn,context,direct,ahead,perform,fence,proof,repeats,scrolling,observer}`, `movement`, `ports`, `clock` | `direct` carries out a `desktop_request` without the model. `ahead` begins with an instruction while the user still speaks, and `context` is what the model is told. `proof` tells whether the last actions show their effect, so that the turn can end without the model. `scrolling` picks what scrolls and goes on until a text or the end is there; `movement` tells from two pictures how far a view moved |
-| `AppViewModel` in `CloudglideUI`: listening, sharing, consent, turns | `assistant`, `assistant/{hearing,ahead,hold,sharing,spoken,turns}` | One task owns the state. The interface sends orders and reads a view. What it shows in the settings is in `cg-app`, `setup` |
+| `TurnEngine` | `engine` and `engine/{turn,context,direct,ahead,perform,progress,fence,proof,repeats,scrolling,observer}`, `movement`, `ports`, `clock` | `direct` carries out a `desktop_request` without the model. `ahead` begins with an instruction while the user still speaks, `context` is what the model is told, and `progress` writes down how far an instruction got, so that "continue" can go on with it. `proof` tells whether the last actions show their effect, so that the turn can end without the model. `scrolling` picks what scrolls and goes on until a text or the end is there; `movement` tells from two pictures how far a view moved |
+| `AppViewModel` in `CloudglideUI`: listening, sharing, consent, turns | `assistant`, `assistant/{hearing,ahead,cut_off,hold,parts,sharing,spoken,turns}` | One task owns the state. The interface sends orders and reads a view. What it shows in the settings is in `cg-app`, `setup` |
 
 ## Dropped
 

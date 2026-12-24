@@ -202,6 +202,20 @@ pub fn replying() -> View {
     }
 }
 
+/// The user took the mouse in the middle of a task.
+pub fn cut_off(page: Option<Page>) -> View {
+    let asked = "Archive last month's invoices";
+    View {
+        page,
+        notice: Some("Paused, because you took over. Say \"continue\" to go on.".into()),
+        unfinished: Some(asked.into()),
+        offers_to_continue: true,
+        activity: vec![Activity { kind: ActivityKind::Instruction, text: asked.into() }],
+        sharing: SharingState::On,
+        ..View::default()
+    }
+}
+
 pub fn asking_for_the_screen(page: Option<Page>) -> View {
     View {
         page,

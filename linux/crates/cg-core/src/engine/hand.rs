@@ -50,6 +50,7 @@ impl Hand {
             if !self.has_acted.swap(true, Ordering::Relaxed) {
                 state.samples.intent_to_first_action.push(monotonic_ms() - self.started_ms);
             }
+            self.shared.step_begins(&mut state.progress, action);
             state.set_assistant(AssistantState::Acting { label });
             state.emit(TurnEvent::ActionStarted { action: action.clone(), screen_point: preview_point(action, frame) });
         })
