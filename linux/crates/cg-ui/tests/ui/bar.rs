@@ -733,6 +733,28 @@ fn a_reply_is_dismissed_by_a_click() {
 }
 
 #[test]
+fn what_was_cut_off_goes_on_from_the_notice_and_the_text_field() {
+    for page in [None, Some(Page::Composer)] {
+        let mut screen = Screen::new(fixtures::cut_off(page), fixtures::setup());
+        assert!(screen.is_in_sight("continue"));
+        screen.click("continue");
+        assert!(matches!(screen.order(), Order::Continue));
+        // A turn runs, or there is nothing left.
+        screen.show(View { unfinished: None, ..fixtures::cut_off(page) });
+        assert!(!screen.has("continue"));
+    }
+    // A notice about something else does not offer it.
+    let other = View { offers_to_continue: false, ..fixtures::cut_off(None) };
+    assert!(!Screen::new(other, fixtures::setup()).has("continue"));
+}
+
+#[test]
+fn the_text_field_shows_what_was_cut_off_before_a_restart() {
+    let view = View { activity: Vec::new(), ..fixtures::cut_off(Some(Page::Composer)) };
+    assert!(Screen::new(view, fixtures::setup()).has_text("Archive last month's invoices"));
+}
+
+#[test]
 fn a_session_can_be_stopped_and_leads_to_its_settings() {
     let mut screen = Screen::new(fixtures::working(), fixtures::setup());
     screen.click("stop");

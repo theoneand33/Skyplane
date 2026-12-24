@@ -1,8 +1,9 @@
 //! What the model is told with a picture of the screen, and which task it is for.
 
+use super::progress::{goes_on, render};
 use super::{Shared, State};
 use crate::clock::{monotonic_ms, unix_seconds};
-use crate::memory::{TaskRecord, TaskState};
+use crate::memory::{TaskRecord, TaskState, Unfinished};
 use crate::models::{ActionOutcome, ConversationMessage, ScreenFrame, TurnContext};
 
 pub(super) const HISTORY_IN_CONTEXT: usize = 10;
@@ -15,6 +16,8 @@ pub(super) struct Asked<'a> {
     pub turn_id: String,
     pub task: &'a TaskRecord,
     pub instruction: &'a str,
+    /// What the user wants to go on with.
+    pub left: Option<&'a Unfinished>,
     pub history: Vec<ConversationMessage>,
     /// What this turn did so far.
     pub outcomes: Vec<ActionOutcome>,
@@ -26,13 +29,17 @@ pub(super) struct Asked<'a> {
 
 impl Shared {
     pub(super) fn context(&self, asked: Asked<'_>, frame: &ScreenFrame) -> TurnContext {
-        let Asked { turn_id, task, instruction, history, outcomes, last_action_ms, step_index, max_steps, display_changed } =
+        let Asked { turn_id, task, instruction, left, history, outcomes, last_action_ms, step_index, max_steps, display_changed } =
             asked;
         let notes = self.remember(self.memory.render_context(task.id, instruction));
         let observed = if step_index == 0 { self.observed_context(frame) } else { None };
         let unused = std::mem::take(&mut self.state().has_unused_answer).then(|| UNUSED_ANSWER.to_owned());
-        let memory_context =
-            [notes, observed, unused].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
+        let memory_context = [notes, left.map(render), observed, unused]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
         TurnContext {
             turn_id,
             task_id: task.id,
@@ -80,9 +87,10 @@ impl Shared {
     }
 
     fn known_task(&self, state: &State, instruction: &str) -> Option<TaskRecord> {
-        let lower = instruction.to_lowercase();
-        let goes_on = ["continu", "resum", "retom"].iter().any(|word| lower.contains(word));
-        state.task.clone().or_else(|| goes_on.then(|| self.remember(self.memory.latest_resumable_task()).flatten()).flatten())
+        state
+            .task
+            .clone()
+            .or_else(|| goes_on(instruction).then(|| self.remember(self.memory.latest_resumable_task()).flatten()).flatten())
     }
 
     /// The screen at the start of an instruction, from the running stream if that is recent enough.

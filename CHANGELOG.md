@@ -4,6 +4,11 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ## Unreleased
 
+### Added
+
+- Go on with a task that was cut off: say or type “continue”, or press **Continue** in the notice or the text field. It works after you took the mouse, pressed Stop, a noise, an error or a restart. Skyplane keeps each step on your computer and does only what is left. An action that you denied is not tried again.
+- A sentence that breaks off, such as “write an email to…”, waits three seconds for its end instead of running half. Tap the talk key to send it at once. If speech recognition fails, the words understood so far are in the text field.
+
 ### Changed
 
 - Tasks that end with typing a short text into an empty field or with switching something on or off finish about 1.5 seconds sooner. Skyplane reads the result by itself instead of asking the model once more. After anything else the model still looks again.

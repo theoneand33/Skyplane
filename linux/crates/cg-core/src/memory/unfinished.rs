@@ -1,0 +1,77 @@
+//! Instructions that were cut off, and how far each had got. They are written down while the work goes on, so
+//! they also outlast a crash.
+
+use super::{MemoryStore, Result, likely_secret, secret_free};
+use crate::text::collapse_spaces;
+use rusqlite::{OptionalExtension, Row, params};
+
+pub(super) const SCHEMA: &str = "
+    CREATE TABLE IF NOT EXISTS unfinished (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER NOT NULL,
+        instruction TEXT NOT NULL,
+        steps TEXT NOT NULL DEFAULT '',
+        reason TEXT
+    );
+";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unfinished {
+    pub id: i64,
+    pub task_id: i64,
+    pub instruction: String,
+    /// What was done, one line each, oldest first.
+    pub steps: Vec<String>,
+    /// Why it ended. `None` while it goes on, or if Skyplane itself ended in the middle of it.
+    pub reason: Option<String>,
+}
+
+impl MemoryStore {
+    /// Writes down an instruction that is about to be carried out. One that looks like a secret is refused.
+    pub fn begin_work(&self, task_id: i64, instruction: &str) -> Result<Unfinished> {
+        secret_free(instruction)?;
+        let db = self.db();
+        db.execute("INSERT INTO unfinished(task_id, instruction) VALUES(?1, ?2)", params![task_id, instruction])?;
+        let id = db.last_insert_rowid();
+        Ok(Unfinished { id, task_id, instruction: instruction.into(), steps: Vec::new(), reason: None })
+    }
+
+    /// Writes down how far it got. Once it has a reason, it takes the place of what was cut off before it.
+    pub fn save_work(&self, work: &Unfinished) -> Result<()> {
+        let lines = work.steps.iter().map(|step| collapse_spaces(step)).filter(|step| likely_secret(step).is_none());
+        let steps = lines.collect::<Vec<_>>().join("\n");
+        let mut db = self.db();
+        let write = db.transaction()?;
+        write.execute("UPDATE unfinished SET steps = ?1, reason = ?2 WHERE id = ?3", params![steps, work.reason, work.id])?;
+        if work.reason.is_some() {
+            write.execute("DELETE FROM unfinished WHERE task_id = ?1 AND id < ?2", params![work.task_id, work.id])?;
+        }
+        Ok(write.commit()?)
+    }
+
+    /// It is done, or no longer wanted. So is an earlier attempt at the same instruction.
+    pub fn end_work(&self, work: &Unfinished) -> Result<()> {
+        self.db().execute(
+            "DELETE FROM unfinished WHERE id = ?1 OR (task_id = ?2 AND id < ?1 AND instruction = ?3)",
+            params![work.id, work.task_id, work.instruction],
+        )?;
+        Ok(())
+    }
+
+    /// What was cut off last in a task.
+    pub fn unfinished(&self, task_id: i64) -> Result<Option<Unfinished>> {
+        let sql = "SELECT id, task_id, instruction, steps, reason FROM unfinished WHERE task_id = ?1 ORDER BY id DESC LIMIT 1";
+        Ok(self.db().query_row(sql, [task_id], read).optional()?)
+    }
+}
+
+fn read(row: &Row<'_>) -> rusqlite::Result<Unfinished> {
+    let steps: String = row.get(3)?;
+    Ok(Unfinished {
+        id: row.get(0)?,
+        task_id: row.get(1)?,
+        instruction: row.get(2)?,
+        steps: steps.lines().map(str::to_owned).collect(),
+        reason: row.get(4)?,
+    })
+}

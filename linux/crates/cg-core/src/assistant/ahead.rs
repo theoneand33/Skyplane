@@ -26,9 +26,10 @@ impl Actor {
         }
     }
 
-    /// The user begins to speak, which is a new instruction unless the talk key is held.
+    /// The user begins to speak, which is a new instruction unless the talk key is held or they go on with a
+    /// sentence that broke off.
     pub(super) fn speak_ahead(&mut self) {
-        if !self.hearing.is_held() {
+        if !self.hearing.is_held() && self.hearing.beginning.is_none() {
             self.hearing.ahead = None;
         } else if let Some(ahead) = &self.hearing.ahead {
             ahead.go_on();
@@ -39,7 +40,7 @@ impl Actor {
     fn words_so_far(&self, latest: &str) -> Option<String> {
         let before = match &self.hearing.hold {
             Some(hold) if hold.waits() => hold.known().filter(|_| !hold.is_released())?,
-            _ => String::new(),
+            _ => self.hearing.beginning.as_ref().map(|beginning| beginning.text.clone()).unwrap_or_default(),
         };
         let words = [before.as_str(), latest.trim()].join(" ").trim().to_owned();
         words.contains(char::is_alphanumeric).then_some(words)

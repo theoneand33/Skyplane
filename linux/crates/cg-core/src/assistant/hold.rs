@@ -120,6 +120,9 @@ impl Actor {
             return;
         }
         self.hearing.forget_finished_speech();
+        if let Some(beginning) = &mut self.hearing.beginning {
+            beginning.until = None;
+        }
         self.stop_turn("New instruction");
         if self.request.is_none() && !matches!(self.view.state, AssistantState::Listening { .. }) {
             self.rest();
@@ -158,6 +161,8 @@ impl Actor {
     }
 
     fn let_go(&mut self, hold: Hold) {
+        // A hold is an instruction of its own.
+        self.hearing.beginning = None;
         if self.view.microphone == Microphone::On {
             self.hearing.hold = Some(Hold { phase: Phase::Released, ..hold });
             self.finish_utterance();
@@ -231,17 +236,31 @@ impl Actor {
     }
 
     /// Asks the microphone for what is being said, without waiting for a pause.
-    pub(super) fn finish_utterance(&self) {
+    pub(super) fn finish_utterance(&mut self) {
+        if let Some(beginning) = &mut self.hearing.beginning {
+            // The answer decides what becomes of it.
+            beginning.until = None;
+        }
         let (attempt, voice, messages) = (self.hearing.attempt, self.voice.clone(), self.messages.clone());
         tokio::spawn(async move { messages.send(Message::Finished(attempt, voice.finish_utterance().await)) });
     }
 
     /// Shows what was said before the last pause, and after it.
     pub(super) fn show_words(&mut self, latest: &str) {
-        let before = self.hearing.hold.as_ref().map(Hold::words).unwrap_or_default();
+        let words = [self.words_before().as_str(), latest].join(" ").trim().to_owned();
+        self.hearing.words.clone_from(&words);
         // In any other state the whole of it is already being worked on.
         if let AssistantState::Listening { partial_transcript } = &mut self.view.state {
-            *partial_transcript = [before.as_str(), latest].join(" ").trim().to_owned();
+            *partial_transcript = words;
+        }
+    }
+
+    /// The part of it that came before the last pause.
+    fn words_before(&self) -> String {
+        match (&self.hearing.hold, &self.hearing.beginning) {
+            (Some(hold), _) if hold.waits() => hold.words(),
+            (_, Some(beginning)) => beginning.text.clone(),
+            _ => String::new(),
         }
     }
 }

@@ -1,5 +1,6 @@
 //! From the microphone to an instruction.
 
+use super::cut_off::Beginning;
 use super::hold::Hold;
 use super::spoken::{self, Command};
 use super::{Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
@@ -30,6 +31,12 @@ pub(super) struct Hearing {
     pub(super) hold: Option<Hold>,
     /// What begins before the user has finished. It is undone when this is dropped.
     pub(super) ahead: Option<Ahead>,
+    /// What the user has said that is not carried out yet, as far as it is known.
+    pub(super) words: String,
+    /// A sentence that broke off, until the rest of it comes.
+    pub(super) beginning: Option<Beginning>,
+    /// Whether a turn was ended because the user began to speak, and it is not known yet what they said.
+    pub(super) stopped_turn: bool,
 }
 
 /// One thing the user says. Its work is cancelled when it is dropped.
@@ -139,7 +146,7 @@ impl Actor {
         if self.hearing.hold.as_ref().is_some_and(Hold::is_released) {
             // The events go on until everything it heard is there.
             self.close_microphone();
-        } else if !was_speaking {
+        } else if !was_speaking && !self.send_beginning() {
             self.stop();
         }
     }
@@ -206,6 +213,9 @@ impl Actor {
         self.hearing.speech = None;
         self.hearing.hold = None;
         self.hearing.ahead = None;
+        self.hearing.beginning = None;
+        self.hearing.words.clear();
+        self.hearing.stopped_turn = false;
         self.hearing.events = None;
         self.close_microphone();
     }
@@ -235,6 +245,8 @@ impl Actor {
                 self.level.send_replace(if level < MIN_LEVEL { 0.0 } else { level });
             }
             VoiceEvent::Lost => {
+                let words = std::mem::take(&mut self.hearing.words);
+                self.write_down(words);
                 self.stop();
                 self.fail("Microphone unavailable. Check your audio input.");
             }
@@ -270,11 +282,16 @@ impl Actor {
     fn speech_started(&mut self) {
         self.hearing.speech = Some(Speech::new(self.next_attempt()));
         self.speak_ahead();
+        if let Some(beginning) = &mut self.hearing.beginning {
+            beginning.until = None;
+        }
         self.engine.pause_observing_for_speech();
         // They may be answering the question, or asking to share the screen.
         if self.view.confirmation.is_some() || self.request.is_some() {
             return;
         }
+        // One that has not reached the engine has nothing to go on with.
+        self.hearing.stopped_turn |= self.has_begun_turn();
         self.stop_turn("New speech");
         self.dismiss_notice();
         self.signal(Signal::Clear);
@@ -371,17 +388,36 @@ impl Actor {
         trace::mark(Stage::TranscriptReady);
         // Unless it is used for this instruction, what has begun is undone.
         let ahead = self.hearing.ahead.take();
+        let stopped_turn = std::mem::take(&mut self.hearing.stopped_turn);
+        let words = std::mem::take(&mut self.hearing.words);
         let asked = self.view.confirmation.is_some();
-        let text = match heard.text {
-            Ok(text) => text,
+        let text = match &heard.text {
+            Ok(text) => text.clone(),
             // The question stays, and shows this below it.
             Err(error) if asked => return self.report(&error.0),
-            Err(error) => return self.fail(&error.0),
+            Err(error) => {
+                // Half an instruction can mean something else, so it is not carried out alone.
+                self.write_down(words);
+                self.hearing.beginning = None;
+                self.fail(&error.0);
+                if stopped_turn {
+                    self.offer_to_continue();
+                }
+                return;
+            }
         };
         // A cough or a click.
         if !text.contains(char::is_alphanumeric) {
-            if !asked {
-                self.rest();
+            if asked {
+                return;
+            }
+            self.rest();
+            if self.hearing.beginning.is_some() {
+                self.hearing.ahead = ahead;
+                self.wait_for_rest();
+            } else if stopped_turn {
+                self.notify("Paused by a sound without words. Say \"continue\" to go on.");
+                self.offer_to_continue();
             }
             return;
         }
@@ -402,6 +438,7 @@ impl Actor {
                 return;
             }
         }
+        let beginning = self.hearing.beginning.take();
         match command {
             Some(Command::ShareScreen) => return self.share(),
             Some(Command::StopSharing) if self.is_sharing() => return self.stop_sharing(),
@@ -427,6 +464,9 @@ impl Actor {
             self.rest();
             return self.remind_of_request();
         }
-        self.instruct_begun(Instruction { text, spoken_ms: Some(heard.end_ms) }, ahead);
+        let text = beginning.map_or(text.clone(), |beginning| beginning.with(&text));
+        if let Err(ahead) = self.keep_beginning(&text, heard.end_ms, ahead) {
+            self.instruct_begun(Instruction { text, spoken_ms: Some(heard.end_ms) }, ahead);
+        }
     }
 }

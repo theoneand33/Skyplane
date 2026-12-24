@@ -84,6 +84,7 @@ impl Actor {
     }
 
     pub(super) fn stop_sharing(&mut self) {
+        self.hearing.beginning = None;
         self.unshare("Screen sharing stopped");
         let listening = self.view.microphone == Microphone::On;
         self.notify(if listening { "Sharing stopped. Still listening." } else { "Screen sharing stopped." });
@@ -130,7 +131,7 @@ impl Actor {
     }
 
     pub(super) fn remind_of_request(&mut self) {
-        self.view.notice = Some("Click to review screen sharing.".into());
+        self.notify("Click to review screen sharing.");
         self.expiry = Some(Instant::now() + REQUEST);
     }
 

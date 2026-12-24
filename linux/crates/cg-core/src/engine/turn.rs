@@ -13,7 +13,7 @@ use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult};
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
 use crate::key_chord::Modifier;
-use crate::memory::{MemoryScope, TaskRecord, TaskState};
+use crate::memory::{MemoryScope, TaskRecord, TaskState, Unfinished};
 use crate::models::{
     ActionOutcome, AssistantState, DesktopAction, DesktopActionKind as Kind, ModelDecision, PendingConfirmation, Rect2D,
     ScreenAnnotation, ScreenFrame, TurnContext, TurnEvent, new_id,
@@ -47,6 +47,10 @@ pub(super) struct Turn {
     begun: HeadStart,
     id: String,
     task: TaskRecord,
+    /// What the user wants to go on with, as it was before this turn.
+    left: Option<Unfinished>,
+    /// Whether it is written down how far this turn gets.
+    is_recorded: bool,
     outcomes: Vec<ActionOutcome>,
     /// The last thing the assistant said.
     reply: String,
@@ -81,6 +85,8 @@ enum Stop {
     /// The same, but a part of the answer may have been good.
     Unreadable(String),
     Failed(String),
+    /// The user or the safety rules said no, so there is nothing to go on with later.
+    Refused(String),
 }
 
 type Step<T> = Result<T, Stop>;
@@ -120,12 +126,26 @@ impl Turn {
     pub(super) fn new(shared: Arc<Shared>, cancel: CancellationToken, instruction: &str, begun: HeadStart) -> Self {
         let task = shared.task_for(instruction);
         shared.remember(shared.memory.append_history(task.id, "user", instruction));
+        let left = shared.to_go_on_with(&task, instruction);
+        let progress = shared.progress(&task, instruction, left.as_ref());
+        let is_recorded = progress.is_some();
+        {
+            let mut state = shared.state();
+            if cancel.is_cancelled() {
+                // The interruption came before there was anything to take, and another turn may have its own.
+                shared.cut_off(progress, "Interrupted");
+            } else {
+                state.progress = progress;
+            }
+        }
         let has_acted = Arc::default();
         Self {
             hand: Hand { shared, cancel, instruction: instruction.to_owned(), started_ms: monotonic_ms(), has_acted },
             begun,
             id: new_id(),
             task,
+            left,
+            is_recorded,
             outcomes: Vec::new(),
             reply: String::new(),
             rounds: 0,
@@ -150,6 +170,11 @@ impl Turn {
         trace::mark(Stage::TurnStarted);
         let end = self.rounds().await;
         trace::mark(Stage::TurnEnded);
+        let is_refused = matches!(end, Err(Stop::Refused(_)));
+        if is_refused {
+            // Before anything can interrupt the rest, which would keep it.
+            let _ = self.hand.with_state(|state| self.hand.shared.settle(state.progress.take()));
+        }
         if end.is_err() && !self.hand.cancel.is_cancelled() {
             // After an interruption this is up to `interrupt`: another turn may hold keys by now.
             self.hand.shared.desktop.release_all_held_inputs().await;
@@ -163,13 +188,27 @@ impl Turn {
                 idle = AssistantState::Error(message.clone());
                 (TurnEnd::Failed, message)
             }
-            Err(Stop::Failed(reply)) => (TurnEnd::Failed, reply),
+            Err(Stop::Failed(reply) | Stop::Refused(reply)) => (TurnEnd::Failed, reply),
             Ok(()) => (TurnEnd::Succeeded, self.reply),
+        };
+        // After an interruption the progress was taken by `interrupt`, and another turn may have its own by now.
+        let progress = if self.hand.cancel.is_cancelled() { None } else { state.progress.take() };
+        let can_continue = match end {
+            _ if is_refused => false,
+            TurnEnd::Cancelled if self.hand.cancel.is_cancelled() => self.is_recorded,
+            TurnEnd::Succeeded => {
+                self.hand.shared.settle(progress);
+                false
+            }
+            TurnEnd::Failed | TurnEnd::Cancelled => self.hand.shared.cut_off(progress, &reply),
         };
         match end {
             TurnEnd::Succeeded => {
                 state.samples.succeeded += 1;
-                self.hand.shared.update_task(self.task.id, TaskState::Completed, Some(&reply));
+                // The task is not over while something from before this instruction is still left.
+                let left = self.hand.shared.remember(self.hand.shared.memory.unfinished(self.task.id)).flatten();
+                let now = if left.is_some() { TaskState::Interrupted } else { TaskState::Completed };
+                self.hand.shared.update_task(self.task.id, now, Some(&reply));
             }
             TurnEnd::Failed => self.hand.shared.update_task(self.task.id, TaskState::Active, Some(&reply)),
             TurnEnd::Cancelled => state.samples.cancelled += 1,
@@ -179,7 +218,15 @@ impl Turn {
             state.set_assistant(idle);
         }
         drop(state);
-        TurnResult { turn_id: self.id, task_id: self.task.id, end, reply, outcomes: self.outcomes, steps: self.decisions }
+        TurnResult {
+            turn_id: self.id,
+            task_id: self.task.id,
+            end,
+            reply,
+            outcomes: self.outcomes,
+            steps: self.decisions,
+            can_continue,
+        }
     }
 
     async fn rounds(&mut self) -> Step<()> {
@@ -344,6 +391,7 @@ impl Turn {
             turn_id: self.id.clone(),
             task: &self.task,
             instruction: &self.hand.instruction,
+            left: self.left.as_ref(),
             history: shared.remember(shared.memory.recent_history(self.task.id, HISTORY_IN_CONTEXT)).unwrap_or_default(),
             outcomes: self.outcomes.clone(),
             last_action_ms: self.last_action_ms,
@@ -504,6 +552,10 @@ impl Turn {
                         // The text is on the screen, whatever becomes of the rest.
                         self.last_action_ms = Some(ended_ms);
                         (acted.did_something, acted.used_desktop) = (true, true);
+                        // The whole text is an action of its own.
+                        self.hand.with_state(|state| {
+                            self.hand.shared.step_ends(&mut state.progress, &performed.outcome);
+                        })?;
                         match self.look_at_typed(&action).await? {
                             Some(now) => (frame, footing) = (now, Footing::Joined),
                             None => done_early = Some((performed, ended_ms)),
@@ -680,12 +732,12 @@ impl Turn {
         };
         if assessment.tier == RiskTier::Forbidden {
             self.record_outcome(refused(format!("Blocked: {}", assessment.reason)))?;
-            return failed("Controlling this app is not allowed.");
+            return Err(Stop::Refused("Controlling this app is not allowed.".into()));
         }
         let asks = risky && self.hand.shared.safety.confirm_consequential;
         if asks && !self.confirm(action, frame, assessment.reason).await? {
             self.record_outcome(refused("Denied by user".into()))?;
-            return failed("Action denied.");
+            return Err(Stop::Refused("Action denied.".into()));
         }
 
         self.hand.announce(action, frame, status)?;
@@ -792,7 +844,10 @@ impl Turn {
 
     fn record_outcome(&mut self, outcome: ActionOutcome) -> Step<()> {
         self.outcomes.push(outcome.clone());
-        self.emit(TurnEvent::ActionCompleted(outcome))
+        Ok(self.hand.with_state(|state| {
+            self.hand.shared.step_ends(&mut state.progress, &outcome);
+            state.emit(TurnEvent::ActionCompleted(outcome));
+        })?)
     }
 
     /// Kept for the model, which cannot know that a part of its answer was not carried out.
