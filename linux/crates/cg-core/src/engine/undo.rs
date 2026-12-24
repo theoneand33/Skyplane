@@ -6,7 +6,7 @@
 //! was, and finds the way back or says that there is none.
 
 use super::direct::{Direct, decision, keys, press};
-use super::fence::same_geometry;
+use super::fence::{is_unchanged, same_geometry};
 use super::progress::shorten;
 use super::{Shared, join, proof};
 use crate::desktop_request::{DesktopRequest, Shortcut, parse};
@@ -148,7 +148,8 @@ pub(super) fn plan(last: Option<&Done>, now: &ScreenFrame) -> Option<Direct> {
             let (status, modifiers, key) = keys(Shortcut::Undo);
             (status.to_owned(), press(modifiers, key))
         }
-        Kind::PressKey if is_there => {
+        // If nothing changed, such as with only one tab, the opposite would be a step of its own.
+        Kind::PressKey if is_there && !is_unchanged(on, now, 0) => {
             let (status, modifiers, key) = keys(opposite(action)?);
             (status.to_owned(), press(modifiers, key))
         }

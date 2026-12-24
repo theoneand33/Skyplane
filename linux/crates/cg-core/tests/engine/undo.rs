@@ -189,12 +189,15 @@ async fn what_was_opened_gives_the_front_back() {
 }
 
 #[tokio::test]
-async fn a_shortcut_is_taken_back_by_its_opposite() {
-    let (world, _) = world(Model::script(vec![done(vec![])])).showing(form(None)).run("next tab").await;
-    assert_eq!(undo(&world).await.end, TurnEnd::Succeeded);
-    let back = last(&world);
-    assert_eq!((back.key.as_deref(), back.modifiers.join("+").as_str()), (Some("tab"), "ctrl+shift"));
-    assert_eq!(world.model.calls(), 0);
+async fn a_shortcut_is_taken_back_by_its_opposite_if_it_did_something() {
+    for (title, pressed, asked) in [("Another tab", 2, 0), ("Draft", 1, 1)] {
+        let setup = world(Model::script(vec![done(vec![])])).showing(form(None));
+        let (world, _) = setup.on_action(move |_, screen| screen.window_title = title.into()).run("next tab").await;
+        assert_eq!(undo(&world).await.end, TurnEnd::Succeeded);
+        assert_eq!((world.desktop.count(Kind::PressKey), world.model.calls()), (pressed, asked), "{title}");
+        let back = if pressed == 2 { "ctrl+shift" } else { "ctrl" };
+        assert_eq!(last(&world).modifiers.join("+"), back);
+    }
 }
 
 #[tokio::test]
