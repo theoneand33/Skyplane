@@ -130,6 +130,16 @@ async fn what_the_user_changes_on_the_way_is_kept() {
 }
 
 #[tokio::test]
+async fn a_request_to_go_on_with_something_new_can_be_continued_itself() {
+    let world = unreachable_model();
+    let bare = world.engine.submit(CONTINUE, None).await;
+    assert_eq!((bare.can_continue, world.engine.unfinished()), (false, None));
+    let next = world.engine.submit("Continue with the next email", None).await;
+    assert!(next.can_continue);
+    assert_eq!(world.engine.unfinished().as_deref(), Some("Continue with the next email"));
+}
+
+#[tokio::test]
 async fn another_instruction_in_between_does_not_lose_it() {
     let world = world(form()).start();
     cut_off(&world).await;

@@ -31,15 +31,19 @@ pub(super) fn goes_on(instruction: &str) -> bool {
     .is_some()
 }
 
-/// The instruction together with what the user has changed about it, as in "go on, but use blue".
-fn amended(instruction: &str, request: &str) -> String {
-    let changes_nothing = pattern!(concat!(
+/// Whether a request to go on says nothing about what to do, unlike "go on, but use blue".
+fn adds_nothing(request: &str) -> bool {
+    pattern!(concat!(
         go_on!(),
         r"(?:[,.\s]+(?:please|por favor|porfa|now|ahora|it|that|this|with it|with that|with this|eso|esto|con eso|con esto|the task|la tarea|working|trabajando|(?:from )?where (?:you|we|i) (?:left|stopped)(?: off)?|donde lo dejaste|you left off))*$"
     ))
     .find(&fold_reply(request))
-    .is_some();
-    if changes_nothing || likely_secret(request).is_some() {
+    .is_some()
+}
+
+/// The instruction together with what the user has changed about it.
+fn amended(instruction: &str, request: &str) -> String {
+    if adds_nothing(request) || likely_secret(request).is_some() {
         instruction.into()
     } else {
         format!("{instruction}. Later: {request}")
@@ -115,7 +119,7 @@ impl Shared {
                 self.remember(self.memory.save_work(&work));
                 work
             }
-            None if goes_on(instruction) => return None,
+            None if adds_nothing(instruction) => return None,
             None => self.remember(self.memory.begin_work(task.id, instruction))?,
         };
         Some(Progress { work, begun: Vec::new() })
