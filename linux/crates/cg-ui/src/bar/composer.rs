@@ -146,7 +146,7 @@ pub(super) fn view(bar: &Bar, area: (f32, f32)) -> El {
 fn share() -> El {
     primary("share", "Share & send").on_press(|bar: &mut Bar| {
         // The user is writing something else, and has not finished it.
-        if bar.assistant.request.is_some() && bar.fields.left_out == bar.assistant.request {
+        if bar.fields.is_unrelated {
             return bar.order(Order::ShareScreen(None));
         }
         // What is in the field now counts, not what the request was when it came.

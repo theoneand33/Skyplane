@@ -128,8 +128,8 @@ pub struct Bar {
 #[derive(Default)]
 struct Fields {
     draft: TextEdit,
-    /// The last instruction that came back while the user was writing another one.
-    left_out: Option<String>,
+    /// Whether the user was writing something else when the instruction that waits for the screen came.
+    is_unrelated: bool,
     /// API keys, by the id of their service.
     keys: HashMap<String, TextEdit>,
     custom_agent: TextEdit,
@@ -272,6 +272,11 @@ impl Bar {
     pub fn show(&mut self, assistant: View, tx: &mut Tx) {
         let was_resting = matches!(self.face(), Face::Launcher);
         let previous = std::mem::replace(&mut self.assistant, assistant);
+        if self.assistant.request != previous.request {
+            let draft = self.fields.draft.text.trim();
+            self.fields.is_unrelated =
+                !draft.is_empty() && self.assistant.request.as_ref().is_some_and(|request| request.trim() != draft);
+        }
         let before = previous.page;
         let page = self.assistant.page;
         // On two windows a page also changes which of them is seen.
@@ -473,11 +478,9 @@ impl Bar {
 
     /// Puts an instruction back into the text field, unless the user has started another.
     pub fn draft(&mut self, text: String) {
-        self.fields.left_out = None;
         if self.fields.draft.text.trim().is_empty() {
             self.fields.draft.replace_text(text);
-        } else if self.fields.draft.text.trim() != text.trim() {
-            self.fields.left_out = Some(text);
+            self.fields.is_unrelated = false;
         }
     }
 
@@ -491,6 +494,7 @@ impl Bar {
     pub fn sent(&mut self, text: &str) {
         if self.fields.draft.text.trim() == text.trim() {
             self.fields.draft.replace_text("");
+            self.fields.is_unrelated = false;
         }
     }
 

@@ -598,28 +598,54 @@ fn sharing_sends_the_instruction_that_waits() {
 }
 
 #[test]
-fn sharing_for_a_pinned_instruction_leaves_what_the_user_is_writing() {
-    let mut screen = Screen::new(fixtures::asking_for_the_screen(Some(Page::Composer)), fixtures::setup());
-    screen.write("draft", "Email Sam about");
-    screen.runtime.update(|bar, _| bar.draft("What does this chart show?".into()));
-    screen.settle();
-    screen.click("share");
-    assert!(matches!(screen.order(), Order::ShareScreen(None)));
-    assert!(screen.has_text("Email Sam about"));
+fn sharing_leaves_what_the_user_was_writing_when_something_else_came_to_wait() {
+    // A pinned instruction comes back to the text field, "Continue" does not.
+    for (request, comes_back) in [("What does this chart show?", true), ("Continue", false)] {
+        let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+        screen.write("draft", "Email Sam about");
+        if comes_back {
+            screen.runtime.update(|bar, _| bar.draft(request.into()));
+        }
+        let view = fixtures::asking_for_the_screen(Some(Page::Composer));
+        screen.show(View { request: Some(request.into()), ..view });
+        screen.click("share");
+        assert!(matches!(screen.order(), Order::ShareScreen(None)), "{request}");
+        assert!(screen.has_text("Email Sam about"), "{request}");
+    }
 }
 
 #[test]
-fn sharing_sends_what_the_user_made_of_an_instruction_that_was_left_out_before() {
-    let mut screen = Screen::new(fixtures::asking_for_the_screen(Some(Page::Composer)), fixtures::setup());
+fn sharing_sends_what_the_user_made_of_the_instruction_that_waits() {
     let request = "What does this chart show?";
-    screen.write("draft", "Email Sam");
-    screen.runtime.update(|bar, _| bar.draft(request.into()));
-    screen.runtime.update(|bar, _| bar.sent("Email Sam"));
-    screen.runtime.update(|bar, _| bar.draft(request.into()));
+    // The view and the text come independently of each other.
+    for text_first in [true, false] {
+        let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+        if text_first {
+            screen.runtime.update(|bar, _| bar.draft(request.into()));
+        }
+        screen.show(fixtures::asking_for_the_screen(Some(Page::Composer)));
+        if !text_first {
+            screen.runtime.update(|bar, _| bar.draft(request.into()));
+        }
+        screen.settle();
+        screen.write("draft", "x");
+        screen.click("share");
+        assert!(matches!(screen.order(), Order::ShareScreen(Some(text)) if text != request), "{text_first}");
+    }
+}
+
+#[test]
+fn what_is_written_after_going_on_replaces_it() {
+    let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+    screen.write("draft", "Open the draft");
+    let view = fixtures::asking_for_the_screen(Some(Page::Composer));
+    screen.show(View { request: Some("Continue".into()), ..view });
+    // What it goes on with leaves the text field, here after the view has come.
+    screen.runtime.update(|bar, _| bar.sent("Open the draft"));
     screen.settle();
-    screen.write("draft", "x");
+    screen.write("draft", "Email Sam");
     screen.click("share");
-    assert!(matches!(screen.order(), Order::ShareScreen(Some(text)) if text != request));
+    assert!(matches!(screen.order(), Order::ShareScreen(Some(text)) if text == "Email Sam"));
 }
 
 #[test]
