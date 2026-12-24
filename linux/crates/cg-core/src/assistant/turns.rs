@@ -170,6 +170,7 @@ impl Actor {
     pub(super) fn stop_turn(&mut self, reason: &'static str) -> bool {
         self.set_confirmation(None);
         let Some(turn) = self.turn.take() else { return false };
+        self.learn_later(&turn.instruction.text);
         // It may have ended by itself.
         let _ = turn.stop.send(reason);
         self.signal(Signal::Clear);

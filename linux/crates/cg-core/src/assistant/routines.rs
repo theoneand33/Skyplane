@@ -4,6 +4,7 @@
 use super::{Actor, spoken};
 use crate::engine::{TurnEnd, TurnResult, adds_nothing, goes_on};
 use crate::memory::MemoryError;
+use crate::models::ActionOutcome;
 use crate::routines::{self, Request, Routine, Step};
 
 /// The routine that the user is teaching. It outlasts the turns, the microphone and the sharing.
@@ -81,13 +82,7 @@ impl Actor {
     /// Keeps an instruction that worked as a step of the routine that is being taught.
     pub(super) fn learn(&mut self, instruction: &str, result: &TurnResult) {
         let Some(lesson) = &mut self.lesson else { return };
-        let step = Step::new(instruction, &result.outcomes);
-        // "Continue" or the answer to a question means nothing without the instruction before it.
-        let step = match lesson.unfinished.take() {
-            Some((before, _)) if goes_on(instruction) => before.and((!adds_nothing(instruction)).then_some(instruction), step),
-            Some((before, said)) if said.trim_end().ends_with('?') => before.and(Some(instruction), step),
-            _ => step,
-        };
+        let step = lesson.whole(instruction, &result.outcomes);
         if result.end != TurnEnd::Succeeded {
             lesson.unfinished = Some((step, result.reply.clone()));
             return;
@@ -95,6 +90,26 @@ impl Actor {
         lesson.steps.push(step);
         let learned = format!("Learned step {}. Go on, or save the routine.", lesson.steps.len());
         self.notify(&learned);
+    }
+
+    /// Keeps an instruction that was stopped, in case the user goes on with it.
+    pub(super) fn learn_later(&mut self, instruction: &str) {
+        if let Some(lesson) = &mut self.lesson {
+            lesson.unfinished = Some((lesson.whole(instruction, &[]), String::new()));
+        }
+    }
+}
+
+impl Lesson {
+    /// The step that `instruction` is, or that it goes on with.
+    fn whole(&mut self, instruction: &str, outcomes: &[ActionOutcome]) -> Step {
+        let step = Step::new(instruction, outcomes);
+        // "Continue" or the answer to a question means nothing without the instruction before it.
+        match self.unfinished.take() {
+            Some((before, _)) if goes_on(instruction) => before.and((!adds_nothing(instruction)).then_some(instruction), step),
+            Some((before, said)) if said.trim_end().ends_with('?') => before.and(Some(instruction), step),
+            _ => step,
+        }
     }
 }
 

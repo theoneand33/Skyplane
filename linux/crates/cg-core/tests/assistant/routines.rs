@@ -303,3 +303,22 @@ async fn a_lesson_begins_without_the_conversation_before_it() {
     // Also what is asked while the user still speaks goes by the task that is current now.
     assert_ne!(user.world.engine.current_task().unwrap().id, user.world.model.contexts.lock().unwrap()[0].task_id);
 }
+
+#[tokio::test]
+async fn a_step_that_was_stopped_is_learned_once_it_is_finished() {
+    let model = Model::answering(|context| {
+        Ok(if context.user_instruction == "continue" { done(vec![click(1.0, 1.0)]) } else { check(vec![wait(5_000)]) })
+    });
+    let user = user(world(model));
+    user.order(Order::Submit("Teach a routine".into()));
+    notice(&user, "Teach me one step").await;
+    user.order(Order::Submit("Export the budget".into()));
+    until(|| user.world.desktop.count(Kind::Wait) == 1).await;
+    user.order(Order::Stop);
+    user.view_until(|view| view.sharing == SharingState::Off).await;
+    user.order(Order::Submit("continue".into()));
+    notice(&user, "Learned step 1").await;
+    user.order(Order::Submit("Save the routine as Budget".into()));
+    notice(&user, "Saved").await;
+    assert_eq!(Routine::all(&user.world.memory).unwrap()[0].steps[0].instruction, "Export the budget");
+}
