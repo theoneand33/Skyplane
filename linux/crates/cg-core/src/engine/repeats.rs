@@ -38,7 +38,7 @@ impl Fingerprint {
             Kind::Scroll => (action.kind, app, format!("{:.0?} {:.0?} {:.0?}", action.start(), action.delta_x, action.delta_y)),
             Kind::ScrollTo => {
                 let what = action.text.as_deref().map(normal);
-                (action.kind, app, format!("{:.0?} {:.0?} {what:?}", action.start(), action.delta_y))
+                (action.kind, app, format!("{:.0?} {:.0?} {:.0?} {what:?}", action.start(), action.delta_x, action.delta_y))
             }
             Kind::TypeText | Kind::RunScript => (action.kind, app, action.text.clone().unwrap_or_default()),
             Kind::PressKey => {

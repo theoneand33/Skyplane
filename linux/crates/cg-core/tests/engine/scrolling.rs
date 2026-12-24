@@ -221,6 +221,18 @@ async fn a_search_goes_past_what_was_in_view_from_the_start() {
 }
 
 #[tokio::test]
+async fn a_search_to_the_side_stays_on_its_line() {
+    let mut screen = document(200, 0);
+    let mut controls = Controls::clone(screen.controls.as_ref().unwrap());
+    controls.scroll_areas = vec![Rect2D::new(0.0, 0.0, 1000.0, 800.0)];
+    screen.controls = Some(Arc::new(controls));
+    let action = DesktopAction { delta_x: Some(-1.0), delta_y: None, ..scroll_to("Total") };
+    let (world, _) = world(Model::script(vec![check(vec![action]), done(vec![])])).showing(screen).run("Find the total").await;
+    let step = world.desktop.executed.lock().unwrap()[0].0.clone();
+    assert_eq!((step.kind, step.delta_x, step.delta_y), (Kind::Scroll, Some(-75.0), None));
+}
+
+#[tokio::test]
 async fn a_search_without_result_is_told_to_the_model() {
     let model = Model::script(vec![check(vec![scroll_to("Appendix")]), done(vec![])]);
     let (world, _) = reading(model, 100, 1.0).run("Find the appendix").await;

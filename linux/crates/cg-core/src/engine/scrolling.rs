@@ -216,12 +216,14 @@ fn places_of(text: &str, area: Rect2D, frame: &ScreenFrame) -> Option<Vec<Rect2D
     (!labels.is_empty()).then(|| labels.into_iter().filter(|(label, _)| says(label)).map(|(_, place)| place).collect())
 }
 
-/// Whether what was at `known` is at `place` after the view moved down the screen by `shift`: either it moved along, or
-/// it does not scroll. One edge is enough, because some applications cut off what is partly out of view.
-fn is_same_place(known: Rect2D, place: Rect2D, shift: f64) -> bool {
-    let is_near = |edge: f64, other: f64| (edge + shift - other).abs() <= known.height.min(place.height) / 2.0;
-    let moved_along =
-        known.x == place.x && (is_near(known.y, place.y) || is_near(known.y + known.height, place.y + place.height));
+/// Whether what was at `known` is at `place` after the view moved by `shift` on the screen: either it moved along, or it
+/// does not scroll. One edge is enough, because some applications cut off what is partly out of view.
+fn is_same_place(known: Rect2D, place: Rect2D, shift: Point2D) -> bool {
+    let tolerance = [known.width, known.height, place.width, place.height].into_iter().fold(f64::INFINITY, f64::min) / 2.0;
+    let is_near = |was: f64, is: f64| (was - is).abs() <= tolerance;
+    let (x, y) = (known.x + shift.x, known.y + shift.y);
+    let moved_along = (is_near(x, place.x) || is_near(x + known.width, place.x + place.width))
+        && (is_near(y, place.y) || is_near(y + known.height, place.y + place.height));
     known == place || moved_along
 }
 
@@ -240,7 +242,13 @@ impl Shared {
         let text = action.text.as_deref().map(fold_words).filter(|text| !text.is_empty());
         let shown = action.text.as_deref().unwrap_or_default().trim();
         let area = area_of(action, frame);
-        let (_, scale) = ImageMapping::from(frame).scale();
+        let way = way_of(action);
+        let (across, along) = ImageMapping::from(frame).scale();
+        // The length of the view, and the screen points for one pixel of the picture, in the direction of the scroll.
+        let (length, scale) = if matches!(way, Way::Left | Way::Right) { (area.width, across) } else { (area.height, along) };
+        let (x, y) = way.signs();
+        // By so many pixels of the picture.
+        let deltas = |by: f64| ((x != 0.0).then_some(x * by), (y != 0.0).then_some(y * by));
         let mut step =
             DesktopAction { kind: Kind::Scroll, text: None, duration_ms: None, modifiers: Vec::new(), ..action.clone() };
         // What says so before anything moved is no news: the model did not mean it, or it does not scroll.
@@ -254,8 +262,7 @@ impl Shared {
         let views = if text.is_some() { FIRST_STEP } else { LEAP };
         // Only a slow scroll says how far each step goes.
         if text.is_some() || action.duration_ms.is_none() {
-            let sign = if action.delta_y.unwrap_or(-1.0) > 0.0 { 1.0 } else { -1.0 };
-            (step.delta_x, step.delta_y) = (None, Some(sign * area.height * views / scale));
+            (step.delta_x, step.delta_y) = deltas(length * views / scale);
         }
         let usual_ms = if text.is_some() { SEARCH_MS } else { LEAP_MS };
         let limit_ms = action.duration_ms.unwrap_or(usual_ms).clamp(1, SLOW_MS) as f64;
@@ -284,8 +291,8 @@ impl Shared {
             };
             if let Some(text) = &text {
                 let shift = match movement {
-                    Movement::Moved(by) => by * scale * step.delta_y.unwrap_or(-1.0).signum(),
-                    Movement::Still | Movement::Unsure => 0.0,
+                    Movement::Moved(by) => Point2D::new(x * by * scale, y * by * scale),
+                    Movement::Still | Movement::Unsure => Point2D::new(0.0, 0.0),
                 };
                 match places_of(text, area, &next) {
                     Some(places)
@@ -304,12 +311,10 @@ impl Shared {
                     None => done("Reached the end".into()),
                 };
             }
-            if text.is_some() {
-                let height = area.height / scale;
-                if let (Movement::Moved(by), Some(asked)) = (movement, step.delta_y) {
-                    gain = gain.max(by / asked.abs());
-                    step.delta_y = Some(asked.signum() * height * STEP / gain);
-                }
+            if let (Some(_), Movement::Moved(by)) = (&text, movement) {
+                let asked = step.delta_x.or(step.delta_y).unwrap_or_default().abs();
+                gain = gain.max(by / asked);
+                (step.delta_x, step.delta_y) = deltas(length * STEP / scale / gain);
             }
             now = next;
         }
