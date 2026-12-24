@@ -876,6 +876,34 @@ fn a_session_can_be_stopped_and_leads_to_its_settings() {
     assert!(matches!(screen.order(), Order::Open(Page::Access)));
 }
 
+#[test]
+fn a_watch_can_be_seen_and_stopped_and_outlasts_a_hidden_bar() {
+    let mut screen = Screen::new(fixtures::watching(), fixtures::setup());
+    assert!(screen.has_text("Watching") && !screen.has("session-mark"));
+    let label = screen.element("session").label.unwrap();
+    assert_eq!(label, "Watching whether the download of ubuntu.iso in Firefox has finished");
+    screen.click("stop");
+    assert!(matches!(screen.order(), Order::Stop));
+    screen.show(View { sharing: SharingState::On, ..fixtures::working() });
+    assert!(screen.has_text("Working"));
+
+    screen.show(fixtures::watching());
+    let (x, y) = screen.runtime.find("session").unwrap();
+    screen.runtime.secondary_down(x, y);
+    screen.runtime.secondary_up(x, y);
+    screen.settle();
+    screen.window.lock().unwrap().clear();
+    screen.click("menu-hide");
+    assert!(screen.orders.try_recv().is_err(), "it goes on");
+    assert_eq!(screen.window.lock().unwrap().last(), Some(&"hide"));
+    let text = "ubuntu.iso is there.";
+    let reply = Activity { kind: ActivityKind::Reply, text: text.into() };
+    let told = View { notice: Some(text.into()), activity: vec![reply], sharing: SharingState::On, ..View::default() };
+    let said = screen.hears(|bar, tx| bar.show(told, tx));
+    assert_eq!(said, [(text.to_owned(), LiveRegion::Polite)], "once");
+    assert!(screen.window.lock().unwrap().contains(&"show") && screen.has_text(text));
+}
+
 /// The settings while the user presses new keys for the voice.
 fn recording() -> Screen {
     let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::setup());

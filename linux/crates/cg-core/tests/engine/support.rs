@@ -188,6 +188,7 @@ pub struct Desktop {
     /// Every character that reached the desktop.
     pub typed: Mutex<String>,
     pub released: Mutex<usize>,
+    pub downloads: Mutex<Vec<Download>>,
     installed: fn(&str) -> Installed,
     launch: Duration,
     pub pointer: Mutex<Option<Point2D>>,
@@ -267,6 +268,10 @@ impl DesktopExecutor for Desktop {
 
     async fn installed(&self, name: &str) -> Installed {
         (self.installed)(name)
+    }
+
+    async fn downloads(&self) -> Vec<Download> {
+        self.downloads.lock().unwrap().clone()
     }
 
     fn pointer(&self) -> Option<Point2D> {
@@ -511,6 +516,11 @@ impl Setup {
         Self { launch, ..self }
     }
 
+    /// How long the model takes for each answer.
+    pub fn thinking(self, delay: Duration) -> Self {
+        Self { model: self.model.delay(delay), ..self }
+    }
+
     /// A model that is billed for each request, so it is not shown the screen between turns.
     pub fn with_api_key(self) -> Self {
         Self { model: self.model.with_api_key(), ..self }
@@ -543,6 +553,7 @@ impl Setup {
             executed: Mutex::default(),
             typed: Mutex::default(),
             released: Mutex::default(),
+            downloads: Mutex::default(),
             installed: self.installed,
             launch: self.launch,
             pointer: Mutex::default(),

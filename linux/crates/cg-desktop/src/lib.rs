@@ -17,6 +17,7 @@
 pub mod accessibility;
 pub mod apps;
 pub mod capture;
+pub mod downloads;
 pub mod executor;
 pub mod hotkeys;
 pub mod input;

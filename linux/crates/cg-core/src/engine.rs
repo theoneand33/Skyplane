@@ -26,8 +26,10 @@ mod repeats;
 mod scrolling;
 mod turn;
 mod undo;
+mod watch;
 
 pub use ahead::{Ahead, HeadStart};
+pub use watch::{Watch, WatchConfig, WatchEvent};
 
 use crate::capabilities::ProviderCapabilities;
 use crate::clock::monotonic_ms;
@@ -44,6 +46,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
+use watch::Watches;
 
 /// What goes on with the work that was cut off last.
 pub const CONTINUE: &str = "Continue";
@@ -80,6 +83,7 @@ pub struct EngineConfig {
     /// a while after the last word. 0 turns it off.
     pub max_questions_ahead: usize,
     pub observation: ObservationConfig,
+    pub watch: WatchConfig,
 }
 
 /// Background looks at the screen, which give the next turn a head start.
@@ -111,6 +115,7 @@ impl Default for EngineConfig {
             progress_poll: Duration::from_secs(1),
             max_questions_ahead: 0,
             observation: ObservationConfig::default(),
+            watch: WatchConfig::default(),
         }
     }
 }
@@ -126,6 +131,13 @@ impl Default for ObservationConfig {
             base_backoff: Duration::from_secs(12),
             max_backoff: Duration::from_secs(60),
         }
+    }
+}
+
+impl ObservationConfig {
+    /// The pause after a failure that follows on so many others.
+    fn backoff(&self, failures: u32) -> Duration {
+        (self.base_backoff * 2_u32.pow(failures.min(4))).min(self.max_backoff)
     }
 }
 
@@ -180,6 +192,7 @@ struct State {
     last_user_input_ms: Option<f64>,
     confirmation: Option<(PendingConfirmation, oneshot::Sender<bool>)>,
     observer: Observer,
+    watches: Watches,
     /// The model has answered, or begun to, before the user had finished, and nothing of it was used.
     has_unused_answer: bool,
     /// When a window had come back to the front, because what was opened over it was not wanted.
@@ -212,6 +225,11 @@ impl State {
     fn set_assistant(&mut self, state: AssistantState) {
         self.assistant = state.clone();
         self.emit(TurnEvent::StateChanged(state));
+    }
+
+    /// Whether nothing that the user waits for needs the model now.
+    fn may_ask_in_background(&self) -> bool {
+        self.turn.is_none() && !self.paused && self.observer.is_free()
     }
 
     fn count_usage(&mut self, usage: Option<TokenUsage>) {
@@ -264,6 +282,7 @@ impl TurnEngine {
             last_user_input_ms: None,
             confirmation: None,
             observer: Observer::default(),
+            watches: Watches::default(),
             has_unused_answer: false,
             went_back_ms: None,
             last_scroll: None,
@@ -472,6 +491,7 @@ impl Drop for TurnEngine {
     fn drop(&mut self) {
         let mut state = self.0.state();
         state.observer.stop();
+        state.watches.stop(|_| true);
         if let Some(turn) = state.turn.take() {
             turn.cancel();
         }

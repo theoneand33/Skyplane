@@ -29,6 +29,8 @@ fn main() {
             ("minimal", |bar| *bar = scene(View::default(), SetupView { minimal: true, ..fixtures::setup() })),
             ("listening", |bar| *bar = scene(fixtures::listening(), fixtures::setup())),
             ("working", |bar| *bar = scene(fixtures::working(), fixtures::setup())),
+            ("sharing", |bar| *bar = scene(View { watches: Vec::new(), ..fixtures::watching() }, fixtures::setup())),
+            ("watching", |bar| *bar = scene(fixtures::watching(), fixtures::setup())),
             ("confirming", |bar| *bar = scene(fixtures::confirming(), fixtures::setup())),
             ("replying", |bar| *bar = scene(fixtures::replying(), fixtures::setup())),
             ("cut-off", |bar| *bar = scene(fixtures::cut_off(None), fixtures::setup())),

@@ -277,3 +277,13 @@ async fn half_a_text_is_a_step_too() {
     let note = note(&world);
     assert!(note.contains("typeText") && note.contains("text: Lisbon") && note.contains("only in part"), "{note}");
 }
+
+#[tokio::test]
+async fn a_watch_is_no_step_to_undo() {
+    let watch = DesktopAction { text: Some("the download has finished".into()), ..DesktopAction::new(Kind::Watch) };
+    let (world, _) = editor([finished(type_text("Lisbon")), vec![done(vec![watch])]].concat()).run("write Lisbon").await;
+    world.engine.submit("Tell me when this download finishes", None).await;
+    assert_eq!(world.engine.watches().len(), 1);
+    assert_eq!(undo(&world).await.end, TurnEnd::Succeeded);
+    assert!(is_app_undo(&last(&world)), "the text is the last thing that Skyplane did");
+}

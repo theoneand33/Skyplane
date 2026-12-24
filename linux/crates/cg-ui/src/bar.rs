@@ -276,7 +276,7 @@ impl Bar {
     // What comes in
 
     pub fn show(&mut self, assistant: View, tx: &mut Tx) {
-        let was_resting = matches!(self.face(), Face::Launcher);
+        let was_resting = self.is_resting();
         let previous = std::mem::replace(&mut self.assistant, assistant);
         if self.assistant.request != previous.request {
             let draft = self.fields.draft.text.trim();
@@ -287,7 +287,7 @@ impl Bar {
         let page = self.assistant.page;
         // On two windows a page also changes which of them is seen.
         let turns = self.part != Part::Whole && page.is_some() != before.is_some();
-        if was_resting && !matches!(self.face(), Face::Launcher) {
+        if was_resting && !self.is_resting() {
             self.reveal(tx);
         } else if turns {
             self.update_window();
@@ -374,7 +374,10 @@ impl Bar {
             tx.announce(reply, LiveRegion::Polite);
         }
         let news = match &now.notice {
-            Some(notice) if now.page.is_none() && now.notice != before.notice => Some(notice.as_str()),
+            // What was watched for is an answer as well, and is said once.
+            Some(notice) if now.page.is_none() && now.notice != before.notice && reply(now).as_ref() != Some(notice) => {
+                Some(notice.as_str())
+            }
             _ if now.page.is_some() && now.activity.last() != before.activity.last() => self.problem(),
             _ => None,
         };
@@ -532,7 +535,7 @@ impl Bar {
     }
 
     fn shows_mark(&self) -> bool {
-        self.is_visible() && matches!(self.face(), Face::Session)
+        self.is_visible() && matches!(self.face(), Face::Session) && !self.only_watches()
     }
 
     fn move_mark(&mut self, tx: &mut Tx) {
@@ -700,7 +703,7 @@ impl Bar {
         // The pointer is not over it when it comes back.
         self.hovered = false;
         self.moved_at = None;
-        if !matches!(self.face(), Face::Launcher) {
+        if !self.is_resting() {
             self.order(Order::Stop);
         }
         self.update_window();
@@ -739,6 +742,20 @@ impl Bar {
     /// Whether something is going on that the user can stop.
     fn is_active(&self) -> bool {
         self.is_busy() || self.assistant.microphone != Microphone::Off
+    }
+
+    /// Whether nothing goes on but looks at the screen in the background.
+    fn only_watches(&self) -> bool {
+        !self.is_active() && !self.assistant.watches.is_empty()
+    }
+
+    /// Whether there is nothing that the user has to see.
+    fn is_resting(&self) -> bool {
+        match self.face() {
+            Face::Launcher => true,
+            Face::Session => self.only_watches(),
+            _ => false,
+        }
     }
 
     fn is_sharing(&self) -> bool {

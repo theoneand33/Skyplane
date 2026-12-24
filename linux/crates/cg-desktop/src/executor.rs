@@ -203,7 +203,9 @@ impl Executor {
             Kind::ScrollTo => Err(DesktopError::Failed("A scroll to something needs a shared screen".into())),
             // It needs eyes as well, so `SharedDesktop` runs it.
             Kind::RunScript => Err(DesktopError::Failed("A script needs a shared screen".into())),
-            Kind::Annotate | Kind::ClearAnnotations | Kind::RunRoutine | Kind::Finish => done("Handled by the engine".into()),
+            Kind::Annotate | Kind::ClearAnnotations | Kind::RunRoutine | Kind::Watch | Kind::Finish => {
+                done("Handled by the engine".into())
+            }
         }
     }
 

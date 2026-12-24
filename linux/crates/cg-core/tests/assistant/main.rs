@@ -9,6 +9,7 @@ mod stress;
 mod support;
 mod vocabulary;
 mod voice;
+mod watching;
 #[path = "../engine/support.rs"]
 #[allow(dead_code)]
 mod world;

@@ -15,11 +15,12 @@ mod sharing;
 mod spoken;
 mod turns;
 mod vocabulary;
+mod watching;
 
 pub(crate) use spoken::is_command;
 
 use crate::confirmation::prompt_hint;
-use crate::engine::{TurnEngine, TurnResult};
+use crate::engine::{TurnEngine, TurnResult, WatchEvent};
 use crate::memory::{LogKind, MemoryStore};
 use crate::models::{AssistantState, DisplayDescriptor, PendingConfirmation, Point2D, ScreenAnnotation, TurnEvent};
 use crate::ports::{ModelProvider, Sharing, SharingError, SharingEvent, Voice, VoiceError, VoiceEvent};
@@ -158,6 +159,8 @@ pub struct View {
     pub offers_to_continue: bool,
     /// Whether the notice tells why an instruction failed that can be tried again.
     pub offers_to_retry: bool,
+    /// What the user will be told about once it has happened.
+    pub watches: Vec<String>,
     pub activity: Vec<Activity>,
 }
 
@@ -178,6 +181,7 @@ impl Default for View {
             unfinished: None,
             offers_to_continue: false,
             offers_to_retry: false,
+            watches: Vec::new(),
             activity: Vec::new(),
         }
     }
@@ -279,6 +283,7 @@ impl Assistant {
             turn: None,
             last: None,
             lesson: None,
+            shares_to_watch: false,
             settled,
             attempts: 0,
             session: None,
@@ -287,7 +292,8 @@ impl Assistant {
             unclear: false,
         };
         let closing = CancellationToken::new();
-        let task = tokio::spawn(actor.run(inbox, mail, closing.clone()));
+        let news = actor.engine.subscribe_watches();
+        let task = tokio::spawn(actor.run(inbox, mail, news, closing.clone()));
         (Self { closing: closing.drop_guard(), orders, view: seen, level: heard, task }, shown)
     }
 
@@ -359,6 +365,8 @@ struct Actor {
     last: Option<Instruction>,
     /// The routine that the user is teaching.
     lesson: Option<routines::Lesson>,
+    /// The user has turned everything off but the watches, so the screen is shared only for them.
+    shares_to_watch: bool,
     /// Cancelled once everything that used the desktop so far has let go of it.
     settled: CancellationToken,
     /// Numbers speeches, turns and attempts to listen or share.
@@ -375,6 +383,7 @@ impl Actor {
         mut self,
         mut orders: mpsc::UnboundedReceiver<Order>,
         mut mail: mpsc::UnboundedReceiver<Message>,
+        mut news: mpsc::UnboundedReceiver<WatchEvent>,
         closing: CancellationToken,
     ) {
         loop {
@@ -391,6 +400,7 @@ impl Actor {
                 () = closing.cancelled() => break,
                 Some(order) = orders.recv() => self.obey(order),
                 Some(message) = mail.recv() => self.receive(message),
+                Some(event) = news.recv() => self.watch_event(event),
                 Some(event) = self.hearing.next() => self.hear(event),
                 () = expiry => self.expire(),
                 () = silence => {
@@ -440,7 +450,7 @@ impl Actor {
             Order::RememberSharing(on) => {
                 self.view.remembers_sharing = on;
                 if !on {
-                    self.unshare("Screen sharing stopped");
+                    self.unshare_and_tell("Screen sharing stopped");
                 } else if self.view.microphone == Microphone::On || self.request.is_some() {
                     self.share();
                 }
@@ -467,10 +477,13 @@ impl Actor {
             Order::UseProvider(provider) => {
                 self.has_provider = provider.is_some();
                 self.hearing.ahead = None;
+                if provider.is_none() {
+                    self.lose_watcher();
+                }
                 if let Some(provider) = provider {
                     // The user agreed to show the screen to the model they had.
                     if !self.view.remembers_sharing {
-                        self.unshare("Model changed");
+                        self.unshare_and_tell("Model changed");
                     }
                     if self.stop_turn("Model changed") {
                         self.rest();
@@ -547,10 +560,17 @@ impl Actor {
     }
 
     fn stop(&mut self) {
+        self.end(false);
+    }
+
+    /// Ends the turn and listening, and sharing as well unless something still needs it.
+    fn end(&mut self, keeps_sharing: bool) {
         if self.turn.is_some() {
             self.signal(Signal::Cue(Cue::Cancelled));
         }
-        self.unshare("Stopped");
+        if !keeps_sharing {
+            self.unshare("Stopped");
+        }
         self.stop_turn("Stopped");
         // An answer stays after its turn.
         self.signal(Signal::Clear);

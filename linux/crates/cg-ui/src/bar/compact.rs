@@ -73,8 +73,9 @@ fn talk_mark(element: El, area: (f32, f32)) -> El {
 }
 
 fn session(bar: &Bar, area: (f32, f32), is_still: bool) -> El {
-    let middle = if bar.is_busy() {
-        text("Working")
+    let label = if bar.only_watches() { Some("Watching") } else { bar.is_busy().then_some("Working") };
+    let middle = if let Some(label) = label {
+        text(label)
             .key("working-label")
             .transition(rune::Transition::asymmetric(rune::Transition::opacity(), rune::Transition::none()))
             .transition_motion(look::entrance(0.15), rune::Spring::NONE)
@@ -91,6 +92,8 @@ fn session(bar: &Bar, area: (f32, f32), is_still: bool) -> El {
         .h_full()
         .center()
         .child(middle);
+    // The word alone does not say what for.
+    let middle = if bar.only_watches() { middle.help(status(bar)) } else { middle };
     row().w_full().h_full().px(7.0).items_center().child(access(bar)).child(middle).child(stop())
 }
 
@@ -98,6 +101,7 @@ fn session(bar: &Bar, area: (f32, f32), is_still: bool) -> El {
 pub(super) fn status(bar: &Bar) -> String {
     use cg_core::models::AssistantState as State;
     match &bar.assistant.state {
+        State::Idle if bar.only_watches() => format!("Watching whether {}", bar.assistant.watches.join(", and whether ")),
         State::Idle if bar.is_sharing() => "Sharing the screen".into(),
         State::Idle => "Ready".into(),
         State::AwaitingConfirmation(_) => "Review action".into(),

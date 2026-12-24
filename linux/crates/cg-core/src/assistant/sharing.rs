@@ -84,15 +84,22 @@ impl Actor {
 
     pub(super) fn stop_sharing(&mut self) {
         self.hearing.beginning = None;
+        let was_watching = self.is_watching();
         self.unshare("Screen sharing stopped");
         let listening = self.view.microphone == Microphone::On;
-        self.notify(if listening { "Sharing stopped. Still listening." } else { "Screen sharing stopped." });
+        self.notify(match (was_watching, listening) {
+            (true, _) => "Sharing stopped, so nothing is watched any more.",
+            (false, true) => "Sharing stopped. Still listening.",
+            (false, false) => "Screen sharing stopped.",
+        });
     }
 
     /// Ends sharing, and the turn, which cannot go on without it.
     pub(super) fn unshare(&mut self, reason: &'static str) {
         self.dismiss_notice();
         let Some(session) = self.session.take() else { return };
+        self.engine.stop_watching(|_| true);
+        self.shares_to_watch = false;
         self.hearing.ahead = None;
         self.view.sharing = SharingState::Off;
         self.engine.lose_sight();

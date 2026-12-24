@@ -52,9 +52,17 @@ impl Steps {
 
     /// `action` is about to happen.
     pub fn begin(&mut self, action: &DesktopAction, on: &ScreenFrame) {
-        // Those of a routine are steps of their own.
-        const NO_STEPS: &[Kind] =
-            &[Kind::Move, Kind::Wait, Kind::Annotate, Kind::ClearAnnotations, Kind::SystemNotify, Kind::RunRoutine, Kind::Finish];
+        // Those of a routine are steps of their own, and a watch changes nothing on the desktop.
+        const NO_STEPS: &[Kind] = &[
+            Kind::Move,
+            Kind::Wait,
+            Kind::Annotate,
+            Kind::ClearAnnotations,
+            Kind::SystemNotify,
+            Kind::RunRoutine,
+            Kind::Watch,
+            Kind::Finish,
+        ];
         if NO_STEPS.contains(&action.kind) {
             return;
         }

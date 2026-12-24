@@ -100,6 +100,7 @@ Pin an instruction you use often: press the star in the composer to keep the one
 | Find on page | `"find X on this page"`, `"busca la palabra X en esta página"` |
 | Scroll | `"scroll down a tiny bit"`, `"scroll to the bottom"`, `"keep scrolling"`, then `"a bit more"`, `"too far"`, `"stop"`, `"baja una página"` |
 | Undo Skyplane's last step | `"undo that"`, `"take that back"`, `"deshaz eso"`. `"undo"` alone presses the undo shortcut of the application |
+| Be told later | `"tell me when this download finishes"`, `"stop watching"`, `"avísame cuando termine"` |
 | Smooth zoom | `"zoom in"`, `"zoom out"`, `"acerca"`, `"aleja"` |
 | Tabs & navigation | `"new tab"`, `"close tab"`, `"reload"`, `"go back"`, `"save"`, `"undo"`, `"copy"` |
 
@@ -108,6 +109,16 @@ Change the keys in **Settings → Access**: click a shortcut and press the new o
 Skyplane begins while you are still talking: it opens Firefox at "open Firefox and search for", and goes back to the window you were in if you then ask for something else.
 
 Routine prompts sent to the active chat execute directly. Sensitive or destructive actions (such as deleting files, sending external mail, broadcasts, or payments) ask for confirmation first (`"yes"`, `"sí, dale"` to allow; `"no"`, `"cancel"` to stop). On the keyboard, `Command + Return` allows and `Escape` cancels; on Linux and Windows it is `Ctrl + Enter`.
+
+### Watch tasks
+
+Say or type “tell me when this download finishes”, “let me know when the build is done” or “avísame cuando termine la exportación”. Skyplane watches in the background and sends you a notification once it has happened, or once it has failed. You can use the computer and give other instructions meanwhile.
+
+- It looks at the shared screen, so the window has to be visible now and then. Downloads are the exception: Skyplane also looks at your downloads folder, so they can finish behind another window or a locked screen.
+- While it watches, the bar says **Watching**. Point at it to see what for. Turning off the microphone does not end it. “Stop watching”, “stop watching the download”, Stop and the end of screen sharing do.
+- The model is asked only when something on the screen or in the folder has changed, at most every few seconds and mostly far less often. It gets a screenshot and the names, sizes and times of new files in the downloads folder. With an API key each look costs money. Windows that seem private, such as a bank or a password manager, are left out.
+- Up to five things can be watched at once, each for up to 12 hours. They end when Skyplane quits.
+- It only tells you. For “when it is done, close the window”, Skyplane waits instead, for up to five minutes.
 
 ### Saved routines
 

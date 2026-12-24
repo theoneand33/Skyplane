@@ -212,6 +212,8 @@ async fn a_lesson_outlasts_the_microphone_and_can_be_given_up() {
     user.view_until(|view| view.sharing == SharingState::Off).await;
     user.order(Order::Submit("Save the routine as copy".into()));
     notice(&user, "cannot be called “copy”").await;
+    user.order(Order::Submit("Save the routine as stop watching".into()));
+    notice(&user, "cannot be called “stop watching”").await;
     user.order(Order::Submit("Save the routine".into()));
     notice(&user, "Saved “Daily report” with 1 step.").await;
 

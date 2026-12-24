@@ -63,7 +63,7 @@ fn short_form(kind: &str) -> Option<&'static [&'static str]> {
         "drag" => &["x", "y", "toX", "toY"],
         "scroll" => &["x", "y", "deltaY"],
         "scrollTo" => &["x", "y", "deltaY", "text"],
-        "typeText" | "runRoutine" => &["text"],
+        "typeText" | "runRoutine" | "watch" => &["text"],
         "pressKey" => &["key", "modifiers"],
         "openApp" | "focusApp" => &["appName"],
         "wait" => &["durationMs"],

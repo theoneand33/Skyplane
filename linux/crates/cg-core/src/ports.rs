@@ -10,6 +10,7 @@ use crate::models::{ActionOutcome, DesktopAction, ModelDecision, Point2D, Screen
 use crate::vad::VadEvent;
 use async_trait::async_trait;
 use std::sync::Arc;
+use std::time::SystemTime;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -101,6 +102,17 @@ pub struct WayBack {
     pub opened: String,
 }
 
+/// A file in the user's folder for downloads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Download {
+    pub name: String,
+    pub bytes: u64,
+    /// When it was written to last.
+    pub changed: SystemTime,
+    /// Whether its name is one that programs give to a file until they have all of it.
+    pub is_partial: bool,
+}
+
 #[async_trait]
 pub trait DesktopExecutor: Send + Sync {
     async fn execute(
@@ -115,6 +127,11 @@ pub trait DesktopExecutor: Send + Sync {
     /// Which application the user means by `name`. An executor that does not know them is never certain.
     async fn installed(&self, _name: &str) -> Installed {
         Installed::Unclear
+    }
+
+    /// What is in the folder for downloads, because a download goes on while its window is covered.
+    async fn downloads(&self) -> Vec<Download> {
+        Vec::new()
     }
 
     /// The way back from `action`, which is about to open something. `None` if [`Self::go_back`] could not
