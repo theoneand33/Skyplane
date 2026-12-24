@@ -50,6 +50,8 @@ pub enum DesktopRequest {
         query: String,
     },
     Scroll(Scrolling),
+    /// Take back the last thing that Skyplane did, whatever that was.
+    UndoStep,
     /// What the user called the thing to click, as they wrote it.
     Click {
         label: String,
@@ -74,6 +76,7 @@ pub fn parse(input: &str) -> Option<DesktopRequest> {
     }
     find_query(&request)
         .map(|query| DesktopRequest::FindInPage { query })
+        .or_else(|| UNDO_STEP.contains(&fold_words(&request).as_str()).then_some(DesktopRequest::UndoStep))
         .or_else(|| shortcut(&fold_words(&request)).map(DesktopRequest::Shortcut))
         .or_else(|| keys::parse(&request).map(DesktopRequest::Press))
         .or_else(|| scrolling::parse(&fold_words(&request)).map(DesktopRequest::Scroll))
@@ -179,6 +182,35 @@ fn without_quotes(text: &str) -> &str {
 fn shortcut(folded: &str) -> Option<Shortcut> {
     PHRASES.iter().find(|(_, phrases)| phrases.contains(&folded)).map(|(shortcut, _)| *shortcut)
 }
+
+/// These mean what Skyplane did. "Undo" alone is the shortcut of the application.
+const UNDO_STEP: &[&str] = &[
+    "deshaz eso",
+    "deshaz esto",
+    "deshazlo",
+    "deshacer eso",
+    "deshaz lo que hiciste",
+    "deshaz lo que has hecho",
+    "deshaz lo ultimo que hiciste",
+    "deshaz el ultimo paso",
+    "deshaz tu ultimo paso",
+    "deshaz la ultima accion",
+    "revierte eso",
+    "undo that",
+    "undo this",
+    "undo it",
+    "undo what you did",
+    "undo what you just did",
+    "undo the last step",
+    "undo last step",
+    "undo your last step",
+    "undo the last action",
+    "undo last action",
+    "undo your last action",
+    "take that back",
+    "reverse that",
+    "revert that",
+];
 
 const PHRASES: &[(Shortcut, &[&str])] = &[
     (
@@ -299,11 +331,9 @@ const PHRASES: &[(Shortcut, &[&str])] = &[
         &[
             "deshaz",
             "deshacer",
-            "deshaz eso",
             "deshaz el ultimo cambio",
             "deshacer el ultimo cambio",
             "undo",
-            "undo that",
             "undo last change",
             "undo the last change",
         ],

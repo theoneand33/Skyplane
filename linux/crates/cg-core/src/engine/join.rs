@@ -59,7 +59,7 @@ pub(super) fn selects_all(press: &DesktopAction) -> bool {
     chord(press).is_some_and(|chord| chord.key == "a" && chord.modifiers == [Modifier::MAIN].into())
 }
 
-fn chord(press: &DesktopAction) -> Option<KeyChord> {
+pub(super) fn chord(press: &DesktopAction) -> Option<KeyChord> {
     KeyChord::parse(press.key.as_deref()?, &press.modifiers)
 }
 

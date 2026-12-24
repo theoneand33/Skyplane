@@ -7,6 +7,7 @@
 use super::{Step, Stop, Turn};
 use crate::engine::HeadStart;
 use crate::engine::hand::Hand;
+use crate::engine::undo;
 use crate::memory::{TaskRecord, TaskState};
 use crate::models::{ActionOutcome, DesktopAction, ScreenFrame};
 use crate::routines::{self, Routine};
@@ -111,7 +112,8 @@ impl Turn {
     async fn repeat(&mut self, taught: Taught, allowed_by: String, task: TaskRecord) -> Step<()> {
         let shared = &self.hand.shared;
         shared.remember(shared.memory.append_history(task.id, "user", &taught.instruction));
-        let hand = Hand { instruction: allowed_by, ..self.hand.clone() };
+        let is_undoing = undo::is_asked_for(&taught.instruction);
+        let hand = Hand { instruction: allowed_by, is_undoing, ..self.hand.clone() };
         let mut part = Turn::with(hand, task, HeadStart::default(), Some(taught));
         // The application may still be busy with the step before.
         part.last_action_ms = self.last_action_ms;

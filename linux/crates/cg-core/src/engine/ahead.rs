@@ -188,6 +188,7 @@ impl Opening {
             shared,
             cancel: cancel.clone(),
             instruction: words.to_owned(),
+            is_undoing: false,
             started_ms: monotonic_ms(),
             has_acted: Arc::default(),
         };
@@ -361,11 +362,12 @@ async fn look(
         }
         None => {
             let frame = shared.current_frame().await.ok()?;
-            let last_scroll = shared.state().last_scroll.clone();
-            if direct::decide(instruction, 0, &frame, &*shared.desktop, &shared.routines(&[]), last_scroll.as_ref())
-                .await
-                .is_some()
-            {
+            let (last_scroll, last_step) = shared.what_was_last();
+            let routines = shared.routines(&[]);
+            let desktop = &*shared.desktop;
+            let direct =
+                direct::decide(instruction, 0, &frame, desktop, &routines, last_scroll.as_ref(), last_step.as_ref()).await;
+            if direct.is_some() {
                 return None;
             }
             (frame, None)

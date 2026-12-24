@@ -24,6 +24,7 @@ mod proof;
 mod repeats;
 mod scrolling;
 mod turn;
+mod undo;
 
 pub use ahead::{Ahead, HeadStart};
 
@@ -178,6 +179,8 @@ struct State {
     /// When a window had come back to the front, because what was opened over it was not wanted.
     went_back_ms: Option<f64>,
     last_scroll: Option<scrolling::LastScroll>,
+    /// What "undo that" takes back.
+    steps: undo::Steps,
     samples: Samples,
 }
 
@@ -218,6 +221,12 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// What an instruction such as "more" or "undo that" refers to.
+    fn what_was_last(&self) -> (Option<scrolling::LastScroll>, Option<undo::Done>) {
+        let state = self.state();
+        (state.last_scroll.clone(), state.steps.last().cloned())
+    }
+
     /// The assistant also works without its memory, for example on a full disk, so a failed write
     /// does not stop a turn.
     fn remember<T>(&self, result: Result<T, MemoryError>) -> Option<T> {
@@ -252,6 +261,7 @@ impl TurnEngine {
             has_unused_answer: false,
             went_back_ms: None,
             last_scroll: None,
+            steps: undo::Steps::default(),
             samples: Samples::default(),
         };
         Self(Arc::new(Shared {
@@ -403,6 +413,7 @@ impl TurnEngine {
         let running = {
             let mut state = self.0.state();
             state.last_user_input_ms = Some(monotonic_ms());
+            state.steps.user_acted();
             state.turn.is_some()
         };
         if running {

@@ -14,4 +14,5 @@ mod routines;
 mod scrolling;
 mod support;
 mod turns;
+mod undo;
 mod waiting;

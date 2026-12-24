@@ -37,9 +37,26 @@ fn single_shortcuts_run_without_a_model() {
         ("zoom in a bit", ZoomIn),
         ("zoom out", ZoomOut),
         ("aleja un poco", ZoomOut),
-        ("Hey, could you please undo that?", Undo),
+        ("Could you please undo?", Undo),
+        ("undo the last change", Undo),
     ] {
         assert_eq!(parse(said), Some(DesktopRequest::Shortcut(shortcut)), "{said}");
+    }
+}
+
+#[test]
+fn the_last_step_of_skyplane_is_not_the_last_change_of_the_application() {
+    for said in [
+        "Hey, could you please undo that?",
+        "undo your last step",
+        "Take that back.",
+        "deshaz eso",
+        "Deshaz lo último que hiciste",
+    ] {
+        assert_eq!(parse(said), Some(DesktopRequest::UndoStep), "{said}");
+    }
+    for said in ["don't undo that", "undo that and write hello", "undo that send"] {
+        assert_eq!(parse(said), None, "{said}");
     }
 }
 

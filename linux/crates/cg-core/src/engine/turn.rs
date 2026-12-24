@@ -14,7 +14,7 @@ use super::perform::{Lead, Performed, needs_same_screen};
 use super::proof;
 use super::repeats::{Fingerprint, Repeats};
 use super::scrolling::{LastScroll, measured, told};
-use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult};
+use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult, undo};
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
 use crate::key_chord::Modifier;
@@ -142,7 +142,9 @@ impl Turn {
         let task = shared.task_for(instruction);
         shared.remember(shared.memory.append_history(task.id, "user", instruction));
         let left = shared.to_go_on_with(&task, instruction);
-        let progress = shared.progress(&task, instruction, left.as_ref());
+        let is_undoing = undo::is_asked_for(instruction);
+        // What was cut off before can still be gone on with after that.
+        let progress = if is_undoing { None } else { shared.progress(&task, instruction, left.as_ref()) };
         let is_recorded = progress.is_some();
         {
             let mut state = shared.state();
@@ -154,7 +156,8 @@ impl Turn {
             }
         }
         let has_acted = Arc::default();
-        let hand = Hand { shared, cancel, instruction: instruction.to_owned(), started_ms: monotonic_ms(), has_acted };
+        let instruction = instruction.to_owned();
+        let hand = Hand { shared, cancel, instruction, is_undoing, started_ms: monotonic_ms(), has_acted };
         Self { left, is_recorded, ..Self::with(hand, task, begun, None) }
     }
 
@@ -256,7 +259,12 @@ impl Turn {
         while self.steps < self.hand.shared.config.max_steps {
             let started = monotonic_ms();
             match self.round(started).await? {
-                Round::Done => return Ok(()),
+                Round::Done => {
+                    if self.hand.is_undoing {
+                        self.hand.with_state(|state| state.steps.take_back())?;
+                    }
+                    return Ok(());
+                }
                 Round::Step => self.steps += 1,
                 Round::Waited => self.waited_ms += monotonic_ms() - started,
             }
@@ -345,7 +353,11 @@ impl Turn {
             self.empty_steps = 0;
             self.last_empty_frame = None;
         }
-        let is_shown = || self.result.as_ref().is_some_and(|now| proof::shows(&acted.steps, now));
+        let is_shown = || {
+            self.result.as_ref().is_some_and(|now| {
+                proof::shows(&acted.steps, now) || self.hand.is_undoing && self.hand.shared.shows_undone(&acted.steps, now)
+            })
+        };
         let is_done = acted.complete && decision.done && !is_stuck && (!decision.needs_verification || is_shown());
         Ok(if is_done { Round::Done } else { round })
     }
@@ -385,13 +397,15 @@ impl Turn {
 
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early, question: Option<Question>) -> Step<(ModelDecision, f64)> {
         let desktop = &*self.hand.shared.desktop;
-        let last_scroll = self.hand.shared.state().last_scroll.clone();
+        let (last_scroll, last_step) = self.hand.shared.what_was_last();
         let direct = match self.taught {
             // Whoever taught it saw that the screen was right for it. Now the model has to.
             Some(_) => None,
             None => {
                 let routines = self.routines();
-                super::direct::decide(&self.hand.instruction, self.rounds, frame, desktop, &routines, last_scroll.as_ref()).await
+                let (last_scroll, last_step) = (last_scroll.as_ref(), last_step.as_ref());
+                let instruction = &self.hand.instruction;
+                super::direct::decide(instruction, self.rounds, frame, desktop, &routines, last_scroll, last_step).await
             }
         };
         self.hand.live()?;
@@ -512,7 +526,9 @@ impl Turn {
 
     /// A decision without actions: an answer, a drawing, or a request to look again.
     async fn nothing_to_do(&mut self, decision: &ModelDecision, frame: &ScreenFrame, started_ms: f64) -> Step<Round> {
-        if (decision.done && !decision.needs_verification) || !decision.annotations.is_empty() {
+        // A drawing can also explain why something cannot be undone.
+        let is_answer = !decision.annotations.is_empty() && !self.hand.is_undoing;
+        if (decision.done && !decision.needs_verification) || is_answer {
             return Ok(Round::Done);
         }
         let reply_or =
@@ -665,9 +681,11 @@ impl Turn {
             };
             self.ended_ms = ended_ms;
             self.hand.live()?;
+            let begun_as = performed.outcome.action_id.clone();
             if !self.accept(performed)? {
                 return Ok(acted);
             }
+            self.hand.with_state(|state| state.steps.end(&begun_as, &action))?;
             if action.kind == Kind::Scroll {
                 self.scrolled = Some((action.clone(), frame.clone()));
             }
@@ -919,6 +937,7 @@ impl Turn {
         {
             outcome.detail = detail;
         }
+        self.hand.with_state(|state| state.steps.scrolled(&action.id, movement))?;
         Ok(movement == Movement::Still)
     }
 
