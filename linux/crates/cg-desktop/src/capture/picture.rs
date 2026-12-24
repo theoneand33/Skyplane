@@ -1,4 +1,5 @@
 use cg_core::coordinates::difference_hash;
+use cg_core::movement::Shades;
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use jpeg_encoder::{ColorType, Encoder};
@@ -89,6 +90,15 @@ impl Picture {
             *cell = self.brightness(span(column, 9, self.width), span(row, 8, self.height));
         }
         difference_hash(&luma)
+    }
+
+    /// What tells how far this and a later picture were scrolled apart.
+    pub fn shades(&self) -> Shades {
+        Shades::new(self.width as usize, self.height as usize, |x, y| {
+            let at = (y * self.width as usize + x) * 4;
+            let [red, green, blue] = self.rgb(&self.pixels[at..at + 4]).map(u32::from);
+            ((299 * red + 587 * green + 114 * blue) / 1_000) as u8
+        })
     }
 
     /// The mean brightness of a part of the picture.

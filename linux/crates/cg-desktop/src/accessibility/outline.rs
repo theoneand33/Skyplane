@@ -35,6 +35,8 @@ pub struct Element {
     /// It says that it gets the keys.
     pub has_focus: bool,
     pub children: Vec<usize>,
+    /// It says that it scrolls. Not every system tells, and then the role does.
+    pub scrolls: bool,
     /// It has parts that were not read.
     pub is_cut: bool,
 }
@@ -63,6 +65,32 @@ pub fn lists(elements: &[Element]) -> usize {
 
 fn count(elements: &[Element], roles: &[&str]) -> usize {
     elements.iter().filter(|element| roles.contains(&element.role.as_str())).count()
+}
+
+/// The parts of the `window` that scroll, as much of each as is in it.
+pub fn scroll_areas(elements: &[Element], window: Rect2D) -> Vec<Rect2D> {
+    const PANES: &[&str] = &["document frame", "document web", "scroll pane"];
+    // In some toolkits these scroll by themselves, in others the pane around them does.
+    const LISTS: &[&str] = &["list", "list box", "table", "text", "tree", "tree table"];
+    // Smaller ones are fields and bars.
+    const LEAST: f64 = 80.0;
+    let is_pane = |element: &Element| element.scrolls || PANES.contains(&element.role.as_str());
+    let mut is_inside = vec![false; elements.len()];
+    let mut areas: Vec<Rect2D> = Vec::new();
+    // Every element comes before what is in it.
+    for (index, element) in elements.iter().enumerate() {
+        for child in &element.children {
+            is_inside[*child] = is_inside[index] || is_pane(element);
+        }
+        let scrolls = is_pane(element) || (!is_inside[index] && LISTS.contains(&element.role.as_str()));
+        let Some(place) = element.place.filter(|_| scrolls) else { continue };
+        let (x, y) = (place.min_x().max(window.min_x()), place.min_y().max(window.min_y()));
+        let area = Rect2D::new(x, y, place.max_x().min(window.max_x()) - x, place.max_y().min(window.max_y()) - y);
+        if area.width >= LEAST && area.height >= LEAST && !areas.contains(&area) {
+            areas.push(area);
+        }
+    }
+    areas
 }
 
 /// Everything with a name, except password fields.

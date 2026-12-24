@@ -7,9 +7,11 @@
 //! this" is none.
 
 mod opening;
+mod scrolling;
 mod websites;
 
 pub use opening::{Openable, Opening};
+pub use scrolling::{Amount, Scrolling, Way};
 pub use websites::{Website, called as website};
 
 use crate::text::{collapse_spaces, fold_words, pattern, patterns};
@@ -43,10 +45,7 @@ pub enum DesktopRequest {
     FindInPage {
         query: String,
     },
-    /// In the units of [`crate::models::DesktopAction::delta_y`]: negative goes down.
-    Scroll {
-        delta_y: f64,
-    },
+    Scroll(Scrolling),
     /// What the user called the thing to click, as they wrote it.
     Click {
         label: String,
@@ -72,7 +71,7 @@ pub fn parse(input: &str) -> Option<DesktopRequest> {
     find_query(&request)
         .map(|query| DesktopRequest::FindInPage { query })
         .or_else(|| shortcut(&fold_words(&request)).map(DesktopRequest::Shortcut))
-        .or_else(|| scroll(&fold_words(&request)).map(|delta_y| DesktopRequest::Scroll { delta_y }))
+        .or_else(|| scrolling::parse(&fold_words(&request)).map(DesktopRequest::Scroll))
         .or_else(|| click_label(&request).map(|label| DesktopRequest::Click { label }))
         .or_else(opening)
 }
@@ -164,44 +163,6 @@ fn click_label(text: &str) -> Option<String> {
     let names_it = !folded.is_empty() && !POINTING.contains(&folded.as_str()) && label.chars().count() <= MAX_QUERY_LENGTH;
     names_it.then(|| label.to_owned())
 }
-
-fn scroll(folded: &str) -> Option<f64> {
-    SCROLLS.iter().find(|(_, phrases)| phrases.contains(&folded)).map(|(delta_y, _)| *delta_y)
-}
-
-/// The distances the model is told to use as well.
-const SCROLLS: &[(f64, &[&str])] = &[
-    (
-        -420.0,
-        &[
-            "scroll down",
-            "scroll down a bit",
-            "scroll down a little",
-            "scroll abajo",
-            "scroll hacia abajo",
-            "haz scroll abajo",
-            "haz scroll hacia abajo",
-            "desplazate abajo",
-            "desplazate hacia abajo",
-        ],
-    ),
-    (
-        420.0,
-        &[
-            "scroll up",
-            "scroll up a bit",
-            "scroll up a little",
-            "scroll arriba",
-            "scroll hacia arriba",
-            "haz scroll arriba",
-            "haz scroll hacia arriba",
-            "desplazate arriba",
-            "desplazate hacia arriba",
-        ],
-    ),
-    (-900.0, &["scroll down a page", "scroll down one page", "scroll a page down", "baja una pagina"]),
-    (900.0, &["scroll up a page", "scroll up one page", "scroll a page up", "sube una pagina"]),
-];
 
 fn without_quotes(text: &str) -> &str {
     [('"', '"'), ('\'', '\''), ('«', '»'), ('“', '”')]

@@ -4,6 +4,22 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ## Unreleased
 
+### Added
+
+- Scrolling follows what you say, without asking the model: "scroll down a tiny bit", "a bit", "a page", sideways, "to the bottom" and "to the top". After a scroll, "more", "a bit more" and "too far" go on from it, and "keep scrolling" goes on slowly until you say stop. In English and Spanish.
+- To find something further down, Skyplane scrolls by itself until the text is in view, instead of asking the model after every step.
+
+### Changed
+
+- How far a scroll goes depends on the height of what scrolls, and not on a fixed number. It starts and ends gently.
+- With several scrolling parts in a window, the one under the pointer scrolls, then the one that scrolled last, then the largest. On Linux this does not work inside web pages, which do not tell where they are.
+- Skyplane sees how far a view really moved. It says so when nothing moves, and goes on through a long page as long as it moves. Before, it gave up after three scrolls.
+
+### Fixed
+
+- A scroll to the side no longer scrolls down as well.
+- Scrolls that the model asks for go as far as it sees them on its smaller picture of the screen.
+
 ## [0.1.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.1.0) · 2026-12-23
 
 The first release of Skyplane. Its version numbers start over; the versions below, up to 0.7.0, are those of Cloudglide. The changes are listed against Cloudglide 0.7.0.

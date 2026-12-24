@@ -5,6 +5,7 @@ mod drag;
 mod files;
 mod input;
 mod memory;
+mod movement;
 mod pointer;
 mod requests;
 mod safety;

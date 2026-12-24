@@ -85,6 +85,7 @@ Open the composer with `Command + Shift + J`, or `Ctrl + Shift + J` on Windows, 
 | Stop or interrupt | `Control + Option + Space`, any key, move the mouse, or speak again |
 | Turn off voice mode | `"stop listening"`, `"turn off"`, `"apágate"`, `"deja de escuchar"` |
 | Find on page | `"find X on this page"`, `"busca la palabra X en esta página"` |
+| Scroll | `"scroll down a tiny bit"`, `"scroll to the bottom"`, `"keep scrolling"`, then `"a bit more"`, `"too far"`, `"stop"`, `"baja una página"` |
 | Smooth zoom | `"zoom in"`, `"zoom out"`, `"acerca"`, `"aleja"` |
 | Tabs & navigation | `"new tab"`, `"close tab"`, `"reload"`, `"go back"`, `"save"`, `"undo"`, `"copy"` |
 

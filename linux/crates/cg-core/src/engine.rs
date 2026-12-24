@@ -18,6 +18,7 @@ mod join;
 mod observer;
 mod perform;
 mod repeats;
+mod scrolling;
 mod turn;
 
 pub use ahead::{Ahead, HeadStart};
@@ -164,6 +165,7 @@ struct State {
     has_unused_answer: bool,
     /// When a window had come back to the front, because what was opened over it was not wanted.
     went_back_ms: Option<f64>,
+    last_scroll: Option<scrolling::LastScroll>,
     samples: Samples,
 }
 
@@ -236,6 +238,7 @@ impl TurnEngine {
             observer: Observer::default(),
             has_unused_answer: false,
             went_back_ms: None,
+            last_scroll: None,
             samples: Samples::default(),
         };
         Self(Arc::new(Shared {

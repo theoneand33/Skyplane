@@ -6,7 +6,7 @@ The Swift files in `Sources/CloudglideCore`, which are in the history up to comm
 |---|---|---|
 | `Capabilities` | `capabilities` | |
 | `CoordinateMapper` | `coordinates`, `held_input` | Also holds the frame hash. Latency summary: `models` |
-| `DesktopRequest` | `desktop_request`, `desktop_request/{opening,websites}` | Single shortcuts, find-in-page, one scroll, one click on a label, and one application or website to open. A label counts only if exactly one control has it (`controls`), and a name only if the desktop knows exactly one application by it (`DesktopExecutor::installed`). The other click and type commands are part of the unused local path below |
+| `DesktopRequest` | `desktop_request`, `desktop_request/{opening,scrolling,websites}` | Single shortcuts, find-in-page, one scroll by an amount, to an end or on from the last one, one click on a label, and one application or website to open. A label counts only if exactly one control has it (`controls`), and a name only if the desktop knows exactly one application by it (`DesktopExecutor::installed`). The other click and type commands are part of the unused local path below |
 | `DragGesture` | `drag_gesture` | |
 | `FileDrop` | `file_drop` | Sensitive paths are the Linux ones |
 | `LiveObservation` | `live_observation` | |
@@ -18,7 +18,7 @@ The Swift files in `Sources/CloudglideCore`, which are in the history up to comm
 | `SafetyPolicy` | `safety`, `safety/apps`, `safety/fields`, `confirmation`, `voice_sleep` | App lists are the Linux ones: keyrings, polkit, terminals, settings, password managers |
 | `SpeechVAD` | `vad` | |
 | `StrokeTrajectory` | `stroke`, `key_chord` | |
-| `TurnEngine` | `engine` and `engine/{turn,context,direct,ahead,perform,fence,repeats,observer}`, `ports`, `clock` | `direct` carries out a `desktop_request` without the model. `ahead` begins with an instruction while the user still speaks, and `context` is what the model is told |
+| `TurnEngine` | `engine` and `engine/{turn,context,direct,ahead,perform,fence,repeats,scrolling,observer}`, `movement`, `ports`, `clock` | `direct` carries out a `desktop_request` without the model. `ahead` begins with an instruction while the user still speaks, and `context` is what the model is told. `scrolling` picks what scrolls and goes on until a text or the end is there; `movement` tells from two pictures how far a view moved |
 | `AppViewModel` in `CloudglideUI`: listening, sharing, consent, turns | `assistant`, `assistant/{hearing,ahead,hold,sharing,spoken,turns}` | One task owns the state. The interface sends orders and reads a view. What it shows in the settings is in `cg-app`, `setup` |
 
 ## Dropped

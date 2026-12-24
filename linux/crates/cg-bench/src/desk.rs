@@ -286,7 +286,8 @@ impl Inspector for Desk {
         let focused = scene.focused.map(|name| scene.part(name));
         let field = focused.filter(|part| part.takes_text() && part.role != "password text");
         let field = field.map(|part| Field { id: part.name.into(), place: Some(part.place) });
-        let controls = Controls { window: WINDOW, named: accessibility::named(&elements), unread: 0, page: None };
+        let controls =
+            Controls { window: WINDOW, named: accessibility::named(&elements), unread: 0, page: None, scroll_areas: Vec::new() };
         let (popups, lists) = (accessibility::popups(&elements), accessibility::lists(&elements));
         Outline { text: accessibility::outline(&elements, picture), controls: Some(controls), popups, lists, field }
     }

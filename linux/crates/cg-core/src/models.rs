@@ -4,6 +4,7 @@
 //! logical (scaled) units. Image pixels have their origin at the top left of the captured frame.
 
 use crate::controls::Controls;
+use crate::movement::Shades;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -91,6 +92,8 @@ pub struct ScreenFrame {
     pub controls: Option<Arc<Controls>>,
     /// What input that follows on another action rests on. `None` if no window is in front.
     pub ground: Option<Ground>,
+    /// What tells how far a scroll went. It never leaves the machine.
+    pub shades: Option<Arc<Shades>>,
 }
 
 /// What an action leaves behind for the next one of the same answer, which gets no new look by the
@@ -189,6 +192,8 @@ pub enum DesktopActionKind {
     Drag,
     DrawPath,
     Scroll,
+    /// Scrolls until `text` is in view, or without one until the end.
+    ScrollTo,
     TypeText,
     PressKey,
     OpenApp,
@@ -202,7 +207,7 @@ pub enum DesktopActionKind {
 }
 
 impl DesktopActionKind {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Click,
         Self::DoubleClick,
         Self::RightClick,
@@ -210,6 +215,7 @@ impl DesktopActionKind {
         Self::Drag,
         Self::DrawPath,
         Self::Scroll,
+        Self::ScrollTo,
         Self::TypeText,
         Self::PressKey,
         Self::OpenApp,
@@ -231,6 +237,7 @@ impl DesktopActionKind {
             Self::Drag => "drag",
             Self::DrawPath => "drawPath",
             Self::Scroll => "scroll",
+            Self::ScrollTo => "scrollTo",
             Self::TypeText => "typeText",
             Self::PressKey => "pressKey",
             Self::OpenApp => "openApp",
@@ -248,8 +255,19 @@ impl DesktopActionKind {
     pub fn uses_coordinates(self) -> bool {
         matches!(
             self,
-            Self::Click | Self::DoubleClick | Self::RightClick | Self::Drag | Self::DrawPath | Self::Move | Self::Scroll
+            Self::Click
+                | Self::DoubleClick
+                | Self::RightClick
+                | Self::Drag
+                | Self::DrawPath
+                | Self::Move
+                | Self::Scroll
+                | Self::ScrollTo
         )
+    }
+
+    pub fn scrolls(self) -> bool {
+        matches!(self, Self::Scroll | Self::ScrollTo)
     }
 }
 
@@ -266,9 +284,10 @@ pub struct DesktopAction {
     pub points: Option<Vec<Point2D>>,
     /// Several strokes drawn one after another by a single `drawPath`.
     pub strokes: Option<Vec<Vec<Point2D>>>,
+    /// How far to scroll, in pixels of the picture: positive is left and up, as a wheel turns.
     pub delta_x: Option<f64>,
     pub delta_y: Option<f64>,
-    /// For `runScript` its source.
+    /// For `runScript` its source, and for `scrollTo` what has to come into view.
     pub text: Option<String>,
     pub key: Option<String>,
     pub modifiers: Vec<String>,

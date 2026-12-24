@@ -109,6 +109,7 @@ fn context(picture: &Picture, jpeg: Vec<u8>) -> TurnContext {
             ax_summary,
             controls: None,
             ground: None,
+            shades: None,
         },
         recent_history: Vec::new(),
         memory_context: String::new(),

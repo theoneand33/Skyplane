@@ -6,7 +6,7 @@
 //! a held modifier).
 
 use crate::capabilities::{ProviderCapabilities, ProviderHealth};
-use crate::models::{ActionOutcome, DesktopAction, ModelDecision, ScreenAnnotation, ScreenFrame, TurnContext};
+use crate::models::{ActionOutcome, DesktopAction, ModelDecision, Point2D, ScreenAnnotation, ScreenFrame, TurnContext};
 use crate::vad::VadEvent;
 use async_trait::async_trait;
 use std::sync::Arc;
@@ -126,6 +126,11 @@ pub trait DesktopExecutor: Send + Sync {
     /// Brings the window that was in front back to the front, also if what was opened takes that place only
     /// later. What was opened stays open. Changes nothing if the user is somewhere else by now.
     async fn go_back(&self, _way: &WayBack) {}
+
+    /// Where the pointer is, if the desktop tells.
+    fn pointer(&self) -> Option<Point2D> {
+        None
+    }
 
     /// Moves the real pointer to where `action` will act and returns once it is there. Returns
     /// `false` when this executor moves no pointer for the action; the engine then waits a fixed

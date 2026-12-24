@@ -32,6 +32,8 @@ const LAUNCH_LIMIT: Duration = Duration::from_secs(10);
 const BROWSER_LIMIT: Duration = Duration::from_secs(3);
 /// How long a window may take to come to the front.
 const FOCUS_LIMIT: Duration = Duration::from_millis(1500);
+/// A scroll that does not say how far, in pixels of the picture.
+const DEFAULT_SCROLL: f64 = -240.0;
 /// How far the pointer must be from where Skyplane left it before that is the user's doing.
 const TAKEOVER_DISTANCE: f64 = 24.0;
 
@@ -168,7 +170,13 @@ impl Executor {
                     self.bring_pointer(place(action.start())?, &action.id, cancel).await?;
                 }
                 // The model's positive numbers mean up and left, as a wheel turns.
-                let (x, y) = (-action.delta_x.unwrap_or(0.0), -action.delta_y.unwrap_or(-360.0));
+                let (across, along) = match (action.delta_x, action.delta_y) {
+                    (None, None) => (0.0, DEFAULT_SCROLL),
+                    (x, y) => (x.unwrap_or(0.0), y.unwrap_or(0.0)),
+                };
+                // A zoom has no distance on the picture.
+                let (width, height) = if action.modifiers.is_empty() { ImageMapping::from(frame).scale() } else { (1.0, 1.0) };
+                let (x, y) = (-across * width, -along * height);
                 self.scroll(x, y, &action.modifiers, cancel).await?;
                 done(format!("Scrolled {} {}", direction(y, "down", "up"), direction(x, "right", "left")).trim().to_owned())
             }
@@ -190,6 +198,8 @@ impl Executor {
                 self.programs.notify(title, message).await.map_err(|error| DesktopError::Failed(error.0))?;
                 done(format!("Showed the notification: {message}"))
             }
+            // The engine does it in steps, since it has to look after each.
+            Kind::ScrollTo => Err(DesktopError::Failed("A scroll to something needs a shared screen".into())),
             // It needs eyes as well, so `SharedDesktop` runs it.
             Kind::RunScript => Err(DesktopError::Failed("A script needs a shared screen".into())),
             Kind::Annotate | Kind::ClearAnnotations | Kind::Finish => done("Handled by the engine".into()),
@@ -311,6 +321,10 @@ impl DesktopExecutor for Executor {
         self.programs.installed(name).await
     }
 
+    fn pointer(&self) -> Option<Point2D> {
+        *self.pointer.borrow()
+    }
+
     async fn way_back(&self, action: &DesktopAction) -> Option<WayBack> {
         self.way_back_from(action).await
     }
@@ -328,7 +342,9 @@ impl DesktopExecutor for Executor {
         *self.prepared() = None;
         use DesktopActionKind as Kind;
         let target = match action.kind {
-            Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Move | Kind::Scroll => action.primary_point(),
+            Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Move | Kind::Scroll | Kind::ScrollTo => {
+                action.primary_point()
+            }
             // Curved drags and file drops place the pointer themselves.
             Kind::Drag if !action.is_file_drop() && action.strokes.is_none() && action.points.is_none() => action.start(),
             _ => None,

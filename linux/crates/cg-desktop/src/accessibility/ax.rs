@@ -4,7 +4,7 @@ mod element;
 
 pub(crate) use element::AxElement;
 
-use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups};
+use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas};
 use crate::capture::{Inspector, Outline};
 use crate::windows::Window;
 use async_trait::async_trait;
@@ -64,7 +64,13 @@ impl Inspector for Ax {
             Some((elements, unread, field))
         });
         let Some((elements, unread, field)) = read.await.ok().flatten() else { return Outline::default() };
-        let controls = Some(Controls { window: content, named: named(&elements), unread, page: None });
+        let controls = Some(Controls {
+            window: content,
+            named: named(&elements),
+            unread,
+            page: None,
+            scroll_areas: scroll_areas(&elements, content),
+        });
         Outline { text: outline(&elements, picture), controls, popups: popups(&elements), lists: lists(&elements), field }
     }
 }

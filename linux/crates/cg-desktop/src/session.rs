@@ -7,7 +7,7 @@ use crate::input::Input;
 use crate::scripts;
 use crate::windows::{Pointer, Windows};
 use async_trait::async_trait;
-use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, ScreenFrame};
+use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Point2D, ScreenFrame};
 use cg_core::ports::{
     CaptureError, DesktopError, DesktopExecutor, Installed, Pieces, ScreenCapture, Sharing, SharingError, SharingEvent, WayBack,
 };
@@ -163,6 +163,10 @@ impl DesktopExecutor for SharedDesktop {
             Some(open) => open.executor.installed(name).await,
             None => Installed::Unclear,
         }
+    }
+
+    fn pointer(&self) -> Option<Point2D> {
+        self.open()?.executor.pointer()
     }
 
     async fn way_back(&self, action: &DesktopAction) -> Option<WayBack> {

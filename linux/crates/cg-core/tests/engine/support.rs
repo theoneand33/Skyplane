@@ -36,6 +36,7 @@ pub fn frame(sequence: u64) -> ScreenFrame {
         ax_summary: "[0] Button \"Save\"".into(),
         controls: None,
         ground: None,
+        shades: None,
     }
 }
 
@@ -45,7 +46,10 @@ pub fn control(role: &str, label: &str, x: f64, y: f64) -> Control {
 
 /// A frame of a window with these controls, which fills the screen.
 pub fn with_controls(named: Vec<Control>) -> ScreenFrame {
-    ScreenFrame { controls: Some(Arc::new(Controls { window: display().bounds, named, unread: 0, page: None })), ..frame(1) }
+    ScreenFrame {
+        controls: Some(Arc::new(Controls { window: display().bounds, named, unread: 0, page: None, scroll_areas: Vec::new() })),
+        ..frame(1)
+    }
 }
 
 /// The same screen, but the window has `unread` more parts.

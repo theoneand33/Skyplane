@@ -3,12 +3,15 @@
 
 use super::fence::is_unchanged;
 use super::join::selects_all;
+use super::scrolling::measured;
 use crate::file_drop;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ScreenFrame};
+use crate::movement::Movement;
 use std::collections::HashSet;
 use std::path::Path;
 
-/// How often the same harmless action may run in a row while the screen keeps changing.
+/// How often the same harmless action may run in a row while the screen keeps changing. A scroll that is seen to move
+/// the view may go on.
 const MAX_IN_A_ROW: usize = 3;
 
 /// What makes two actions the same: where they act and what they do, not how they are explained.
@@ -33,6 +36,10 @@ impl Fingerprint {
                 (action.kind, app, format!("{:.0?} {:.0?} {files:?}", action.end(), action.resolved_strokes()))
             }
             Kind::Scroll => (action.kind, app, format!("{:.0?} {:.0?} {:.0?}", action.start(), action.delta_x, action.delta_y)),
+            Kind::ScrollTo => {
+                let what = action.text.as_deref().map(normal);
+                (action.kind, app, format!("{:.0?} {:.0?} {what:?}", action.start(), action.delta_y))
+            }
             Kind::TypeText | Kind::RunScript => (action.kind, app, action.text.clone().unwrap_or_default()),
             Kind::PressKey => {
                 let mut modifiers: Vec<_> = action.modifiers.iter().map(|m| normal(m)).filter(|m| !m.is_empty()).collect();
@@ -92,7 +99,12 @@ impl Repeats {
             }
             kind if is_repeatable(action) => {
                 let (_, screen, count) = self.last_repeatable.as_ref().filter(|(last, ..)| last == seen)?;
-                if is_unchanged(frame, screen, max_hash_delta) {
+                let movement = if kind == Kind::Scroll { measured(action, screen, frame) } else { Movement::Unsure };
+                // A page may be as long as it likes, as long as it moves.
+                if matches!(movement, Movement::Moved(_)) {
+                    return None;
+                }
+                if movement == Movement::Still || is_unchanged(frame, screen, max_hash_delta) {
                     Some(format!("Skipped repeated {} on unchanged screen", kind.as_str()))
                 } else {
                     (*count >= MAX_IN_A_ROW).then(|| format!("Skipped repeated {} after reaching repeat bound", kind.as_str()))
@@ -149,7 +161,7 @@ fn is_repeatable(action: &DesktopAction) -> bool {
         "end",
     ];
     match action.kind {
-        Kind::Scroll | Kind::Move | Kind::Annotate | Kind::ClearAnnotations | Kind::SystemNotify => true,
+        Kind::Scroll | Kind::ScrollTo | Kind::Move | Kind::Annotate | Kind::ClearAnnotations | Kind::SystemNotify => true,
         // A game can take longer than one run may.
         Kind::RunScript => true,
         // Each field that gets another text needs it.
