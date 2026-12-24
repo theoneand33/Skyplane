@@ -105,7 +105,7 @@ fn moved(target: &Control, now: &ScreenFrame) -> Option<String> {
     (!is_there).then(|| format!("“{}” is no longer where it was", target.label))
 }
 
-fn same_window(a: &ScreenFrame, b: &ScreenFrame) -> bool {
+pub(super) fn same_window(a: &ScreenFrame, b: &ScreenFrame) -> bool {
     a.frontmost_app == b.frontmost_app && a.frontmost_app_id == b.frontmost_app_id && a.window_title == b.window_title
 }
 

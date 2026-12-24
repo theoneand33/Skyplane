@@ -7,7 +7,7 @@
 //! had opened. For anything else the model can say beforehand which words will come up, such as the title of the
 //! page that a link leads to. Without them the model looks again.
 
-use super::fence::{is_unchanged, millis};
+use super::fence::{is_unchanged, millis, same_window};
 use super::{EngineConfig, join};
 use crate::clock::monotonic_ms;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ScreenFrame};
@@ -134,6 +134,11 @@ pub(super) fn can_show(action: &DesktopAction) -> bool {
 pub(super) fn is_visible(last: join::Step<'_>, now: &ScreenFrame) -> bool {
     let join::Step { action, on } = last;
     join::lost_ground(on, now).is_none() && (has_done(action, on, now) || join::was_given_field(&last, now))
+}
+
+/// Whether `last` did what it was meant to, or something else is in front `now`, such as a dialog.
+pub(super) fn has_led_somewhere(last: join::Step<'_>, now: &ScreenFrame) -> bool {
+    is_visible(last, now) || join::has_keyboard(now, last.action) || join::has_opened(last.on, now) || !same_window(last.on, now)
 }
 
 /// Whether `click` chose something in a menu or a dialog that this answer had opened, and that has closed again:

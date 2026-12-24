@@ -348,6 +348,39 @@ async fn a_named_text_waits_for_the_field_that_the_click_brings_up() {
     }
 }
 
+/// The dialog that "Export" opens has an "OK", as the window behind it does.
+#[tokio::test]
+async fn a_step_for_a_dialog_waits_until_it_is_open() {
+    let ok = |x| control("push button", "OK", x, 40.0);
+    let shown = |popups, buttons: Vec<Control>| ScreenFrame {
+        ground: Some(Ground { window: "1".into(), popups, lists: 0, field: None }),
+        ..with_controls(buttons)
+    };
+    let window = || vec![control("push button", "Export", 100.0, 40.0), ok(300.0)];
+    for (said, wanted) in [("click Export, then click OK", Kind::Click), ("click Export and press enter", Kind::PressKey)] {
+        let world = world(silent()).showing(shown(0, window())).start();
+        let turn = world.submit(said);
+        until(|| !world.desktop.kinds().is_empty()).await;
+        tokio::time::sleep(ms(600)).await;
+        assert_eq!(world.desktop.kinds(), [Kind::Click], "{said}: the dialog is not there yet");
+        world.screen.change(|screen| *screen = shown(1, window().into_iter().chain([ok(700.0)]).collect()));
+        turn.await.unwrap();
+        assert_eq!(world.desktop.kinds(), [Kind::Click, wanted], "{said}");
+        let (last, on) = world.desktop.executed.lock().unwrap()[1].clone();
+        assert_eq!(on.ground.unwrap().popups, 1, "{said}");
+        assert!(last.x.is_none_or(|x| x > 700.0), "{said}: the one in the dialog is meant");
+    }
+}
+
+#[tokio::test]
+async fn a_key_is_not_pressed_where_the_step_before_did_nothing() {
+    for said in ["click Export and press enter", "open chrome and press control W"] {
+        let screen = with_controls(vec![control("push button", "Export", 100.0, 40.0)]);
+        let (world, _) = world(Model::script(vec![done(vec![])])).installed(apps).showing(screen).run(said).await;
+        assert_eq!((world.desktop.kinds().len(), world.model.calls()), (1, 1), "{said}");
+    }
+}
+
 #[tokio::test]
 async fn a_key_after_a_text_is_only_pressed_where_the_text_is() {
     let changes: [fn(&mut ScreenFrame); 3] = [

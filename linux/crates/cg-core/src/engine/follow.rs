@@ -14,6 +14,8 @@ use crate::controls::Control;
 use crate::coordinates::ImageMapping;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, Point2D, ScreenFrame};
 use crate::safety::RiskTier;
+use crate::text::{contains_term, fold_words};
+use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio_util::sync::DropGuard;
 
@@ -24,6 +26,45 @@ const OPENED_MS: f64 = 450.0;
 /// The same if only the picture changed. Also for a field, since many applications do not tell of theirs, and for
 /// a name that the user said, since the model may know what is meant.
 const CHANGED_MS: f64 = 1_500.0;
+
+/// What the buttons of a dialog are called.
+const ANSWERS: &[&str] = &[
+    "ok",
+    "okay",
+    "yes",
+    "no",
+    "cancel",
+    "close",
+    "save",
+    "delete",
+    "remove",
+    "discard",
+    "apply",
+    "accept",
+    "allow",
+    "confirm",
+    "continue",
+    "next",
+    "done",
+    "open",
+    "send",
+    "si",
+    "cancelar",
+    "cerrar",
+    "guardar",
+    "eliminar",
+    "borrar",
+    "descartar",
+    "aplicar",
+    "aceptar",
+    "permitir",
+    "confirmar",
+    "continuar",
+    "siguiente",
+    "listo",
+    "abrir",
+    "enviar",
+];
 
 /// The next action with what it rests on.
 pub(super) enum Next {
@@ -70,6 +111,9 @@ impl Hand {
             return self.expect(&Expected { trail, next, config }).await;
         }
         let Some(last) = last else { return Ok(Next::ready(seen.clone(), next.clone())) };
+        if is_told && next.kind == Kind::PressKey && matches!(last.action.kind, Kind::Click | Kind::OpenApp | Kind::FocusApp) {
+            return self.press_after(last, since_ms, next).await;
+        }
         let mut approach = None;
         // A click that was not needed has changed nothing.
         let now = if join::had_keyboard(&last) {
@@ -97,6 +141,18 @@ impl Hand {
         };
         self.arrive(approach, &found).await;
         Ok(found)
+    }
+
+    /// Waits until `last` has led somewhere, since a key that the user named can be meant for what it opens.
+    async fn press_after(&self, last: Step<'_>, since_ms: f64, press: &DesktopAction) -> Result<Next, Cancelled> {
+        let settle_ms = millis(self.shared.config.settle);
+        let mut is_there = |now: &ScreenFrame| now.monotonic_ms - since_ms >= settle_ms && proof::has_led_somewhere(last, now);
+        let now = self.look_after(since_ms, Duration::from_secs_f64(CHANGED_MS / 1_000.0), Some(&mut is_there)).await?;
+        Ok(match now {
+            Ok(now) if is_there(&now) => Next::ready(now, press.clone()),
+            Ok(now) => Next::Unclear("nothing shows that the step before did something".into(), Some(now)),
+            Err(reason) => Next::Unclear(reason, None),
+        })
     }
 
     /// Sends the pointer ahead to a click that needs no question, if it is not on its way there.
@@ -200,7 +256,15 @@ impl Expected<'_> {
         let click = self.click(controls.named(name, |control| known.has(control))?, now)?;
         let Some(last) = last else { return Some(click) };
         let seen_click = DesktopAction { named: None, ..click.clone() };
-        let is_right = || is_told || join::objection(seen, last, &seen_click, now, self.config).is_none();
+        let is_right = || {
+            if is_told {
+                // A dialog that is still opening can have one too, and then that is meant.
+                let is_late = || now.monotonic_ms - since_ms >= CHANGED_MS && join::lost_ground(last.on, now).is_none();
+                !contains_term(&fold_words(name), ANSWERS) || proof::is_visible(last, now) || is_late()
+            } else {
+                join::objection(seen, last, &seen_click, now, self.config).is_none()
+            }
+        };
         (has_settled && is_right()).then_some(click)
     }
 
@@ -226,7 +290,7 @@ impl Expected<'_> {
         if self.next.named.as_ref().is_some_and(|name| self.trail.seen.controls.is_none() || is_on_page(name)) {
             // Waiting does not help to find it.
             0.0
-        } else if join::has_opened(from, now) {
+        } else if join::has_opened(from, now) && (!self.trail.is_told || join::lost_ground(from, now).is_some()) {
             OPENED_MS
         } else if self.trail.is_told || self.next.named.is_none() || difference(from, now, 0.0, false, self.config).is_some() {
             CHANGED_MS
