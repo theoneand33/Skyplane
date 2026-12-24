@@ -20,7 +20,8 @@ fn mix(value: u64) -> u64 {
     value ^ (value >> 31)
 }
 
-/// A document of `lines` numbered lines that fills the window, scrolled to `at`, in pixels of the picture.
+/// A document of `lines` numbered lines that fills the window, scrolled to `at`, in pixels of the picture. Lines 20, 60,
+/// 100 and so on say "Reply" instead.
 fn document(lines: usize, at: usize) -> ScreenFrame {
     let shades = Shades::new(WIDTH, HEIGHT, |x, y| {
         let (line, word) = ((y + at) / LINE, x / 40);
@@ -28,7 +29,8 @@ fn document(lines: usize, at: usize) -> ScreenFrame {
         if line < lines && (y + at) % LINE < 6 && !mixed.is_multiple_of(4) { (mixed % 170) as u8 } else { 255 }
     });
     let shown = (at.div_ceil(LINE)..(at + HEIGHT) / LINE).filter(|line| *line < lines);
-    let labels = shown.map(|line| control("label", &format!("Line {line}"), 0.0, ((line * LINE - at) * 4) as f64));
+    let says = |line: usize| if line % 40 == 20 { "Reply".to_owned() } else { format!("Line {line}") };
+    let labels = shown.map(|line| control("label", &says(line), 0.0, ((line * LINE - at) * 4) as f64));
     let title = Control { place: Some(display().bounds), ..control("frame", "All about line 150", 0.0, 0.0) };
     let named = [title].into_iter().chain(labels).collect();
     let controls = Controls { window: display().bounds, named, unread: 0, page: None, scroll_areas: vec![display().bounds] };
@@ -205,6 +207,16 @@ async fn a_search_stops_where_the_text_is_even_if_the_window_scrolls_too_far() {
         assert_eq!((result.end, world.model.calls()), (TurnEnd::Succeeded, 2));
         assert!(result.outcomes[0].succeeded, "{:?}", result.outcomes);
         assert!(sees(&world, "Line 150"), "{gain}: {:?}", result.outcomes);
+    }
+}
+
+#[tokio::test]
+async fn a_search_goes_past_what_was_in_view_from_the_start() {
+    for gain in [1.0, 1.8] {
+        let model = Model::script(vec![check(vec![scroll_to("Reply")]), done(vec![])]);
+        let (world, result) = reading(model, 400, gain).run("Go to the next reply").await;
+        assert!(result.outcomes[0].succeeded, "{:?}", result.outcomes);
+        assert!(sees(&world, "Line 59") && sees(&world, "Reply"), "{gain}: {:?}", scrolled(&world));
     }
 }
 

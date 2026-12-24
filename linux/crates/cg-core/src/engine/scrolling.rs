@@ -216,6 +216,15 @@ fn places_of(text: &str, area: Rect2D, frame: &ScreenFrame) -> Option<Vec<Rect2D
     (!labels.is_empty()).then(|| labels.into_iter().filter(|(label, _)| says(label)).map(|(_, place)| place).collect())
 }
 
+/// Whether what was at `known` is at `place` after the view moved down the screen by `shift`: either it moved along, or
+/// it does not scroll. One edge is enough, because some applications cut off what is partly out of view.
+fn is_same_place(known: Rect2D, place: Rect2D, shift: f64) -> bool {
+    let is_near = |edge: f64, other: f64| (edge + shift - other).abs() <= known.height.min(place.height) / 2.0;
+    let moved_along =
+        known.x == place.x && (is_near(known.y, place.y) || is_near(known.y + known.height, place.y + place.height));
+    known == place || moved_along
+}
+
 impl Shared {
     /// Scrolls step by step until the text of `action` is in view, or without one until the end.
     pub(super) async fn scroll_to(
@@ -234,8 +243,8 @@ impl Shared {
         let (_, scale) = ImageMapping::from(frame).scale();
         let mut step =
             DesktopAction { kind: Kind::Scroll, text: None, duration_ms: None, modifiers: Vec::new(), ..action.clone() };
-        // What says so before anything moved is no news: the model did not see it, or it does not scroll.
-        let known = match &text {
+        // What says so before anything moved is no news: the model did not mean it, or it does not scroll.
+        let mut known = match &text {
             Some(text) => match places_of(text, area, frame) {
                 Some(places) => places,
                 None => return replan("This window does not tell its text. Use scroll and look for yourself each time".into()),
@@ -269,19 +278,25 @@ impl Shared {
             if window(&next) != window(&now) {
                 return replan("Stopped, because another window came to the front".into());
             }
-            if let Some(text) = &text {
-                match places_of(text, area, &next) {
-                    Some(places) if places.iter().any(|place| !known.contains(place)) => {
-                        return done(format!("“{shown}” is in view now"));
-                    }
-                    Some(_) => {}
-                    None => return replan("Stopped, because the window no longer told its text. Look for yourself".into()),
-                }
-            }
             let movement = match measured(&step, &now, &next) {
                 Movement::Unsure if next.shades.is_none() && is_unchanged(&now, &next, 0) => Movement::Still,
                 movement => movement,
             };
+            if let Some(text) = &text {
+                let shift = match movement {
+                    Movement::Moved(by) => by * scale * step.delta_y.unwrap_or(-1.0).signum(),
+                    Movement::Still | Movement::Unsure => 0.0,
+                };
+                match places_of(text, area, &next) {
+                    Some(places)
+                        if places.iter().any(|place| !known.iter().any(|known| is_same_place(*known, *place, shift))) =>
+                    {
+                        return done(format!("“{shown}” is in view now"));
+                    }
+                    Some(places) => known = places,
+                    None => return replan("Stopped, because the window no longer told its text. Look for yourself".into()),
+                }
+            }
             still = if movement == Movement::Still { still + 1 } else { 0 };
             if still >= STILL {
                 return match text {
