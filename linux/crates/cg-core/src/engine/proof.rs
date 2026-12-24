@@ -8,7 +8,7 @@
 use super::join;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ScreenFrame};
 use crate::safety::RiskTier;
-use crate::text::shown_value;
+use crate::text::whole_value;
 
 /// An action that ran and reported success.
 pub(super) struct Step {
@@ -34,7 +34,8 @@ fn took_effect(step: &Step, next: Option<&DesktopAction>, after: &ScreenFrame) -
         Kind::Click | Kind::PressKey if next.is_some_and(|next| matches!(next.kind, Kind::TypeText | Kind::PressKey)) => true,
         Kind::Click => was_switched(action, on, after),
         Kind::TypeText => {
-            let shown = shown_value(action.text.as_deref().unwrap_or_default());
+            // The end of a long text could be missing.
+            let Some(shown) = whole_value(action.text.as_deref().unwrap_or_default()) else { return false };
             let count = |frame: &ScreenFrame| frame.ax_summary.matches(&shown).count();
             join::keeps_field(on, after) && count(after) > count(on)
         }

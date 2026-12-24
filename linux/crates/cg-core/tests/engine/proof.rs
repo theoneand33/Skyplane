@@ -148,6 +148,14 @@ async fn a_text_counts_only_if_it_is_what_the_field_has_in_it() {
     for (effect, calls) in [(answers as Effect, 1), (shortens, 2), (loses_the_keyboard, 2)] {
         assert_eq!(asked(shown(search()), vec![type_text("report")], effect).await, calls);
     }
+    // The outline shows only the beginning, so nobody can tell whether the end is missing.
+    let shows_the_beginning: Effect = |action, screen| {
+        let start: String = action.text.as_deref().unwrap_or_default().chars().take(50).collect();
+        screen.ax_summary.push_str(&format!("\n[1] entry \"Search\" val=\"{start}\""));
+    };
+    for (length, calls) in [(49, 1), (50, 2), (80, 2)] {
+        assert_eq!(asked(shown(search()), vec![type_text(&"a".repeat(length))], shows_the_beginning).await, calls, "{length}");
+    }
     // It was there before.
     let mut screen = shown(search());
     answers(&type_text("report"), &mut screen);

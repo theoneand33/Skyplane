@@ -444,9 +444,9 @@ chose for "search" and "password" ways that did not count, which is why it shows
 After the last action the model was asked once more, only to say that it was done: about 1800 ms at the end of
 every task that it had a part in. Now it may say with the last action that nothing else is left, and the engine reads
 on the picture of the result whether that is so (`engine/proof`). Two things count: a field has exactly the typed
-text in it (its first 50 characters), or what was clicked is on now instead of off, or the other way round. The same window
+text in it, or what was clicked is on now instead of off, or the other way round. The same window
 has to be in front, without a new dialog or menu. After anything else the model looks again as before: another button,
-Enter, a shortcut, a text added to an older one, an application or web address that was opened, an action that the user had to allow, and a
+Enter, a shortcut, a text of 50 characters or more, of which the outline shows only the beginning, a text added to an older one, an application or web address that was opened, an action that the user had to allow, and a
 window that cannot be read. A change alone does not count, since an error message is one too.
 
 One run at a time, 20 for `typed` after and 6 for all others. Load 1 to 12. Medians of the whole request in milliseconds, all
@@ -459,7 +459,7 @@ button does. Both versions of `typed`, `spoken` and `one-screen`, which end with
 | typed | 3, now 2 | 5306 | 3861 | -27 % |
 | one-screen | 3, now 2 | 5965 | 4514 | -24 % |
 | form | 2, now 1 | 4670 | 3217 | -31 % |
-| long-text | 2, now 1 | 7775 | 6287 | -19 % |
+| long-text: too long to be read off | 2 | 7775 | 7996, on a busier machine | no gain |
 
 The time until the last input is the same. Live, **real** model and stand-in desktop: 16 of 16 cases right before, and
 32 of 32 after in two passes. `cases` counts a turn as ended only if it did end, and also shows where the model called its
