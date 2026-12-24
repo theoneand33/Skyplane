@@ -6,7 +6,7 @@
 //! was, and finds the way back or says that there is none.
 
 use super::direct::{Direct, decision, keys, press};
-use super::fence::{is_unchanged, same_geometry};
+use super::fence::same_geometry;
 use super::progress::shorten;
 use super::{Shared, join, proof};
 use crate::desktop_request::{DesktopRequest, Shortcut, parse};
@@ -21,14 +21,6 @@ use std::sync::Arc;
 /// How far "undo that" goes back if it is said again and again.
 const MAX_STEPS: usize = 20;
 const NOTHING_LEFT: &str = "There is no step of mine left to undo. Say “undo” for the last change in this window.";
-
-/// Shortcuts that take each other back. Tab is none: in a text it writes something.
-const OPPOSITES: &[(Shortcut, Shortcut)] = &[
-    (Shortcut::NextTab, Shortcut::PreviousTab),
-    (Shortcut::GoBack, Shortcut::GoForward),
-    (Shortcut::ZoomIn, Shortcut::ZoomOut),
-    (Shortcut::Undo, Shortcut::Redo),
-];
 
 /// Whether the user asks to take back the last step, and nothing else.
 pub(super) fn is_asked_for(instruction: &str) -> bool {
@@ -142,15 +134,12 @@ pub(super) fn plan(last: Option<&Done>, now: &ScreenFrame) -> Option<Direct> {
     let is_in_place = is_there && same_geometry(on, now) && place(on) == place(now);
     let mut target = None;
     let (status, back) = match action.kind {
-        // A line break can send something. A key such as Backspace may have changed nothing, and then the undo of the
-        // application would take back something else.
-        Kind::TypeText if is_there && join::stays_in_field(action) && join::keeps_field(on, now) && holds_only(action, now) => {
+        // A line break can send something. After a key or a shortcut nobody knows whether it changed anything, so that is
+        // left to the model: taking back what never happened would be a step of its own.
+        Kind::TypeText
+            if is_there && join::stays_in_field(action) && join::keeps_field(on, now) && holds_only(action, on, now) =>
+        {
             let (status, modifiers, key) = keys(Shortcut::Undo);
-            (status.to_owned(), press(modifiers, key))
-        }
-        // If nothing changed, such as with only one tab, the opposite would be a step of its own.
-        Kind::PressKey if is_there && !is_unchanged(on, now, 0) => {
-            let (status, modifiers, key) = keys(opposite(action)?);
             (status.to_owned(), press(modifiers, key))
         }
         Kind::Scroll if is_in_place => {
@@ -190,20 +179,13 @@ fn again(action: &DesktopAction) -> DesktopAction {
     DesktopAction { x, y, modifiers, ..DesktopAction::new(kind) }
 }
 
-/// Whether a field shows exactly the text of `typing`. If the user has typed on, which not every desktop tells, that
+/// Whether the field that `typing` filled shows exactly its text. If the user has typed on, which not every desktop tells, that
 /// would be undone first.
-fn holds_only(typing: &DesktopAction, now: &ScreenFrame) -> bool {
-    typing.text.as_deref().and_then(whole_value).is_some_and(|shown| now.ax_summary.contains(&shown))
-}
-
-fn opposite(action: &DesktopAction) -> Option<Shortcut> {
-    let pressed = join::chord(action)?;
-    let is_pressed = |shortcut: Shortcut| {
-        let (_, modifiers, key) = keys(shortcut);
-        join::chord(&press(modifiers, key)).as_ref() == Some(&pressed)
-    };
-    let both_ways = OPPOSITES.iter().flat_map(|&(one, other)| [(one, other), (other, one)]);
-    both_ways.into_iter().find(|(done, _)| is_pressed(*done)).map(|(_, back)| back)
+fn holds_only(typing: &DesktopAction, on: &ScreenFrame, now: &ScreenFrame) -> bool {
+    let Some(shown) = typing.text.as_deref().and_then(whole_value) else { return false };
+    // Another field may have shown the same before.
+    let count = |frame: &ScreenFrame| frame.ax_summary.matches(&shown).count();
+    count(now) > count(on)
 }
 
 impl Shared {

@@ -90,6 +90,19 @@ async fn a_text_that_is_only_partly_undone_goes_to_the_model() {
 }
 
 #[tokio::test]
+async fn the_same_text_in_another_field_proves_nothing() {
+    let other = "\n[2] entry \"City\" val=\"Lisbon\"";
+    let mut screen = form(field("Search", 100.0, 100.0));
+    screen.ax_summary.push_str(other);
+    let (world, _) = editor(finished(type_text("Lisbon"))).showing(screen).run("write Lisbon").await;
+    world
+        .screen
+        .change(|now| now.ax_summary = now.ax_summary.replace(WRITTEN, "\n[1] entry \"Search\" val=\"Lisbon and Porto\""));
+    undo(&world).await;
+    assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
+}
+
+#[tokio::test]
 async fn what_the_user_did_since_is_left_to_the_model_to_judge() {
     for is_seen in [true, false] {
         let (world, _) = editor(finished(type_text("Lisbon"))).run("write Lisbon").await;
@@ -187,18 +200,6 @@ async fn what_was_opened_gives_the_front_back() {
     let back = last(&world);
     assert_eq!((back.kind, back.app_name.as_deref()), (Kind::FocusApp, Some("KWrite")));
     assert_eq!(world.model.calls(), 0);
-}
-
-#[tokio::test]
-async fn a_shortcut_is_taken_back_by_its_opposite_if_it_did_something() {
-    for (title, pressed, asked) in [("Another tab", 2, 0), ("Draft", 1, 1)] {
-        let setup = world(Model::script(vec![done(vec![])])).showing(form(None));
-        let (world, _) = setup.on_action(move |_, screen| screen.window_title = title.into()).run("next tab").await;
-        assert_eq!(undo(&world).await.end, TurnEnd::Succeeded);
-        assert_eq!((world.desktop.count(Kind::PressKey), world.model.calls()), (pressed, asked), "{title}");
-        let back = if pressed == 2 { "ctrl+shift" } else { "ctrl" };
-        assert_eq!(last(&world).modifiers.join("+"), back);
-    }
 }
 
 #[tokio::test]
