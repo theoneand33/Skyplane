@@ -126,7 +126,7 @@ Pin an instruction you use often: press the star in the composer to keep the one
 | Talk | Hold `Control + Space` while you speak: letting go sends it and closes the microphone |
 | Keep listening | Tap `Control + Space` or click the mic button. Tap again to stop |
 | Type | `Command + Shift + J` or click the bar |
-| Stop or interrupt | `Control + Option + Space`, any key, move the mouse, or speak again |
+| Stop or interrupt | `Control + Option + Space`, move the mouse, or speak again. On macOS and Windows, any other key too |
 | Repeat the last instruction | `Control + Option + R` |
 | Turn off voice mode | `"stop listening"`, `"turn off"`, `"apágate"`, `"deja de escuchar"` |
 | Open | `"open Firefox"`, `"switch to Spotify"`, `"go to example.com"`, `"abre YouTube"` |
@@ -267,7 +267,7 @@ cargo test
 
 - The crates, and where each part is: [`linux/README.md`](linux/README.md)
 - [Changelog](CHANGELOG.md) lists published changes and work queued for the next release.
-- [Release policy](docs/RELEASING.md) explains when to ship and how to [check a candidate](.github/ISSUE_TEMPLATE/release.md).
+- [Release checklist](.github/ISSUE_TEMPLATE/release.md) lists what to check before a release.
 
 ## Origin
 
