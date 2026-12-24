@@ -123,12 +123,6 @@ pub fn called<'r>(text: &str, routines: &'r [Routine]) -> Option<&'r Routine> {
     names.flatten().map(fold_words).find_map(|name| routines.iter().find(|routine| fold_words(&routine.name) == name))
 }
 
-/// Whether `text` only asks to go on with what did not get finished.
-pub fn goes_on(text: &str) -> bool {
-    const WORDS: &[&str] = &["continue", "go on", "keep going", "resume", "continua", "continuar", "sigue", "reanuda"];
-    WORDS.contains(&fold_words(&without_politeness(text)).as_str())
-}
-
 /// Whether a routine can have this name: one that already means something would never be heard as a name, or no
 /// longer do what it does now.
 pub fn is_free(name: &str) -> bool {

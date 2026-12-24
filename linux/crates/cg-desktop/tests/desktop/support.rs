@@ -97,6 +97,7 @@ pub fn frame() -> ScreenFrame {
         ax_summary: String::new(),
         controls: None,
         ground: None,
+        shades: None,
     }
 }
 

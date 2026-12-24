@@ -364,13 +364,16 @@ struct Fed {
     reason: &'static str,
 }
 
+/// Begins the part of [`only_typed`] that holds only within the same turn.
+pub(super) const TYPE_ON: &str = "To go on, answer with only this typeText";
+
 /// For the model, which would otherwise start again from the first character.
 pub(super) fn only_typed(so_far: &str, reason: &str) -> String {
     let count = so_far.chars().count();
     let last: String = so_far.chars().skip(count.saturating_sub(24)).collect();
     format!(
         "Only the first {count} characters were typed, up to {last:?}: {reason}. \
-         To go on, answer with only this typeText and its whole text again: \
+         {TYPE_ON} and its whole text again: \
          what is there already is not typed twice"
     )
 }

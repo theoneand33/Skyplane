@@ -6,8 +6,10 @@
 //! turn they belong to, so late ones are dropped.
 
 mod ahead;
+mod cut_off;
 mod hearing;
 mod hold;
+mod parts;
 mod routines;
 mod sharing;
 mod spoken;
@@ -29,6 +31,8 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use turns::Running;
 
 const NOTICE: Duration = Duration::from_millis(5_500);
+/// The same for one that offers to go on with something.
+const OFFER: Duration = Duration::from_secs(15);
 /// How long an instruction waits for the user to share the screen.
 const REQUEST: Duration = Duration::from_secs(15);
 const MAX_NOTICE_LENGTH: usize = 180;
@@ -51,6 +55,8 @@ pub enum Order {
     /// Ends everything: the turn, listening and sharing.
     Stop,
     Submit(String),
+    /// Goes on with what was cut off last.
+    Continue,
     /// Answers the confirmation with this id.
     Answer {
         id: String,
@@ -134,6 +140,10 @@ pub struct View {
     /// The instruction that waits for the user to share the screen.
     pub request: Option<String>,
     pub notice: Option<String>,
+    /// The instruction that was cut off last, which [`Order::Continue`] goes on with. `None` while a turn runs.
+    pub unfinished: Option<String>,
+    /// Whether the notice is about that.
+    pub offers_to_continue: bool,
     pub activity: Vec<Activity>,
 }
 
@@ -150,6 +160,8 @@ impl Default for View {
             confirmation: None,
             request: None,
             notice: None,
+            unfinished: None,
+            offers_to_continue: false,
             activity: Vec::new(),
         }
     }
@@ -218,7 +230,12 @@ impl Assistant {
         let (orders, inbox) = mpsc::unbounded_channel();
         let (messages, mail) = mpsc::unbounded_channel();
         let (signals, shown) = mpsc::unbounded_channel();
-        let view = watch::Sender::new(View { page: setup.page, remembers_sharing: setup.remembers_sharing, ..View::default() });
+        let view = watch::Sender::new(View {
+            page: setup.page,
+            remembers_sharing: setup.remembers_sharing,
+            unfinished: setup.engine.unfinished(),
+            ..View::default()
+        });
         let level = watch::Sender::new(0.0);
         let (seen, heard) = (view.subscribe(), level.subscribe());
         let settled = CancellationToken::new();
@@ -291,6 +308,8 @@ enum Message {
     Shared(u64, Result<(), SharingError>),
     Sharing(u64, SharingEvent),
     Turn(u64, TurnEvent),
+    /// A turn was ended from here, and has written down how far it got.
+    Interrupted,
     TurnOver(u64, TurnResult),
 }
 
@@ -332,12 +351,14 @@ impl Actor {
         closing: CancellationToken,
     ) {
         loop {
-            let expiry = async {
-                match self.expiry {
+            let until = |at: Option<Instant>| async move {
+                match at {
                     Some(at) => sleep_until(at).await,
                     None => pending().await,
                 }
             };
+            let expiry = until(self.expiry);
+            let silence = until(self.hearing.beginning.as_ref().and_then(|beginning| beginning.until));
             tokio::select! {
                 biased;
                 () = closing.cancelled() => break,
@@ -345,6 +366,9 @@ impl Actor {
                 Some(message) = mail.recv() => self.receive(message),
                 Some(event) = self.hearing.next() => self.hear(event),
                 () = expiry => self.expire(),
+                () = silence => {
+                    self.send_beginning();
+                }
             }
             self.start_request();
             self.publish();
@@ -365,6 +389,7 @@ impl Actor {
             Order::ReleaseTalk { held } => self.release_talk(held),
             Order::Stop => self.stop(),
             Order::Submit(text) => self.submit(text.trim()),
+            Order::Continue => self.go_on(),
             Order::Answer { id, approved } => self.answer(&id, approved),
             Order::ShareScreen(text) => {
                 if let Some(text) = text {
@@ -427,6 +452,7 @@ impl Actor {
             Message::Shared(attempt, result) => self.shared(attempt, result),
             Message::Sharing(attempt, event) => self.sharing_event(attempt, event),
             Message::Turn(turn, event) => self.turn_event(turn, event),
+            Message::Interrupted => self.look_for_unfinished(),
             Message::TurnOver(turn, result) => self.turn_over(turn, result),
         }
     }
@@ -507,11 +533,13 @@ impl Actor {
 
     fn notify(&mut self, text: &str) {
         self.view.notice = Some(text.chars().take(MAX_NOTICE_LENGTH).collect());
+        self.view.offers_to_continue = false;
         self.expiry = Some(Instant::now() + NOTICE);
     }
 
     fn dismiss_notice(&mut self) {
         self.view.notice = None;
+        self.view.offers_to_continue = false;
         self.expiry = None;
         self.request = None;
     }

@@ -1,8 +1,12 @@
 //! What Skyplane remembers between sessions, in one SQLite file.
 //!
-//! It holds preferences, notes and routines, one record per task, and the text of past conversations. It
-//! never holds screenshots, and refuses text that looks like a key or a token. Everything can be
+//! It holds preferences, notes and routines, one record per task, how far an instruction got that was cut off,
+//! and the text of past conversations. It never holds screenshots, and refuses text that looks like a key or a token. Every note can be
 //! listed, searched and forgotten.
+
+mod unfinished;
+
+pub use unfinished::Unfinished;
 
 use crate::clock::unix_seconds;
 use crate::models::{ConversationMessage, new_id};
@@ -151,6 +155,7 @@ impl MemoryStore {
     fn start(connection: rusqlite::Result<Connection>) -> Result<Self> {
         let connection = connection.map_err(|e| MemoryError::Open(e.to_string()))?;
         connection.execute_batch(SCHEMA)?;
+        connection.execute_batch(unfinished::SCHEMA)?;
         Ok(Self(Mutex::new(connection)))
     }
 
@@ -203,9 +208,8 @@ impl MemoryStore {
     /// Saves a note under `key`, replacing the one already there.
     pub fn upsert_note(&self, scope: MemoryScope, key: &str, content: &str) -> Result<()> {
         let (key, content) = (key.trim(), content.trim());
-        if let Some(kind) = likely_secret(content).or_else(|| likely_secret(key)) {
-            return Err(MemoryError::SecretRejected(kind));
-        }
+        secret_free(content)?;
+        secret_free(key)?;
         let mut db = self.db();
         let write = db.transaction()?;
         let id: String = write.query_row(
@@ -335,6 +339,10 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<TaskRecord> {
         _ => TaskState::Active,
     };
     Ok(TaskRecord { id: row.get(0)?, title: row.get(1)?, state, summary: row.get(3)?, updated_at: row.get(4)? })
+}
+
+fn secret_free(text: &str) -> Result<()> {
+    likely_secret(text).map_or(Ok(()), |kind| Err(MemoryError::SecretRejected(kind)))
 }
 
 /// What kind of key or token `text` seems to hold.

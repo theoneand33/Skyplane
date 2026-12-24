@@ -144,12 +144,12 @@ impl Capture {
             let encoding = tokio::task::spawn_blocking({
                 let picture = picture.clone();
                 move || {
-                    let encoded = (picture.jpeg(), picture.hash());
+                    let encoded = (picture.jpeg(), picture.hash(), picture.shades());
                     trace::mark_since(Stage::PictureEncoded, taken_at);
                     encoded
                 }
             });
-            let mapping = ImageMapping { image_width: picture.width, image_height: picture.height, display: &display };
+            let mapping = mapping_of(&display, &picture);
             let summary = async {
                 let outline = match desktop.front() {
                     Some(window) => self.inspector.outline(window, mapping).await,
@@ -159,7 +159,7 @@ impl Capture {
                 outline
             };
             let (encoded, summary, names) = tokio::join!(encoding, summary, self.surroundings(&desktop));
-            let (jpeg, hash) = encoded.map_err(|_| CaptureError("The picture could not be encoded.".into()))?;
+            let (jpeg, hash, shades) = encoded.map_err(|_| CaptureError("The picture could not be encoded.".into()))?;
             let after = self.guarded().await?;
             if !is_same_window(desktop.front(), after.front()) {
                 continue;
@@ -170,6 +170,9 @@ impl Capture {
                 Some(window) => self.name(window).await,
                 None => "Desktop".into(),
             };
+            let controls = summary.controls.filter(|_| !after.front_is_covered());
+            let areas =
+                controls.as_ref().map(|controls| scroll_areas(controls, mapping_of(&display, &picture))).unwrap_or_default();
             let (popups, lists, field) = (summary.popups, summary.lists, summary.field);
             let ground = window.as_ref().map(|window| Ground { window: window.id.clone(), popups, lists, field });
             let mut last = lock(&self.last);
@@ -186,9 +189,15 @@ impl Capture {
                 frontmost_app_id: app_id,
                 window_title: title,
                 // A window on top could get the click that is meant for one of them.
-                controls: summary.controls.filter(|_| !after.front_is_covered()).map(Arc::new),
-                ax_summary: [names, summary.text].iter().filter(|part| !part.is_empty()).cloned().collect::<Vec<_>>().join("\n"),
+                controls: controls.map(Arc::new),
+                ax_summary: [names, areas, summary.text]
+                    .iter()
+                    .filter(|part| !part.is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("\n"),
                 ground,
+                shades: Some(Arc::new(shades)),
             };
             last.frame = Some((frame.clone(), picture, window));
             return Ok(frame);
@@ -304,6 +313,23 @@ impl Front {
             self.window = now.cloned();
         }
     }
+}
+
+fn mapping_of<'a>(display: &'a DisplayDescriptor, picture: &Picture) -> ImageMapping<'a> {
+    ImageMapping { image_width: picture.width, image_height: picture.height, display }
+}
+
+/// The parts of the window that scroll, the way the model sees them, the largest first.
+fn scroll_areas(controls: &Controls, picture: ImageMapping<'_>) -> String {
+    const MOST: usize = 6;
+    let mut areas: Vec<Rect2D> = controls.scroll_areas.iter().filter_map(|area| picture.rect_from_screen(*area)).collect();
+    areas.sort_by(|a, b| (b.width * b.height).total_cmp(&(a.width * a.height)));
+    let shown = areas.iter().take(MOST).map(|area| {
+        let middle = area.center();
+        format!("@({:.0},{:.0} {:.0}x{:.0})", middle.x, middle.y, area.width, area.height)
+    });
+    let shown = shown.collect::<Vec<_>>().join(", ");
+    if shown.is_empty() { shown } else { format!("[Scroll areas] {shown}") }
 }
 
 pub(crate) fn holds_secrets(window: &Window) -> bool {

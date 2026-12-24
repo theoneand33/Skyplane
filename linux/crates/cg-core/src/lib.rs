@@ -20,6 +20,7 @@ pub mod key_chord;
 mod live_observation;
 pub mod memory;
 pub mod models;
+pub mod movement;
 pub mod onboarding;
 pub mod pointer_glide;
 pub mod pointer_trajectory;

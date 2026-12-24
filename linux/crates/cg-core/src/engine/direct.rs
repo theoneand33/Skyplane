@@ -2,6 +2,7 @@
 //! on the page, one scroll, a click on the only control with that label, or an application or a website to open.
 //! They go through the same checks as a model's decision.
 
+use super::scrolling::{LastScroll, plan};
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
 use crate::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, opens_first, parse, website};
@@ -25,6 +26,7 @@ pub(super) async fn decide(
     frame: &ScreenFrame,
     desktop: &dyn DesktopExecutor,
     routines: &[Routine],
+    last_scroll: Option<&LastScroll>,
 ) -> Option<Direct> {
     if round > 1 {
         return None;
@@ -50,11 +52,9 @@ pub(super) async fn decide(
             let status = format!("Finding “{query}”");
             (status, DesktopAction { text: Some(query), ..DesktopAction::new(Kind::TypeText) }, true)
         }
-        (DesktopRequest::Scroll { delta_y }, 0) => {
-            // Not where the pointer happens to be, which can be over another window.
-            let action = at(frame.controls.as_ref()?.window.center(), Kind::Scroll, frame)?;
-            let status = if delta_y < 0.0 { "Scrolling down" } else { "Scrolling up" };
-            (status.to_owned(), DesktopAction { delta_y: Some(delta_y), ..action }, true)
+        (DesktopRequest::Scroll(scrolling), 0) => {
+            let (status, action) = plan(scrolling, frame, last_scroll, desktop.pointer())?;
+            (status, action, true)
         }
         (DesktopRequest::Click { label }, 0) => {
             let control = frame.controls.as_ref()?.only(&label)?;

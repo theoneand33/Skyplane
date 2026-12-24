@@ -74,6 +74,7 @@ fn terminals_and_system_settings_take_no_input() {
         Kind::Drag,
         Kind::DrawPath,
         Kind::Scroll,
+        Kind::ScrollTo,
         Kind::TypeText,
         Kind::PressKey,
         Kind::RunScript,

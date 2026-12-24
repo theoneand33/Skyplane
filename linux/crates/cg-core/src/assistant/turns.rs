@@ -21,6 +21,8 @@ pub(super) struct Running {
     stop: oneshot::Sender<&'static str>,
     /// The answer that is already on the screen.
     said: Option<String>,
+    /// Whether the engine has it.
+    has_begun: bool,
 }
 
 impl Actor {
@@ -93,6 +95,9 @@ impl Actor {
         }
         self.hearing.speech = None;
         self.hearing.ahead = None;
+        self.hearing.beginning = None;
+        self.hearing.words.clear();
+        self.hearing.stopped_turn = false;
         self.dismiss_notice();
         self.view.page = None;
         if self.is_about_teaching(&instruction.text) {
@@ -127,7 +132,10 @@ impl Actor {
             };
             // The engine reports without saying for which turn, so the last one has to be over.
             settled.cancelled().await;
-            let Some(begun) = begun else { return };
+            let Some(begun) = begun else {
+                let _ = messages.send(Message::Interrupted);
+                return;
+            };
             if work.spoken_ms.is_none() {
                 tokio::time::sleep(FOCUS_RETURN).await;
             }
@@ -140,6 +148,7 @@ impl Actor {
                     biased;
                     reason = &mut stopped => {
                         engine.interrupt(reason.unwrap_or("Stopped")).await;
+                        let _ = messages.send(Message::Interrupted);
                         return;
                     }
                     Some(event) = events.recv() => {
@@ -153,7 +162,8 @@ impl Actor {
             }
             let _ = messages.send(Message::TurnOver(id, result));
         });
-        self.turn = Some(Running { id, instruction, stop, said: None });
+        self.turn = Some(Running { id, instruction, stop, said: None, has_begun: false });
+        self.look_for_unfinished();
     }
 
     /// Ends the turn, if there is one, and clears what it showed.
@@ -166,6 +176,10 @@ impl Actor {
         true
     }
 
+    pub(super) fn has_begun_turn(&self) -> bool {
+        self.turn.as_ref().is_some_and(|turn| turn.has_begun)
+    }
+
     /// Typed text that led nowhere is not lost.
     pub(super) fn put_back(&self, instruction: &Instruction) {
         if instruction.spoken_ms.is_none() {
@@ -175,6 +189,7 @@ impl Actor {
 
     pub(super) fn turn_event(&mut self, id: u64, event: TurnEvent) {
         let Some(turn) = self.turn.as_mut().filter(|turn| turn.id == id) else { return };
+        turn.has_begun = true;
         match event {
             TurnEvent::StateChanged(AssistantState::Idle) => self.rest(),
             TurnEvent::StateChanged(state) => {
@@ -234,13 +249,20 @@ impl Actor {
         let Some(turn) = self.turn.take_if(|turn| turn.id == id) else { return };
         self.set_confirmation(None);
         self.learn(&turn.instruction.text, &result);
+        self.look_for_unfinished();
         let reply = result.reply.trim();
         match result.end {
             TurnEnd::Succeeded => {
                 self.signal(Signal::Cue(Cue::Done));
                 self.rest();
             }
-            TurnEnd::Cancelled => self.rest(),
+            TurnEnd::Cancelled => {
+                self.rest();
+                if result.can_continue {
+                    self.notify("Paused, because you took over. Say \"continue\" to go on.");
+                    self.offer_to_continue();
+                }
+            }
             // The answer on the screen already says it.
             TurnEnd::Failed if turn.said.as_deref() == Some(reply) => self.rest(),
             TurnEnd::Failed => {
@@ -252,6 +274,9 @@ impl Actor {
                     self.fail("Screen unavailable. Check Settings → Access.");
                 } else {
                     self.fail(reply);
+                }
+                if result.can_continue {
+                    self.offer_to_continue();
                 }
             }
         }

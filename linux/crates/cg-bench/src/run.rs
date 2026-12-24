@@ -272,6 +272,7 @@ fn question(text: &str) -> TurnContext {
             ax_summary: String::new(),
             controls: None,
             ground: None,
+            shades: None,
         },
         recent_history: Vec::new(),
         memory_context: String::new(),

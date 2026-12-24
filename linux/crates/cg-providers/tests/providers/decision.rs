@@ -236,6 +236,7 @@ fn a_short_action_means_the_same_as_a_long_one() {
         ["click", 1, 2.5, "Click Save"],
         ["drag", 1, 2, 3, 4, "Move it"],
         ["scroll", 1, 2, -420, "Scroll down"],
+        ["scrollTo", 1, 2, -1, "Total", "Find the total"],
         ["typeText", "a \"b\"\n", "Write"],
         ["pressKey", "s", ["ctrl"], "Save"],
         ["pressKey", "return", [], "Search"],
@@ -249,6 +250,7 @@ fn a_short_action_means_the_same_as_a_long_one() {
         {"kind": "click", "x": 1, "y": 2.5, "reason": "Click Save"},
         {"kind": "drag", "x": 1, "y": 2, "toX": 3, "toY": 4, "reason": "Move it"},
         {"kind": "scroll", "x": 1, "y": 2, "deltaY": -420, "reason": "Scroll down"},
+        {"kind": "scrollTo", "x": 1, "y": 2, "deltaY": -1, "text": "Total", "reason": "Find the total"},
         {"kind": "typeText", "text": "a \"b\"\n", "reason": "Write"},
         {"kind": "pressKey", "key": "s", "modifiers": ["ctrl"], "reason": "Save"},
         {"kind": "pressKey", "key": "return", "reason": "Search"},
@@ -268,7 +270,7 @@ fn a_short_action_means_the_same_as_a_long_one() {
             .collect::<Vec<_>>()
     };
     assert_eq!(read(&short), read(&long));
-    assert_eq!(read(&short).len(), 11);
+    assert_eq!(read(&short).len(), 12);
 }
 
 #[test]

@@ -87,7 +87,11 @@ impl Shared {
         if cancel.is_cancelled() {
             return ActionOutcome::cancelled(action).into();
         }
-        self.desktop.execute(action, frame, cancel).await.unwrap_or_else(failed).into()
+        let done = match action.kind {
+            Kind::ScrollTo => self.scroll_to(action, frame, cancel).await,
+            _ => self.desktop.execute(action, frame, cancel).await,
+        };
+        done.unwrap_or_else(failed).into()
     }
 }
 

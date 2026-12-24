@@ -6,6 +6,8 @@
 //! - No pointer or keyboard input for a screen that has changed since the model saw it. Only a script
 //!   goes on: it looks at the screen itself, and is bound to the window that the model saw.
 //! - Held keys and buttons are released whenever a turn is interrupted or fails.
+//! - How far an instruction got is written down as it goes, so "continue" goes on after an interruption, a
+//!   failure or a crash.
 //! - Risky actions wait for the user's answer, and forbidden ones never run.
 
 mod ahead;
@@ -17,26 +19,32 @@ mod hand;
 mod join;
 mod observer;
 mod perform;
+mod progress;
 mod proof;
 mod repeats;
+mod scrolling;
 mod turn;
 
 pub use ahead::{Ahead, HeadStart};
 
 use crate::capabilities::ProviderCapabilities;
 use crate::clock::monotonic_ms;
-use crate::memory::{MemoryError, MemoryScope, MemoryStore, TaskRecord, TaskState};
+use crate::memory::{MemoryError, MemoryStore, TaskRecord, TaskState};
 use crate::models::{
     ActionOutcome, AssistantState, LatencySummary, PendingConfirmation, SessionMetrics, TokenUsage, TurnEvent, new_id,
 };
 use crate::ports::{DesktopExecutor, ModelProvider, ScreenCapture};
 use crate::safety::SafetyPolicy;
 use observer::Observer;
+use progress::Progress;
+pub(crate) use progress::{adds_nothing, goes_on};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+/// What goes on with the work that was cut off last.
+pub const CONTINUE: &str = "Continue";
 /// The model needs more actions than one turn allows; "continue" goes on with the same task.
 pub const STEP_LIMIT_REPLY: &str = "Reached the step limit before finishing. Say \"continue\" to keep going.";
 /// An export, download or the like outlasts the turn; "continue" goes on watching it.
@@ -133,6 +141,8 @@ pub struct TurnResult {
     pub outcomes: Vec<ActionOutcome>,
     /// Decisions the model made.
     pub steps: usize,
+    /// Whether it was cut off, and [`CONTINUE`] goes on with it.
+    pub can_continue: bool,
 }
 
 /// The assistant. Dropping it cancels whatever it is doing.
@@ -157,6 +167,8 @@ struct State {
     task: Option<TaskRecord>,
     /// Cancels the running turn.
     turn: Option<CancellationToken>,
+    /// How far the running turn has got.
+    progress: Option<Progress>,
     paused: bool,
     last_user_input_ms: Option<f64>,
     confirmation: Option<(PendingConfirmation, oneshot::Sender<bool>)>,
@@ -165,6 +177,7 @@ struct State {
     has_unused_answer: bool,
     /// When a window had come back to the front, because what was opened over it was not wanted.
     went_back_ms: Option<f64>,
+    last_scroll: Option<scrolling::LastScroll>,
     samples: Samples,
 }
 
@@ -231,12 +244,14 @@ impl TurnEngine {
             assistant: AssistantState::Idle,
             task: None,
             turn: None,
+            progress: None,
             paused: false,
             last_user_input_ms: None,
             confirmation: None,
             observer: Observer::default(),
             has_unused_answer: false,
             went_back_ms: None,
+            last_scroll: None,
             samples: Samples::default(),
         };
         Self(Arc::new(Shared {
@@ -285,6 +300,12 @@ impl TurnEngine {
             state.task = self.0.remember(self.0.memory.latest_resumable_task()).flatten();
         }
         state.task.clone()
+    }
+
+    /// The instruction that was cut off last, or that is being carried out.
+    pub fn unfinished(&self) -> Option<String> {
+        let task = self.current_task()?;
+        self.0.remember(self.0.memory.unfinished(task.id)).flatten().map(|work| work.instruction)
     }
 
     pub fn start_new_task(&self, title: &str) -> Result<TaskRecord, MemoryError> {
@@ -338,6 +359,7 @@ impl TurnEngine {
                 reply: "Cancelled".into(),
                 outcomes: Vec::new(),
                 steps: 0,
+                can_continue: false,
             },
         })
     }
@@ -355,6 +377,8 @@ impl TurnEngine {
             if let Some(turn) = &turn {
                 turn.cancel();
             }
+            // At once, because the next turn may go on with it.
+            shared.cut_off(state.progress.take(), reason);
             turn
         };
         shared.desktop.release_all_held_inputs().await;
@@ -362,8 +386,6 @@ impl TurnEngine {
         let mut state = shared.state();
         if let (Some(_), Some(task)) = (&turn, &state.task) {
             shared.update_task(task.id, TaskState::Interrupted, Some(&format!("Interrupted: {reason}")));
-            let note = format!("Interrupted ({reason})");
-            shared.remember(shared.memory.upsert_note(MemoryScope::Task(task.id), "last_interruption", &note));
         }
         let cancel_latency_ms = monotonic_ms() - started;
         state.samples.cancellation.push(cancel_latency_ms);

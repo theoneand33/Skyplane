@@ -75,7 +75,7 @@ async fn a_prepared_scroll_does_not_move_the_pointer_again() {
     assert!(moves > 0);
     run(&executor, &scroll).await.unwrap();
     assert_eq!(desk.moves.lock().unwrap().len(), moves);
-    assert_eq!(desk.sent().len(), 5);
+    assert_eq!(desk.sent().len(), 12);
 }
 
 #[tokio::test(start_paused = true)]
@@ -264,11 +264,28 @@ async fn a_chord_holds_its_modifiers_around_the_key() {
     assert_eq!(desk.sent(), [Sent::Key(CTRL, true), Sent::Key(s, true), Sent::Key(s, false), Sent::Key(CTRL, false)]);
 }
 
-#[tokio::test(start_paused = true)]
-async fn scrolling_down_is_split_into_steps() {
+/// How far each step of a scroll went.
+async fn steps(scroll: DesktopAction) -> Vec<(f64, f64)> {
     let (desk, executor) = on(Desk::new());
-    run(&executor, &DesktopAction { delta_y: Some(-300.0), ..DesktopAction::new(Kind::Scroll) }).await.unwrap();
-    assert_eq!(desk.sent(), vec![Sent::Scroll(0.0, 60.0); 5]);
+    run(&executor, &scroll).await.unwrap();
+    let step = |sent| if let Sent::Scroll(x, y) = sent { (x, y) } else { panic!("{sent:?} is no scroll") };
+    desk.sent().into_iter().map(step).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scroll_starts_gently_and_goes_as_far_as_the_picture_says() {
+    let steps = steps(DesktopAction { delta_y: Some(-300.0), ..DesktopAction::new(Kind::Scroll) }).await;
+    // The picture is half as large as the screen.
+    assert_eq!(steps.iter().map(|(_, y)| y).sum::<f64>(), 600.0);
+    assert!(steps.iter().all(|(x, y)| *x == 0.0 && *y > 0.0 && y.fract() == 0.0), "{steps:?}");
+    assert!(steps[0].1 < steps[steps.len() / 2].1, "{steps:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scroll_to_the_side_does_not_go_down() {
+    let steps = steps(DesktopAction { delta_x: Some(-100.0), ..DesktopAction::new(Kind::Scroll) }).await;
+    assert_eq!(steps.iter().map(|(x, _)| x).sum::<f64>(), 200.0);
+    assert!(steps.iter().all(|(_, y)| *y == 0.0), "{steps:?}");
 }
 
 #[tokio::test(start_paused = true)]

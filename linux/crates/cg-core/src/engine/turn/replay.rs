@@ -40,6 +40,7 @@ impl Stop {
             Self::Cancelled => Self::Cancelled,
             Self::Error(why) | Self::Unreadable(why) => Self::Error(tell(why)),
             Self::Failed(why) => Self::Failed(tell(why)),
+            Self::Refused(why) => Self::Refused(tell(why)),
         }
     }
 }
@@ -82,7 +83,7 @@ impl Turn {
                     within: within.clone(),
                 };
                 if let Err(stop) = self.repeat(taught, allowed_by, task.clone()).await {
-                    self.leave_off(&routine, index);
+                    self.leave_off(action, &routine, index);
                     return Err(stop);
                 }
             }
@@ -93,7 +94,7 @@ impl Turn {
     }
 
     /// Tells the conversation which steps are done, so that "continue" does not begin with the first one again.
-    fn leave_off(&self, routine: &Routine, done: usize) {
+    fn leave_off(&self, action: &DesktopAction, routine: &Routine, done: usize) {
         let list = |steps: &[routines::Step]| match steps {
             [] => "none".to_owned(),
             steps => steps.iter().map(|step| step.instruction.as_str()).collect::<Vec<_>>().join(" → "),
@@ -102,6 +103,9 @@ impl Turn {
         let note = format!("The routine “{}” stopped. Steps done: {}. Not finished: {}.", routine.name, list(before), list(left));
         let shared = &self.hand.shared;
         shared.remember(shared.memory.append_history(self.task.id, "assistant", &note));
+        let outcome = ActionOutcome::failure(action, format!("Stopped after {done} of {} steps", routine.steps.len()));
+        // After an interruption the progress was taken already.
+        let _ = self.hand.with_state(|state| shared.step_ends(&mut state.progress, &outcome));
     }
 
     async fn repeat(&mut self, taught: Taught, allowed_by: String, task: TaskRecord) -> Step<()> {

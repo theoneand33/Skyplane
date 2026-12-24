@@ -27,7 +27,7 @@ impl Dice {
     }
 }
 
-const TEXTS: [&str; 20] = [
+const TEXTS: [&str; 22] = [
     "click",
     "ask",
     "wait",
@@ -48,6 +48,8 @@ const TEXTS: [&str; 20] = [
     "save the routine as Daily",
     "cancel the routine",
     "daily",
+    "open Firefox and",
+    "continue",
 ];
 const PAGES: [Page; 5] = [Page::Composer, Page::Agent, Page::General, Page::Access, Page::Memory];
 
@@ -75,7 +77,7 @@ fn act(user: &User, dice: &mut Dice) -> String {
         user.order(order);
         name.to_owned()
     };
-    match dice.roll(26) {
+    match dice.roll(27) {
         0 => order("toggle voice", Order::ToggleVoice),
         1 | 2 => order(&format!("press talk, release follows: {coin}"), Order::PressTalk { release_follows: coin }),
         3 => order("tap", Order::ReleaseTalk { held: ms(100) }),
@@ -120,6 +122,7 @@ fn act(user: &User, dice: &mut Dice) -> String {
             heard(VadEvent::UtteranceCompleted { samples: user.voice.sound(text), voice_end_ms: cg_core::clock::monotonic_ms() });
             format!("says {text:?}")
         }
+        25 => order("continue", Order::Continue),
         24 => {
             if coin {
                 user.desktop.refuse_once("Not allowed.");
@@ -195,7 +198,7 @@ async fn play(seed: u64) {
     tokio::time::sleep(LONG).await;
     let view = user.view();
     let is_off = (view.state.clone(), view.microphone, view.sharing) == (State::Idle, Microphone::Off, SharingState::Off);
-    let is_clear = view.confirmation.is_none() && view.notice.is_none() && view.request.is_none();
+    let is_clear = view.confirmation.is_none() && view.notice.is_none() && view.request.is_none() && !view.offers_to_continue;
     assert!(is_off && is_clear, "seed {seed}: not stopped\n{view:#?}\n{}", done.join("\n"));
     assert!(!user.voice.is_listening(), "seed {seed}: the microphone is still on\n{}", done.join("\n"));
 

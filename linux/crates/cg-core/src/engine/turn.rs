@@ -13,15 +13,17 @@ use super::join;
 use super::perform::{Lead, Performed, needs_same_screen};
 use super::proof;
 use super::repeats::{Fingerprint, Repeats};
+use super::scrolling::{LastScroll, measured, told};
 use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult};
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
 use crate::key_chord::Modifier;
-use crate::memory::{MemoryScope, TaskRecord, TaskState};
+use crate::memory::{MemoryScope, TaskRecord, TaskState, Unfinished};
 use crate::models::{
     ActionOutcome, AssistantState, DesktopAction, DesktopActionKind as Kind, ModelDecision, PendingConfirmation, Rect2D,
     ScreenAnnotation, ScreenFrame, TurnContext, TurnEvent, new_id,
 };
+use crate::movement::Movement;
 use crate::ports::{DecisionChunk, ProviderError};
 use crate::safety::RiskTier;
 use crate::trace::{self, Stage};
@@ -33,6 +35,7 @@ use tokio_util::sync::CancellationToken;
 
 const UNVERIFIED_REPLY: &str = "Could not verify the task in this turn.";
 const NOT_UNDERSTOOD: &str = "An action of your answer could not be understood. Neither it nor anything after it was done.";
+const NOTHING_MOVED_REPLY: &str = "Nothing moved. This may be the end of it.";
 const EXPIRED_REPLY: &str = "Screen capture expired before acting.";
 /// Rounds in a row that only look at an unchanged screen.
 const MAX_EMPTY_STEPS: usize = 2;
@@ -44,6 +47,8 @@ const MAX_WAIT_MS: i64 = 5_000;
 const DEFAULT_WAIT_MS: i64 = 250;
 /// A picture this soon after an action may not show yet what the action did.
 const EFFECT_MS: f64 = 2_000.0;
+/// How long a view that has not moved yet may still take.
+const LATE_SCROLL: Duration = Duration::from_millis(300);
 
 pub(super) struct Turn {
     hand: Hand,
@@ -53,6 +58,10 @@ pub(super) struct Turn {
     taught: Option<Taught>,
     id: String,
     task: TaskRecord,
+    /// What the user wants to go on with, as it was before this turn.
+    left: Option<Unfinished>,
+    /// Whether it is written down how far this turn gets.
+    is_recorded: bool,
     outcomes: Vec<ActionOutcome>,
     /// The last thing the assistant said.
     reply: String,
@@ -69,6 +78,10 @@ pub(super) struct Turn {
     result: Option<ScreenFrame>,
     /// The control this round's click was matched to by its label, without the model.
     target: Option<Control>,
+    /// This round's decision is not the model's.
+    is_direct: bool,
+    /// The last scroll of this round, and the screen before it.
+    scrolled: Option<(DesktopAction, ScreenFrame)>,
     repeats: Repeats,
     typed: Option<Beginning>,
     duplicate_steps: usize,
@@ -87,6 +100,8 @@ enum Stop {
     /// The same, but a part of the answer may have been good.
     Unreadable(String),
     Failed(String),
+    /// The user or the safety rules said no, so there is nothing to go on with later.
+    Refused(String),
 }
 
 type Step<T> = Result<T, Stop>;
@@ -126,9 +141,21 @@ impl Turn {
     pub(super) fn new(shared: Arc<Shared>, cancel: CancellationToken, instruction: &str, begun: HeadStart) -> Self {
         let task = shared.task_for(instruction);
         shared.remember(shared.memory.append_history(task.id, "user", instruction));
+        let left = shared.to_go_on_with(&task, instruction);
+        let progress = shared.progress(&task, instruction, left.as_ref());
+        let is_recorded = progress.is_some();
+        {
+            let mut state = shared.state();
+            if cancel.is_cancelled() {
+                // The interruption came before there was anything to take, and another turn may have its own.
+                shared.cut_off(progress, "Interrupted");
+            } else {
+                state.progress = progress;
+            }
+        }
         let has_acted = Arc::default();
         let hand = Hand { shared, cancel, instruction: instruction.to_owned(), started_ms: monotonic_ms(), has_acted };
-        Self::with(hand, task, begun, None)
+        Self { left, is_recorded, ..Self::with(hand, task, begun, None) }
     }
 
     fn with(hand: Hand, task: TaskRecord, begun: HeadStart, taught: Option<Taught>) -> Self {
@@ -138,6 +165,8 @@ impl Turn {
             taught,
             id: new_id(),
             task,
+            left: None,
+            is_recorded: false,
             outcomes: Vec::new(),
             reply: String::new(),
             rounds: 0,
@@ -148,6 +177,8 @@ impl Turn {
             ended_ms: 0.0,
             result: None,
             target: None,
+            is_direct: false,
+            scrolled: None,
             repeats: Repeats::default(),
             typed: None,
             duplicate_steps: 0,
@@ -162,6 +193,11 @@ impl Turn {
         trace::mark(Stage::TurnStarted);
         let end = self.rounds().await;
         trace::mark(Stage::TurnEnded);
+        let is_refused = matches!(end, Err(Stop::Refused(_)));
+        if is_refused {
+            // Before anything can interrupt the rest, which would keep it.
+            let _ = self.hand.with_state(|state| self.hand.shared.settle(state.progress.take()));
+        }
         if end.is_err() && !self.hand.cancel.is_cancelled() {
             // After an interruption this is up to `interrupt`: another turn may hold keys by now.
             self.hand.shared.desktop.release_all_held_inputs().await;
@@ -175,13 +211,27 @@ impl Turn {
                 idle = AssistantState::Error(message.clone());
                 (TurnEnd::Failed, message)
             }
-            Err(Stop::Failed(reply)) => (TurnEnd::Failed, reply),
+            Err(Stop::Failed(reply) | Stop::Refused(reply)) => (TurnEnd::Failed, reply),
             Ok(()) => (TurnEnd::Succeeded, self.reply),
+        };
+        // After an interruption the progress was taken by `interrupt`, and another turn may have its own by now.
+        let progress = if self.hand.cancel.is_cancelled() { None } else { state.progress.take() };
+        let can_continue = match end {
+            _ if is_refused => false,
+            TurnEnd::Cancelled if self.hand.cancel.is_cancelled() => self.is_recorded,
+            TurnEnd::Succeeded => {
+                self.hand.shared.settle(progress);
+                false
+            }
+            TurnEnd::Failed | TurnEnd::Cancelled => self.hand.shared.cut_off(progress, &reply),
         };
         match end {
             TurnEnd::Succeeded => {
                 state.samples.succeeded += 1;
-                self.hand.shared.update_task(self.task.id, TaskState::Completed, Some(&reply));
+                // The task is not over while something from before this instruction is still left.
+                let left = self.hand.shared.remember(self.hand.shared.memory.unfinished(self.task.id)).flatten();
+                let now = if left.is_some() { TaskState::Interrupted } else { TaskState::Completed };
+                self.hand.shared.update_task(self.task.id, now, Some(&reply));
             }
             TurnEnd::Failed => self.hand.shared.update_task(self.task.id, TaskState::Active, Some(&reply)),
             TurnEnd::Cancelled => state.samples.cancelled += 1,
@@ -191,7 +241,15 @@ impl Turn {
             state.set_assistant(idle);
         }
         drop(state);
-        TurnResult { turn_id: self.id, task_id: self.task.id, end, reply, outcomes: self.outcomes, steps: self.decisions }
+        TurnResult {
+            turn_id: self.id,
+            task_id: self.task.id,
+            end,
+            reply,
+            outcomes: self.outcomes,
+            steps: self.decisions,
+            can_continue,
+        }
     }
 
     async fn rounds(&mut self) -> Step<()> {
@@ -271,6 +329,10 @@ impl Turn {
         if acted.used_desktop && self.result.is_none() {
             self.verify(waiting_since).await?;
         }
+        let is_stuck = self.measure_scroll().await?;
+        if is_stuck && self.is_direct {
+            return failed(NOTHING_MOVED_REPLY);
+        }
         let round = if waiting_since.is_some() { Round::Waited } else { Round::Step };
         if acted.duplicate {
             self.duplicate_steps += 1;
@@ -284,7 +346,7 @@ impl Turn {
             self.last_empty_frame = None;
         }
         let is_shown = || self.result.as_ref().is_some_and(|now| proof::shows(&acted.steps, now));
-        let is_done = acted.complete && decision.done && (!decision.needs_verification || is_shown());
+        let is_done = acted.complete && decision.done && !is_stuck && (!decision.needs_verification || is_shown());
         Ok(if is_done { Round::Done } else { round })
     }
 
@@ -323,12 +385,26 @@ impl Turn {
 
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early, question: Option<Question>) -> Step<(ModelDecision, f64)> {
         let desktop = &*self.hand.shared.desktop;
+        let last_scroll = self.hand.shared.state().last_scroll.clone();
         let direct = match self.taught {
             // Whoever taught it saw that the screen was right for it. Now the model has to.
             Some(_) => None,
-            None => super::direct::decide(&self.hand.instruction, self.rounds, frame, desktop, &self.routines()).await,
+            None => {
+                let routines = self.routines();
+                super::direct::decide(&self.hand.instruction, self.rounds, frame, desktop, &routines, last_scroll.as_ref()).await
+            }
         };
         self.hand.live()?;
+        self.is_direct = direct.is_some();
+        // Anything else in between, and "more" or "keep going" no longer mean the scroll before it.
+        let scroll = direct.as_ref().and_then(|direct| LastScroll::of(direct.decision.actions.first()?, frame));
+        let shared = &self.hand.shared;
+        if scroll.is_some() {
+            // It must not take the place of a task that was cut off, whether it is stopped or finds nothing to scroll.
+            self.hand.with_state(|state| shared.forget(state.progress.take(), self.left.as_ref()))?;
+            self.is_recorded = false;
+        }
+        shared.state().last_scroll = scroll;
         self.target = direct.as_ref().and_then(|direct| direct.target.clone());
         if let Some(direct) = direct {
             return Ok((direct.decision, 0.0));
@@ -365,6 +441,7 @@ impl Turn {
             task: &self.task,
             instruction: self.taught.as_ref().map_or(&self.hand.instruction, |taught| &taught.instruction),
             taught: self.taught.as_ref(),
+            left: self.left.as_ref(),
             history: shared.remember(shared.memory.recent_history(self.task.id, HISTORY_IN_CONTEXT)).unwrap_or_default(),
             outcomes: self.outcomes.clone(),
             last_action_ms: self.last_action_ms,
@@ -525,6 +602,10 @@ impl Turn {
                         // The text is on the screen, whatever becomes of the rest.
                         self.last_action_ms = Some(ended_ms);
                         (acted.did_something, acted.used_desktop) = (true, true);
+                        // The whole text is an action of its own.
+                        self.hand.with_state(|state| {
+                            self.hand.shared.step_ends(&mut state.progress, &performed.outcome);
+                        })?;
                         match self.look_at_typed(&action).await? {
                             Some(now) => (frame, footing) = (now, Footing::Joined),
                             None => done_early = Some((performed, ended_ms)),
@@ -586,6 +667,9 @@ impl Turn {
             self.hand.live()?;
             if !self.accept(performed)? {
                 return Ok(acted);
+            }
+            if action.kind == Kind::Scroll {
+                self.scrolled = Some((action.clone(), frame.clone()));
             }
             self.repeats.record(&action, fingerprint, &frame);
             self.hand.shared.state().observer.screen_changed();
@@ -716,12 +800,12 @@ impl Turn {
         };
         if assessment.tier == RiskTier::Forbidden {
             self.record_outcome(refused(format!("Blocked: {}", assessment.reason)))?;
-            return failed("Controlling this app is not allowed.");
+            return Err(Stop::Refused("Controlling this app is not allowed.".into()));
         }
         let asks = risky && self.hand.shared.safety.confirm_consequential;
         if asks && !self.confirm(action, frame, assessment.reason).await? {
             self.record_outcome(refused("Denied by user".into()))?;
-            return failed("Action denied.");
+            return Err(Stop::Refused("Action denied.".into()));
         }
 
         self.hand.announce(action, frame, status)?;
@@ -760,8 +844,8 @@ impl Turn {
         }
         // Nothing was changed, so the model may read the error and try another way. After a failed
         // click nobody knows whether it arrived, and trying again could submit something twice.
-        let harmless =
-            matches!(outcome.kind, Kind::OpenApp | Kind::FocusApp | Kind::Move | Kind::Scroll) || outcome.safe_to_replan;
+        let harmless = matches!(outcome.kind, Kind::OpenApp | Kind::FocusApp | Kind::Move | Kind::Scroll | Kind::ScrollTo)
+            || outcome.safe_to_replan;
         if outcome.skipped_due_to_stale_frame || (harmless && !self.is_last_step()) {
             return Ok(false);
         }
@@ -817,6 +901,27 @@ impl Turn {
         Ok(())
     }
 
+    /// Tells the model how far a scroll went, and returns whether nothing moved at all.
+    async fn measure_scroll(&mut self) -> Step<bool> {
+        let (Some((action, before)), Some(now)) = (self.scrolled.take(), &self.result) else { return Ok(false) };
+        let mut movement = measured(&action, &before, now);
+        if movement == Movement::Still {
+            // The application may only be slow.
+            self.hand.sleep(LATE_SCROLL).await?;
+            if let Ok(later) = self.hand.shared.screen.fresh_frame().await {
+                movement = measured(&action, &before, &later);
+                self.result = Some(later);
+            }
+            self.hand.live()?;
+        }
+        if let Some(detail) = told(&action, movement)
+            && let Some(outcome) = self.outcomes.iter_mut().rfind(|outcome| outcome.action_id == action.id)
+        {
+            outcome.detail = detail;
+        }
+        Ok(movement == Movement::Still)
+    }
+
     // Helpers
 
     fn emit(&self, event: TurnEvent) -> Step<()> {
@@ -829,7 +934,10 @@ impl Turn {
 
     fn record_outcome(&mut self, outcome: ActionOutcome) -> Step<()> {
         self.outcomes.push(outcome.clone());
-        self.emit(TurnEvent::ActionCompleted(outcome))
+        Ok(self.hand.with_state(|state| {
+            self.hand.shared.step_ends(&mut state.progress, &outcome);
+            state.emit(TurnEvent::ActionCompleted(outcome));
+        })?)
     }
 
     /// Kept for the model, which cannot know that a part of its answer was not carried out.
@@ -904,7 +1012,7 @@ impl Beginning {
     /// What is left of it after `action`, which found `typed` of its text there.
     fn after(self, action: &DesktopAction, frame: &ScreenFrame, typed: &str) -> Option<Self> {
         let is_replaced = join::selects_all(action) && join::keeps_field(&self.on, frame);
-        let has_moved = self.has_moved || !matches!(action.kind, Kind::Wait | Kind::Scroll | Kind::Move);
+        let has_moved = self.has_moved || !matches!(action.kind, Kind::Wait | Kind::Move) && !action.kind.scrolls();
         (typed.is_empty() && !is_replaced).then_some(Self { has_moved, ..self })
     }
 }

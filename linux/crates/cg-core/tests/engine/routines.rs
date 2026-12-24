@@ -177,4 +177,6 @@ async fn going_on_after_a_routine_stopped_tells_what_is_done() {
     let after = contexts.iter().find(|context| context.user_instruction == "continue").unwrap();
     let told = "The routine “Daily report” stopped. Steps done: One. Not finished: Broken → Three.";
     assert!(after.recent_history.iter().any(|message| message.text == told), "{:?}", after.recent_history);
+    let left = &after.memory_context;
+    assert!(left.contains("It was: Daily report\n") && left.contains("Stopped after 1 of 3 steps"), "{left}");
 }

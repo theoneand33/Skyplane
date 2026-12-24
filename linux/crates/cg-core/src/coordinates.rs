@@ -27,6 +27,15 @@ impl ImageMapping<'_> {
         Point2D::new(self.display.bounds.x + local.x, self.display.bounds.y + local.y)
     }
 
+    /// How many screen points a pixel is wide and high.
+    pub fn scale(&self) -> (f64, f64) {
+        if self.is_empty() {
+            return (1.0, 1.0);
+        }
+        let bounds = self.display.bounds;
+        (bounds.width / f64::from(self.image_width), bounds.height / f64::from(self.image_height))
+    }
+
     /// The reverse of [`Self::to_screen`]. `None` for a point the image does not show.
     pub fn from_screen(&self, point: Point2D) -> Option<Point2D> {
         let bounds = self.display.bounds;

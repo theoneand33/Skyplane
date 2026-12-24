@@ -1,6 +1,6 @@
 use crate::support::*;
 use cg_core::engine::TurnEnd;
-use cg_core::memory::{MemoryScope, TaskState};
+use cg_core::memory::TaskState;
 use cg_core::models::{AssistantState, DesktopActionKind as Kind, TurnEvent};
 
 #[tokio::test]
@@ -16,8 +16,9 @@ async fn an_interruption_cancels_at_once_and_nothing_runs_later() {
     assert!(world.desktop.kinds().is_empty());
     assert_eq!(*world.desktop.released.lock().unwrap(), 1);
     assert_eq!(world.task_state(&result), TaskState::Interrupted);
-    let note = &world.memory.notes(Some(MemoryScope::Task(result.task_id))).unwrap()[0];
-    assert_eq!((note.key.as_str(), note.content.as_str()), ("last_interruption", "Interrupted (User said stop)"));
+    let work = world.memory.unfinished(result.task_id).unwrap().unwrap();
+    assert_eq!((work.instruction.as_str(), work.reason.as_deref()), ("Click the old button", Some("User said stop")));
+    assert!(work.steps.is_empty());
 
     let heard: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).collect();
     let after = heard.iter().skip_while(|e| !matches!(e, TurnEvent::Interrupted { .. })).skip(1).collect::<Vec<_>>();

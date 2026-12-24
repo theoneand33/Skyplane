@@ -2,7 +2,7 @@
 //! needs it.
 
 use super::{Actor, spoken};
-use crate::engine::{TurnEnd, TurnResult};
+use crate::engine::{TurnEnd, TurnResult, adds_nothing, goes_on};
 use crate::memory::MemoryError;
 use crate::routines::{self, Request, Routine, Step};
 
@@ -40,6 +40,7 @@ impl Actor {
         // The steps are taught without what was talked about before, because they are done again without it too.
         // Without its memory the assistant goes on with the task it had.
         let _ = self.engine.start_new_task(name.as_deref().unwrap_or("New routine"));
+        self.look_for_unfinished();
         self.lesson = Some(Lesson { name, ..Lesson::default() });
         "Teach me one step at a time. Then say “save the routine as” and a name, or “cancel the routine”.".into()
     }
@@ -83,7 +84,7 @@ impl Actor {
         let step = Step::new(instruction, &result.outcomes);
         // "Continue" or the answer to a question means nothing without the instruction before it.
         let step = match lesson.unfinished.take() {
-            Some((before, _)) if routines::goes_on(instruction) => before.and(None, step),
+            Some((before, _)) if goes_on(instruction) => before.and((!adds_nothing(instruction)).then_some(instruction), step),
             Some((before, said)) if said.trim_end().ends_with('?') => before.and(Some(instruction), step),
             _ => step,
         };
@@ -98,7 +99,7 @@ impl Actor {
 }
 
 fn objection(name: &str) -> Option<String> {
-    let is_free = routines::is_free(name) && spoken::command(name).is_none();
+    let is_free = routines::is_free(name) && !goes_on(name) && spoken::command(name).is_none();
     (!is_free).then(|| format!("A routine cannot be called “{name}”. Choose another name."))
 }
 

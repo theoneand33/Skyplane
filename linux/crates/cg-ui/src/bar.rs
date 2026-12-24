@@ -727,6 +727,11 @@ impl Bar {
         self.assistant.request.is_some() && !self.is_sharing()
     }
 
+    /// Whether the notice is about something that was cut off, and the user can go on with it.
+    fn offers_to_continue(&self) -> bool {
+        self.assistant.offers_to_continue && self.assistant.unfinished.is_some() && !self.needs_consent()
+    }
+
     /// The confirmation the user sees. The first-run setup does not show it.
     fn question(&self) -> Option<&Confirmation> {
         self.assistant.confirmation.as_ref().filter(|_| self.assistant.page != Some(Page::Welcome))

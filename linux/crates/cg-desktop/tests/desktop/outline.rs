@@ -1,6 +1,6 @@
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::{DisplayDescriptor, Rect2D};
-use cg_desktop::accessibility::{Element, lists, named, outline, popups};
+use cg_desktop::accessibility::{Element, lists, named, outline, popups, scroll_areas};
 
 /// The outline next to a picture half as large as the screen, which is to the right of another.
 fn seen(window: &[Element]) -> String {
@@ -106,4 +106,24 @@ fn long_windows_are_cut() {
     let mut window = vec![element("frame", "List", &(1..200).collect::<Vec<_>>())];
     window.extend((1..200).map(|index| element("list item", &format!("Item {index}"), &[])));
     assert_eq!(seen(&window).lines().count(), 65);
+}
+
+#[test]
+fn panes_scroll_and_so_do_lists_outside_of_them() {
+    let at = |element: Element, x: f64, y: f64, width: f64, height: f64| Element {
+        place: Some(Rect2D::new(x, y, width, height)),
+        ..element
+    };
+    let window = [
+        at(element("frame", "Mail", &[1, 2, 4, 5]), 0.0, 0.0, 800.0, 600.0),
+        at(element("tree", "Folders", &[]), 0.0, 40.0, 200.0, 560.0),
+        // It reaches out of the window.
+        at(element("scroll pane", "", &[3]), 200.0, 40.0, 600.0, 900.0),
+        at(element("list", "Messages", &[]), 200.0, 40.0, 600.0, 300.0),
+        at(element("text", "Search", &[]), 200.0, 0.0, 300.0, 30.0),
+        at(Element { scrolls: true, ..element("panel", "Preview", &[]) }, 0.0, 300.0, 200.0, 200.0),
+    ];
+    let areas = scroll_areas(&window, Rect2D::new(0.0, 0.0, 800.0, 600.0));
+    let expected = [(0.0, 40.0, 200.0, 560.0), (200.0, 40.0, 600.0, 560.0), (0.0, 300.0, 200.0, 200.0)];
+    assert_eq!(areas, expected.map(|(x, y, width, height)| Rect2D::new(x, y, width, height)));
 }
