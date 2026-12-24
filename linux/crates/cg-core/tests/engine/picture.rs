@@ -2,7 +2,7 @@
 
 use crate::support::*;
 use cg_core::engine::TurnEnd;
-use cg_core::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, ScreenFrame};
+use cg_core::models::{DesktopAction, DesktopActionKind as Kind, MAX_SUMMARY_CHARS, ModelDecision, ScreenFrame};
 
 fn described() -> ScreenFrame {
     ScreenFrame { is_described: true, ..form(None) }
@@ -26,6 +26,8 @@ async fn a_window_that_is_described_needs_no_picture() {
     assert_eq!(seen(described(), answers(), opens).await.0, [false, false]);
     assert_eq!(seen(described(), answers(), nothing).await.0, [false, true], "the summary does not tell what the click did");
     assert_eq!(seen(form(None), answers(), opens).await.0, [true, true]);
+    let long = ScreenFrame { ax_summary: "a".repeat(MAX_SUMMARY_CHARS + 1), ..described() };
+    assert_eq!(seen(long, answers(), opens).await.0, [true, true], "the model gets only a part of the summary");
 }
 
 #[tokio::test]

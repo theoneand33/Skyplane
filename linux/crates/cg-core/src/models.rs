@@ -73,6 +73,9 @@ pub struct DisplayDescriptor {
     pub is_primary: bool,
 }
 
+/// How much of `ax_summary` the model gets, in characters.
+pub const MAX_SUMMARY_CHARS: usize = 16_000;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScreenFrame {
     pub sequence: u64,

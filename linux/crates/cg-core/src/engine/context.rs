@@ -5,7 +5,7 @@ use super::turn::Taught;
 use super::{Shared, State};
 use crate::clock::{monotonic_ms, unix_seconds};
 use crate::memory::{TaskRecord, TaskState, Unfinished};
-use crate::models::{ActionOutcome, ConversationMessage, ScreenFrame, TurnContext};
+use crate::models::{ActionOutcome, ConversationMessage, MAX_SUMMARY_CHARS, ScreenFrame, TurnContext};
 use crate::routines::Routine;
 use crate::vocabulary::{self, Word};
 
@@ -71,7 +71,8 @@ impl Shared {
         // The first word of an answer takes about twice as long with a picture. It is needed if the summary does not
         // tell what the last action did, and to see whether the screen is right for a routine.
         let tells_effect = acted_on.is_none_or(|before| before.ax_summary != frame.ax_summary);
-        let leaves_out_picture = frame.is_described && !needs_picture && tells_effect && taught.is_none();
+        let is_whole = frame.ax_summary.chars().count() <= MAX_SUMMARY_CHARS;
+        let leaves_out_picture = frame.is_described && is_whole && !needs_picture && tells_effect && taught.is_none();
         TurnContext {
             turn_id,
             task_id: task.id,
