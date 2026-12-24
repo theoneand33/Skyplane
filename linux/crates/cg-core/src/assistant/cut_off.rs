@@ -1,11 +1,11 @@
 //! What was cut off: a sentence that broke off in the middle, and a turn that ended before its instruction
 //! was carried out. Neither is lost.
 
-use super::hearing::{Heard, Speech};
-use super::{Actor, Instruction, Microphone, OFFER, Signal, spoken};
+use super::hearing::Speech;
+use super::parts::Parts;
+use super::{Actor, Instruction, Microphone, OFFER, Signal};
 use crate::desktop_request::is_unfinished;
 use crate::engine::{Ahead, CONTINUE};
-use crate::voice_sleep::should_stop_voice;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -20,6 +20,8 @@ pub(super) struct Beginning {
     pub(super) end_ms: f64,
     /// `None` while the user is speaking or pressing the talk key, which decides what becomes of it.
     pub(super) until: Option<Instant>,
+    /// What was said after it, until all of that is known.
+    pub(super) rest: Parts,
 }
 
 impl Beginning {
@@ -27,12 +29,12 @@ impl Beginning {
     fn new(text: &str, end_ms: f64) -> Option<Self> {
         // What the speech recognition puts after it would end up in the middle of the whole.
         let open = text.trim_end().trim_end_matches(['.', '…', '-']).trim_end();
-        is_unfinished(text).then(|| Self { text: open.to_owned(), end_ms, until: None })
+        is_unfinished(text).then(|| Self { text: open.to_owned(), end_ms, until: None, rest: Parts::default() })
     }
 
     /// The whole sentence.
     pub(super) fn with(&self, rest: &str) -> String {
-        format!("{} {}", self.text, rest.trim())
+        format!("{} {}", self.text, rest.trim()).trim_end().to_owned()
     }
 }
 
@@ -60,23 +62,28 @@ impl Actor {
         self.show_words("");
     }
 
-    /// Whether the user has said more of a sentence that broke off, and its text is still being made.
+    /// Whether the user has said more of a sentence that broke off, and it is not known yet what.
     pub(super) fn hears_the_rest(&self) -> bool {
-        self.hearing.beginning.is_some() && self.hearing.speech.as_ref().is_some_and(Speech::is_over)
+        let is_over = self.hearing.speech.as_ref().is_some_and(Speech::is_over);
+        self.hearing.beginning.as_ref().is_some_and(|beginning| is_over || !beginning.rest.is_empty())
     }
 
-    /// Adds what was said before the talk key went down, whose release decides what becomes of all of it. False
-    /// if there is nothing to add it to, no text, or a command, which is not a part of the sentence.
-    pub(super) fn add_to_beginning(&mut self, heard: &Heard) -> bool {
-        let (Some(beginning), Ok(text)) = (&mut self.hearing.beginning, &heard.text) else { return false };
-        if should_stop_voice(text) || spoken::command(text).is_some() {
-            return false;
+    /// Goes on with a sentence that broke off once all that was said after it is known. While the talk key is
+    /// down, its release decides what becomes of it.
+    pub(super) fn take_rest(&mut self) {
+        if self.hearing.speech.is_some() || self.hearing.is_held() {
+            return;
         }
-        if text.contains(char::is_alphanumeric) {
-            beginning.text = beginning.with(text);
-            beginning.end_ms = heard.end_ms;
+        let Some(beginning) = &mut self.hearing.beginning else { return };
+        if !beginning.rest.all_heard() {
+            return self.transcribing();
         }
-        true
+        let is_replaced = beginning.rest.begin_at_command();
+        let Some(rest) = beginning.rest.whole() else { return };
+        if is_replaced {
+            self.hearing.beginning = None;
+        }
+        self.understand(rest);
     }
 
     /// Carries out the beginning of a sentence as it is. False if there is none.

@@ -8,7 +8,7 @@ use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind};
 use crate::text::{fold_reply, pattern};
 use std::fmt::Write;
 
-/// Older steps are forgotten. The screen shows what they did.
+/// Older steps are only counted.
 const MAX_STEPS: usize = 20;
 /// Of each of the two parts of a step: what it was for, and what came of it.
 const MAX_PART_CHARS: usize = 120;
@@ -77,6 +77,7 @@ impl Progress {
         });
         let surplus = self.work.steps.len().saturating_sub(MAX_STEPS);
         self.work.steps.drain(..surplus);
+        self.work.forgotten += surplus;
     }
 
     /// As it has to be read if nothing more is heard of it.
@@ -91,7 +92,11 @@ fn describe(kind: Kind, reason: &str) -> String {
     if reason.is_empty() { kind.as_str().to_owned() } else { format!("{} ({})", kind.as_str(), shorten(reason)) }
 }
 
+/// A secret is left out, but not the step it belongs to: that it was done has to be known.
 fn shorten(text: &str) -> String {
+    if likely_secret(text).is_some() {
+        return "not shown".into();
+    }
     text.trim_end().chars().take(MAX_PART_CHARS).collect()
 }
 
@@ -156,8 +161,12 @@ pub(super) fn render(left: &Unfinished) -> String {
         text.push_str("Nothing of it was done yet.\n");
     } else {
         text.push_str("What was done, in order:\n");
+        // Writing to a string cannot fail.
+        if left.forgotten > 0 {
+            let _ =
+                writeln!(text, "- {} earlier steps that are not listed here, so do not take them as not done", left.forgotten);
+        }
         for step in &left.steps {
-            // Writing to a string cannot fail.
             let _ = writeln!(text, "- {step}");
         }
     }

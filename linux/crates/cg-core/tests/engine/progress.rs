@@ -86,6 +86,40 @@ async fn what_was_done_adds_up_over_several_interruptions() {
 }
 
 #[tokio::test]
+async fn steps_that_are_not_listed_are_mentioned() {
+    let model = Model::answering(|context| {
+        Ok(match (context.user_instruction.as_str(), context.step_index) {
+            (CONTINUE, _) => done(vec![]),
+            (_, step @ 0..25) => {
+                let place = 10.0 + 20.0 * step as f64;
+                check(vec![named(click(place, place), &format!("Row {step}"))])
+            }
+            _ => check(vec![wait(5_000)]),
+        })
+    });
+    let world = world(model).max_steps(40).start();
+    let turn = world.submit("Tick all rows");
+    until(|| world.desktop.count(Kind::Wait) == 1).await;
+    world.engine.interrupt("Stop").await;
+    turn.await.unwrap();
+    world.engine.submit(CONTINUE, None).await;
+    let told = told(&world);
+    assert!(told.contains("- 5 earlier steps") && !told.contains("(Row 4)") && told.contains("(Row 5)"), "{told}");
+}
+
+#[tokio::test]
+async fn a_step_with_a_secret_in_it_is_still_known_to_be_done() {
+    let secret = "Submit sk-abcdefghijklmnopqrstuvwx";
+    let world = world(Model::script(vec![done(vec![named(click(10.0, 10.0), secret)]), done(vec![])]))
+        .outcome(|action| Ok(ActionOutcome::failure(action, "No answer")))
+        .start();
+    world.engine.submit("Send the form", None).await;
+    world.engine.submit(CONTINUE, None).await;
+    let told = told(&world);
+    assert!(told.contains("click (not shown): failed, but it may have happened") && !told.contains("sk-"), "{told}");
+}
+
+#[tokio::test]
 async fn what_the_user_changes_on_the_way_is_kept() {
     let model = Model::answering(|_| Err(ProviderError::Other("no route".into())));
     let world = world(model).start();

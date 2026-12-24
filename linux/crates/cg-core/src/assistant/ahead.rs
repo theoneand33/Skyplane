@@ -39,8 +39,11 @@ impl Actor {
     /// The instruction up to now, as its final text would have it. `None` while a part of it is missing.
     fn words_so_far(&self, latest: &str) -> Option<String> {
         let before = match &self.hearing.hold {
-            Some(hold) if hold.waits() => hold.known().filter(|_| !hold.is_released())?,
-            _ => self.hearing.beginning.as_ref().map(|beginning| beginning.text.clone()).unwrap_or_default(),
+            Some(hold) if hold.waits() => hold.parts.known().filter(|_| !hold.is_released())?,
+            _ => match &self.hearing.beginning {
+                Some(beginning) => beginning.with(&beginning.rest.known()?),
+                None => String::new(),
+            },
         };
         let words = [before.as_str(), latest.trim()].join(" ").trim().to_owned();
         words.contains(char::is_alphanumeric).then_some(words)

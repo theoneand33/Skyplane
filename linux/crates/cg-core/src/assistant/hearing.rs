@@ -2,6 +2,7 @@
 
 use super::cut_off::Beginning;
 use super::hold::Hold;
+use super::parts::Part;
 use super::spoken::{self, Command};
 use super::{Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
 use crate::confirmation::{ConfirmationReply, classify};
@@ -146,7 +147,11 @@ impl Actor {
         if self.hearing.hold.as_ref().is_some_and(Hold::is_released) {
             // The events go on until everything it heard is there.
             self.close_microphone();
-        } else if !was_speaking && !self.hears_the_rest() && !self.send_beginning() {
+        } else if was_speaking {
+            // It arrives as an utterance.
+        } else if self.hears_the_rest() {
+            self.take_rest();
+        } else if !self.send_beginning() {
             self.stop();
         }
     }
@@ -280,14 +285,15 @@ impl Actor {
     }
 
     fn speech_started(&mut self) {
-        if self.hears_the_rest() {
-            // The new speech takes the place of the rest, and without that the sentence would have a gap.
-            self.hearing.beginning = None;
-        }
-        self.hearing.speech = Some(Speech::new(self.next_attempt()));
+        let speech = Speech::new(self.next_attempt());
+        let before = self.hearing.speech.replace(speech);
         self.speak_ahead();
         if let Some(beginning) = &mut self.hearing.beginning {
             beginning.until = None;
+            // Its text is still being made, and without it the sentence would have a gap.
+            if let Some(speech) = before.filter(Speech::is_over) {
+                beginning.rest.add(Part { speech, heard: None });
+            }
         }
         self.engine.pause_observing_for_speech();
         // They may be answering the question, or asking to share the screen.
@@ -354,7 +360,7 @@ impl Actor {
             messages.send(Message::Heard(id, Heard { text, end_ms, question }))
         });
         if let Some(hold) = self.hearing.hold.as_mut().filter(|hold| hold.waits()) {
-            return hold.add(speech);
+            return hold.parts.add(Part { speech, heard: None });
         }
         self.hearing.speech = Some(speech);
         self.transcribing();
@@ -369,7 +375,7 @@ impl Actor {
 
     pub(super) fn heard(&mut self, id: u64, heard: Heard) {
         let heard = match &mut self.hearing.hold {
-            Some(hold) => match hold.hear(id, heard) {
+            Some(hold) => match hold.parts.hear(id, heard) {
                 Ok(()) => {
                     if self.hearing.speech.is_none() {
                         self.show_words("");
@@ -381,13 +387,15 @@ impl Actor {
             },
             None => heard,
         };
-        if self.hearing.current(id).is_some() {
-            self.hearing.speech = None;
-            if self.hearing.is_held() && self.add_to_beginning(&heard) {
-                return;
-            }
-            self.understand(heard);
+        let speech = self.hearing.speech.take_if(|speech| speech.id == id);
+        match (&mut self.hearing.beginning, speech) {
+            (Some(beginning), Some(speech)) => beginning.rest.add(Part { speech, heard: Some(heard) }),
+            // One that is unknown was given up.
+            (Some(beginning), None) => drop(beginning.rest.hear(id, heard)),
+            (None, Some(_)) => return self.understand(heard),
+            (None, None) => return,
         }
+        self.take_rest();
     }
 
     /// Does what the user said.

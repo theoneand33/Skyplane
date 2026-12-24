@@ -11,6 +11,7 @@ pub(super) const SCHEMA: &str = "
         task_id INTEGER NOT NULL,
         instruction TEXT NOT NULL,
         steps TEXT NOT NULL DEFAULT '',
+        forgotten INTEGER NOT NULL DEFAULT 0,
         reason TEXT
     );
 ";
@@ -22,6 +23,8 @@ pub struct Unfinished {
     pub instruction: String,
     /// What was done, one line each, oldest first.
     pub steps: Vec<String>,
+    /// How many steps before those are not listed any more.
+    pub forgotten: usize,
     /// Why it ended. `None` while it goes on, or if Skyplane itself ended in the middle of it.
     pub reason: Option<String>,
 }
@@ -33,18 +36,22 @@ impl MemoryStore {
         let db = self.db();
         db.execute("INSERT INTO unfinished(task_id, instruction) VALUES(?1, ?2)", params![task_id, instruction])?;
         let id = db.last_insert_rowid();
-        Ok(Unfinished { id, task_id, instruction: instruction.into(), steps: Vec::new(), reason: None })
+        Ok(Unfinished { id, task_id, instruction: instruction.into(), steps: Vec::new(), forgotten: 0, reason: None })
     }
 
     /// Writes down how far it got. Once it has a reason, it takes the place of what was cut off before it.
     pub fn save_work(&self, work: &Unfinished) -> Result<()> {
-        let lines = work.steps.iter().map(|step| collapse_spaces(step)).filter(|step| likely_secret(step).is_none());
+        let lines = work.steps.iter().map(|step| match likely_secret(step) {
+            // It was done all the same.
+            Some(kind) => format!("a step that is not shown, because it has {kind} in it"),
+            None => collapse_spaces(step),
+        });
         let steps = lines.collect::<Vec<_>>().join("\n");
         let mut db = self.db();
         let write = db.transaction()?;
         write.execute(
-            "UPDATE unfinished SET instruction = ?1, steps = ?2, reason = ?3 WHERE id = ?4",
-            params![work.instruction, steps, work.reason, work.id],
+            "UPDATE unfinished SET instruction = ?1, steps = ?2, forgotten = ?3, reason = ?4 WHERE id = ?5",
+            params![work.instruction, steps, work.forgotten, work.reason, work.id],
         )?;
         if work.reason.is_some() {
             write.execute("DELETE FROM unfinished WHERE task_id = ?1 AND id < ?2", params![work.task_id, work.id])?;
@@ -63,7 +70,7 @@ impl MemoryStore {
 
     /// What was cut off last in a task.
     pub fn unfinished(&self, task_id: i64) -> Result<Option<Unfinished>> {
-        let sql = "SELECT id, task_id, instruction, steps, reason FROM unfinished WHERE task_id = ?1 ORDER BY id DESC LIMIT 1";
+        let sql = "SELECT id, task_id, instruction, steps, forgotten, reason FROM unfinished WHERE task_id = ?1 ORDER BY id DESC LIMIT 1";
         Ok(self.db().query_row(sql, [task_id], read).optional()?)
     }
 }
@@ -75,6 +82,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Unfinished> {
         task_id: row.get(1)?,
         instruction: row.get(2)?,
         steps: steps.lines().map(str::to_owned).collect(),
-        reason: row.get(4)?,
+        forgotten: row.get(4)?,
+        reason: row.get(5)?,
     })
 }

@@ -97,6 +97,41 @@ async fn sending_it_off_waits_for_the_text_of_the_rest() {
     }
 }
 
+/// They speak on faster than the texts are made.
+#[tokio::test(start_paused = true)]
+async fn no_part_of_the_sentence_is_left_out() {
+    let user = user(answering());
+    user.starts_listening().await;
+    user.says("Write an email to");
+    hears(&user, "Write an email to").await;
+    user.voice.hold();
+    user.says("Sam and");
+    until(|| user.voice.transcriptions() == 2).await;
+    user.says("Robin");
+    until(|| user.voice.transcriptions() == 3).await;
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert!(asked(&user).is_empty());
+    user.voice.release();
+    until(|| user.world.model.calls() == 1).await;
+    assert_eq!(asked(&user), ["Write an email to Sam and Robin"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_follows_a_cancel_is_an_instruction_of_its_own() {
+    let user = user(answering());
+    user.starts_listening().await;
+    user.says("Write an email to");
+    hears(&user, "Write an email to").await;
+    user.voice.hold();
+    user.says("Cancel");
+    until(|| user.voice.transcriptions() == 2).await;
+    user.says("Open Notes");
+    until(|| user.voice.transcriptions() == 3).await;
+    user.voice.release();
+    until(|| user.world.model.calls() == 1).await;
+    assert_eq!(asked(&user), ["Open Notes"]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_beginning_can_be_taken_back_right_before_a_tap() {
     let user = user(answering());
