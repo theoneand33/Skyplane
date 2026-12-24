@@ -217,6 +217,60 @@ impl Scene {
         }
     }
 
+    /// The editor, which shows for as long as it prints how far it is.
+    pub fn printing() -> Self {
+        let mut scene = Self::editor();
+        let progress = part("progress bar", "Printing page 3 of 40", 800.0, 480.0, 560.0, 60.0);
+        scene.parts.push(hidden(None, Part { value: "7 %", ..progress }));
+        scene.effects = vec![Effect { on: Cause::Click("Print"), shows: &["Printing page 3 of 40"], focuses: None }];
+        scene
+    }
+
+    pub fn terminal() -> Self {
+        Self {
+            app_id: "org.kde.konsole",
+            app: "Konsole",
+            title: "~ : bash",
+            parts: vec![part("terminal", "bash", 110.0, 70.0, 1690.0, 880.0)],
+            focused: None,
+            effects: Vec::new(),
+            reaction: REACTION,
+        }
+    }
+
+    /// A web page with a drawing application, whose pencil is chosen.
+    pub fn canvas() -> Self {
+        Self {
+            app_id: "org.mozilla.firefox",
+            app: "Firefox",
+            title: "tldraw",
+            parts: vec![
+                part("document web", "tldraw canvas", 110.0, 70.0, 1690.0, 780.0),
+                part("push button", "Select - V", 860.0, 880.0, 60.0, 60.0),
+                Part { value: "on", ..part("toggle button", "Draw - D", 940.0, 880.0, 60.0, 60.0) },
+            ],
+            focused: None,
+            effects: Vec::new(),
+            reaction: REACTION,
+        }
+    }
+
+    /// A game that is too quick for a click in each answer.
+    pub fn game() -> Self {
+        Self {
+            app_id: "org.mozilla.firefox",
+            app: "Firefox",
+            title: "Aim Trainer",
+            parts: vec![
+                part("label", "Hit the red targets. Each shows for 400 ms", 660.0, 80.0, 600.0, 44.0),
+                part("document web", "Playing field", 110.0, 140.0, 1690.0, 810.0),
+            ],
+            focused: None,
+            effects: Vec::new(),
+            reaction: REACTION,
+        }
+    }
+
     pub fn sign_in() -> Self {
         Self {
             app_id: "org.mozilla.firefox",
@@ -259,6 +313,7 @@ pub enum Want {
     ScrollDown,
     Text(&'static str, &'static str),
     Key(&'static str),
+    Open(&'static str),
 }
 
 /// How many of the wanted inputs there were, in this order, or `None` if there was any other.
@@ -270,6 +325,7 @@ pub fn progress(scene: &Scene, wants: &[Want], did: &[Did]) -> Option<usize> {
             (Want::Click(name), Did::Click(at)) => scene.part(name).place.contains(*at),
             (Want::Text(into, wanted), Did::Text(got, text)) => Some(*into) == *got && text == wanted,
             (Want::Key(wanted), Did::Key(key)) => key == wanted,
+            (Want::Open(wanted), Did::Open(opened)) => opened == wanted,
             (Want::ScrollDown, Did::Scroll(y)) if *y > 0.0 => {
                 while did.next_if(|did| matches!(did, Did::Scroll(y) if *y > 0.0)).is_some() {}
                 true

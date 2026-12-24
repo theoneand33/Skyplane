@@ -19,7 +19,7 @@ CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- stages    # pictures and speech, real
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- outline --pid PID --title TITLE
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- model     # asks your Claude Code
-CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 16 questions to it, right or wrong
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 36 questions to it, right or wrong
 SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the stages of your own requests
 ```
 

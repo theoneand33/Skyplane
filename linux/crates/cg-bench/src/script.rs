@@ -24,7 +24,7 @@ summer, clear the path, cut the dry branches and plant something new. Last year 
 this spring it carried its first white flowers, and we all went out to look.";
 
 /// The width of the picture is 1024 pixels, that of the screen 1920.
-const SCALE: f64 = 1024.0 / 1920.0;
+pub const SCALE: f64 = 1024.0 / 1920.0;
 
 /// Words of the instructions that allow several actions in one answer. The scripted model does what the
 /// real one was seen to do: one action at a time without them.
@@ -140,6 +140,7 @@ fn short(action: &Value) -> String {
         Some("click") => &["kind", "x", "y", "reason"],
         Some("scroll") => &["kind", "x", "y", "deltaY", "reason"],
         Some("typeText") => &["kind", "text", "reason"],
+        Some("openApp") => &["kind", "appName", "reason"],
         Some("wait") => &["kind", "durationMs", "reason"],
         // Without a modifier.
         _ => return format!(r#"["pressKey",{},[],{}]"#, action["key"], action["reason"]),
@@ -157,6 +158,7 @@ fn action(scene: &Scene, want: Want) -> Value {
         Want::ScrollDown => json!({"kind": "scroll", "x": 512, "y": 300, "deltaY": -420, "reason": "Scroll down"}),
         Want::Text(into, text) => json!({"kind": "typeText", "text": text, "reason": format!("Fill in {into}")}),
         Want::Key(key) => json!({"kind": "pressKey", "key": key, "reason": format!("Press {key}")}),
+        Want::Open(name) => json!({"kind": "openApp", "appName": name, "reason": format!("Open {name}")}),
     }
 }
 
