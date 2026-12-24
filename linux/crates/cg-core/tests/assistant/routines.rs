@@ -31,6 +31,13 @@ async fn notice(user: &User, part: &str) -> String {
     user.view_until(|view| view.notice.as_ref().is_some_and(|notice| notice.contains(part))).await.notice.unwrap()
 }
 
+/// Waits for a turn that ends with this answer.
+async fn answered(user: &mut User, text: &str) {
+    user.signal(|signal| *signal == Signal::Say(text.into())).await;
+    user.view_until(|view| view.state == AssistantState::Idle).await;
+    tokio::time::sleep(ms(50)).await;
+}
+
 fn asked(user: &User) -> Vec<String> {
     user.world.model.contexts.lock().unwrap().iter().map(|context| context.user_instruction.clone()).collect()
 }
@@ -238,15 +245,15 @@ async fn a_step_finished_by_a_second_instruction_is_learned_whole() {
             other => done(vec![labelled(&format!("Click {other}"), click(1.0, 1.0))]),
         })
     });
-    let user = user(world(model));
+    let mut user = user(world(model));
     user.order(Order::Submit("Teach a routine".into()));
     notice(&user, "Teach me one step").await;
     user.order(Order::Submit("Export the report".into()));
-    notice(&user, "Which report?").await;
+    answered(&mut user, "Which report?").await;
     user.order(Order::Submit("The June one".into()));
     notice(&user, "Learned step 1").await;
     user.order(Order::Submit("Print it".into()));
-    notice(&user, "step limit").await;
+    answered(&mut user, "Reached the step limit.").await;
     user.order(Order::Submit("Continue".into()));
     notice(&user, "Learned step 2").await;
     user.order(Order::Submit("Save the routine as June".into()));
