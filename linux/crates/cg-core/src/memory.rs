@@ -1,17 +1,19 @@
 //! What Skyplane remembers between sessions, in one SQLite file.
 //!
 //! It holds preferences, notes and routines, one record per task, how far an instruction got that was cut off,
-//! and the text of past conversations. It never holds screenshots, and refuses text that looks like a key or a token. Every note can be
-//! listed, searched and forgotten.
+//! the text of past conversations, and what was heard and done, for the user to read. It never holds screenshots,
+//! and refuses text that looks like a key or a token. Every note can be listed, searched and forgotten.
 
+mod action_log;
 mod unfinished;
 
+pub use action_log::{LogEntry, LogKind};
 pub use unfinished::Unfinished;
 
 use crate::clock::unix_seconds;
 use crate::models::{ConversationMessage, new_id};
 use crate::private_files;
-use crate::text::pattern;
+use crate::text::{collapse_spaces, pattern};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -156,6 +158,7 @@ impl MemoryStore {
         let connection = connection.map_err(|e| MemoryError::Open(e.to_string()))?;
         connection.execute_batch(SCHEMA)?;
         connection.execute_batch(unfinished::SCHEMA)?;
+        connection.execute_batch(action_log::SCHEMA)?;
         Ok(Self(Mutex::new(connection)))
     }
 
@@ -343,6 +346,14 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<TaskRecord> {
 
 fn secret_free(text: &str) -> Result<()> {
     likely_secret(text).map_or(Ok(()), |kind| Err(MemoryError::SecretRejected(kind)))
+}
+
+/// `text` on one line, as it may be written down. If there is a secret in it, something still tells that it was there.
+fn without_secret(text: &str) -> String {
+    match likely_secret(text) {
+        Some(kind) => format!("not shown, because it has {kind} in it"),
+        None => collapse_spaces(text),
+    }
 }
 
 /// What kind of key or token `text` seems to hold.

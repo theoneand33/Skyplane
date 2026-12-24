@@ -1,8 +1,7 @@
 //! Instructions that were cut off, and how far each had got. They are written down while the work goes on, so
 //! they also outlast a crash.
 
-use super::{MemoryStore, Result, likely_secret, secret_free};
-use crate::text::collapse_spaces;
+use super::{MemoryStore, Result, secret_free, without_secret};
 use rusqlite::{OptionalExtension, Row, params};
 
 pub(super) const SCHEMA: &str = "
@@ -41,8 +40,8 @@ impl MemoryStore {
 
     /// Writes down how far it got. Once it has a reason, it takes the place of what was cut off before it.
     pub fn save_work(&self, work: &Unfinished) -> Result<()> {
-        let steps = work.steps.iter().map(|step| line(step)).collect::<Vec<_>>().join("\n");
-        let reason = work.reason.as_deref().map(line);
+        let steps = work.steps.iter().map(|step| without_secret(step)).collect::<Vec<_>>().join("\n");
+        let reason = work.reason.as_deref().map(without_secret);
         let mut db = self.db();
         let write = db.transaction()?;
         write.execute(
@@ -68,14 +67,6 @@ impl MemoryStore {
     pub fn unfinished(&self, task_id: i64) -> Result<Option<Unfinished>> {
         let sql = "SELECT id, task_id, instruction, steps, forgotten, reason FROM unfinished WHERE task_id = ?1 ORDER BY id DESC LIMIT 1";
         Ok(self.db().query_row(sql, [task_id], read).optional()?)
-    }
-}
-
-/// `text` as it may be written down. A step with a secret in it was done all the same, so something stays.
-fn line(text: &str) -> String {
-    match likely_secret(text) {
-        Some(kind) => format!("not shown, because it has {kind} in it"),
-        None => collapse_spaces(text),
     }
 }
 

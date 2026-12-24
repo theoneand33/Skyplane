@@ -1,7 +1,7 @@
 //! Carries out one action, either in a turn's action loop or early, while the model still writes.
 
-use super::Shared;
 use super::fence::Stale;
+use super::{Shared, log};
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
@@ -96,6 +96,7 @@ impl Shared {
         if action.kind == Kind::TypeText && outcome.succeeded {
             outcome.detail = self.typed(action);
         }
+        self.log(action, frame, log::problem(&outcome).as_deref());
         outcome.into()
     }
 

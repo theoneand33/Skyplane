@@ -1,6 +1,6 @@
 //! The settings.
 
-use super::{Bar, Fields, PAGE_PADDING, agents, compact, handle, shortcuts, voice};
+use super::{Bar, Fields, PAGE_PADDING, agents, compact, handle, history, shortcuts, voice};
 use crate::look::{enabled, kit, link, primary, quiet, reachable, round, secondary, space, strong, style, white};
 use crate::placement::Position;
 use crate::setup::{NoteKind, SetupOrder};
@@ -11,14 +11,20 @@ use cg_core::routines::Routine;
 use rune::{El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{SegmentedControl, Switch, TextInput};
 
-const PAGES: [(Page, &str); 4] =
-    [(Page::Agent, "Agent"), (Page::General, "General"), (Page::Access, "Access"), (Page::Memory, "Memory")];
+const PAGES: [(Page, &str); 5] = [
+    (Page::Agent, "Agent"),
+    (Page::General, "General"),
+    (Page::Access, "Access"),
+    (Page::Memory, "Memory"),
+    (Page::History, "History"),
+];
 
 pub(super) fn view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) -> El {
     let content = match page {
         Page::General => general(bar, menus),
         Page::Access => access(bar, menus, is_still),
         Page::Memory => memory(bar, menus),
+        Page::History => history::view(bar),
         _ => return frame(bar, page, area).child(scroll("agents", agents::list(bar, menus))).child(agents::footer(bar)),
     };
     frame(bar, page, area).child(content)

@@ -1,0 +1,83 @@
+//! What the user can read afterwards about what was done.
+
+use crate::support::*;
+use cg_core::engine::TurnEnd;
+use cg_core::key_chord::Modifier;
+use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ScreenFrame};
+
+/// The history, oldest first, as "what | where | why not".
+fn log(world: &World) -> Vec<String> {
+    let entries = world.memory.action_log().unwrap().into_iter().rev();
+    entries.map(|entry| [entry.text, entry.app, entry.problem.unwrap_or_default()].join(" | ")).collect()
+}
+
+fn named(action: DesktopAction, reason: &str) -> DesktopAction {
+    DesktopAction { reason: reason.into(), ..action }
+}
+
+#[tokio::test]
+async fn each_action_is_listed_by_what_it_touched() {
+    let steps = [
+        named(click(520.0, 110.0), "Start the search"),
+        named(click(900.0, 700.0), "Open the first result"),
+        type_text("two\nlines"),
+        press("s", &[Modifier::MAIN_NAME]),
+        open_app("Notes"),
+    ];
+    let mut answers: Vec<_> = steps.into_iter().map(|step| check(vec![step])).collect();
+    answers.push(done(vec![wait(10)]));
+    let (world, result) = world(Model::script(answers)).showing(form(search())).run("Look it up").await;
+    assert_eq!(result.end, TurnEnd::Succeeded, "{result:?}");
+    let save = if cfg!(target_os = "macos") { "Pressed Meta+S | KWrite | " } else { "Pressed Ctrl+S | KWrite | " };
+    let expected = [
+        "Clicked “Go” | KWrite | ",
+        "Clicked: Open the first result | KWrite | ",
+        "Typed “two lines” | KWrite | ",
+        save,
+        "Opened Notes |  | ",
+    ];
+    assert_eq!(log(&world), expected);
+}
+
+fn search() -> Option<cg_core::models::Field> {
+    field("search", 100.0, 100.0)
+}
+
+#[tokio::test]
+async fn what_is_typed_on_a_private_screen_is_not_kept() {
+    let sign_in = ScreenFrame { window_title: "Sign in".into(), ..frame(1) };
+    let steps = vec![check(vec![type_text("hunter2")]), check(vec![press("7", &[])]), done(vec![press("Enter", &[])])];
+    let (world, _) = world(Model::script(steps)).showing(sign_in).run("Sign me in").await;
+    let log = log(&world);
+    assert_eq!(world.desktop.typed(), "hunter2");
+    assert!(log[0].starts_with("Typed 7 characters, not kept") && log[1].starts_with("Pressed a key, not kept"), "{log:?}");
+    assert_eq!(log[2], "Pressed Return | KWrite | ");
+}
+
+#[tokio::test]
+async fn an_action_that_was_not_allowed_or_failed_says_so() {
+    let quit = || Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]);
+    let denied = world(quit()).start();
+    let turn = denied.submit("Quit");
+    denied.engine.respond_to_confirmation(&denied.confirmation().await.id, false);
+    turn.await.unwrap();
+    assert!(matches!(&log(&denied)[..], [only] if only.starts_with("Press ") && only.ends_with("| You did not allow it")));
+
+    let keys = ScreenFrame { frontmost_app: "KeePassXC".into(), frontmost_app_id: "org.keepassxc.KeePassXC".into(), ..frame(1) };
+    let (blocked, _) = world(Model::script(vec![done(vec![click(10.0, 10.0)])])).showing(keys).run("Open it").await;
+    assert!(matches!(&log(&blocked)[..], [only] if only.starts_with("Click | KeePassXC | Blocked: ")), "{:?}", log(&blocked));
+
+    let model = Model::script(vec![done(vec![click(10.0, 10.0)])]);
+    let (failed, _) = world(model).outcome(|action| Ok(ActionOutcome::failure(action, "No answer"))).run("Open it").await;
+    assert_eq!(log(&failed), ["Click | KWrite | Failed, but it may have happened: No answer"]);
+}
+
+#[tokio::test]
+async fn an_action_that_was_stopped_is_listed_as_uncertain() {
+    let world = world(Model::script(vec![done(vec![open_app("Notes")])])).launch(ms(5_000)).start();
+    let turn = world.submit("Write a note");
+    until(|| world.desktop.count(Kind::OpenApp) == 1).await;
+    world.engine.interrupt("Stop").await;
+    turn.await.unwrap();
+    assert_eq!(log(&world), ["Open Notes |  | Stopped, so it may not have happened"]);
+}

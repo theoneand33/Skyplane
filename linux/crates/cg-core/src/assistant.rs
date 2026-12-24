@@ -17,7 +17,7 @@ mod turns;
 
 use crate::confirmation::prompt_hint;
 use crate::engine::{TurnEngine, TurnResult};
-use crate::memory::MemoryStore;
+use crate::memory::{LogKind, MemoryStore};
 use crate::models::{AssistantState, DisplayDescriptor, PendingConfirmation, Point2D, ScreenAnnotation, TurnEvent};
 use crate::ports::{ModelProvider, Sharing, SharingError, SharingEvent, Voice, VoiceError, VoiceEvent};
 use hearing::Hearing;
@@ -86,6 +86,7 @@ pub enum Page {
     General,
     Access,
     Memory,
+    History,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -216,7 +217,7 @@ pub struct Assistant {
 
 pub struct Setup {
     pub engine: Arc<TurnEngine>,
-    /// Where the routines are.
+    /// Where the routines and the user's history are.
     pub memory: Arc<MemoryStore>,
     pub voice: Arc<dyn Voice>,
     pub sharing: Arc<dyn Sharing>,
@@ -393,6 +394,10 @@ impl Actor {
             Order::Answer { id, approved } => self.answer(&id, approved),
             Order::ShareScreen(text) => {
                 if let Some(text) = text {
+                    // What waited for the screen was written down when it came.
+                    if self.request.as_ref().is_none_or(|request| request.text != text) {
+                        self.write_history(LogKind::Asked, &text);
+                    }
                     self.request = Some(Instruction { text, spoken_ms: None });
                 }
                 self.share();
@@ -558,6 +563,12 @@ impl Actor {
         activity.push(Activity { kind, text: text.to_owned() });
         let surplus = activity.len().saturating_sub(MAX_ACTIVITY);
         activity.drain(..surplus);
+    }
+
+    /// Writes down what the user said or typed, for them to read later.
+    fn write_history(&self, kind: LogKind, text: &str) {
+        // Without its memory the assistant still works.
+        let _ = self.memory.log(kind, text, "", None);
     }
 
     fn set_confirmation(&mut self, request: Option<PendingConfirmation>) {

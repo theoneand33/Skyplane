@@ -5,8 +5,8 @@ use crate::settings::{Agent as Choice, SettingsFile};
 use async_trait::async_trait;
 use cg_core::assistant::{Cue, Order, Page, View};
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
-use cg_core::memory::{MemoryScope, MemoryStore, TaskState};
-use cg_core::models::{ModelDecision, TurnContext};
+use cg_core::memory::{LogKind, MemoryScope, MemoryStore, TaskState};
+use cg_core::models::{AssistantState, ModelDecision, TurnContext};
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError};
 use cg_desktop::hotkeys::{Hotkey, Wanted};
 use cg_speech::models::{CATALOG, VoiceModel};
@@ -651,6 +651,21 @@ async fn deleted_notes_come_back_until_the_page_is_left() {
     user.order(SetupOrder::MoveBar(Position::TopCenter));
     let view = user.until(|view| view.position == Position::TopCenter).await;
     assert!(view.notes.is_empty(), "they are gone for good");
+}
+
+#[tokio::test]
+async fn the_history_grows_while_its_page_is_open_and_can_be_cleared() {
+    let mut user = user(None, |_| {});
+    user.memory.log(LogKind::Heard, "Open the draft", "", None).unwrap();
+    user.assistant.send_modify(|view| view.page = Some(Page::History));
+    user.until(|view| view.history.len() == 1).await;
+    user.memory.log(LogKind::Action, "Opened KWrite", "", None).unwrap();
+    user.assistant.send_modify(|view| view.state = AssistantState::Verifying);
+    let view = user.until(|view| view.history.len() == 2).await;
+    assert_eq!(view.history[0].text, "Opened KWrite", "the latest is first");
+    user.order(SetupOrder::ClearHistory);
+    user.until(|view| view.history.is_empty()).await;
+    assert!(user.memory.action_log().unwrap().is_empty());
 }
 
 #[tokio::test]

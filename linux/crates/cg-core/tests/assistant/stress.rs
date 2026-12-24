@@ -51,7 +51,7 @@ const TEXTS: [&str; 22] = [
     "open Firefox and",
     "continue",
 ];
-const PAGES: [Page; 5] = [Page::Composer, Page::Agent, Page::General, Page::Access, Page::Memory];
+const PAGES: [Page; 6] = [Page::Composer, Page::Agent, Page::General, Page::Access, Page::Memory, Page::History];
 
 fn model() -> Model {
     Model::answering(|context| match context.user_instruction.as_str() {

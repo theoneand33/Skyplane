@@ -4,6 +4,7 @@ use crate::support::*;
 use crate::world::*;
 use cg_core::assistant::{Cue, Microphone, Order, Page, SharingState, Signal, View};
 use cg_core::key_chord::Modifier;
+use cg_core::memory::LogKind;
 use cg_core::models::{AssistantState, DesktopActionKind as Kind};
 use cg_core::ports::VoiceEvent;
 use cg_core::vad::VadEvent;
@@ -108,6 +109,26 @@ async fn the_user_learns_why_there_is_no_text() {
     user.view_until(|view| view.notice.is_none()).await;
     user.says("Open my calendar");
     assert!(is_listening(&user.view_until(is_told).await.state));
+}
+
+#[tokio::test]
+async fn the_history_has_everything_that_was_heard_or_written_once() {
+    let mut user = careful_user(world(Model::script(vec![done(vec![click(10.0, 20.0)])])));
+    let log = |user: &User| {
+        let entries = user.world.memory.action_log().unwrap().into_iter().rev();
+        entries.map(|entry| (entry.kind, entry.text)).collect::<Vec<_>>()
+    };
+    user.order(Order::Submit("Open the draft".into()));
+    user.view_until(|view| view.request.is_some()).await;
+    user.order(Order::ShareScreen(Some("Open the draft".into())));
+    user.signal(|signal| *signal == Signal::Cue(Cue::Done)).await;
+    user.starts_listening().await;
+    user.says("...");
+    user.says("Cancel");
+    until(|| log(&user).len() == 3).await;
+    use LogKind::{Action, Asked, Heard};
+    let expected = [(Asked, "Open the draft"), (Action, "Clicked"), (Heard, "Cancel")];
+    assert_eq!(log(&user), expected.map(|(kind, text)| (kind, text.to_owned())));
 }
 
 #[tokio::test]

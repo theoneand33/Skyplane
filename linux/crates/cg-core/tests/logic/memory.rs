@@ -1,4 +1,4 @@
-use cg_core::memory::{MemoryError, MemoryScope, MemoryStore, TaskState};
+use cg_core::memory::{LogKind, MemoryError, MemoryScope, MemoryStore, TaskState};
 
 #[test]
 fn everything_survives_a_restart() {
@@ -81,4 +81,20 @@ fn tasks_change_only_in_the_given_fields() {
     assert_eq!((task.title.as_str(), task.state, task.summary.as_str()), ("Report", TaskState::Completed, "Half done"));
     assert_eq!(store.latest_resumable_task().unwrap(), None);
     assert_eq!(store.recent_tasks(5).unwrap(), [task]);
+}
+
+#[test]
+fn the_history_keeps_the_latest_entries_without_secrets_until_it_is_cleared() {
+    let store = MemoryStore::in_memory().unwrap();
+    for number in 0..510 {
+        store.log(LogKind::Action, &format!("Pressed {number}"), "KWrite", None).unwrap();
+    }
+    store.log(LogKind::Heard, "Type sk-abcdefghijklmnopqrstuvwx", "", None).unwrap();
+    let log = store.action_log().unwrap();
+    assert_eq!((log.len(), log[0].kind, log[1].text.as_str()), (500, LogKind::Heard, "Pressed 509"));
+    assert_eq!(log[0].text, "not shown, because it has an API key in it");
+    assert!(log[1].day == "Today" && log[1].time.len() == 5, "{:?}", log[1]);
+    assert_eq!(store.render_context(1, "Pressed 509").unwrap(), "", "the model is not told");
+    store.clear_action_log().unwrap();
+    assert!(store.action_log().unwrap().is_empty());
 }

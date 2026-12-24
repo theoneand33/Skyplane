@@ -4,6 +4,7 @@ use super::{ActivityKind, Actor, AssistantState, Cue, Instruction, Message, Micr
 use crate::clock::monotonic_ms;
 use crate::confirmation::{ConfirmationReply, classify, looks_spanish};
 use crate::engine::{Ahead, HeadStart, TurnEnd, TurnResult};
+use crate::memory::LogKind;
 use crate::models::{DesktopActionKind as Kind, TurnEvent};
 use crate::trace::{self, Stage};
 use std::time::Duration;
@@ -32,6 +33,7 @@ impl Actor {
             return;
         }
         trace::mark(Stage::Submitted);
+        self.write_history(LogKind::Asked, text);
         if !self.answered(text) {
             self.instruct(Instruction { text: text.to_owned(), spoken_ms: None });
         }

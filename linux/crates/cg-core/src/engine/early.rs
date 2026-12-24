@@ -256,6 +256,11 @@ impl Worker {
             Err(DesktopError::Cancelled) => (ActionOutcome::cancelled(&action), Some(so_far)),
             Err(DesktopError::Failed(detail)) => (ActionOutcome::failure(&action, detail), Some(so_far)),
         };
+        if typed > 0 {
+            // This much is certain, however it ended.
+            let done = DesktopAction { text: Some(text.chars().take(typed).collect()), ..action.clone() };
+            shared.log(&done, &on, None);
+        }
         let ended_ms = monotonic_ms();
         Some(Ran { action, on, performed: outcome.took(ended_ms - started).into(), part, ended_ms })
     }

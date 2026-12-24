@@ -7,6 +7,7 @@ mod early;
 mod fence;
 mod interruption;
 mod join;
+mod log;
 mod observation;
 mod progress;
 mod proof;

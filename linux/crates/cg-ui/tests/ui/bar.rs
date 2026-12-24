@@ -1171,6 +1171,7 @@ fn every_page_fits_a_small_screen_and_larger_text() {
         (Page::General, "collapse"),
         (Page::Access, "collapse"),
         (Page::Memory, "add-note"),
+        (Page::History, "history-clear"),
     ];
     for (page, button) in last {
         for (area, text_scale) in [((480.0, 320.0), 1.0), ((1100.0, 700.0), 2.0)] {
@@ -1288,6 +1289,27 @@ fn routines_are_listed_by_their_steps_and_can_be_deleted() {
     assert!(matches!(screen.setup_order(), SetupOrder::Forget(id) if id == "3"));
     let screen = Screen::new(fixtures::on(Page::Memory), fixtures::fresh());
     assert!(screen.has_text("Say “teach a routine” to add one."));
+}
+
+#[test]
+fn the_history_tells_what_was_heard_and_done_and_why_something_was_not() {
+    let screen = Screen::new(fixtures::on(Page::History), fixtures::setup());
+    for text in ["Today", "Heard “Write to Sam that I will see them at eight”", "Typed “See you at eight”", "14:05"] {
+        assert!(screen.has_text(text), "{text}");
+    }
+    assert!(screen.has_text("You did not allow it") && screen.has_text("You wrote “Save the draft”"));
+    assert!(!Screen::new(fixtures::on(Page::History), fixtures::fresh()).has("history-clear"), "there is nothing to clear");
+}
+
+#[test]
+fn the_history_is_cleared_only_after_a_question() {
+    let mut screen = Screen::new(fixtures::on(Page::History), fixtures::setup());
+    screen.click("history-clear");
+    screen.click("history-keep");
+    screen.click("history-clear");
+    assert!(screen.setup_orders.try_recv().is_err());
+    screen.click("history-delete");
+    assert!(matches!(screen.setup_order(), SetupOrder::ClearHistory));
 }
 
 #[test]
