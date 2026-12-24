@@ -13,6 +13,7 @@ pub(super) fn description(key: Hotkey) -> &'static str {
         Hotkey::Voice => "Talk: tap to start or stop listening, or hold and speak",
         Hotkey::Composer => "Open or close the text field",
         Hotkey::Stop => "Stop Skyplane",
+        Hotkey::Repeat => "Repeat the last instruction",
     }
 }
 

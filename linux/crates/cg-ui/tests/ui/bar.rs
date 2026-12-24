@@ -544,6 +544,26 @@ fn a_failed_instruction_comes_back_unless_there_is_a_new_one() {
 }
 
 #[test]
+fn what_was_heard_is_added_to_the_text_field_and_sent_by_the_user() {
+    let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+    screen.runtime.update(|bar, _| bar.heard("Open the draft"));
+    screen.runtime.update(|bar, _| bar.heard("and print it"));
+    screen.settle();
+    screen.click("send");
+    assert!(matches!(screen.order(), Order::Submit(text) if text == "Open the draft and print it"));
+}
+
+#[test]
+fn looking_over_what_was_heard_is_turned_on_in_the_settings() {
+    let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::setup());
+    let [x, y, w, h] = screen.runtime.presented("review-row").unwrap().0;
+    screen.runtime.pointer_down(x + w - 10.0, y + h / 2.0);
+    screen.runtime.pointer_up(x + w - 10.0, y + h / 2.0);
+    screen.settle();
+    assert!(matches!(screen.order(), Order::ReviewSpeech(true)));
+}
+
+#[test]
 fn an_instruction_that_ran_after_all_leaves_the_field_unless_it_was_changed() {
     let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
     screen.runtime.update(|bar, _| bar.draft("first".into()));
@@ -575,6 +595,57 @@ fn sharing_sends_the_instruction_that_waits() {
     let mut screen = Screen::new(fixtures::asking_for_the_screen(Some(Page::Composer)), fixtures::setup());
     screen.click("share");
     assert!(matches!(screen.order(), Order::ShareScreen(None)));
+}
+
+#[test]
+fn sharing_leaves_what_the_user_was_writing_when_something_else_came_to_wait() {
+    // A pinned instruction comes back to the text field, "Continue" does not.
+    for (request, comes_back) in [("What does this chart show?", true), ("Continue", false)] {
+        let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+        screen.write("draft", "Email Sam about");
+        if comes_back {
+            screen.runtime.update(|bar, _| bar.draft(request.into()));
+        }
+        let view = fixtures::asking_for_the_screen(Some(Page::Composer));
+        screen.show(View { request: Some(request.into()), ..view });
+        screen.click("share");
+        assert!(matches!(screen.order(), Order::ShareScreen(None)), "{request}");
+        assert!(screen.has_text("Email Sam about"), "{request}");
+    }
+}
+
+#[test]
+fn sharing_sends_what_the_user_made_of_the_instruction_that_waits() {
+    let request = "What does this chart show?";
+    // The view and the text come independently of each other.
+    for text_first in [true, false] {
+        let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+        if text_first {
+            screen.runtime.update(|bar, _| bar.draft(request.into()));
+        }
+        screen.show(fixtures::asking_for_the_screen(Some(Page::Composer)));
+        if !text_first {
+            screen.runtime.update(|bar, _| bar.draft(request.into()));
+        }
+        screen.settle();
+        screen.write("draft", "x");
+        screen.click("share");
+        assert!(matches!(screen.order(), Order::ShareScreen(Some(text)) if text != request), "{text_first}");
+    }
+}
+
+#[test]
+fn what_is_written_after_going_on_replaces_it() {
+    let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+    screen.write("draft", "Open the draft");
+    let view = fixtures::asking_for_the_screen(Some(Page::Composer));
+    screen.show(View { request: Some("Continue".into()), ..view });
+    // What it goes on with leaves the text field, here after the view has come.
+    screen.runtime.update(|bar, _| bar.sent("Open the draft"));
+    screen.settle();
+    screen.write("draft", "Email Sam");
+    screen.click("share");
+    assert!(matches!(screen.order(), Order::ShareScreen(Some(text)) if text == "Email Sam"));
 }
 
 #[test]
@@ -746,6 +817,48 @@ fn what_was_cut_off_goes_on_from_the_notice_and_the_text_field() {
     // A notice about something else does not offer it.
     let other = View { offers_to_continue: false, ..fixtures::cut_off(None) };
     assert!(!Screen::new(other, fixtures::setup()).has("continue"));
+}
+
+#[test]
+fn what_failed_can_be_tried_again() {
+    for page in [None, Some(Page::Composer)] {
+        for has_rest in [true, false] {
+            let mut screen = Screen::new(fixtures::failed(page, has_rest), fixtures::setup());
+            assert!(screen.is_in_sight("retry") && !screen.has("continue"));
+            screen.click("retry");
+            // What is done already is not done twice.
+            let order = screen.order();
+            assert!(if has_rest { matches!(order, Order::Continue) } else { matches!(order, Order::Repeat) });
+        }
+    }
+}
+
+#[test]
+fn a_pinned_instruction_runs_with_one_click_and_its_star_removes_it() {
+    let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::pinned());
+    screen.write("draft", "unfinished");
+    screen.click("run-Play some jazz");
+    assert!(matches!(screen.order(), Order::Run(text) if text == "Play some jazz"));
+    screen.click("send");
+    assert!(matches!(screen.order(), Order::Submit(text) if text == "unfinished"), "the draft is still there");
+    screen.click("unpin-Play some jazz");
+    assert!(matches!(screen.setup_order(), SetupOrder::Unpin(text) if text == "Play some jazz"));
+}
+
+#[test]
+fn the_star_pins_what_is_typed_or_else_the_last_instruction() {
+    let asked = "What is on my calendar today?";
+    let mut screen = Screen::new(fixtures::on(Page::Composer), fixtures::setup());
+    assert!(!screen.has("pin"), "there is nothing to pin");
+    screen.show(fixtures::answered("Nothing.".into()));
+    screen.click("pin");
+    assert!(matches!(screen.setup_order(), SetupOrder::Pin(text) if text == asked));
+    screen.set_up(SetupView { pinned: vec![asked.into()], ..fixtures::setup() });
+    screen.click("pin");
+    assert!(matches!(screen.setup_order(), SetupOrder::Unpin(text) if text == asked));
+    screen.write("draft", " Play some jazz ");
+    screen.click("pin");
+    assert!(matches!(screen.setup_order(), SetupOrder::Pin(text) if text == "Play some jazz"));
 }
 
 #[test]
@@ -1174,7 +1287,7 @@ fn every_page_fits_a_small_screen_and_larger_text() {
     ];
     for (page, button) in last {
         for (area, text_scale) in [((480.0, 320.0), 1.0), ((1100.0, 700.0), 2.0)] {
-            let mut screen = Screen::new(fixtures::on(page), fixtures::setup());
+            let mut screen = Screen::new(fixtures::on(page), fixtures::pinned());
             screen.runtime.set_viewport(area, 1.0);
             screen.runtime.set_system_text_scale(text_scale);
             screen.settle();

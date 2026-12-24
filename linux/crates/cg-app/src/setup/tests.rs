@@ -13,7 +13,9 @@ use cg_speech::models::{CATALOG, VoiceModel};
 use cg_speech::services::Service;
 use cg_speech::superwhisper::Mode;
 use cg_ui::placement::Position;
-use cg_ui::setup::{AgentStatus, Download, KeyChoice, NoteKind, SetupOrder, SetupView, Shortcut, VoiceKind, VoiceService};
+use cg_ui::setup::{
+    AgentStatus, Download, KeyChoice, MOST_PINNED, NoteKind, SetupOrder, SetupView, Shortcut, VoiceKind, VoiceService,
+};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -431,6 +433,32 @@ async fn the_screen_of_the_bar_is_remembered() {
 }
 
 #[tokio::test]
+async fn pinned_instructions_are_remembered_once_and_up_to_a_limit() {
+    let mut user = user(None, |_| {});
+    let texts: Vec<_> = (0..=MOST_PINNED).map(|number| format!("Open report {number}")).collect();
+    user.order(SetupOrder::Pin(texts[0].clone()));
+    texts.iter().for_each(|text| user.order(SetupOrder::Pin(text.clone())));
+    user.until(|view| view.pinned == texts[..MOST_PINNED]).await;
+    user.order(SetupOrder::Unpin(texts[0].clone()));
+    user.until(|view| view.pinned == texts[1..MOST_PINNED]).await;
+    assert_eq!(user.settings.get().pinned, texts[1..MOST_PINNED]);
+}
+
+#[tokio::test]
+async fn looking_over_what_was_heard_is_remembered() {
+    let user = user(None, |_| {});
+    for is_on in [true, false] {
+        user.assistant.send_modify(|view| view.reviews_speech = is_on);
+        let saved = async {
+            while user.settings.get().reviews_speech != is_on {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), saved).await.expect("it was not saved");
+    }
+}
+
+#[tokio::test]
 async fn minimal_mode_is_remembered() {
     let mut user = user(None, |_| {});
     for is_on in [true, false] {
@@ -674,7 +702,7 @@ async fn choices_are_kept() {
 async fn new_keys_are_kept_once_the_system_gives_them() {
     let mut user = user(None, |_| {});
     user.grant_all_but("");
-    user.until(|view| view.shortcuts.len() == 3).await;
+    user.until(|view| view.shortcuts.len() == Hotkey::ALL.len()).await;
 
     user.order(SetupOrder::RecordShortcut);
     assert!(user.wanted().await.is_empty(), "the old keys do nothing while the user presses new ones");
@@ -696,7 +724,7 @@ async fn new_keys_are_kept_once_the_system_gives_them() {
 async fn keys_that_are_taken_leave_the_old_ones() {
     let mut user = user(None, |_| {});
     user.grant_all_but("");
-    let before = user.until(|view| view.shortcuts.len() == 3).await.shortcuts;
+    let before = user.until(|view| view.shortcuts.len() == Hotkey::ALL.len()).await.shortcuts;
 
     user.use_keys(Hotkey::Stop, Some("super+l"));
     assert_eq!(user.wanted().await[2], "super+l");
@@ -721,7 +749,7 @@ async fn keys_that_are_taken_leave_the_old_ones() {
 async fn keys_without_an_answer_are_given_up_when_the_user_presses_others() {
     let mut user = user(None, |_| {});
     user.grant_all_but("");
-    user.until(|view| view.shortcuts.len() == 3).await;
+    user.until(|view| view.shortcuts.len() == Hotkey::ALL.len()).await;
     user.use_keys(Hotkey::Voice, Some("super+l"));
     assert_eq!(user.wanted().await[0], "super+l");
 

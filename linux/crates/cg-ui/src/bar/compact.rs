@@ -11,8 +11,8 @@ pub(super) const CONSENT: f32 = 344.0;
 pub(super) const NOTICE: f32 = 414.0;
 /// The buttons at both ends of a notice, and the space around them.
 const NOTICE_ENDS: f32 = 110.0;
-/// What the button that goes on takes beside them.
-const CONTINUE: f32 = 94.0;
+/// What the button for the offer takes beside them.
+const OFFER: f32 = 94.0;
 /// How much of an instruction the hint of that button shows.
 const MOST_HINT: usize = 80;
 const CONFIRMATION: f32 = 524.0;
@@ -137,7 +137,7 @@ fn notice_text<'a>(bar: &Bar, width: f32, content: &'a str) -> Passage<'a> {
         content,
         font: look::style(13.0, 500.0),
         color: white(1.0),
-        width: width.min(bar.page_width()) - NOTICE_ENDS - if bar.offers_to_continue() { CONTINUE } else { 0.0 },
+        width: width.min(bar.page_width()) - NOTICE_ENDS - if bar.offer().is_some() { OFFER } else { 0.0 },
         most: bar.room(MOST_TEXT, 28.0),
     }
 }
@@ -164,15 +164,37 @@ fn notice(bar: &Bar, width: f32, content: &str, hint: &str, area: (f32, f32), cl
     } else {
         round("dismiss", &icons::CLOSE, "Dismiss", None).on_press(|bar: &mut Bar| bar.order(Order::DismissNotice))
     };
-    let go_on = bar.offers_to_continue().then(|| go_on(bar));
-    row().w_full().h_full().px(14.0).gap(11.0).items_center().child(start).child(message).children(go_on).child(end)
+    let offer = bar.offer().map(|offer| offer.button(bar));
+    row().w_full().h_full().px(14.0).gap(11.0).items_center().child(start).child(message).children(offer).child(end)
 }
 
-/// Goes on with what was cut off, and tells what that was.
-pub(super) fn go_on(bar: &Bar) -> El {
-    let instruction: String = bar.assistant.unfinished.iter().flat_map(|text| text.chars()).take(MOST_HINT).collect();
-    let button = secondary("continue", "Continue").help(format!("Continue: {instruction}"));
-    button.on_press(|bar: &mut Bar| bar.order(Order::Continue))
+/// What can be done about an instruction that did not end well.
+#[derive(Clone, Copy)]
+pub(super) enum Offer {
+    /// Goes on with what was cut off.
+    Continue,
+    /// Tries what failed once more, and leaves out what is done already.
+    RetryRest,
+    /// Tries all of it once more.
+    Retry,
+}
+
+impl Offer {
+    pub(super) fn button(self, bar: &Bar) -> El {
+        let of_unfinished = |label: &str| {
+            let instruction: String = bar.assistant.unfinished.iter().flat_map(|text| text.chars()).take(MOST_HINT).collect();
+            format!("{label}: {instruction}")
+        };
+        match self {
+            Self::Continue => secondary("continue", "Continue")
+                .help(of_unfinished("Continue"))
+                .on_press(|bar: &mut Bar| bar.order(Order::Continue)),
+            Self::RetryRest => {
+                secondary("retry", "Retry").help(of_unfinished("Retry")).on_press(|bar: &mut Bar| bar.order(Order::Continue))
+            }
+            Self::Retry => secondary("retry", "Retry").on_press(|bar: &mut Bar| bar.order(Order::Repeat)),
+        }
+    }
 }
 
 fn reason(confirmation: &Confirmation) -> &str {

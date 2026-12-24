@@ -59,6 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         voice: Arc::new(Recorded::saying("")),
         sharing: desktop,
         remembers_sharing: true,
+        reviews_speech: false,
         page: None,
     });
     let (setup, setup_view) = watch::channel(fixtures::setup());

@@ -1,6 +1,6 @@
 //! Typing an instruction.
 
-use super::{Bar, PAGE_PADDING, compact, handle};
+use super::{Bar, PAGE_PADDING, compact, handle, pinned};
 use crate::look::{MIC, Passage, SCREEN, primary, round, space, white};
 use crate::{icons, look, mark};
 use cg_core::assistant::{ActivityKind, Microphone, Order, Page};
@@ -28,7 +28,7 @@ const SYMBOL: f32 = 22.0;
 const MOST_TEXT: f32 = 190.0;
 
 pub(super) fn height(bar: &Bar) -> f32 {
-    REST + field_height(bar) + above(bar).map_or(0.0, |above| above.height(bar))
+    REST + pinned::height(bar) + field_height(bar) + above(bar).map_or(0.0, |above| above.height(bar))
 }
 
 /// What is above the field.
@@ -87,7 +87,7 @@ impl Above<'_> {
             font: look::style(13.0, 400.0),
             color,
             width: bar.page_content() - beside,
-            most: bar.room(MOST_TEXT, REST + field_height(bar) + self.gap()),
+            most: bar.room(MOST_TEXT, REST + pinned::height(bar) + field_height(bar) + self.gap()),
         }
     }
 
@@ -137,6 +137,7 @@ pub(super) fn view(bar: &Bar, area: (f32, f32)) -> El {
         .pb(PAGE_PADDING)
         .child(handle(bar, el().key("grip").w_full().h(PAGE_PADDING), area))
         .children(above(bar).map(|above| above.view(bar)))
+        .children(pinned::list(bar))
         .child(el().w_full().h(field_height(bar)).child(field))
         .child(space())
         .child(controls(bar))
@@ -144,6 +145,10 @@ pub(super) fn view(bar: &Bar, area: (f32, f32)) -> El {
 
 fn share() -> El {
     primary("share", "Share & send").on_press(|bar: &mut Bar| {
+        // The user is writing something else, and has not finished it.
+        if bar.fields.is_unrelated {
+            return bar.order(Order::ShareScreen(None));
+        }
         // What is in the field now counts, not what the request was when it came.
         let text = bar.fields.draft.text.trim().to_owned();
         bar.fields.draft.replace_text("");
@@ -163,7 +168,9 @@ fn controls(bar: &Bar) -> El {
         Microphone::Starting => round("mic", &icons::MIC, "Starting the microphone", Some(MIC)),
         Microphone::On => round("mic", &icons::MIC_OFF, "Microphone on. Stop", Some(MIC)),
     };
-    let can_continue = bar.assistant.unfinished.is_some() && !bar.is_busy() && !bar.needs_consent();
+    // What was cut off can be gone on with for longer than the notice offers it.
+    let unfinished = bar.assistant.unfinished.as_ref().map(|_| compact::Offer::Continue);
+    let offer = bar.offer().or(unfinished).filter(|_| !bar.is_busy() && !bar.needs_consent());
     let has_text = !bar.fields.draft.text.trim().is_empty();
     let last = if has_text && !bar.needs_consent() {
         look::bright("send", &icons::ARROW_UP, "Send").on_press(Bar::submit)
@@ -175,9 +182,10 @@ fn controls(bar: &Bar) -> El {
         .gap(10.0)
         .items_center()
         .child(round("settings", &icons::SETTINGS, "Settings", None).on_press(open(Page::Agent)))
-        .children(can_continue.then(|| compact::go_on(bar)))
+        .children(offer.map(|offer| offer.button(bar)))
         .child(space())
         .children((bar.is_active() || bar.is_sharing()).then(compact::stop))
+        .children(pinned::pin(bar))
         .child(screen.on_press(open(Page::Access)))
         .child(round("memory", &icons::BRAIN, "Memory", None).on_press(open(Page::Memory)))
         .child(mic.on_press(|bar: &mut Bar| bar.order(Order::ToggleVoice)))

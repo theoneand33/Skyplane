@@ -61,10 +61,12 @@ impl Dice {
             microphone: self.pick(&[Microphone::Off, Microphone::Starting, Microphone::On]),
             sharing: self.pick(&[SharingState::Off, SharingState::Asking, SharingState::On]),
             remembers_sharing: self.coin(),
+            reviews_speech: self.coin(),
             request: self.maybe(),
             notice: self.maybe(),
             unfinished: self.maybe(),
             offers_to_continue: self.coin(),
+            offers_to_retry: self.coin(),
             activity,
             ..view
         }

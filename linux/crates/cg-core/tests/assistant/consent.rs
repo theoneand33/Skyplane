@@ -32,6 +32,23 @@ async fn an_instruction_waits_until_the_screen_is_shared() {
 }
 
 #[tokio::test]
+async fn going_on_waits_for_the_screen_without_filling_the_text_field() {
+    let mut user = careful_user(world(Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())))));
+    user.order(Order::ShareScreen(Some("Summarise this".into())));
+    user.view_until(|view| view.offers_to_retry && view.unfinished.is_some()).await;
+    user.order(Order::StopSharing);
+    user.view_until(|view| view.sharing == SharingState::Off).await;
+    let drafts = |user: &mut User| user.signals().iter().filter(|signal| matches!(signal, Signal::Draft(_))).count();
+    let before = drafts(&mut user);
+    user.order(Order::Continue);
+    user.view_until(|view| view.request.is_some()).await;
+    assert_eq!(drafts(&mut user), before);
+    user.order(Order::ShareScreen(None));
+    until(|| user.world.model.calls() == 2).await;
+    assert_eq!(user.world.model.contexts.lock().unwrap()[1].user_instruction, "Continue");
+}
+
+#[tokio::test]
 async fn sharing_takes_more_than_a_yes() {
     let mut user = careful_user(answer());
     user.starts_listening().await;

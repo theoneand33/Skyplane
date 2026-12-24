@@ -38,7 +38,7 @@ use crate::ports::{DesktopExecutor, ModelProvider, ScreenCapture};
 use crate::safety::SafetyPolicy;
 use observer::Observer;
 use progress::Progress;
-pub(crate) use progress::{adds_nothing, goes_on};
+pub(crate) use progress::{adds_nothing, goes_on, shorten};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
@@ -46,6 +46,9 @@ use tokio_util::sync::CancellationToken;
 
 /// What goes on with the work that was cut off last.
 pub const CONTINUE: &str = "Continue";
+/// What a reply begins with that tells why the model gave no answer, and why there was no picture of the screen.
+pub(crate) const MODEL_ERROR: &str = "Model error: ";
+pub(crate) const CAPTURE_ERROR: &str = "Screen capture failed: ";
 /// The model needs more actions than one turn allows; "continue" goes on with the same task.
 pub const STEP_LIMIT_REPLY: &str = "Reached the step limit before finishing. Say \"continue\" to keep going.";
 /// An export, download or the like outlasts the turn; "continue" goes on watching it.
@@ -144,6 +147,8 @@ pub struct TurnResult {
     pub steps: usize,
     /// Whether it was cut off, and [`CONTINUE`] goes on with it.
     pub can_continue: bool,
+    /// Whether it failed for a reason that may be gone the next time, and not because of a "no".
+    pub can_retry: bool,
 }
 
 /// The assistant. Dropping it cancels whatever it is doing.
@@ -370,6 +375,7 @@ impl TurnEngine {
                 outcomes: Vec::new(),
                 steps: 0,
                 can_continue: false,
+                can_retry: false,
             },
         })
     }

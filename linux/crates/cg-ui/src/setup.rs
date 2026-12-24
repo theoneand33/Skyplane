@@ -5,6 +5,9 @@ use cg_core::hotkey::Hotkey;
 use cg_core::memory::{MemoryScope, Note};
 use cg_core::onboarding::DetectedAgent;
 
+/// More would leave too little of a small screen for the text field.
+pub const MOST_PINNED: usize = 6;
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SetupView {
     /// Every model provider, subscriptions first.
@@ -35,6 +38,8 @@ pub struct SetupView {
     pub screen: Option<String>,
     /// The resting bar shows only its mark until the pointer is over it.
     pub minimal: bool,
+    /// Instructions that one click carries out, in the order the user pinned them.
+    pub pinned: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,6 +204,9 @@ pub enum SetupOrder {
     UseScreen(Option<String>),
     /// Turns minimal mode on or off.
     UseMinimal(bool),
+    /// Keeps an instruction in the text field's page, up to [`MOST_PINNED`].
+    Pin(String),
+    Unpin(String),
     /// The user is about to press new keys for a shortcut. The shortcuts do nothing until one of the next two.
     RecordShortcut,
     /// The user pressed no new keys.

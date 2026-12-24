@@ -99,12 +99,21 @@ pub fn setup() -> SetupView {
             shortcut(Hotkey::Voice, "Voice", "Ctrl+Space"),
             shortcut(Hotkey::Composer, "Type", "Ctrl+Shift+J"),
             shortcut(Hotkey::Stop, "Stop", "Ctrl+Alt+Space"),
+            shortcut(Hotkey::Repeat, "Repeat", "Ctrl+Alt+R"),
         ],
         shortcut_problem: None,
         position: Position::BottomCenter,
         screen: None,
         minimal: false,
+        pinned: Vec::new(),
     }
+}
+
+/// The setup of someone who has pinned some instructions.
+pub fn pinned() -> SetupView {
+    let texts =
+        ["Open my calendar", "Archive last month's invoices in the folder Documents", "Play some jazz", "Show my downloads"];
+    SetupView { pinned: texts.map(Into::into).into(), ..setup() }
 }
 
 fn shortcut(key: Hotkey, name: &'static str, keys: &str) -> Shortcut {
@@ -219,6 +228,19 @@ pub fn cut_off(page: Option<Page>) -> View {
         activity: vec![Activity { kind: ActivityKind::Instruction, text: asked.into() }],
         sharing: SharingState::On,
         ..View::default()
+    }
+}
+
+/// The model gave no answer. With `has_rest` a part of the instruction was done before.
+pub fn failed(page: Option<Page>, has_rest: bool) -> View {
+    let problem = "Couldn't get an answer from Claude: The model took too long to answer. Check Settings → Agent.";
+    View {
+        notice: Some(problem.into()),
+        unfinished: has_rest.then(|| "Archive last month's invoices".into()),
+        offers_to_continue: has_rest,
+        offers_to_retry: true,
+        activity: vec![Activity { kind: ActivityKind::Problem, text: problem.into() }],
+        ..cut_off(page)
     }
 }
 

@@ -3,6 +3,7 @@
 mod agents;
 mod compact;
 mod composer;
+mod pinned;
 mod settings;
 mod shortcuts;
 mod voice;
@@ -127,6 +128,8 @@ pub struct Bar {
 #[derive(Default)]
 struct Fields {
     draft: TextEdit,
+    /// Whether the user was writing something else when the instruction that waits for the screen came.
+    is_unrelated: bool,
     /// API keys, by the id of their service.
     keys: HashMap<String, TextEdit>,
     custom_agent: TextEdit,
@@ -269,6 +272,11 @@ impl Bar {
     pub fn show(&mut self, assistant: View, tx: &mut Tx) {
         let was_resting = matches!(self.face(), Face::Launcher);
         let previous = std::mem::replace(&mut self.assistant, assistant);
+        if self.assistant.request != previous.request {
+            let draft = self.fields.draft.text.trim();
+            self.fields.is_unrelated =
+                !draft.is_empty() && self.assistant.request.as_ref().is_some_and(|request| request.trim() != draft);
+        }
         let before = previous.page;
         let page = self.assistant.page;
         // On two windows a page also changes which of them is seen.
@@ -472,13 +480,21 @@ impl Bar {
     pub fn draft(&mut self, text: String) {
         if self.fields.draft.text.trim().is_empty() {
             self.fields.draft.replace_text(text);
+            self.fields.is_unrelated = false;
         }
+    }
+
+    /// Adds what was heard to the text field.
+    pub fn heard(&mut self, text: &str) {
+        let draft = [self.fields.draft.text.trim(), text].join(" ").trim().to_owned();
+        self.fields.draft.replace_text(draft);
     }
 
     /// Takes an instruction that is carried out after all from the text field, unless the user has changed it.
     pub fn sent(&mut self, text: &str) {
         if self.fields.draft.text.trim() == text.trim() {
             self.fields.draft.replace_text("");
+            self.fields.is_unrelated = false;
         }
     }
 
@@ -727,9 +743,16 @@ impl Bar {
         self.assistant.request.is_some() && !self.is_sharing()
     }
 
-    /// Whether the notice is about something that was cut off, and the user can go on with it.
-    fn offers_to_continue(&self) -> bool {
-        self.assistant.offers_to_continue && self.assistant.unfinished.is_some() && !self.needs_consent()
+    /// What the notice offers to do about the instruction it is on.
+    fn offer(&self) -> Option<compact::Offer> {
+        let has_rest = self.assistant.offers_to_continue && self.assistant.unfinished.is_some();
+        match (self.assistant.offers_to_retry, has_rest) {
+            _ if self.needs_consent() => None,
+            (true, true) => Some(compact::Offer::RetryRest),
+            (true, false) => Some(compact::Offer::Retry),
+            (false, true) => Some(compact::Offer::Continue),
+            (false, false) => None,
+        }
     }
 
     /// The confirmation the user sees. The first-run setup does not show it.
