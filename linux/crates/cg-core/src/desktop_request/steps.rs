@@ -101,8 +101,7 @@ fn step(text: &str) -> Option<DesktopRequest> {
 
 /// What "type" is followed by, if it is the text itself and does not describe one.
 fn literal(request: &str) -> Option<String> {
-    let said =
-        patterns![r#"(?i)^(?:type(?:\s+in)?|teclea)\s+(\S.*)$"#].iter().find_map(|form| form.capture(trim_outer(request)))?;
+    let said = patterns![r#"(?i)^(?:type|teclea)\s+(\S.*)$"#].iter().find_map(|form| form.capture(trim_outer(request)))?;
     let text = without_quotes(said);
     if text != said {
         return Some(text.to_owned());
@@ -145,6 +144,9 @@ fn literal(request: &str) -> Option<String> {
         "lo",
         "que",
         "sobre",
+        // "Type out hello", but also "type out of office".
+        "out",
+        "up",
         "in",
         "into",
         "en",

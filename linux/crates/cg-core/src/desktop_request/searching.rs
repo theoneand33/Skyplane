@@ -6,9 +6,45 @@ use super::websites::{self, Website};
 use super::{MAX_QUERY_LENGTH, PRONOUNS, trim_outer, without_quotes};
 use crate::text::{fold_words, pattern};
 
+/// "Google Chrome" is more likely that application than a search for "chrome". Those with an address are known already.
+const GOOGLE_NAMES: &[&str] = &[
+    "ads",
+    "analytics",
+    "assistant",
+    "chat",
+    "chrome",
+    "classroom",
+    "cloud",
+    "contacts",
+    "earth",
+    "fit",
+    "forms",
+    "gemini",
+    "home",
+    "keep",
+    "lens",
+    "meet",
+    "messages",
+    "news",
+    "one",
+    "pay",
+    "photos",
+    "play",
+    "play store",
+    "scholar",
+    "sheets",
+    "slides",
+    "store",
+    "tasks",
+    "translate",
+    "tv",
+    "wallet",
+];
+
 /// The page with the results.
 pub(super) fn parse(request: &str) -> Option<Website> {
-    let google = pattern!(r"(?i)^google\s+(.+)$").capture(request).map(|query| ("Google", query));
+    let google = pattern!(r"(?i)^google\s+(.+)$").capture(request);
+    let google = google.filter(|query| !GOOGLE_NAMES.contains(&&*fold_words(query))).map(|query| ("Google", query));
     // "Google Maps" is a website of its own.
     if websites::called(request).is_some() {
         return None;

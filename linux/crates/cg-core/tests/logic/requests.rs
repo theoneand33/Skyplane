@@ -339,6 +339,8 @@ fn a_search_that_is_not_clear_goes_to_the_model() {
         "search YouTube for cats when I am back",
         "don't search YouTube for cats",
         "google it",
+        "Google Chrome",
+        "Google Earth",
         "google",
         "search for something on YouTube",
         // Not finished
@@ -465,6 +467,9 @@ fn a_step_that_is_not_clear_leaves_all_of_them_to_the_model() {
         "type two sentences on climate change",
         "type hello three times",
         "type yes please",
+        "type out Hello World",
+        "type up notes",
+        "type in progress",
         "click Message and type hello please",
         "type my address and press enter",
         "type hello in the search field",
