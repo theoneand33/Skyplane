@@ -144,7 +144,7 @@ pub(super) fn plan(last: Option<&Done>, now: &ScreenFrame) -> Option<Direct> {
     let (status, back) = match action.kind {
         // A line break can send something. A key such as Backspace may have changed nothing, and then the undo of the
         // application would take back something else.
-        Kind::TypeText if is_there && join::stays_in_field(action) && join::keeps_field(on, now) => {
+        Kind::TypeText if is_there && join::stays_in_field(action) && join::keeps_field(on, now) && holds_only(action, now) => {
             let (status, modifiers, key) = keys(Shortcut::Undo);
             (status.to_owned(), press(modifiers, key))
         }
@@ -188,6 +188,12 @@ pub(super) fn plan(last: Option<&Done>, now: &ScreenFrame) -> Option<Direct> {
 fn again(action: &DesktopAction) -> DesktopAction {
     let DesktopAction { kind, x, y, modifiers, .. } = action.clone();
     DesktopAction { x, y, modifiers, ..DesktopAction::new(kind) }
+}
+
+/// Whether a field shows exactly the text of `typing`. If the user has typed on, which not every desktop tells, that
+/// would be undone first.
+fn holds_only(typing: &DesktopAction, now: &ScreenFrame) -> bool {
+    typing.text.as_deref().and_then(whole_value).is_some_and(|shown| now.ax_summary.contains(&shown))
 }
 
 fn opposite(action: &DesktopAction) -> Option<Shortcut> {

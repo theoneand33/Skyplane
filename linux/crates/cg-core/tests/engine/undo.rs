@@ -118,7 +118,8 @@ async fn a_drawing_that_explains_why_not_undoes_nothing() {
 
 #[tokio::test]
 async fn nothing_is_pressed_where_the_text_is_not() {
-    let changes: [(&str, Change); 3] = [
+    let changes: [(&str, Change); 4] = [
+        ("the user typed on", |now| now.ax_summary = now.ax_summary.replace("Lisbon", "Lisbon and Porto")),
         ("another application", |now| now.frontmost_app_id = "org.mozilla.firefox".into()),
         ("another window", |now| now.ground.as_mut().unwrap().window = "2".into()),
         ("another field", |now| now.ground.as_mut().unwrap().field = field("City", 300.0, 100.0)),
@@ -257,7 +258,7 @@ async fn a_text_typed_while_the_model_writes_is_one_step() {
     let (world, _) = world(model).showing(form(field("Search", 100.0, 100.0))).run("write the plan").await;
     assert_eq!(world.desktop.typed(), text);
     undo(&world).await;
-    assert!(is_app_undo(&last(&world)));
+    assert!(note(&world).contains("text: Lisbon") && !note(&world).contains("only in part"), "{}", note(&world));
     let result = undo(&world).await;
     assert!(result.reply.contains("no step of mine"), "{}", result.reply);
 }
