@@ -1,9 +1,11 @@
 //! What was cut off: a sentence that broke off in the middle, and a turn that ended before its instruction
 //! was carried out. Neither is lost.
 
-use super::{Actor, Instruction, Microphone, OFFER, Signal};
+use super::hearing::{Heard, Speech};
+use super::{Actor, Instruction, Microphone, OFFER, Signal, spoken};
 use crate::desktop_request::is_unfinished;
 use crate::engine::{Ahead, CONTINUE};
+use crate::voice_sleep::should_stop_voice;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -56,6 +58,25 @@ impl Actor {
         }
         self.rest();
         self.show_words("");
+    }
+
+    /// Whether the user has said more of a sentence that broke off, and its text is still being made.
+    pub(super) fn hears_the_rest(&self) -> bool {
+        self.hearing.beginning.is_some() && self.hearing.speech.as_ref().is_some_and(Speech::is_over)
+    }
+
+    /// Adds what was said before the talk key went down, whose release decides what becomes of all of it. False
+    /// if there is nothing to add it to, no text, or a command, which is not a part of the sentence.
+    pub(super) fn add_to_beginning(&mut self, heard: &Heard) -> bool {
+        let (Some(beginning), Ok(text)) = (&mut self.hearing.beginning, &heard.text) else { return false };
+        if should_stop_voice(text) || spoken::command(text).is_some() {
+            return false;
+        }
+        if text.contains(char::is_alphanumeric) {
+            beginning.text = beginning.with(text);
+            beginning.end_ms = heard.end_ms;
+        }
+        true
     }
 
     /// Carries out the beginning of a sentence as it is. False if there is none.

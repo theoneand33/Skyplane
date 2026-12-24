@@ -68,6 +68,53 @@ async fn silence_or_a_tap_sends_the_beginning_as_it_is() {
     }
 }
 
+/// The end of the sentence is said, but there is no text of it yet when the user sends it off.
+#[tokio::test(start_paused = true)]
+async fn sending_it_off_waits_for_the_text_of_the_rest() {
+    for (by_key, text_comes_first) in [(false, false), (true, false), (true, true)] {
+        let user = user(answering());
+        user.starts_listening().await;
+        user.says("Write an email to");
+        hears(&user, "Write an email to").await;
+        user.voice.hold();
+        user.says("Sam");
+        until(|| user.voice.transcriptions() == 2).await;
+        if by_key {
+            user.order(Order::PressTalk { release_follows: true });
+            tokio::time::sleep(ms(50)).await;
+            if text_comes_first {
+                user.voice.release();
+                tokio::time::sleep(ms(50)).await;
+            }
+            user.order(Order::ReleaseTalk { held: ms(100) });
+        } else {
+            user.order(Order::ToggleVoice);
+        }
+        tokio::time::sleep(ms(50)).await;
+        user.voice.release();
+        until(|| user.world.model.calls() == 1).await;
+        assert_eq!(asked(&user), ["Write an email to Sam"], "by key: {by_key}, text comes first: {text_comes_first}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_beginning_can_be_taken_back_right_before_a_tap() {
+    let user = user(answering());
+    user.starts_listening().await;
+    user.says("Write an email to");
+    hears(&user, "Write an email to").await;
+    user.voice.hold();
+    user.says("Cancel");
+    until(|| user.voice.transcriptions() == 2).await;
+    user.order(Order::PressTalk { release_follows: true });
+    tokio::time::sleep(ms(50)).await;
+    user.voice.release();
+    tokio::time::sleep(ms(50)).await;
+    user.order(Order::ReleaseTalk { held: ms(100) });
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(user.world.model.calls(), 0);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_beginning_can_be_taken_back() {
     let user = user(answering());

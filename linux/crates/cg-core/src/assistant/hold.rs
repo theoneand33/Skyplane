@@ -119,7 +119,9 @@ impl Actor {
         if self.view.confirmation.is_some() {
             return;
         }
-        self.hearing.forget_finished_speech();
+        if !self.hears_the_rest() {
+            self.hearing.forget_finished_speech();
+        }
         if let Some(beginning) = &mut self.hearing.beginning {
             beginning.until = None;
         }
@@ -162,7 +164,9 @@ impl Actor {
 
     fn let_go(&mut self, hold: Hold) {
         // A hold is an instruction of its own.
-        self.hearing.beginning = None;
+        if self.hearing.beginning.take().is_some() {
+            self.hearing.forget_finished_speech();
+        }
         if self.view.microphone == Microphone::On {
             self.hearing.hold = Some(Hold { phase: Phase::Released, ..hold });
             self.finish_utterance();

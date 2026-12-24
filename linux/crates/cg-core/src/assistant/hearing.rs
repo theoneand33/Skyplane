@@ -146,7 +146,7 @@ impl Actor {
         if self.hearing.hold.as_ref().is_some_and(Hold::is_released) {
             // The events go on until everything it heard is there.
             self.close_microphone();
-        } else if !was_speaking && !self.send_beginning() {
+        } else if !was_speaking && !self.hears_the_rest() && !self.send_beginning() {
             self.stop();
         }
     }
@@ -280,6 +280,10 @@ impl Actor {
     }
 
     fn speech_started(&mut self) {
+        if self.hears_the_rest() {
+            // The new speech takes the place of the rest, and without that the sentence would have a gap.
+            self.hearing.beginning = None;
+        }
         self.hearing.speech = Some(Speech::new(self.next_attempt()));
         self.speak_ahead();
         if let Some(beginning) = &mut self.hearing.beginning {
@@ -379,6 +383,9 @@ impl Actor {
         };
         if self.hearing.current(id).is_some() {
             self.hearing.speech = None;
+            if self.hearing.is_held() && self.add_to_beginning(&heard) {
+                return;
+            }
             self.understand(heard);
         }
     }

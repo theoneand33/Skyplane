@@ -86,6 +86,16 @@ async fn what_was_done_adds_up_over_several_interruptions() {
 }
 
 #[tokio::test]
+async fn what_the_user_changes_on_the_way_is_kept() {
+    let model = Model::answering(|_| Err(ProviderError::Other("no route".into())));
+    let world = world(model).start();
+    for instruction in ["Draw a house", "Go on, but use blue", "Please continue where you left off", CONTINUE] {
+        world.engine.submit(instruction, None).await;
+    }
+    assert!(told(&world).contains("It was: Draw a house. Later: Go on, but use blue\n"), "{}", told(&world));
+}
+
+#[tokio::test]
 async fn another_instruction_in_between_does_not_lose_it() {
     let world = world(form()).start();
     cut_off(&world).await;

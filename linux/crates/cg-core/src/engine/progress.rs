@@ -3,7 +3,7 @@
 
 use super::Shared;
 use super::early::TYPE_ON;
-use crate::memory::{TaskRecord, Unfinished};
+use crate::memory::{TaskRecord, Unfinished, likely_secret};
 use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind};
 use crate::text::{fold_reply, pattern};
 use std::fmt::Write;
@@ -14,14 +14,36 @@ const MAX_STEPS: usize = 20;
 const MAX_PART_CHARS: usize = 120;
 const UNCERTAIN: &str = "was cut off, so it may or may not have happened";
 
+/// The words that ask to go on, for the beginning of a pattern.
+macro_rules! go_on {
+    () => {
+        r"^(?:(?:hey|ey|oye|sky ?plane|please|por favor|porfa|ok|okay|yes|si|now|ahora|can you|could you|puedes|podrias)[,\s]+)*(?:continue|continua|continuar|go on|keep going|carry on|resume|proceed|pick up where|sigue|seguir|retoma|retomar|retomalo)"
+    };
+}
+
 /// Whether the user asks to go on with what was cut off, and names nothing else. "Continue with the second
 /// one" does, "continue with Google" and "resume the video" do not.
 pub(super) fn goes_on(instruction: &str) -> bool {
     pattern!(
-        r"^(?:(?:hey|ey|oye|sky ?plane|please|por favor|porfa|ok|okay|yes|si|now|ahora|can you|could you|puedes|podrias)[,\s]+)*(?:continue|continua|continuar|go on|keep going|carry on|resume|proceed|pick up where|sigue|seguir|retoma|retomar|retomalo)(?:$|[,.\s]+(?:please|por favor|porfa|now|ahora|(?:with|con) (?:the (?:task|rest|first|second|third|next|last|other)|it|that|this|what|eso|esto|la tarea|lo|el resto)|where|donde|from where|desde donde|what|lo que|but|pero|it|that|this|eso|esto|the task|la tarea|working|trabajando|you left off)\b)"
+        concat!(go_on!(), r"(?:$|[,.\s]+(?:please|por favor|porfa|now|ahora|(?:with|con) (?:the (?:task|rest|first|second|third|next|last|other)|it|that|this|what|eso|esto|la tarea|lo|el resto)|where|donde|from where|desde donde|what|lo que|but|pero|it|that|this|eso|esto|the task|la tarea|working|trabajando|you left off)\b)")
     )
     .find(&fold_reply(instruction))
     .is_some()
+}
+
+/// The instruction together with what the user has changed about it, as in "go on, but use blue".
+fn amended(instruction: &str, request: &str) -> String {
+    let changes_nothing = pattern!(concat!(
+        go_on!(),
+        r"(?:[,.\s]+(?:please|por favor|porfa|now|ahora|it|that|this|with it|with that|with this|eso|esto|con eso|con esto|the task|la tarea|working|trabajando|(?:from )?where (?:you|we|i) (?:left|stopped)(?: off)?|donde lo dejaste|you left off))*$"
+    ))
+    .find(&fold_reply(request))
+    .is_some();
+    if changes_nothing || likely_secret(request).is_some() {
+        instruction.into()
+    } else {
+        format!("{instruction}. Later: {request}")
+    }
 }
 
 /// What is written down about the instruction that is being carried out.
@@ -83,7 +105,11 @@ impl Shared {
     /// come back to.
     pub(super) fn progress(&self, task: &TaskRecord, instruction: &str, left: Option<&Unfinished>) -> Option<Progress> {
         let work = match left {
-            Some(left) => Unfinished { reason: None, ..left.clone() },
+            Some(left) => {
+                let work = Unfinished { reason: None, instruction: amended(&left.instruction, instruction), ..left.clone() };
+                self.remember(self.memory.save_work(&work));
+                work
+            }
             None if goes_on(instruction) => return None,
             None => self.remember(self.memory.begin_work(task.id, instruction))?,
         };

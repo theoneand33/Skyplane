@@ -42,7 +42,10 @@ impl MemoryStore {
         let steps = lines.collect::<Vec<_>>().join("\n");
         let mut db = self.db();
         let write = db.transaction()?;
-        write.execute("UPDATE unfinished SET steps = ?1, reason = ?2 WHERE id = ?3", params![steps, work.reason, work.id])?;
+        write.execute(
+            "UPDATE unfinished SET instruction = ?1, steps = ?2, reason = ?3 WHERE id = ?4",
+            params![work.instruction, steps, work.reason, work.id],
+        )?;
         if work.reason.is_some() {
             write.execute("DELETE FROM unfinished WHERE task_id = ?1 AND id < ?2", params![work.task_id, work.id])?;
         }
