@@ -80,7 +80,7 @@ pub fn for_step(context: &TurnContext) -> String {
         let summary: String = frame.ax_summary.chars().take(MAX_SUMMARY_CHARS).collect();
         line(format_args!("\nVisible UI elements (Accessibility summary):\n{summary}"));
     }
-    text.push_str("\nReturn ONLY the JSON object.");
+    text.push_str("\nReply with ONLY the JSON object. Think first only if it is unclear which control is meant.");
     text
 }
 
