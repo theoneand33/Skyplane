@@ -3,7 +3,7 @@
 use super::Shared;
 use super::fence::{is_unchanged, same_geometry};
 use crate::clock::monotonic_ms;
-use crate::controls::Controls;
+use crate::controls::{Control, Controls};
 use crate::coordinates::ImageMapping;
 use crate::desktop_request::{Amount, Scrolling, Way};
 use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Point2D, Rect2D, ScreenFrame};
@@ -16,15 +16,19 @@ use tokio_util::sync::CancellationToken;
 const MEMORY_MS: f64 = 120_000.0;
 /// The least that a scroll asks for, in screen points. Many programs do nothing for less.
 const LEAST: f64 = 30.0;
-/// A step towards a text, in views. The rest is seen twice, so that no line is missed.
+/// A step towards a text, in views. The rest is seen twice, so that no line is missed. The first step is shorter,
+/// because some programs go further than they are asked to.
 const STEP: f64 = 0.8;
+const FIRST_STEP: f64 = 0.3;
 /// A step towards the end, in views.
 const LEAP: f64 = 5.0;
 /// A step of a scroll to read along with.
 const SLOW: f64 = 0.08;
-/// How long an action goes on, unless it says so itself.
-const LIMIT_MS: i64 = 30_000;
-const MAX_LIMIT_MS: i64 = 120_000;
+/// How long to look for a text, how long to go towards the end, and how long a slow scroll takes at most. The end cannot
+/// be told from a page on which something else moves.
+const SEARCH_MS: i64 = 30_000;
+const LEAP_MS: i64 = 10_000;
+const SLOW_MS: i64 = 120_000;
 /// So many steps in a row without a change are the end. One can be empty space, or a slow application.
 const STILL: usize = 2;
 
@@ -48,14 +52,15 @@ impl LastScroll {
     fn counts_on(&self, frame: &ScreenFrame) -> bool {
         self.window == window(frame) && monotonic_ms() - self.at_ms < MEMORY_MS
     }
+}
 
-    fn way(&self) -> Way {
-        match (self.action.delta_x.unwrap_or(0.0), self.action.delta_y.unwrap_or(-1.0)) {
-            (x, _) if x > 0.0 => Way::Left,
-            (x, _) if x < 0.0 => Way::Right,
-            (_, y) if y > 0.0 => Way::Up,
-            _ => Way::Down,
-        }
+fn way_of(action: &DesktopAction) -> Way {
+    let (x, y) = (action.delta_x.unwrap_or(0.0), action.delta_y.unwrap_or(0.0));
+    match (x.abs() > y.abs(), x > 0.0, y > 0.0) {
+        (true, true, _) => Way::Left,
+        (true, false, _) => Way::Right,
+        (false, _, true) => Way::Up,
+        (false, _, false) => Way::Down,
     }
 }
 
@@ -81,13 +86,13 @@ pub(super) fn plan(
     } else {
         [pointer, place].into_iter().flatten().find_map(|at| controls.scroll_area_at(at)).unwrap_or(controls.scroll_area())
     };
-    let (at, area) = (if refers { last?.place } else { area.center() }, area);
+    let at = if refers { last?.place } else { controls.spot_in(area) };
     let (way, distance) = match scrolling {
         Scrolling::By { way, amount } => (way, Some(amount)),
         Scrolling::ToEnd(way) => (way, None),
-        Scrolling::On(way) => (way.or_else(|| Some(last?.way()))?, None),
+        Scrolling::On(way) => (way.or_else(|| Some(way_of(&last?.action)))?, None),
         Scrolling::Again { amount, is_back } => {
-            let way = last?.way();
+            let way = way_of(&last?.action);
             (if is_back { way.back() } else { way }, amount.or(Some(Amount::Half)))
         }
     };
@@ -112,7 +117,7 @@ pub(super) fn plan(
     let (x, y) = way.signs();
     let (across, along) = mapping.scale();
     let delta = |sign: f64, length: f64, scale: f64| (sign != 0.0).then(|| sign * (length * share).max(LEAST).round() / scale);
-    let duration_ms = matches!(scrolling, Scrolling::On(_)).then_some(MAX_LIMIT_MS);
+    let duration_ms = matches!(scrolling, Scrolling::On(_)).then_some(SLOW_MS);
     let (delta_x, delta_y) = (delta(x, area.width, across), delta(y, area.height, along));
     Some((way.status(), DesktopAction { delta_x, delta_y, duration_ms, ..action }))
 }
@@ -167,57 +172,39 @@ pub(super) fn measured(action: &DesktopAction, before: &ScreenFrame, now: &Scree
     let is_comparable = action.modifiers.is_empty() && window(before) == window(now) && same_geometry(before, now);
     let (Some(was), Some(is), true) = (&before.shades, &now.shades, is_comparable) else { return Movement::Unsure };
     let Some(area) = ImageMapping::from(before).rect_from_screen(area_of(action, before)) else { return Movement::Unsure };
-    let is_sideways = action.delta_x.unwrap_or(0.0).abs() > action.delta_y.unwrap_or(0.0).abs();
-    was.movement(is, area, if is_sideways { Axis::Horizontal } else { Axis::Vertical })
+    let way = way_of(action);
+    let axis = if matches!(way, Way::Left | Way::Right) { Axis::Horizontal } else { Axis::Vertical };
+    was.movement(is, area, axis, matches!(way, Way::Up | Way::Left))
 }
 
 /// What to tell the model about a scroll.
 pub(super) fn told(action: &DesktopAction, movement: Movement) -> Option<String> {
-    let is_sideways = action.delta_x.unwrap_or(0.0).abs() > action.delta_y.unwrap_or(0.0).abs();
     match movement {
         Movement::Still => {
             Some("Nothing moved: this is the end in that direction, or something else than what is at x, y scrolls".into())
         }
-        Movement::Moved(by) => {
-            let way = match (is_sideways, by > 0.0) {
-                (false, true) => "down",
-                (false, false) => "up",
-                (true, true) => "right",
-                (true, false) => "left",
-            };
-            Some(format!("The view moved {way} by {:.0} px of the screenshot", by.abs()))
-        }
+        Movement::Moved(by) => Some(format!("The view moved {} by {by:.0} px of the screenshot", way_of(action).name())),
         Movement::Unsure => None,
     }
 }
 
-/// Where a text is that has to come into view.
-enum Seen {
-    Here,
-    NotYet,
-    /// The application does not tell what it shows.
-    Unknown,
-}
-
-fn look_for(text: &str, area: Rect2D, frame: &ScreenFrame) -> Seen {
-    let Some(controls) = &frame.controls else { return Seen::Unknown };
-    let shown = |place: Option<Rect2D>, within: Rect2D| place.is_some_and(|place| within.contains(place.center()));
-    let page = controls.page.iter().flat_map(|page| {
-        let whole = Rect2D::new(0.0, 0.0, page.width, page.height);
-        page.named.iter().filter(move |control| shown(control.place, whole))
-    });
-    let mut labels = controls
-        .named
-        .iter()
-        .filter(|control| shown(control.place, area))
-        .chain(page)
-        .map(|control| fold_words(&control.label))
-        .peekable();
-    if labels.peek().is_none() {
-        return Seen::Unknown;
+/// The places of what says `text` within `area`. `None` if the application does not tell what it shows.
+fn places_of(text: &str, area: Rect2D, frame: &ScreenFrame) -> Option<Vec<Rect2D>> {
+    // They are named after what is in them, wherever that is.
+    const AROUND: &[&str] = &["application", "dialog", "document frame", "document web", "frame", "page tab", "page tab list"];
+    let controls = frame.controls.as_ref()?;
+    let shown = |controls: &[Control], within: Rect2D| -> Vec<(String, Rect2D)> {
+        let labels = controls.iter().filter(|control| !AROUND.contains(&control.role.as_str()));
+        let placed = labels.filter_map(|control| Some((control, control.place?)));
+        placed.filter(|(_, place)| within.contains(place.center())).map(|(at, place)| (fold_words(&at.label), place)).collect()
+    };
+    let mut labels = shown(&controls.named, area);
+    if let Some(page) = &controls.page {
+        labels.extend(shown(&page.named, Rect2D::new(0.0, 0.0, page.width, page.height)));
     }
     let wanted = format!(" {text} ");
-    if labels.any(|label| format!(" {label} ").contains(&wanted)) { Seen::Here } else { Seen::NotYet }
+    let says = |label: &str| format!(" {label} ").contains(&wanted);
+    (!labels.is_empty()).then(|| labels.into_iter().filter(|(label, _)| says(label)).map(|(_, place)| place).collect())
 }
 
 impl Shared {
@@ -236,24 +223,25 @@ impl Shared {
         let shown = action.text.as_deref().unwrap_or_default().trim();
         let area = area_of(action, frame);
         let (_, scale) = ImageMapping::from(frame).scale();
-        let mut step = DesktopAction { kind: Kind::Scroll, text: None, duration_ms: None, ..action.clone() };
-        if let Some(text) = &text {
-            match look_for(text, area, frame) {
-                Seen::Here => return done(format!("“{shown}” is in view already")),
-                Seen::Unknown => {
-                    return replan("This window does not tell its text. Use scroll and look for yourself each time".into());
-                }
-                Seen::NotYet => {}
-            }
-        }
+        let mut step =
+            DesktopAction { kind: Kind::Scroll, text: None, duration_ms: None, modifiers: Vec::new(), ..action.clone() };
+        // What says so before anything moved is no news: the model did not see it, or it does not scroll.
+        let known = match &text {
+            Some(text) => match places_of(text, area, frame) {
+                Some(places) => places,
+                None => return replan("This window does not tell its text. Use scroll and look for yourself each time".into()),
+            },
+            None => Vec::new(),
+        };
+        let views = if text.is_some() { FIRST_STEP } else { LEAP };
         // Only a slow scroll says how far each step goes.
-        if action.duration_ms.is_none() {
+        if text.is_some() || action.duration_ms.is_none() {
             let sign = if action.delta_y.unwrap_or(-1.0) > 0.0 { 1.0 } else { -1.0 };
-            let views = if text.is_some() { STEP } else { LEAP };
             (step.delta_x, step.delta_y) = (None, Some(sign * area.height * views / scale));
         }
-        let limit_ms = action.duration_ms.unwrap_or(LIMIT_MS).clamp(1, MAX_LIMIT_MS) as f64;
-        let (mut now, mut still, mut was_unsure) = (frame.clone(), 0, false);
+        let usual_ms = if text.is_some() { SEARCH_MS } else { LEAP_MS };
+        let limit_ms = action.duration_ms.unwrap_or(usual_ms).clamp(1, SLOW_MS) as f64;
+        let (mut now, mut still, mut gain) = (frame.clone(), 0, 1.0_f64);
         while monotonic_ms() - started < limit_ms {
             let sent = self.desktop.execute(&step, &now, cancel).await?;
             if !sent.succeeded {
@@ -272,35 +260,38 @@ impl Shared {
             if window(&next) != window(&now) {
                 return replan("Stopped, because another window came to the front".into());
             }
-            if text.as_ref().is_some_and(|text| matches!(look_for(text, area, &next), Seen::Here)) {
-                return done(format!("“{shown}” is in view now"));
+            if let Some(text) = &text {
+                match places_of(text, area, &next) {
+                    Some(places) if places.iter().any(|place| !known.contains(place)) => {
+                        return done(format!("“{shown}” is in view now"));
+                    }
+                    Some(_) => {}
+                    None => return replan("Stopped, because the window no longer told its text. Look for yourself".into()),
+                }
             }
             let movement = match measured(&step, &now, &next) {
-                Movement::Unsure if is_unchanged(&now, &next, 0) => Movement::Still,
+                Movement::Unsure if next.shades.is_none() && is_unchanged(&now, &next, 0) => Movement::Still,
                 movement => movement,
             };
             still = if movement == Movement::Still { still + 1 } else { 0 };
             if still >= STILL {
                 return match text {
-                    Some(_) => replan(format!("Reached the end without seeing “{shown}”")),
+                    Some(_) => replan(format!("Reached the end without “{shown}” in any text that this window tells")),
                     None => done("Reached the end".into()),
                 };
             }
-            // Some programs go further than they are asked to, and then lines would pass unseen.
-            let height = area.height / scale;
-            let slower = match movement {
-                Movement::Moved(by) if by.abs() > height * STEP => height * STEP / by.abs(),
-                Movement::Unsure if !std::mem::replace(&mut was_unsure, true) => 0.5,
-                _ => 1.0,
-            };
             if text.is_some() {
-                step.delta_y = step.delta_y.map(|delta| delta * slower);
+                let height = area.height / scale;
+                if let (Movement::Moved(by), Some(asked)) = (movement, step.delta_y) {
+                    gain = gain.max(by / asked.abs());
+                    step.delta_y = Some(asked.signum() * height * STEP / gain);
+                }
             }
             now = next;
         }
         match text {
-            Some(_) => replan(format!("Did not see “{shown}” in {:.0} s of scrolling, and there is more", limit_ms / 1_000.0)),
-            None => done(format!("Scrolled for {:.0} s, and there is more", limit_ms / 1_000.0)),
+            Some(_) => replan(format!("Did not see “{shown}” in {:.0} s of scrolling", limit_ms / 1_000.0)),
+            None => done(format!("Scrolled for {:.0} s. Nothing tells whether that is the end", limit_ms / 1_000.0)),
         }
     }
 }

@@ -1,5 +1,5 @@
 use crate::support::*;
-use cg_core::controls::Controls;
+use cg_core::controls::{Control, Controls};
 use cg_core::engine::TurnEnd;
 use cg_core::models::*;
 use cg_core::movement::Shades;
@@ -12,15 +12,25 @@ const WIDTH: usize = 360;
 const HEIGHT: usize = 225;
 const LINE: usize = 10;
 
+/// The last part of the SplitMix64 generator. A simpler one makes lines that nearly repeat.
+fn mix(value: u64) -> u64 {
+    let value = value.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    value ^ (value >> 31)
+}
+
 /// A document of `lines` numbered lines that fills the window, scrolled to `at`, in pixels of the picture.
 fn document(lines: usize, at: usize) -> ScreenFrame {
     let shades = Shades::new(WIDTH, HEIGHT, |x, y| {
         let (line, word) = ((y + at) / LINE, x / 40);
-        let mixed = (line * 7_919 + word * 104_729).wrapping_mul(2_654_435_761) >> 7;
+        let mixed = mix((word as u64) << 32 | line as u64);
         if line < lines && (y + at) % LINE < 6 && !mixed.is_multiple_of(4) { (mixed % 170) as u8 } else { 255 }
     });
     let shown = (at.div_ceil(LINE)..(at + HEIGHT) / LINE).filter(|line| *line < lines);
-    let named = shown.map(|line| control("label", &format!("Line {line}"), 0.0, ((line * LINE - at) * 4) as f64)).collect();
+    let labels = shown.map(|line| control("label", &format!("Line {line}"), 0.0, ((line * LINE - at) * 4) as f64));
+    let title = Control { place: Some(display().bounds), ..control("frame", "All about line 150", 0.0, 0.0) };
+    let named = [title].into_iter().chain(labels).collect();
     let controls = Controls { window: display().bounds, named, unread: 0, page: None, scroll_areas: vec![display().bounds] };
     ScreenFrame {
         image_width: WIDTH as u32,
@@ -91,6 +101,45 @@ async fn the_largest_part_scrolls_if_nothing_tells_which_one_is_meant() {
 }
 
 #[tokio::test]
+async fn the_part_under_the_pointer_scrolls_and_not_what_is_inside_it() {
+    let mut screen = document(200, 0);
+    let mut controls = Controls::clone(screen.controls.as_ref().unwrap());
+    let (outer, inner) = (Rect2D::new(0.0, 0.0, 800.0, 800.0), Rect2D::new(300.0, 300.0, 200.0, 200.0));
+    controls.scroll_areas = vec![outer, inner, Rect2D::new(800.0, 0.0, 640.0, 900.0)];
+    screen.controls = Some(Arc::new(controls));
+    let world = world(silent()).showing(screen).start();
+    for (pointer, x, y, delta_y) in [((100.0, 100.0), 50.0, 100.0, -100.0), ((400.0, 400.0), 100.0, 100.0, -25.0)] {
+        *world.desktop.pointer.lock().unwrap() = Some(Point2D::new(pointer.0, pointer.1));
+        world.engine.submit("scroll down", None).await;
+        let scroll = world.desktop.executed.lock().unwrap().last().unwrap().0.clone();
+        assert_eq!((scroll.x, scroll.y, scroll.delta_y), (Some(x), Some(y), Some(delta_y)));
+    }
+}
+
+#[tokio::test]
+async fn keep_scrolling_goes_on_until_it_is_stopped() {
+    let setup = reading(silent(), 100_000, 1.0).config(|config| config.settle = ms(5));
+    let world = setup.start();
+    let turn = world.submit("keep scrolling down");
+    until(|| world.desktop.count(Kind::Scroll) > 3).await;
+    world.engine.interrupt("Stopped").await;
+    assert_eq!(turn.await.unwrap().end, TurnEnd::Cancelled);
+    // It knows what was scrolled.
+    let count = scrolled(&world).len();
+    assert_eq!(world.engine.submit("too far", None).await.end, TurnEnd::Succeeded);
+    assert_eq!(scrolled(&world)[count..], [34.0]);
+}
+
+#[tokio::test]
+async fn keep_going_after_a_scroll_of_the_model_is_for_the_model() {
+    let world = reading(Model::script(vec![done(vec![scroll_at(180.0, 100.0)]), done(vec![])]), 200, 1.0).start();
+    for said in ["Read this", "keep going"] {
+        world.engine.submit(said, None).await;
+    }
+    assert_eq!((world.model.calls(), scrolled(&world).len()), (2, 1));
+}
+
+#[tokio::test]
 async fn at_the_end_the_user_hears_that_nothing_moved() {
     let (_, result) = reading(silent(), 200, 1.0).run("scroll up").await;
     assert_eq!((result.end, result.reply.as_str()), (TurnEnd::Failed, "Nothing moved. This may be the end of it."));
@@ -133,6 +182,7 @@ async fn a_search_stops_where_the_text_is_even_if_the_window_scrolls_too_far() {
         let model = Model::script(vec![check(vec![scroll_to("line 150")]), done(vec![])]);
         let (world, result) = reading(model, 400, gain).run("Find line 150").await;
         assert_eq!((result.end, world.model.calls()), (TurnEnd::Succeeded, 2));
+        assert!(result.outcomes[0].succeeded, "{:?}", result.outcomes);
         assert!(sees(&world, "Line 150"), "{gain}: {:?}", result.outcomes);
     }
 }
@@ -142,5 +192,5 @@ async fn a_search_without_result_is_told_to_the_model() {
     let model = Model::script(vec![check(vec![scroll_to("Appendix")]), done(vec![])]);
     let (world, _) = reading(model, 100, 1.0).run("Find the appendix").await;
     let contexts = world.model.contexts.lock().unwrap();
-    assert_eq!(contexts[1].previous_outcomes[0].detail, "Reached the end without seeing “Appendix”");
+    assert_eq!(contexts[1].previous_outcomes[0].detail, "Reached the end without “Appendix” in any text that this window tells");
 }

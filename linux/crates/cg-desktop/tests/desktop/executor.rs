@@ -75,7 +75,7 @@ async fn a_prepared_scroll_does_not_move_the_pointer_again() {
     assert!(moves > 0);
     run(&executor, &scroll).await.unwrap();
     assert_eq!(desk.moves.lock().unwrap().len(), moves);
-    assert!(!desk.sent().is_empty());
+    assert_eq!(desk.sent().len(), 12);
 }
 
 #[tokio::test(start_paused = true)]

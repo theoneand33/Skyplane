@@ -189,6 +189,7 @@ pub struct Desktop {
     pub released: Mutex<usize>,
     installed: fn(&str) -> Installed,
     launch: Duration,
+    pub pointer: Mutex<Option<Point2D>>,
 }
 
 impl Desktop {
@@ -265,6 +266,10 @@ impl DesktopExecutor for Desktop {
 
     async fn installed(&self, name: &str) -> Installed {
         (self.installed)(name)
+    }
+
+    fn pointer(&self) -> Option<Point2D> {
+        *self.pointer.lock().unwrap()
     }
 
     async fn release_all_held_inputs(&self) {
@@ -535,6 +540,7 @@ impl Setup {
             released: Mutex::default(),
             installed: self.installed,
             launch: self.launch,
+            pointer: Mutex::default(),
         });
         let model = Arc::new(self.model);
         let safety = SafetyPolicy::new("/home/user");

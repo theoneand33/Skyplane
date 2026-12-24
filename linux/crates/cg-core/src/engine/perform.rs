@@ -2,7 +2,6 @@
 
 use super::Shared;
 use super::fence::Stale;
-use super::scrolling::LastScroll;
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
@@ -88,19 +87,11 @@ impl Shared {
         if cancel.is_cancelled() {
             return ActionOutcome::cancelled(action).into();
         }
-        self.note_scroll(action, frame);
         let done = match action.kind {
             Kind::ScrollTo => self.scroll_to(action, frame, cancel).await,
             _ => self.desktop.execute(action, frame, cancel).await,
         };
         done.unwrap_or_else(failed).into()
-    }
-
-    /// Anything else in between, and "more" no longer means the scroll before it.
-    fn note_scroll(&self, action: &DesktopAction, frame: &ScreenFrame) {
-        if action.kind != Kind::Wait {
-            self.state().last_scroll = LastScroll::of(action, frame);
-        }
     }
 }
 

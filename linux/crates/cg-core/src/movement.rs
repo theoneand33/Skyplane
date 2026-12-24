@@ -1,10 +1,11 @@
 //! Tells from two pictures how far what they show was scrolled.
 //!
 //! Each picture is kept as the brightness of narrow strips: one pixel long in the direction of the scroll, and
-//! as wide as a few letters across it. Only strips that changed are compared, so a header or a sidebar that
+//! as wide as a few letters across it. A lane of strips in which little changed is left out, so a sidebar that
 //! stays where it is does not count against a page that moves beside it.
 
 use crate::models::Rect2D;
+use std::ops::Range;
 
 /// How wide a strip is, in pixels of the picture.
 const STRIP: usize = 32;
@@ -17,6 +18,8 @@ const FEW: usize = 200;
 /// pictures, since any two texts have slivers that look alike, and less by `EASE` the more that is.
 const FOUND: f64 = 0.92;
 const EASE: f64 = 0.3;
+/// How many of the edges in a lane have to have changed for it to be a part of what moved.
+const ACTIVE: f64 = 0.4;
 /// Fewer strips than this prove nothing.
 const PROOF: usize = 24;
 /// Comparing more strips than this makes the answer slower and not better.
@@ -26,7 +29,7 @@ const ENOUGH: usize = 2_000;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Movement {
     Still,
-    /// By this many pixels of the picture: down and right are positive, as the view moves.
+    /// By this many pixels of the picture, in the direction of the scroll.
     Moved(f64),
     /// Something changed, but it cannot be told whether that was the scroll.
     Unsure,
@@ -75,8 +78,9 @@ impl Shades {
         Self { vertical: strips(down, columns, width), horizontal: strips(along, rows, height) }
     }
 
-    /// How `area`, in pixels of the picture, moved from this picture to `now`.
-    pub fn movement(&self, now: &Self, area: Rect2D, axis: Axis) -> Movement {
+    /// How far the view of `area`, in pixels of the picture, moved from this picture to `now`, if it was
+    /// scrolled along `axis`: down or right, or `is_back`.
+    pub fn movement(&self, now: &Self, area: Rect2D, axis: Axis, is_back: bool) -> Movement {
         let (before, after) = match axis {
             Axis::Vertical => (&self.vertical, &now.vertical),
             Axis::Horizontal => (&self.horizontal, &now.horizontal),
@@ -94,7 +98,7 @@ impl Shades {
         if from + 2 >= to || first >= last {
             return Movement::Unsure;
         }
-        moved(before, after, from..to, first..last)
+        moved(before, after, from..to, first..last, is_back)
     }
 }
 
@@ -109,52 +113,49 @@ impl Strips {
     }
 }
 
-fn moved(before: &Strips, after: &Strips, places: std::ops::Range<usize>, lanes: std::ops::Range<usize>) -> Movement {
+fn moved(before: &Strips, after: &Strips, places: Range<usize>, lanes: Range<usize>, is_back: bool) -> Movement {
     let is_same = |was: i32, is: i32| (was - is).abs() <= TOLERANCE;
-    let count = places.len() * lanes.len();
     let (mut changed, mut edges) = (0, Vec::new());
-    for place in places.clone() {
-        for lane in lanes.clone() {
-            if !is_same(before.at(place, lane), after.at(place, lane)) {
-                changed += 1;
-                if place > places.start && after.is_edge(place, lane) {
-                    edges.push((place, lane));
-                }
-            }
+    for lane in lanes.clone() {
+        let has_changed = |place: &usize| !is_same(before.at(*place, lane), after.at(*place, lane));
+        changed += places.clone().filter(has_changed).count();
+        let own: Vec<_> = (places.start + 1..places.end).filter(|place| after.is_edge(*place, lane)).collect();
+        // What contradicts a shift counts too, so all of a lane that moved is compared.
+        if own.iter().filter(|place| has_changed(place)).count() as f64 >= own.len() as f64 * ACTIVE {
+            edges.extend(own.into_iter().map(|place| (place, lane)));
         }
     }
-    if changed * FEW < count {
+    if changed * FEW < places.len() * lanes.len() {
         return Movement::Still;
     }
     let stride = edges.len().div_ceil(ENOUGH).max(1);
     let edges: Vec<_> = edges.into_iter().step_by(stride).collect();
     // Between two pixels the brightness lies between theirs.
     let is_there = |place: usize, lane: usize, value: i32| {
-        let near = [place.saturating_sub(1).max(places.start), place, (place + 1).min(places.end - 1)];
-        let (was, around) = (before.at(place, lane), near.map(|near| before.at(near, lane)));
-        let (low, high) = ((was + around[0].min(around[2]).min(was)) / 2, (was + around[0].max(around[2]).max(was)) / 2);
+        let near = [place.max(places.start + 1) - 1, (place + 1).min(places.end - 1)].map(|near| before.at(near, lane));
+        let was = before.at(place, lane);
+        let (low, high) = ((was + near[0].min(near[1]).min(was)) / 2, (was + near[0].max(near[1]).max(was)) / 2);
         (low - TOLERANCE..=high + TOLERANCE).contains(&value) && has_edge(before, place, lane, &places)
     };
-    let furthest = places.len() as isize - 1;
     // How much better than needed a shift explains the picture.
-    let merit = |shift: isize| {
+    let merit = |by: usize| {
         let (mut seen, mut found) = (0, 0);
         for &(place, lane) in &edges {
-            let Some(was) = place.checked_add_signed(shift).filter(|was| places.contains(was)) else { continue };
+            let was = if is_back { place.checked_sub(by) } else { place.checked_add(by) };
+            let Some(was) = was.filter(|was| places.contains(was)) else { continue };
             seen += 1;
             found += usize::from(is_there(was, lane, after.at(place, lane)));
         }
-        let in_both = 1.0 - shift.unsigned_abs() as f64 / places.len() as f64;
+        let in_both = 1.0 - by as f64 / places.len() as f64;
         if seen < PROOF { f64::NEG_INFINITY } else { found as f64 / seen as f64 - (FOUND - EASE * in_both) }
     };
-    let merits = (-furthest..=furthest).filter(|shift| *shift != 0).map(|shift| (shift, merit(shift)));
-    match merits.max_by(|(_, a), (_, b)| a.total_cmp(b)) {
-        Some((shift, merit)) if merit >= 0.0 => Movement::Moved(shift as f64),
+    match (1..places.len()).map(|by| (by, merit(by))).max_by(|(_, a), (_, b)| a.total_cmp(b)) {
+        Some((by, merit)) if merit >= 0.0 => Movement::Moved(by as f64),
         _ => Movement::Unsure,
     }
 }
 
-fn has_edge(strips: &Strips, place: usize, lane: usize, places: &std::ops::Range<usize>) -> bool {
+fn has_edge(strips: &Strips, place: usize, lane: usize, places: &Range<usize>) -> bool {
     let near = place.max(places.start + 1)..(place + 2).min(places.end);
     near.into_iter().any(|near| (strips.at(near, lane) - strips.at(near - 1, lane)).abs() > TOLERANCE / 2)
 }

@@ -157,6 +157,15 @@ impl Controls {
         there.min_by(|a, b| size(**a).total_cmp(&size(**b))).copied()
     }
 
+    /// A place where this part scrolls and nothing inside it does: its middle, if possible.
+    pub fn spot_in(&self, area: Rect2D) -> Point2D {
+        const PARTS: [f64; 5] = [0.5, 0.25, 0.75, 0.1, 0.9];
+        let spots =
+            PARTS.iter().flat_map(|y| PARTS.iter().map(move |x| Point2D::new(area.x + area.width * x, area.y + area.height * y)));
+        let is_own = |spot: &Point2D| self.scroll_area_at(*spot).is_none_or(|there| there == area);
+        spots.into_iter().find(is_own).unwrap_or(area.center())
+    }
+
     /// The largest part that scrolls, or the window if it tells of none.
     pub fn scroll_area(&self) -> Rect2D {
         self.scroll_areas.iter().max_by(|a, b| size(**a).total_cmp(&size(**b))).copied().unwrap_or(self.window)

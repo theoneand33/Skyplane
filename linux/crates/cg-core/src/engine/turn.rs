@@ -8,7 +8,7 @@ use super::hand::{Cancelled, Hand};
 use super::join;
 use super::perform::{Lead, Performed, needs_same_screen};
 use super::repeats::{Fingerprint, Repeats};
-use super::scrolling::{measured, told};
+use super::scrolling::{LastScroll, measured, told};
 use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult};
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
@@ -323,6 +323,9 @@ impl Turn {
         let direct = super::direct::decide(&self.hand.instruction, self.rounds, frame, desktop, last_scroll.as_ref()).await;
         self.hand.live()?;
         self.is_direct = direct.is_some();
+        // Anything else in between, and "more" or "keep going" no longer mean the scroll before it.
+        let scroll = direct.as_ref().and_then(|direct| LastScroll::of(direct.decision.actions.first()?, frame));
+        self.hand.shared.state().last_scroll = scroll;
         self.target = direct.as_ref().and_then(|direct| direct.target.clone());
         if let Some(direct) = direct {
             return Ok((direct.decision, 0.0));
