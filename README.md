@@ -4,7 +4,41 @@
 
 # Skyplane
 
-A desktop assistant for macOS on Apple Silicon, for Windows and for Linux with Wayland. Control your computer by voice or text with the AI subscriptions you already pay for. It is one program in Rust. Speech is recognized on your computer, unless you choose a speech service. For Linux, see [`linux/README.md`](linux/README.md).
+**Skyplane is an open source alternative to OpenAI's Skydive, for Linux, macOS and Windows.** Say or type what you want done. Skyplane looks at your screen, then uses the mouse and keyboard to do it in the apps you already have.
+
+It runs on the AI subscription you already pay for, such as Claude or ChatGPT, or on an API key. Your speech is turned into text on your own computer, unless you choose a speech service.
+
+![Skyplane adding an event in GNOME Calendar. Its pointer is on 8 January with the label "Select Friday 8 January", a window for the new event is open, and the bar at the bottom says "Working".](assets/screenshots/calendar-task.png)
+
+[Download](https://github.com/theoneand33/Skyplane/releases/latest) · Install on [Linux](linux/README.md#install), [macOS](#installation-on-macos) or [Windows](#installation-on-windows) · [What you can say](#controls--shortcuts)
+
+## What it does
+
+- Opens apps and websites, clicks, scrolls, types and fills in forms. At "open Firefox and search for cats", Firefox opens before you finish the sentence.
+- Asks you before it deletes files, makes a payment or sends mail from a mail app. In a chat or in webmail, it sends without asking if you told it to send.
+- Stops when you move the mouse or start talking. On macOS and Windows, pressing any key stops it too.
+- Understands commands in English and Spanish.
+- Runs on Wayland: KDE Plasma, GNOME, Hyprland, Sway, COSMIC and niri.
+
+| ![Skyplane's text field below a calendar, with the instruction "Add dinner with Maya on Friday 8 January, 7 to 9 pm".](assets/screenshots/text-field.png) | ![Skyplane asking "Allow action in Calendar?" for "Delete Event", with the buttons Cancel and Allow.](assets/screenshots/confirmation.png) |
+|---|---|
+| Type an instruction, or say it. | Skyplane asks before it deletes an event. |
+| ![Skyplane's agent settings with the subscriptions ChatGPT, Claude, OpenCode and Antigravity. Claude is active.](assets/screenshots/subscriptions.png) | ![The API keys in the same settings, with fields for OpenRouter, Anthropic Claude, Google Gemini and OpenAI.](assets/screenshots/api-keys.png) |
+| Use a subscription you already have. | Or paste an API key. |
+
+## Compared with OpenAI's Skydive
+
+| | Skyplane | OpenAI Skydive |
+|---|---|---|
+| Linux | Yes, on Wayland | No |
+| macOS | 14 or later, Apple Silicon | 26 or later |
+| Windows | 11, and 10 from version 2004 | 11, and 10 from version 2004 |
+| AI | Claude, ChatGPT, Gemini, OpenRouter, Cursor and others | ChatGPT |
+| What you need | A subscription or API key for one of those | ChatGPT Pro, or a Premium seat in ChatGPT Business |
+| Where | Anywhere your AI provider works | Pro leaves out the EEA, the UK and Switzerland |
+| Source code | Open, MIT license | Closed |
+
+ChatGPT Plus and Business Standard seats can try Skydive for up to an hour a week until 2 January 2027. OpenAI is rolling this trial out gradually, and for Plus it leaves out the EEA, the UK and Switzerland. The Skydive details come from OpenAI's [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac), [documentation](https://learn.chatgpt.com/docs/features/skydive) and [announcement](https://openai.com/index/meet-skydive/) in December 2026. Skyplane is an independent project and is not affiliated with OpenAI.
 
 ## Installation on macOS
 
