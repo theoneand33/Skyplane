@@ -172,6 +172,7 @@ fn parts_of_the_window_that_do_not_describe_themselves_are_known() {
     }
     let cut = Element { is_cut: true, ..filling("text", "Document") };
     assert_eq!(gaps(vec![bar(), cut]), None);
+    assert_eq!(gaps(vec![bar(), filling("text", "Document"), element("password text", "Password", &[])]), None);
     let many = (0..260).map(|_| filling("text", "Document")).collect();
     assert_eq!(gaps(many), None, "not all of them have a line");
 }

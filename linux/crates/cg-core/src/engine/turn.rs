@@ -382,7 +382,8 @@ impl Turn {
             self.verify(waiting_since, limit, is_last.then_some(&mut has_answered)).await?;
         }
         let is_stuck = self.measure_scroll().await?;
-        if is_stuck && self.is_direct {
+        // Other steps may have worked, so then the model looks.
+        if is_stuck && self.is_direct && decision.actions.len() == 1 {
             return failed(NOTHING_MOVED_REPLY);
         }
         let round = if waiting_since.is_some() { Round::Waited } else { Round::Step };
@@ -455,7 +456,11 @@ impl Turn {
         self.hand.live()?;
         self.is_direct = direct.is_some();
         // Anything else in between, and "more" or "keep going" no longer mean the scroll before it.
-        let scroll = direct.as_ref().and_then(|direct| LastScroll::of(direct.decision.actions.first()?, frame));
+        let only = direct.as_ref().and_then(|direct| match &direct.decision.actions[..] {
+            [only] => Some(only),
+            _ => None,
+        });
+        let scroll = only.and_then(|only| LastScroll::of(only, frame));
         let shared = &self.hand.shared;
         if scroll.is_some() {
             // It must not take the place of a task that was cut off, whether it is stopped or finds nothing to scroll.

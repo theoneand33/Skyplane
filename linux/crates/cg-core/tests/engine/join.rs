@@ -605,6 +605,20 @@ async fn what_opens_is_used_by_its_name_in_the_same_answer() {
 }
 
 #[tokio::test]
+async fn an_error_right_after_the_dialog_closed_is_for_the_model() {
+    let actions = vec![click(540.0, 112.0), named("Save now")];
+    let model = Model::script(vec![ModelDecision { needs_verification: true, ..done(actions) }, done(vec![])]);
+    let setup = world(model).showing(form(None)).on_action(dialog).config(|config| config.settle = ms(300));
+    let world = setup.start();
+    let turn = world.submit("Save it");
+    until(|| world.desktop.count(Kind::Click) == 2).await;
+    tokio::time::sleep(ms(100)).await;
+    world.screen.change(|screen| screen.ground.as_mut().unwrap().popups += 1);
+    turn.await.unwrap();
+    assert_eq!(world.model.calls(), 2);
+}
+
+#[tokio::test]
 async fn what_opens_late_is_waited_for() {
     let model =
         Model::script(vec![ModelDecision { needs_verification: true, ..done(vec![click(540.0, 112.0), named("Save now")]) }]);

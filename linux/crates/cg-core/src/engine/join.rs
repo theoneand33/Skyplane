@@ -70,6 +70,17 @@ pub(super) fn got_field(then: &ScreenFrame, now: &ScreenFrame) -> bool {
     focused(now).is_some_and(|field| focused(then).map(|before| &before.id) != Some(&field.id))
 }
 
+/// Whether the text that the user named after `last` goes where it was meant to: `now` another field has the keyboard, or
+/// the one that `last` was about still has it. An application can take its time to move the keyboard.
+pub(super) fn is_field_for(last: Step<'_>, next: &DesktopAction, now: &ScreenFrame) -> bool {
+    got_field(last.on, now)
+        || match last.action.kind {
+            Kind::Click => focused(now).is_some_and(|field| is_at(field, last.action, now)),
+            Kind::TypeText | Kind::PressKey => !gives_field(last.action, next) && keeps_field(last.on, now),
+            _ => false,
+        }
+}
+
 /// Whether `click` has just given the keyboard to the field that it was meant for.
 pub(super) fn was_given_field(click: &Step<'_>, now: &ScreenFrame) -> bool {
     click.action.kind == Kind::Click

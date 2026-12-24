@@ -330,6 +330,55 @@ async fn a_text_is_only_typed_where_a_field_has_the_keyboard() {
     }
 }
 
+/// The city field has the keyboard until the click brings up another one.
+#[tokio::test]
+async fn a_named_text_waits_for_the_field_that_the_click_brings_up() {
+    for (comes, typed) in [(true, "hello"), (false, "")] {
+        let model = Model::script(vec![done(vec![])]);
+        let world = world(model).showing(form(field("City", 300.0, 100.0))).start();
+        let turn = world.submit("click Go, then type hello and press enter");
+        until(|| !world.desktop.kinds().is_empty()).await;
+        tokio::time::sleep(ms(500)).await;
+        assert_eq!(world.desktop.typed(), "", "the city field was not meant");
+        if comes {
+            world.screen.change(|screen| screen.ground.as_mut().unwrap().field = field("Message", 100.0, 300.0));
+        }
+        turn.await.unwrap();
+        assert_eq!((world.desktop.typed().as_str(), world.model.calls()), (typed, usize::from(!comes)));
+    }
+}
+
+#[tokio::test]
+async fn a_key_after_a_text_is_only_pressed_where_the_text_is() {
+    let changes: [fn(&mut ScreenFrame); 3] = [
+        |screen| screen.ground.as_mut().unwrap().window = "2".into(),
+        |screen| screen.ground.as_mut().unwrap().popups = 1,
+        |screen| screen.ground.as_mut().unwrap().lists = 1,
+    ];
+    for change in changes {
+        let setup = world(Model::script(vec![done(vec![])])).showing(form(field("Search", 100.0, 100.0)));
+        let setup = setup.on_action(move |action, screen| {
+            if action.kind == Kind::TypeText {
+                change(screen)
+            }
+        });
+        let (world, _) = setup.run("type report and press enter").await;
+        assert_eq!((world.desktop.kinds(), world.model.calls()), (vec![Kind::TypeText], 1));
+    }
+}
+
+#[tokio::test]
+async fn a_search_on_the_page_that_is_one_step_of_several_is_not_typed_with_the_rest() {
+    let find = |action: &cg_core::models::DesktopAction, screen: &mut ScreenFrame| {
+        if action.kind == Kind::PressKey {
+            screen.ground.as_mut().unwrap().field = field("Find", 600.0, 40.0);
+        }
+    };
+    let setup = world(Model::script(vec![done(vec![])])).showing(form(None)).on_action(find);
+    let (world, _) = setup.run("search this page for invoice then click Next").await;
+    assert_eq!((world.desktop.typed().as_str(), world.model.calls()), ("invoice", 1));
+}
+
 #[tokio::test]
 async fn a_button_whose_name_sounds_like_two_steps_is_one() {
     let screen =

@@ -445,12 +445,27 @@ fn several_clear_steps_are_told_apart() {
 }
 
 #[test]
+fn an_address_after_an_application_is_not_for_the_default_browser() {
+    for said in
+        ["open Firefox and go to github.com", "open Firefox, then search YouTube for cats", "open Firefox and open YouTube"]
+    {
+        let steps = steps(said);
+        assert!(!steps.as_ref().is_some_and(|steps| steps.len() > 1), "{said}: {steps:?}");
+    }
+}
+
+#[test]
 fn a_step_that_is_not_clear_leaves_all_of_them_to_the_model() {
     for said in [
         "click Save, then write a poem",
         "click Save, then click it",
         "click Save, then don't click Bold",
         "type a short poem",
+        "type today's date",
+        "type two sentences on climate change",
+        "type hello three times",
+        "type yes please",
+        "click Message and type hello please",
         "type my address and press enter",
         "type hello in the search field",
         "write hello",
@@ -458,6 +473,7 @@ fn a_step_that_is_not_clear_leaves_all_of_them_to_the_model() {
         "click Save, then click Bold if it is there",
         "don't click Save, then click Bold",
         "open Firefox and search for cats, then press enter",
+        "open Notes, then click Save, then go to github.com",
         "press enter twice",
         "click Cut and paste it here",
     ] {

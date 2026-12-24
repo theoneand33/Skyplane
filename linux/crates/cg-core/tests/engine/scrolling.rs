@@ -173,6 +173,16 @@ async fn at_the_end_the_user_hears_that_nothing_moved() {
 }
 
 #[tokio::test]
+async fn a_scroll_with_more_steps_is_a_task_like_any_other() {
+    // The view is at its end, but the click works.
+    let world = reading(Model::script(vec![done(vec![]), done(vec![])]), 200, 1.0).start();
+    let result = world.engine.submit("scroll up, then click Line 5", None).await;
+    assert_eq!((result.end, world.model.calls()), (TurnEnd::Succeeded, 1), "{}", result.reply);
+    world.engine.submit("more", None).await;
+    assert_eq!((scrolled(&world).len(), world.model.calls()), (1, 2), "the click came after the scroll");
+}
+
+#[tokio::test]
 async fn more_and_too_far_go_on_from_the_last_scroll() {
     let world = reading(silent(), 200, 1.0).start();
     for said in ["scroll down a page", "a bit more", "too far", "more"] {

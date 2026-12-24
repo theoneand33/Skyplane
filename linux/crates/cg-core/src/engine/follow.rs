@@ -82,10 +82,13 @@ impl Hand {
             self.look_after(since_ms, config.settle, can_tell.then_some(&mut has_answered)).await?
         };
         let found = match now {
-            Ok(now) if is_told => match join::lost_ground(last.on, &now).filter(|_| next.kind.uses_coordinates()) {
-                None => Next::ready(now, next.clone()),
-                Some(reason) => Next::Unclear(reason.into(), Some(now)),
-            },
+            // A key can be for what the step before opened, but not after a text.
+            Ok(now) if is_told && !(last.action.kind == Kind::TypeText && next.kind == Kind::PressKey) => {
+                match join::lost_ground(last.on, &now).filter(|_| next.kind.uses_coordinates()) {
+                    None => Next::ready(now, next.clone()),
+                    Some(reason) => Next::Unclear(reason.into(), Some(now)),
+                }
+            }
             Ok(now) => match join::objection(seen, last, next, &now, config) {
                 None => Next::ready(now, next.clone()),
                 Some(reason) => Next::Unclear(reason, Some(now)),
@@ -182,7 +185,8 @@ impl Expected<'_> {
         let has_settled = now.monotonic_ms - since_ms >= millis(self.config.settle);
         let Some(name) = self.next.named.as_deref() else {
             let is_right = last.is_some_and(|last| join::got_field(last.on, now));
-            return (is_right || is_told && has_settled && join::keeps_field(now, now)).then(|| self.next.clone());
+            let is_meant = last.is_some_and(|last| join::is_field_for(last, self.next, now));
+            return (is_right || is_told && has_settled && is_meant).then(|| self.next.clone());
         };
         let (controls, known) = (now.controls.as_ref()?, seen.controls.as_ref()?);
         // What was just clicked is not what that click brings up, even if it has changed.

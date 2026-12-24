@@ -53,7 +53,9 @@ pub(super) async fn decide(
         };
         return sequence(requests, frame, desktop, last_scroll).await;
     }
-    first(parse(instruction)?, round, frame, desktop, last_scroll).await
+    // Of several steps the model takes over the rest.
+    let [request] = <[DesktopRequest; 1]>::try_from(steps(instruction)?).ok()?;
+    first(request, round, frame, desktop, last_scroll).await
 }
 
 /// All of the steps in one decision. The first has to be possible on the screen `frame`. The others are waited

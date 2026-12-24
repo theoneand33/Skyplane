@@ -1,6 +1,9 @@
 //! Splits "click Search, type quarterly report and press Enter" into its steps, if every one of them is clear.
 
-use super::{DesktopRequest, Shortcut, breaks_off, is_unfinished, parse, plain, trim_outer, without_quotes, without_request};
+use super::{
+    DesktopRequest, Openable, Opening, Shortcut, breaks_off, is_unfinished, parse, plain, trim_outer, website, without_quotes,
+    without_request,
+};
 use crate::text::{contains_term, fold_words, pattern, patterns};
 
 /// More than this is a task to think about.
@@ -13,6 +16,22 @@ pub fn steps(input: &str) -> Option<Vec<DesktopRequest>> {
     }
     let text = without_request(&plain(input)?);
     let mut steps = split(&text, MAX_STEPS)?;
+    // The address may be meant for that application, and not for the default browser.
+    let is_website = |step: &DesktopRequest| match step {
+        DesktopRequest::SearchWebsite(_) => true,
+        DesktopRequest::Open(Opening { what: Openable::Named(name), .. }) => website(name).is_some(),
+        DesktopRequest::Open(Opening { what, .. }) => matches!(what, Openable::Website(_)),
+        _ => false,
+    };
+    let is_app = |step: &DesktopRequest| matches!(step, DesktopRequest::Open(_)) && !is_website(step);
+    if steps.iter().skip_while(|step| !is_app(step)).any(is_website) {
+        steps = vec![step(&text)?];
+    }
+    // It can be a part of the text, or a word to Skyplane.
+    let is_polite = || pattern!(r#"(?i)\b(?:please|por\s+favor)\W*$"#).is_match(input);
+    if matches!(steps.last(), Some(DesktopRequest::Type { .. })) && is_polite() {
+        return None;
+    }
     // At the end of a text these belong to it, while a full stop is put there by the speech recognition.
     if let (Some(DesktopRequest::Type { text }), Some(end)) = (steps.last_mut(), ends_with_mark(input)) {
         text.push(end);
@@ -135,6 +154,29 @@ fn literal(request: &str) -> Option<String> {
         "every",
         "each",
         "twice",
+        "times",
+        "veces",
+        "please",
+        "date",
+        "time",
+        "today",
+        "tomorrow",
+        "yesterday",
+        "fecha",
+        "hora",
+        "hoy",
+        "word",
+        "words",
+        "sentence",
+        "sentences",
+        "paragraph",
+        "paragraphs",
+        "palabra",
+        "palabras",
+        "frase",
+        "frases",
+        "parrafo",
+        "parrafos",
     ];
     (!contains_term(&fold_words(said), DESCRIBING)).then(|| said.to_owned())
 }

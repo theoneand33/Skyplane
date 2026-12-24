@@ -7,7 +7,7 @@
 //! had opened. For anything else the model can say beforehand which words will come up, such as the title of the
 //! page that a link leads to. Without them the model looks again.
 
-use super::fence::is_unchanged;
+use super::fence::{is_unchanged, millis};
 use super::{EngineConfig, join};
 use crate::clock::monotonic_ms;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ScreenFrame};
@@ -36,14 +36,35 @@ pub(super) struct Goal<'a> {
     pub shows: Option<&'a str>,
 }
 
+/// What shows that a goal is reached.
+#[derive(PartialEq)]
+enum Evidence {
+    Effect,
+    /// A dialog closed. An error message can still follow, such as after "Save".
+    DialogClosed,
+}
+
 impl Goal<'_> {
     /// Whether all steps show their effect, the last one on the screen `now`.
     pub fn is_reached(&self, now: &ScreenFrame) -> bool {
-        let Some((first, last)) = self.steps.first().zip(self.steps.last()) else { return false };
+        self.evidence(now).is_some()
+    }
+
+    fn evidence(&self, now: &ScreenFrame) -> Option<Evidence> {
+        let (first, last) = self.steps.first().zip(self.steps.last())?;
         let after = self.steps.iter().skip(1).map(|next| (Some(&next.action), &next.on));
         let came_up = |words| is_harmless(last.tier) && came_up(words, &last.on, now);
-        self.steps.iter().zip(after).all(|(step, (next, after))| took_effect(step, next, after))
-            && (took_effect(last, None, now) || closed(&first.on, last, now) || self.shows.is_some_and(came_up))
+        if !self.steps.iter().zip(after).all(|(step, (next, after))| took_effect(step, next, after)) {
+            return None;
+        }
+        if took_effect(last, None, now) || self.shows.is_some_and(came_up) {
+            return Some(Evidence::Effect);
+        }
+        let is_choice = || {
+            join::control_at(&last.on, &last.action)
+                .is_some_and(|chosen| chosen.role == "list item" || chosen.role.ends_with("menu item"))
+        };
+        closed(&first.on, last, now).then(|| if is_choice() { Evidence::Effect } else { Evidence::DialogClosed })
     }
 }
 
@@ -67,9 +88,11 @@ impl<'a> Watch<'a> {
 
     /// Whether the goal is reached `now`, or something else came up and stayed.
     pub fn is_over(&mut self, now: &ScreenFrame) -> bool {
-        if self.goal.is_reached(now) {
-            return true;
-        }
+        let patience_ms = match self.goal.evidence(now) {
+            Some(Evidence::Effect) => return true,
+            Some(Evidence::DialogClosed) => millis(self.config.settle),
+            None => ELSEWHERE_MS,
+        };
         let is_like = |other: &ScreenFrame| is_unchanged(other, now, self.config.max_hash_delta);
         if self.goal.steps.last().is_none_or(|last| is_like(&last.on)) {
             // The application has not answered yet.
@@ -77,7 +100,7 @@ impl<'a> Watch<'a> {
             return false;
         }
         match &self.still {
-            Some((then, since_ms)) if is_like(then) => monotonic_ms() - since_ms >= ELSEWHERE_MS,
+            Some((then, since_ms)) if is_like(then) => monotonic_ms() - since_ms >= patience_ms,
             _ => {
                 self.still = Some((now.clone(), monotonic_ms()));
                 false

@@ -290,8 +290,8 @@ fn a_short_action_means_the_same_as_a_long_one() {
             .collect::<Vec<_>>()
     };
     assert_eq!(read(&short), read(&long));
-    assert_eq!(read(&short).len(), 13);
-    let named = parse(&json!({"actions": [short[11]]}).to_string()).unwrap().actions.remove(0);
+    assert_eq!(read(&short).len(), 14);
+    let named = parse(&json!({"actions": [short[12]]}).to_string()).unwrap().actions.remove(0);
     assert_eq!((named.kind, named.named.as_deref(), named.start()), (Kind::Click, Some("Two columns"), None));
 }
 
