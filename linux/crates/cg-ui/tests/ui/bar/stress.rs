@@ -63,6 +63,8 @@ impl Dice {
             remembers_sharing: self.coin(),
             request: self.maybe(),
             notice: self.maybe(),
+            unfinished: self.maybe(),
+            offers_to_continue: self.coin(),
             activity,
             ..view
         }

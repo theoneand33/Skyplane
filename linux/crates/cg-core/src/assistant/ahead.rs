@@ -26,9 +26,10 @@ impl Actor {
         }
     }
 
-    /// The user begins to speak, which is a new instruction unless the talk key is held.
+    /// The user begins to speak, which is a new instruction unless the talk key is held or they go on with a
+    /// sentence that broke off.
     pub(super) fn speak_ahead(&mut self) {
-        if !self.hearing.is_held() {
+        if !self.hearing.is_held() && self.hearing.beginning.is_none() {
             self.hearing.ahead = None;
         } else if let Some(ahead) = &self.hearing.ahead {
             ahead.go_on();
@@ -38,8 +39,11 @@ impl Actor {
     /// The instruction up to now, as its final text would have it. `None` while a part of it is missing.
     fn words_so_far(&self, latest: &str) -> Option<String> {
         let before = match &self.hearing.hold {
-            Some(hold) if hold.waits() => hold.known().filter(|_| !hold.is_released())?,
-            _ => String::new(),
+            Some(hold) if hold.waits() => hold.parts.known().filter(|_| !hold.is_released())?,
+            _ => match &self.hearing.beginning {
+                Some(beginning) => beginning.with(&beginning.rest.known()?),
+                None => String::new(),
+            },
         };
         let words = [before.as_str(), latest.trim()].join(" ").trim().to_owned();
         words.contains(char::is_alphanumeric).then_some(words)

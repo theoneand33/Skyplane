@@ -58,11 +58,17 @@ fn above(bar: &Bar) -> Option<Above<'_>> {
     if bar.is_busy() {
         return Some(Above::Status(compact::status(bar)));
     }
-    bar.assistant.activity.iter().rev().find_map(|activity| match activity.kind {
-        ActivityKind::Reply => Some(Above::Reply(activity.text.as_str())),
-        ActivityKind::Instruction => Some(Above::Asked(activity.text.as_str())),
-        _ => None,
-    })
+    bar.assistant
+        .activity
+        .iter()
+        .rev()
+        .find_map(|activity| match activity.kind {
+            ActivityKind::Reply => Some(Above::Reply(activity.text.as_str())),
+            ActivityKind::Instruction => Some(Above::Asked(activity.text.as_str())),
+            _ => None,
+        })
+        // From before Skyplane was started.
+        .or_else(|| bar.assistant.unfinished.as_deref().map(Above::Asked))
 }
 
 impl Above<'_> {
@@ -157,6 +163,7 @@ fn controls(bar: &Bar) -> El {
         Microphone::Starting => round("mic", &icons::MIC, "Starting the microphone", Some(MIC)),
         Microphone::On => round("mic", &icons::MIC_OFF, "Microphone on. Stop", Some(MIC)),
     };
+    let can_continue = bar.assistant.unfinished.is_some() && !bar.is_busy() && !bar.needs_consent();
     let has_text = !bar.fields.draft.text.trim().is_empty();
     let last = if has_text && !bar.needs_consent() {
         look::bright("send", &icons::ARROW_UP, "Send").on_press(Bar::submit)
@@ -168,6 +175,7 @@ fn controls(bar: &Bar) -> El {
         .gap(10.0)
         .items_center()
         .child(round("settings", &icons::SETTINGS, "Settings", None).on_press(open(Page::Agent)))
+        .children(can_continue.then(|| compact::go_on(bar)))
         .child(space())
         .children((bar.is_active() || bar.is_sharing()).then(compact::stop))
         .child(screen.on_press(open(Page::Access)))
