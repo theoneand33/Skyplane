@@ -40,6 +40,8 @@ What Windows keeps from Skyplane:
 
 Say or type **"continue"**, or press **Continue** in the notice or the text field. Skyplane goes on with the last instruction that did not end: you took the mouse, pressed Stop, a noise got in the way, the model could not be reached, or Skyplane itself was closed. It writes down each step as it goes, looks at the screen again, and does only what is left. You can ask for something else in between. An action that you denied is not tried again.
 
+If something fails, the notice says why and has a **Retry** button. It also leaves out what is done already.
+
 If you pause in the middle of a sentence, as in "write an email to…", Skyplane waits three seconds for the rest and takes both parts as one instruction. Tap the talk key to send it off at once. If the microphone or the speech service fails while you talk, what it understood so far is in the text field.
 
 ## Coming from Cloudglide

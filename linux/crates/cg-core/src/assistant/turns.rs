@@ -3,7 +3,7 @@
 use super::{ActivityKind, Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
 use crate::clock::monotonic_ms;
 use crate::confirmation::{ConfirmationReply, classify, looks_spanish};
-use crate::engine::{Ahead, HeadStart, TurnEnd, TurnResult, adds_nothing};
+use crate::engine::{Ahead, CAPTURE_ERROR, HeadStart, MODEL_ERROR, TurnEnd, TurnResult, adds_nothing, shorten};
 use crate::models::{DesktopActionKind as Kind, TurnEvent};
 use crate::trace::{self, Stage};
 use std::time::Duration;
@@ -274,18 +274,27 @@ impl Actor {
             TurnEnd::Failed if turn.said.as_deref() == Some(reply) => self.rest(),
             TurnEnd::Failed => {
                 self.put_back(&turn.instruction);
-                if reply.contains("Model error") {
+                if let Some(reason) = reply.strip_prefix(MODEL_ERROR) {
                     let model = self.engine.provider_capabilities().display_name;
-                    self.fail(&format!("Couldn't connect to {model}. Check Settings → Agent."));
-                } else if reply.contains("Screen capture") {
-                    self.fail("Screen unavailable. Check Settings → Access.");
+                    self.fail(&with_reason(&format!("Couldn't get an answer from {model}"), reason, "Agent"));
+                } else if let Some(reason) = reply.strip_prefix(CAPTURE_ERROR) {
+                    self.fail(&with_reason("Screen unavailable", reason, "Access"));
                 } else {
                     self.fail(reply);
                 }
                 if result.can_continue {
                     self.offer_to_continue();
                 }
+                if result.can_retry {
+                    self.offer_to_retry();
+                }
             }
         }
     }
+}
+
+/// What went wrong and why, and the page of the settings to look at.
+fn with_reason(problem: &str, reason: &str, page: &str) -> String {
+    let reason = shorten(reason);
+    format!("{problem}: {}. Check Settings → {page}.", reason.trim_end_matches('.'))
 }

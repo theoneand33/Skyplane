@@ -43,9 +43,30 @@ async fn typed_text_comes_back_when_the_turn_fails() {
     let mut user = user(world(Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())))));
     user.order(Order::Submit("Open the draft".into()));
     user.signal(|signal| *signal == Signal::Draft("Open the draft".into())).await;
-    user.view_until(|view| view.notice.is_some()).await;
-    assert_eq!(user.view().notice.unwrap(), "Couldn't connect to Test. Check Settings → Agent.");
-    assert_eq!(user.view().state, AssistantState::Idle);
+    let view = user.view_until(|view| view.notice.is_some()).await;
+    assert_eq!(view.notice.unwrap(), "Couldn't get an answer from Test: no route. Check Settings → Agent.");
+    assert_eq!((view.state, view.offers_to_retry), (AssistantState::Idle, true));
+    user.order(Order::DismissNotice);
+    user.view_until(|view| !view.offers_to_retry).await;
+}
+
+#[tokio::test]
+async fn why_the_model_failed_is_told_without_secrets() {
+    let error = "Bad key sk-abcdefghijklmnopqrstuvwx";
+    let user = user(world(Model::answering(move |_| Err(cg_core::ports::ProviderError::Other(error.into())))));
+    user.order(Order::Submit("Open the draft".into()));
+    let view = user.view_until(|view| view.notice.is_some()).await;
+    assert_eq!(view.notice.unwrap(), "Couldn't get an answer from Test: not shown. Check Settings → Agent.");
+}
+
+#[tokio::test]
+async fn what_the_user_denied_is_not_offered_again() {
+    let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
+    user.order(Order::Submit("Quit".into()));
+    let id = user.view_until(|view| view.confirmation.is_some()).await.confirmation.unwrap().request.id;
+    user.order(Order::Answer { id, approved: false });
+    let view = user.view_until(|view| view.notice.is_some()).await;
+    assert_eq!((view.notice.as_deref(), view.offers_to_retry), (Some("Action denied."), false));
 }
 
 #[tokio::test]

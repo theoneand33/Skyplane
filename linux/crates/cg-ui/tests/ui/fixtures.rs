@@ -223,6 +223,19 @@ pub fn cut_off(page: Option<Page>) -> View {
     }
 }
 
+/// The model gave no answer. With `has_rest` a part of the instruction was done before.
+pub fn failed(page: Option<Page>, has_rest: bool) -> View {
+    let problem = "Couldn't get an answer from Claude: The model took too long to answer. Check Settings → Agent.";
+    View {
+        notice: Some(problem.into()),
+        unfinished: has_rest.then(|| "Archive last month's invoices".into()),
+        offers_to_continue: has_rest,
+        offers_to_retry: true,
+        activity: vec![Activity { kind: ActivityKind::Problem, text: problem.into() }],
+        ..cut_off(page)
+    }
+}
+
 pub fn asking_for_the_screen(page: Option<Page>) -> View {
     View {
         page,

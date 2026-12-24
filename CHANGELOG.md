@@ -17,6 +17,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Changed
 
+- When something fails, the notice says why, such as “The model took too long to answer”, and has a **Retry** button. Steps that are done already are not done again.
 - Tasks that end with typing a short text into an empty field or with switching something on or off finish about 1.5 seconds sooner. Skyplane reads the result by itself instead of asking the model once more. After anything else the model still looks again.
 - More simple instructions, in English or Spanish, run at once without asking the model: any web address (“go to example.com/news”) and keys by their names (“press Ctrl Shift T”, “press Enter”, “press the down arrow”). What is not clear still goes to the model, such as “press delete”, which can be a button, or “go to notes.md”, which can be a file.
 - How far a scroll goes depends on the height of what scrolls, and not on a fixed number. It starts and ends gently.

@@ -116,6 +116,12 @@ impl Actor {
         self.view.offers_to_continue = true;
         self.expiry = Some(Instant::now() + OFFER);
     }
+
+    /// The same for what failed. With `offers_to_continue` only what is left is tried again.
+    pub(super) fn offer_to_retry(&mut self) {
+        self.view.offers_to_retry = true;
+        self.expiry = Some(Instant::now() + OFFER);
+    }
 }
 
 #[test]

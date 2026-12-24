@@ -146,6 +146,8 @@ pub struct View {
     pub unfinished: Option<String>,
     /// Whether the notice is about that.
     pub offers_to_continue: bool,
+    /// Whether the notice tells why an instruction failed that can be tried again.
+    pub offers_to_retry: bool,
     pub activity: Vec<Activity>,
 }
 
@@ -164,6 +166,7 @@ impl Default for View {
             notice: None,
             unfinished: None,
             offers_to_continue: false,
+            offers_to_retry: false,
             activity: Vec::new(),
         }
     }
@@ -542,12 +545,14 @@ impl Actor {
     fn notify(&mut self, text: &str) {
         self.view.notice = Some(text.chars().take(MAX_NOTICE_LENGTH).collect());
         self.view.offers_to_continue = false;
+        self.view.offers_to_retry = false;
         self.expiry = Some(Instant::now() + NOTICE);
     }
 
     fn dismiss_notice(&mut self) {
         self.view.notice = None;
         self.view.offers_to_continue = false;
+        self.view.offers_to_retry = false;
         self.expiry = None;
         self.request = None;
     }

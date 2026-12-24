@@ -749,6 +749,20 @@ fn what_was_cut_off_goes_on_from_the_notice_and_the_text_field() {
 }
 
 #[test]
+fn what_failed_can_be_tried_again() {
+    for page in [None, Some(Page::Composer)] {
+        for has_rest in [true, false] {
+            let mut screen = Screen::new(fixtures::failed(page, has_rest), fixtures::setup());
+            assert!(screen.is_in_sight("retry") && !screen.has("continue"));
+            screen.click("retry");
+            // What is done already is not done twice.
+            let order = screen.order();
+            assert!(if has_rest { matches!(order, Order::Continue) } else { matches!(order, Order::Repeat) });
+        }
+    }
+}
+
+#[test]
 fn the_text_field_shows_what_was_cut_off_before_a_restart() {
     let view = View { activity: Vec::new(), ..fixtures::cut_off(Some(Page::Composer)) };
     assert!(Screen::new(view, fixtures::setup()).has_text("Archive last month's invoices"));

@@ -163,7 +163,9 @@ fn controls(bar: &Bar) -> El {
         Microphone::Starting => round("mic", &icons::MIC, "Starting the microphone", Some(MIC)),
         Microphone::On => round("mic", &icons::MIC_OFF, "Microphone on. Stop", Some(MIC)),
     };
-    let can_continue = bar.assistant.unfinished.is_some() && !bar.is_busy() && !bar.needs_consent();
+    // What was cut off can be gone on with for longer than the notice offers it.
+    let unfinished = bar.assistant.unfinished.as_ref().map(|_| compact::Offer::Continue);
+    let offer = bar.offer().or(unfinished).filter(|_| !bar.is_busy() && !bar.needs_consent());
     let has_text = !bar.fields.draft.text.trim().is_empty();
     let last = if has_text && !bar.needs_consent() {
         look::bright("send", &icons::ARROW_UP, "Send").on_press(Bar::submit)
@@ -175,7 +177,7 @@ fn controls(bar: &Bar) -> El {
         .gap(10.0)
         .items_center()
         .child(round("settings", &icons::SETTINGS, "Settings", None).on_press(open(Page::Agent)))
-        .children(can_continue.then(|| compact::go_on(bar)))
+        .children(offer.map(|offer| offer.button(bar)))
         .child(space())
         .children((bar.is_active() || bar.is_sharing()).then(compact::stop))
         .child(screen.on_press(open(Page::Access)))

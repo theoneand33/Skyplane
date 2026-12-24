@@ -727,9 +727,16 @@ impl Bar {
         self.assistant.request.is_some() && !self.is_sharing()
     }
 
-    /// Whether the notice is about something that was cut off, and the user can go on with it.
-    fn offers_to_continue(&self) -> bool {
-        self.assistant.offers_to_continue && self.assistant.unfinished.is_some() && !self.needs_consent()
+    /// What the notice offers to do about the instruction it is on.
+    fn offer(&self) -> Option<compact::Offer> {
+        let has_rest = self.assistant.offers_to_continue && self.assistant.unfinished.is_some();
+        match (self.assistant.offers_to_retry, has_rest) {
+            _ if self.needs_consent() => None,
+            (true, true) => Some(compact::Offer::RetryRest),
+            (true, false) => Some(compact::Offer::Retry),
+            (false, true) => Some(compact::Offer::Continue),
+            (false, false) => None,
+        }
     }
 
     /// The confirmation the user sees. The first-run setup does not show it.

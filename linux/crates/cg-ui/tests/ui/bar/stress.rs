@@ -65,6 +65,7 @@ impl Dice {
             notice: self.maybe(),
             unfinished: self.maybe(),
             offers_to_continue: self.coin(),
+            offers_to_retry: self.coin(),
             activity,
             ..view
         }

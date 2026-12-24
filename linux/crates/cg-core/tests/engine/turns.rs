@@ -9,7 +9,7 @@ use cg_core::models::{
 use cg_core::ports::{DesktopError, ProviderError};
 
 const UNVERIFIED: &str = "Could not verify the task in this turn.";
-const ACTION_FAILED: &str = "Could not complete the action. Check window focus and permissions.";
+const ACTION_FAILED: &str = "Could not complete the action: Not clickable. Check window focus and permissions.";
 
 #[tokio::test]
 async fn an_answer_without_actions_completes_the_task() {
@@ -204,7 +204,7 @@ async fn failed_input_ends_the_turn_without_a_second_try() {
         let model = Model::script(vec![check(vec![click(150.0, 150.0), click(250.0, 250.0)])]);
         let (world, result) = world(model)
             .outcome(move |action| match error {
-                true => Err(DesktopError::Failed("Denied".into())),
+                true => Err(DesktopError::Failed("Not clickable.".into())),
                 false => Ok(ActionOutcome::failure(action, "Not clickable")),
             })
             .run("Click both")
