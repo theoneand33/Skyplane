@@ -1037,13 +1037,8 @@ fn a_word_needs_nothing_but_itself() {
     screen.write("note-name", "Nguyen");
     screen.click("add-note");
     assert!(screen.setup_orders.try_recv().is_err(), "a preference needs a text");
-    let (x, y) = screen.runtime.find("note-kind").unwrap();
-    // The last one in the menu below.
-    for at in [(x, y), (x, y + 32.0 * 4.0)] {
-        screen.runtime.pointer_down(at.0, at.1);
-        screen.runtime.pointer_up(at.0, at.1);
-        screen.settle();
-    }
+    screen.click("note-kind-trigger");
+    screen.click("option3");
     // One with this name is there already, but the user is still writing.
     let mut setup = fixtures::setup();
     setup.notes[2].key = "Nguyen".into();

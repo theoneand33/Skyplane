@@ -251,7 +251,7 @@ fn memory(bar: &Bar, menus: &mut Vec<El>) -> El {
         .min_h(0.0)
         .gap(10.0)
         .child(form)
-        .child(scroll("notes", col().w_full().gap(10.0).children([preferences, general, words, routines, task])))
+        .child(scroll("notes", col().w_full().gap(10.0).children([preferences, general, routines, words, task])))
 }
 
 impl Fields {

@@ -15,6 +15,8 @@ fn what_was_misheard_becomes_the_users_word() {
         word("GitHub", ""),
         word("C#", "see sharp"),
         word("Nguyễn", "when"),
+        word("Notepad++", "notepad plus plus"),
+        word("Disney+", ""),
     ];
     for (heard, meant) in [
         ("Open sky plane, please.", "Open Skyplane, please."),
@@ -28,6 +30,9 @@ fn what_was_misheard_becomes_the_users_word() {
         ("Kubernetes's docs", "Kubernetes's docs"),
         ("Llama a when.", "Llama a Nguyễn."),
         ("the cooper netties's docs", "the Kubernetes's docs"),
+        ("Open notepad plus plus, not Notepad", "Open Notepad++, not Notepad"),
+        ("Open Notepad++ and Disney+", "Open Notepad++ and Disney+"),
+        ("Go to the Disney shop", "Go to the Disney shop"),
     ] {
         assert_eq!(correct(heard, &words), meant, "{heard}");
     }

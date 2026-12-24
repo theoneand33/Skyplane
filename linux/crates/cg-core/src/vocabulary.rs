@@ -237,7 +237,7 @@ fn is_fine(written: &str, word: &str) -> bool {
     fold(written) == fold(word) && word.char_indices().all(|(at, c)| !c.is_uppercase() || starts(at))
 }
 
-/// One word of a text, or the dot within an address.
+/// One word of a text with the symbols after or within it, as in "C++", or the dot within an address.
 struct Piece {
     range: Range<usize>,
     folded: String,
@@ -256,7 +256,7 @@ fn pieces(text: &str) -> Vec<Piece> {
             continue;
         }
         let mut end = start + first.len_utf8();
-        while let Some((at, c)) = rest.next_if(|(_, c)| !is_dot && c.is_alphanumeric()) {
+        while let Some((at, c)) = rest.next_if(|(_, c)| !is_dot && (c.is_alphanumeric() || "+#&".contains(*c))) {
             end = at + c.len_utf8();
         }
         let gap = &text[pieces.last().map_or(0, |before| before.range.end)..start];
