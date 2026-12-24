@@ -45,6 +45,8 @@ fn describe(action: &DesktopAction, frame: &ScreenFrame, is_done: bool) -> Optio
     let tense = |done, planned| if is_done { done } else { planned };
     let to = |verb: &str| match action.reason.trim() {
         "" => verb.to_owned(),
+        // The model may name the key of a code that it presses.
+        _ if is_private(frame) => verb.to_owned(),
         reason => format!("{verb}: {reason}"),
     };
     let on = |verb: &str| match target(action, frame) {

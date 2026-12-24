@@ -288,6 +288,9 @@ async fn stopping_ends_a_text_that_is_still_being_written() {
     let typed = world.desktop.typed();
     tokio::time::sleep(ms(30)).await;
     assert_eq!(world.desktop.typed(), typed);
+    let listed = world.memory.action_log().unwrap();
+    let why = listed[0].problem.as_deref();
+    assert_eq!((listed.len(), why), (2, Some("Stopped, so it may not have happened")), "{listed:?}");
 }
 
 /// The first click is aimed at, and its whole action comes after a pause.

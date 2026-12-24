@@ -8,9 +8,9 @@
 //! holds back is typed once the whole action was judged.
 
 use super::hand::Hand;
-use super::join;
 use super::perform::{Lead, Performed, needs_same_screen};
 use super::repeats::{Fingerprint, Repeats};
+use super::{join, log};
 use crate::clock::monotonic_ms;
 use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ScreenAnnotation, ScreenFrame};
 use crate::ports::{DecisionChunk, DesktopError};
@@ -260,6 +260,12 @@ impl Worker {
             // This much is certain, however it ended.
             let done = DesktopAction { text: Some(text.chars().take(typed).collect()), ..action.clone() };
             shared.log(&done, &on, None);
+        }
+        // After a mere break the turn types the rest, which is listed then.
+        if !outcome.skipped_due_to_stale_frame
+            && let Some(problem) = log::problem(&outcome, &on)
+        {
+            shared.log(&action, &on, Some(&problem));
         }
         let ended_ms = monotonic_ms();
         Some(Ran { action, on, performed: outcome.took(ended_ms - started).into(), part, ended_ms })
