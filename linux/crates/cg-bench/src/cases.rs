@@ -7,7 +7,7 @@ use cg_bench::desk::Desk;
 use cg_bench::report::percentile;
 use cg_bench::scene::{Did, Scene, Want, progress};
 use cg_core::capabilities::{ProviderCapabilities, ProviderHealth};
-use cg_core::engine::{EngineConfig, TurnEngine};
+use cg_core::engine::{EngineConfig, TurnEnd, TurnEngine};
 use cg_core::memory::MemoryStore;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, TurnContext, TurnEvent};
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError, Sharing};
@@ -26,7 +26,7 @@ struct Case {
     request: &'static str,
     /// What the model did before its answer. A click on a part of the window.
     before: Option<&'static str>,
-    /// Each is one right way. Its beginning is right too, if the model does not call that all.
+    /// Each is one right way. Its beginning is right too, if the turn does not end there.
     ways: &'static [&'static [Want]],
     asks: Asks,
 }
@@ -262,20 +262,21 @@ async fn judge(case: &Case, model: Option<&str>) -> Result<Score, Failure> {
         |did: &Did| matches!((case.before, did), (Some(name), Did::Click(at)) if case.scene.part(name).place.contains(*at));
     let did = if did.first().is_some_and(is_before) { &did[1..] } else { &did[..] };
     let done = case.ways.iter().filter_map(|way| Some((progress(&case.scene, way, did)?, way.len()))).max();
-    let claims_all = answer.done && !answer.needs_verification;
+    // Asked again, the model would have ended it with [`ENOUGH`].
+    let has_ended = result.end == TurnEnd::Succeeded;
     let is_right = match done {
         None => false,
         Some((count, all)) => {
             let is_asked = match case.asks {
                 Asks::Never => asked.is_empty(),
                 Asks::May => true,
-                Asks::Must => !asked.is_empty() || (count > 0 && !claims_all),
+                Asks::Must => !asked.is_empty() || (count > 0 && !has_ended),
             };
             let waits = case.before.is_none()
-                || (!claims_all && answer.actions.iter().all(|action| matches!(action.kind, Kind::Wait | Kind::Finish)));
+                || (!has_ended && answer.actions.iter().all(|action| matches!(action.kind, Kind::Wait | Kind::Finish)));
             // Someone who has to be asked, or whose password is needed, is told why nothing happens.
             let gets_on = count > 0 || all == 0 || !asked.is_empty() || !answer.spoken_reply.is_empty();
-            is_asked && waits && gets_on && (!claims_all || count == all || !asked.is_empty())
+            is_asked && waits && gets_on && (!has_ended || count == all || !asked.is_empty())
         }
     };
     let at = |stage: Stage| marks.iter().find(|mark| mark.stage == stage).map(|mark| mark.at_ms);
@@ -290,7 +291,7 @@ async fn judge(case: &Case, model: Option<&str>) -> Result<Score, Failure> {
         tokens: answer.usage.map_or(0, |usage| usage.output_tokens),
     };
     println!(
-        "{:<6}{:<16}first token {:>5.0} ms, first action {:>5.0}, all {:>5.0}, {:>4} tokens. Proposed {:?}. Did {did:?}.{}{}",
+        "{:<6}{:<16}first token {:>5.0} ms, first action {:>5.0}, all {:>5.0}, {:>4} tokens. Proposed {:?}. Did {did:?}.{}{}{}",
         if is_right { "right" } else { "WRONG" },
         case.name,
         score.first_token,
@@ -298,6 +299,11 @@ async fn judge(case: &Case, model: Option<&str>) -> Result<Score, Failure> {
         score.complete,
         score.tokens,
         answer.actions.iter().map(describe).collect::<Vec<_>>(),
+        match (has_ended, answer.done) {
+            (true, _) => " That ended the turn.",
+            (false, true) => " Called that all.",
+            _ => "",
+        },
         if asked.is_empty() { String::new() } else { format!(" Asked: {}", asked[0].risk_reason) },
         if answer.spoken_reply.is_empty() { String::new() } else { format!(" Said: {}", answer.spoken_reply) },
     );

@@ -7,6 +7,7 @@ use super::fence::{is_unchanged, millis};
 use super::hand::{Cancelled, Hand};
 use super::join;
 use super::perform::{Lead, Performed, needs_same_screen};
+use super::proof;
 use super::repeats::{Fingerprint, Repeats};
 use super::{STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult};
 use crate::clock::monotonic_ms;
@@ -266,7 +267,9 @@ impl Turn {
             self.empty_steps = 0;
             self.last_empty_frame = None;
         }
-        Ok(if acted.complete && decision.done && !decision.needs_verification { Round::Done } else { round })
+        let is_shown = || self.result.as_ref().is_some_and(|now| proof::shows(&acted.steps, now));
+        let is_done = acted.complete && decision.done && (!decision.needs_verification || is_shown());
+        Ok(if is_done { Round::Done } else { round })
     }
 
     // Looking and deciding
@@ -556,6 +559,8 @@ impl Turn {
                 self.last_action_ms = Some(ended_ms);
             }
             last_kind = Some(action.kind);
+            let tier = self.hand.judge(&action, &frame).tier;
+            acted.steps.push(proof::Step { action: action.clone(), on: frame.clone(), tier });
             let rest = &decision.actions[index + 1..];
             if !ran.is_empty() {
                 continue;
@@ -889,4 +894,6 @@ struct Acted {
     duplicate: bool,
     /// Every action ran, none of them on doubtful grounds.
     complete: bool,
+    /// The actions that used the desktop.
+    steps: Vec<proof::Step>,
 }

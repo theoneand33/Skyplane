@@ -40,7 +40,8 @@ pub fn frame(sequence: u64) -> ScreenFrame {
 }
 
 pub fn control(role: &str, label: &str, x: f64, y: f64) -> Control {
-    Control { role: role.into(), label: label.into(), place: Some(Rect2D::new(x, y, 80.0, 24.0)), is_reachable: true }
+    let place = Some(Rect2D::new(x, y, 80.0, 24.0));
+    Control { role: role.into(), label: label.into(), place, is_reachable: true, is_on: None }
 }
 
 /// A frame of a window with these controls, which fills the screen.

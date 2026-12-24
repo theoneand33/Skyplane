@@ -18,7 +18,7 @@ The Swift files in `Sources/CloudglideCore`, which are in the history up to comm
 | `SafetyPolicy` | `safety`, `safety/apps`, `safety/fields`, `confirmation`, `voice_sleep` | App lists are the Linux ones: keyrings, polkit, terminals, settings, password managers |
 | `SpeechVAD` | `vad` | |
 | `StrokeTrajectory` | `stroke`, `key_chord` | |
-| `TurnEngine` | `engine` and `engine/{turn,context,direct,ahead,perform,fence,repeats,observer}`, `ports`, `clock` | `direct` carries out a `desktop_request` without the model. `ahead` begins with an instruction while the user still speaks, and `context` is what the model is told |
+| `TurnEngine` | `engine` and `engine/{turn,context,direct,ahead,perform,fence,proof,repeats,observer}`, `ports`, `clock` | `direct` carries out a `desktop_request` without the model. `ahead` begins with an instruction while the user still speaks, and `context` is what the model is told. `proof` tells whether the last actions show their effect, so that the turn can end without the model |
 | `AppViewModel` in `CloudglideUI`: listening, sharing, consent, turns | `assistant`, `assistant/{hearing,ahead,hold,sharing,spoken,turns}` | One task owns the state. The interface sends orders and reads a view. What it shows in the settings is in `cg-app`, `setup` |
 
 ## Dropped

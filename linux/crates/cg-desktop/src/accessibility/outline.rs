@@ -1,6 +1,7 @@
 use cg_core::controls::Control;
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::Rect2D;
+use cg_core::text::{one_line, shown_value};
 
 const MAX_LINES: usize = 65;
 
@@ -77,8 +78,19 @@ pub fn named(elements: &[Element]) -> Vec<Control> {
         label: element.label.clone(),
         place: element.place,
         is_reachable: !element.is_disabled && is_in_reach(elements, &parents, index),
+        is_on: is_on(element),
     };
     elements.iter().enumerate().filter(|(_, element)| is_named(element)).map(control).collect()
+}
+
+fn is_on(element: &Element) -> Option<bool> {
+    const SWITCHES: &[&str] = &["check box", "check menu item", "radio button", "toggle button"];
+    match element.value.as_str() {
+        _ if !SWITCHES.contains(&element.role.as_str()) => None,
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
 }
 
 /// Whether the middle of an element lies within everything around it, and under nothing else. The
@@ -123,7 +135,7 @@ fn describe(elements: &[Element], picture: ImageMapping<'_>, index: usize, depth
             line += &format!(" \"{label}\"");
         }
         if !value.is_empty() && value != label {
-            line += &format!(" val=\"{value}\"");
+            line += &format!(" {}", shown_value(&value));
         }
         if let Some(place) = element.place.and_then(|place| picture.rect_from_screen(place)) {
             let middle = place.center();
@@ -134,9 +146,4 @@ fn describe(elements: &[Element], picture: ImageMapping<'_>, index: usize, depth
     for child in &element.children {
         describe(elements, picture, *child, depth + usize::from(is_shown), lines);
     }
-}
-
-/// A line of the outline must not be able to pretend to be several.
-fn one_line(text: &str, limit: usize) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "'").chars().take(limit).collect()
 }

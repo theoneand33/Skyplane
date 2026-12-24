@@ -189,7 +189,7 @@ fn focused(frame: &ScreenFrame) -> Option<&Field> {
     frame.ground.as_ref()?.field.as_ref()
 }
 
-fn control_at<'f>(frame: &'f ScreenFrame, action: &DesktopAction) -> Option<&'f Control> {
+pub(super) fn control_at<'f>(frame: &'f ScreenFrame, action: &DesktopAction) -> Option<&'f Control> {
     frame.controls.as_ref()?.at(ImageMapping::from(frame).to_screen(action.start()?))
 }
 

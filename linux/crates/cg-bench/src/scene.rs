@@ -23,6 +23,15 @@ impl Part {
     pub fn takes_text(&self) -> bool {
         matches!(self.role, "entry" | "text" | "password text")
     }
+
+    /// Switches it over, if it is something that can be on.
+    pub fn toggle(&mut self) {
+        self.value = match self.value {
+            "off" => "on",
+            "on" => "off",
+            other => other,
+        };
+    }
 }
 
 /// What a click or a key does, besides that a field which is clicked gets the keys.
@@ -61,6 +70,8 @@ fn hidden(within: Option<&'static str>, part: Part) -> Part {
 }
 
 const TOOLS: [&str; 6] = ["Save", "Bold", "Italic", "Underline", "Undo change", "Print"];
+/// The tools that stay on. Like a real application, the window tells whether they are.
+const TOGGLES: [&str; 3] = ["Bold", "Italic", "Underline"];
 const CHAPTERS: [&str; 18] = [
     "Chapter 1",
     "Chapter 2",
@@ -85,7 +96,10 @@ const CHAPTERS: [&str; 18] = [
 impl Scene {
     /// A text editor with a tool bar, a list of chapters and a document.
     pub fn editor() -> Self {
-        let tool = |(index, name)| part("push button", name, 120.0 + index as f64 * 110.0, 62.0, 96.0, 40.0);
+        let tool = |(index, name)| {
+            let (role, value) = if TOGGLES.contains(&name) { ("toggle button", "off") } else { ("push button", "") };
+            Part { value, ..part(role, name, 120.0 + index as f64 * 110.0, 62.0, 96.0, 40.0) }
+        };
         let chapter = |(index, name)| part("list item", name, 100.0, 174.0 + index as f64 * 44.0, 330.0, 40.0);
         let mut parts: Vec<Part> = TOOLS.into_iter().enumerate().map(tool).collect();
         parts.extend(CHAPTERS.into_iter().enumerate().map(chapter));
