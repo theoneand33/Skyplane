@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 #[derive(Default)]
 pub(super) struct Observer {
     session: Option<CancellationToken>,
+    /// The question that the model is answering in the background, for the observer or for a watch.
     request: Option<CancellationToken>,
     latest: Option<Observation>,
     last_seen: Option<FrameSignature>,
@@ -25,6 +26,7 @@ pub(super) struct Observer {
 
 impl Observer {
     pub(super) fn stop(&mut self) {
+        self.cancel_request();
         if let Some(session) = std::mem::take(self).session {
             session.cancel();
         }
@@ -34,6 +36,21 @@ impl Observer {
         if let Some(request) = self.request.take() {
             request.cancel();
         }
+    }
+
+    /// Whether the model may be asked something in the background now. It gets one such question at a time.
+    pub(super) fn is_free(&self) -> bool {
+        monotonic_ms() >= self.quiet_until_ms && self.request.as_ref().is_none_or(CancellationToken::is_cancelled)
+    }
+
+    /// The token for a question that also ends with `parent`. `None` if the model is not free.
+    pub(super) fn begin_request(&mut self, parent: &CancellationToken) -> Option<CancellationToken> {
+        self.is_free().then(|| self.request.insert(parent.child_token()).clone())
+    }
+
+    /// For a question that was answered. One that was cancelled has made way for another already.
+    pub(super) fn end_request(&mut self) {
+        self.request = None;
     }
 
     /// Leaves the provider alone for a while.
@@ -89,12 +106,10 @@ async fn observe(shared: Arc<Shared>, session: CancellationToken) {
 
 impl Shared {
     fn may_look(&self, state: &State, session: &CancellationToken) -> bool {
-        let (now, observer) = (monotonic_ms(), &state.observer);
+        let observer = &state.observer;
         !session.is_cancelled()
-            && state.turn.is_none()
-            && !state.paused
-            && now >= observer.quiet_until_ms
-            && observer.last_request_ms.is_none_or(|last| now - last >= millis(self.config.observation.min_interval))
+            && state.may_ask_in_background()
+            && observer.last_request_ms.is_none_or(|last| monotonic_ms() - last >= millis(self.config.observation.min_interval))
     }
 
     async fn look(&self, session: &CancellationToken) {
@@ -114,15 +129,14 @@ impl Shared {
                 return;
             }
             let context = live_observation::context(&frame, last_seen.is_some_and(|last| !last.is_on(&frame.display)));
-            let request = session.child_token();
-            state.observer.request = Some(request.clone());
+            let Some(request) = state.observer.begin_request(session) else { return };
             state.observer.last_request_ms = Some(monotonic_ms());
             (state.provider.clone(), context, request)
         };
         let answer = provider.decide(&context, &|_| {}, &request).await;
         let mut state = self.state();
         if !request.is_cancelled() {
-            state.observer.request = None;
+            state.observer.end_request();
             self.keep(&mut state, &frame, signature, answer);
         }
     }
@@ -135,8 +149,7 @@ impl Shared {
         answer: Result<ModelDecision, ProviderError>,
     ) {
         let Ok(decision) = answer else {
-            let config = &self.config.observation;
-            let backoff = (config.base_backoff * 2_u32.pow(state.observer.failures.min(4))).min(config.max_backoff);
+            let backoff = self.config.observation.backoff(state.observer.failures);
             state.observer.failures += 1;
             state.observer.quiet_until_ms = monotonic_ms() + millis(backoff);
             return;

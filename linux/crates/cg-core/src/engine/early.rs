@@ -207,8 +207,10 @@ impl Worker {
     fn may_run(&self, action: &DesktopAction, on: &ScreenFrame) -> bool {
         let shared = &self.hand.shared;
         let seen = Fingerprint::new(action, on, &shared.safety.home);
-        !matches!(action.kind, Kind::Finish | Kind::Wait | Kind::Annotate | Kind::ClearAnnotations | Kind::RunRoutine)
-            && self.repeats.objection(action, &seen, on, shared.config.max_hash_delta).is_none()
+        !matches!(
+            action.kind,
+            Kind::Finish | Kind::Wait | Kind::Annotate | Kind::ClearAnnotations | Kind::Watch | Kind::RunRoutine
+        ) && self.repeats.objection(action, &seen, on, shared.config.max_hash_delta).is_none()
             && matches!(self.hand.assess(action, on).tier, RiskTier::Safe | RiskTier::Reversible)
             && self.hand.user_quiet_left().is_zero()
     }

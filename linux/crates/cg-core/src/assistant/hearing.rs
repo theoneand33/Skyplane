@@ -136,7 +136,7 @@ impl Actor {
         match self.view.microphone {
             // Right after the last word this sends it off; in silence it stops.
             Microphone::On => self.finish_utterance(),
-            Microphone::Starting => self.stop(),
+            Microphone::Starting => self.stop_talking(),
             Microphone::Off => self.listen(false),
         }
     }
@@ -153,7 +153,7 @@ impl Actor {
         } else if self.hears_the_rest() {
             self.take_rest();
         } else if !self.send_beginning() {
-            self.stop();
+            self.stop_talking();
         }
     }
 
@@ -169,6 +169,7 @@ impl Actor {
         if self.may_leave_page() {
             self.view.page = None;
         }
+        self.shares_to_watch = false;
         self.view.microphone = Microphone::Starting;
         if !spares_question {
             self.starting_microphone();
@@ -209,7 +210,10 @@ impl Actor {
             Err(error) => {
                 self.view.microphone = Microphone::Off;
                 self.hearing.hold = None;
-                self.unshare("Stopped");
+                self.shares_to_watch = self.is_watching();
+                if !self.shares_to_watch {
+                    self.unshare("Stopped");
+                }
                 self.fail(&error.0);
             }
         }
@@ -253,7 +257,7 @@ impl Actor {
             VoiceEvent::Lost => {
                 let words = std::mem::take(&mut self.hearing.words);
                 self.write_down(words);
-                self.stop();
+                self.stop_talking();
                 self.fail("Microphone unavailable. Check your audio input.");
             }
             VoiceEvent::Speech(VadEvent::SpeechStarted) => self.speech_started(),
@@ -439,7 +443,7 @@ impl Actor {
         }
         self.write_history(LogKind::Heard, &text);
         if should_stop_voice(&text) {
-            return self.stop();
+            return self.stop_talking();
         }
         let command = spoken::command(&text);
         if let Some(confirmation) = &self.view.confirmation {
@@ -470,7 +474,7 @@ impl Actor {
                 return;
             }
             Some(Command::Type) => {
-                self.stop();
+                self.stop_talking();
                 self.view.page = Some(Page::Composer);
                 return;
             }
@@ -482,6 +486,13 @@ impl Actor {
             return self.remind_of_request();
         }
         let text = beginning.map_or(text.clone(), |beginning| beginning.with(&text));
+        if self.is_about_watching(&text) {
+            // Speech stops a turn before anyone knows what it is about.
+            if stopped_turn {
+                self.offer_to_continue();
+            }
+            return;
+        }
         if let Err(ahead) = self.keep_beginning(&text, heard.end_ms, ahead) {
             self.take_spoken(text, heard.end_ms, ahead);
         }

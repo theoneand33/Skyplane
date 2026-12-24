@@ -1,6 +1,7 @@
 //! Teaching a routine step by step. The engine does it again when the user says its name, or when the model
 //! needs it.
 
+use super::watching::is_ending;
 use super::{Actor, spoken};
 use crate::engine::{TurnEnd, TurnResult, adds_nothing, goes_on};
 use crate::memory::MemoryError;
@@ -115,7 +116,7 @@ impl Lesson {
 }
 
 fn objection(name: &str) -> Option<String> {
-    let is_free = routines::is_free(name) && !goes_on(name) && spoken::command(name).is_none();
+    let is_free = routines::is_free(name) && !goes_on(name) && spoken::command(name).is_none() && !is_ending(name);
     (!is_free).then(|| format!("A routine cannot be called “{name}”. Choose another name."))
 }
 

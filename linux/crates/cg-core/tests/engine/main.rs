@@ -17,3 +17,4 @@ mod support;
 mod turns;
 mod undo;
 mod waiting;
+mod watch;

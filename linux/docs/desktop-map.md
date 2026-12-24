@@ -64,6 +64,8 @@ Places are in pixels of the desktop here, not in points. When Windows shows its 
 
 `tests/windows.rs` tries them on a real desktop.
 
+Without a Swift file: `downloads` reads the user's folder for downloads, which a watch goes by while the window is covered.
+
 ## Differences from Swift
 
 What follows about compositors is for Linux.

@@ -194,6 +194,15 @@ pub fn working() -> View {
     }
 }
 
+/// Nothing goes on but a watch in the background.
+pub fn watching() -> View {
+    View {
+        sharing: SharingState::On,
+        watches: vec!["the download of ubuntu.iso in Firefox has finished".into()],
+        ..View::default()
+    }
+}
+
 pub fn confirming() -> View {
     let action = DesktopAction {
         reason: "Send the message “See you at eight” to Sam in the open conversation.".into(),

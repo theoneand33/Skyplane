@@ -155,7 +155,7 @@ impl Actor {
     /// Closes the microphone and leaves alone what goes on without it.
     fn nothing_said(&mut self) {
         if self.turn.is_none() && self.request.is_none() {
-            return self.stop();
+            return self.stop_talking();
         }
         self.stop_listening();
         if self.turn.is_none() {

@@ -73,7 +73,9 @@ fn describe(action: &DesktopAction, frame: &ScreenFrame, is_done: bool) -> Optio
         Kind::SystemNotify => format!("{} “{text}”", tense("Showed the notification", "Show the notification")),
         Kind::RunScript => to(tense("Ran a script", "Run a script")),
         // The steps of a routine are listed themselves.
-        Kind::Move | Kind::Wait | Kind::Annotate | Kind::ClearAnnotations | Kind::RunRoutine | Kind::Finish => return None,
+        Kind::Move | Kind::Wait | Kind::Annotate | Kind::ClearAnnotations | Kind::RunRoutine | Kind::Watch | Kind::Finish => {
+            return None;
+        }
     })
 }
 

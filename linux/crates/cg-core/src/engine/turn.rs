@@ -451,12 +451,17 @@ impl Turn {
         }
     }
 
+    /// What the user asked for, now or when they taught this step.
+    fn instruction(&self) -> &str {
+        self.taught.as_ref().map_or(&self.hand.instruction, |taught| &taught.instruction)
+    }
+
     fn context(&self, frame: &ScreenFrame, display_changed: bool) -> TurnContext {
         let shared = &self.hand.shared;
         let asked = Asked {
             turn_id: self.id.clone(),
             task: &self.task,
-            instruction: self.taught.as_ref().map_or(&self.hand.instruction, |taught| &taught.instruction),
+            instruction: self.instruction(),
             taught: self.taught.as_ref(),
             left: self.left.as_ref(),
             history: shared.remember(shared.memory.recent_history(self.task.id, HISTORY_IN_CONTEXT)).unwrap_or_default(),
@@ -664,6 +669,17 @@ impl Turn {
                         }
                         continue;
                     }
+                    if action.kind == Kind::Watch {
+                        let outcome = self.watch(&action, &frame, &decision.status_label)?;
+                        let is_watching = outcome.succeeded;
+                        self.record_outcome(outcome)?;
+                        if !is_watching {
+                            return Ok(acted);
+                        }
+                        self.repeats.record(&action, fingerprint, &frame);
+                        acted.did_something = true;
+                        continue;
+                    }
                     if let Some(outcome) = self.draw(&action, &mut drawn, &frame)? {
                         self.outcomes.push(outcome);
                         self.repeats.record(&action, fingerprint, &frame);
@@ -748,6 +764,12 @@ impl Turn {
         // A wait cut short by the budget proves nothing about what it waited for.
         acted.complete = !(waiting_since.is_some() && self.wait_spent);
         Ok(acted)
+    }
+
+    /// Begins to watch for something. It goes on after this turn, whatever becomes of that.
+    fn watch(&self, action: &DesktopAction, frame: &ScreenFrame, status: &str) -> Step<ActionOutcome> {
+        self.hand.announce(action, frame, status)?;
+        Ok(self.hand.shared.watch(action, self.instruction(), frame))
     }
 
     /// Handles the actions that only change the overlay.

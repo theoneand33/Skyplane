@@ -2,6 +2,7 @@
 
 use crate::apps::Programs;
 use crate::capture::{Capture, Inspector, Screen};
+use crate::downloads;
 use crate::executor::{Executor, LateReturn};
 use crate::input::Input;
 use crate::scripts;
@@ -9,7 +10,8 @@ use crate::windows::{Pointer, Windows};
 use async_trait::async_trait;
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Point2D, ScreenFrame};
 use cg_core::ports::{
-    CaptureError, DesktopError, DesktopExecutor, Installed, Pieces, ScreenCapture, Sharing, SharingError, SharingEvent, WayBack,
+    CaptureError, DesktopError, DesktopExecutor, Download, Installed, Pieces, ScreenCapture, Sharing, SharingError, SharingEvent,
+    WayBack,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::Notify;
@@ -163,6 +165,15 @@ impl DesktopExecutor for SharedDesktop {
             Some(open) => open.executor.installed(name).await,
             None => Installed::Unclear,
         }
+    }
+
+    async fn downloads(&self) -> Vec<Download> {
+        if self.open().is_none() {
+            return Vec::new();
+        }
+        // The folder can be large, or on another computer.
+        let read = || downloads::folder().map(|folder| downloads::read(&folder));
+        tokio::task::spawn_blocking(read).await.ok().flatten().unwrap_or_default()
     }
 
     fn pointer(&self) -> Option<Point2D> {

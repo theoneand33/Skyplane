@@ -7,6 +7,7 @@ mod bus;
 mod capture;
 #[cfg(target_os = "linux")]
 mod claims;
+mod downloads;
 #[cfg(target_os = "linux")]
 mod events;
 mod executor;

@@ -42,8 +42,12 @@ impl Actor {
     /// Takes `text` as an answer to the pending confirmation. False if it is something else.
     pub(super) fn answered(&mut self, text: &str) -> bool {
         let Some(confirmation) = &self.view.confirmation else { return false };
-        let id = confirmation.request.id.clone();
-        match classify(text, Some(&confirmation.request)) {
+        let (id, reply) = (confirmation.request.id.clone(), classify(text, Some(&confirmation.request)));
+        // The "stop" in it is no answer, and the question stays.
+        if self.is_about_watching(text) {
+            return true;
+        }
+        match reply {
             ConfirmationReply::Approve => self.answer(&id, true),
             ConfirmationReply::Deny => self.answer(&id, false),
             ConfirmationReply::Ambiguous => {
@@ -89,6 +93,10 @@ impl Actor {
 
     /// The same, with what began before the user had finished saying it.
     pub(super) fn instruct_begun(&mut self, instruction: Instruction, ahead: Option<Ahead>) {
+        // What runs has nothing to do with what is watched, so it goes on.
+        if self.is_about_watching(&instruction.text) {
+            return;
+        }
         self.spanish = looks_spanish(&instruction.text, self.spanish);
         if !self.stop_turn("New instruction") {
             // The answer to the one before may still be there.
@@ -271,6 +279,8 @@ impl Actor {
         if result.can_retry {
             self.signal(Signal::Cue(Cue::Attention));
         }
+        // The last watch may have ended during the turn.
+        self.end_unused_sharing();
         let reply = result.reply.trim();
         match result.end {
             TurnEnd::Succeeded => {

@@ -53,9 +53,10 @@ impl Shared {
         let observed = if step_index == 0 { self.observed_context(frame) } else { None };
         let unused = std::mem::take(&mut self.state().has_unused_answer).then(|| UNUSED_ANSWER.to_owned());
         let undo = self.undo_note(instruction);
+        let watched = self.watches_note();
         let taught_note = taught.map(replay_note);
         let routines = self.routines_note(taught);
-        let memory_context = [taught_note, routines, self.words_note(), notes, left.map(render), undo, observed, unused]
+        let memory_context = [taught_note, routines, watched, self.words_note(), notes, left.map(render), undo, observed, unused]
             .into_iter()
             .flatten()
             .filter(|s| !s.is_empty())
