@@ -54,8 +54,16 @@ pub(super) fn parse(request: &str) -> Option<Website> {
     // Another step could follow, or a name with such a word in it.
     let is_one = !has_several_sentences(query) && !pattern!(r"(?i)[,;:]|\s(?:and|then|y|luego)\s").is_match(query);
     let words = fold_words(query);
-    let names_it = names_something_new(&words) && !PRONOUNS.contains(&&*words);
+    let names_it = names_something_new(&words) && !PRONOUNS.contains(&&*words) && !says_how(&words);
     if is_one && names_it && query.chars().count() <= MAX_QUERY_LENGTH { websites::results(site, query) } else { None }
+}
+
+/// Whether `words`, which are folded, also tell where or how to search, as in "cats in a new tab".
+fn says_how(words: &str) -> bool {
+    pattern!(
+        r"\b(?:again|otra vez|de nuevo|sorted|ordenad[oa]s?|for me|para mi|incognito|something about|algo sobre|(?:in|on|with|en|con) (?:(?:a|an|the|my|un|una|el|la|mi) )?(?:new|another|other|private|nueva|otra|privada|browser|navegador|background|firefox|chrome|chromium|edge|safari|brave|opera|vivaldi))\b"
+    )
+    .is_match(words)
 }
 
 /// The website that is opened first in "go to YouTube and search for", which the search itself opens.

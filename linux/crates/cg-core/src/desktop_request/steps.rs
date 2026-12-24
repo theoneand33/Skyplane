@@ -14,7 +14,8 @@ pub fn steps(input: &str) -> Option<Vec<DesktopRequest>> {
     if breaks_off(input) {
         return None;
     }
-    let text = without_request(&plain(input)?);
+    let said = plain(input)?;
+    let text = without_request(&said);
     let mut steps = split(&text, MAX_STEPS)?;
     // The address may be meant for that application, and not for the default browser.
     let is_website = |step: &DesktopRequest| match step {
@@ -27,9 +28,10 @@ pub fn steps(input: &str) -> Option<Vec<DesktopRequest>> {
     if steps.iter().skip_while(|step| !is_app(step)).any(is_website) {
         steps = vec![step(&text)?];
     }
-    // It can be a part of the text, or a word to Skyplane.
-    let is_polite = || pattern!(r#"(?i)\b(?:please|por\s+favor)\W*$"#).is_match(input);
-    if matches!(steps.last(), Some(DesktopRequest::Type { .. })) && is_polite() {
+    // The end can belong to the text or to the request: "type yes please" and "could you type hello?"
+    let ends_politely = || pattern!(r#"(?i)\b(?:please|por\s+favor)\W*$"#).is_match(input);
+    let is_question = || said != text && ends_with_mark(input) == Some('?');
+    if matches!(steps.last(), Some(DesktopRequest::Type { .. })) && (ends_politely() || is_question()) {
         return None;
     }
     // At the end of a text these belong to it, while a full stop is put there by the speech recognition.
@@ -113,7 +115,12 @@ fn literal(request: &str) -> Option<String> {
         return Some(text.to_owned());
     }
     // "Type hello and send" is more than a text, and in half of a quotation the rest is missing.
-    if next_link(said).is_some() || has_several_sentences(said) || said.contains(['"', '“', '”']) {
+    // "John's email" is most likely not the text itself either.
+    if next_link(said).is_some()
+        || pattern!(r"\w['’]s\b").is_match(said)
+        || has_several_sentences(said)
+        || said.contains(['"', '“', '”'])
+    {
         return None;
     }
     const DESCRIBING: &[&str] = &[
@@ -169,6 +176,53 @@ fn literal(request: &str) -> Option<String> {
         "times",
         "veces",
         "please",
+        "caps",
+        "uppercase",
+        "lowercase",
+        "capital",
+        "capitals",
+        "mark",
+        "comma",
+        "period",
+        "colon",
+        "dash",
+        "emoji",
+        "quote",
+        "quotes",
+        "mayusculas",
+        "minusculas",
+        "coma",
+        "punto",
+        "instead",
+        "next",
+        "above",
+        "below",
+        "under",
+        "underneath",
+        "after",
+        "before",
+        "debajo",
+        "encima",
+        "en vez",
+        "more",
+        "anything",
+        "nothing",
+        "everything",
+        "both",
+        "all",
+        "random",
+        "number",
+        "slowly",
+        "slower",
+        "fast",
+        "faster",
+        "mas",
+        "nada",
+        "todo",
+        "rapido",
+        "despacio",
+        "plus",
+        "minus",
         "date",
         "time",
         "today",
