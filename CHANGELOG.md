@@ -7,6 +7,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 ### Changed
 
 - Tasks that end with typing a short text into an empty field or with switching something on or off finish about 1.5 seconds sooner. Skyplane reads the result by itself instead of asking the model once more. After anything else the model still looks again.
+- More simple instructions, in English or Spanish, run at once without asking the model: any web address (“go to example.com/news”), keys by their names (“press Ctrl Shift T”, “press Enter”, “press the down arrow”), and “page down” or “scroll down more”. What is not clear still goes to the model, such as “press delete”, which can be a button, or “go to notes.md”, which can be a file.
 
 ## [0.1.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.1.0) · 2026-12-23
 

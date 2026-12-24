@@ -1,5 +1,8 @@
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
-use cg_core::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, is_unfinished, opens_first, parse, website};
+use cg_core::desktop_request::{
+    DesktopRequest, Openable, Opening, Shortcut, Website, is_unfinished, opens_first, parse, website,
+};
+use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::onboarding::{AgentStep, CatalogEntry, agent_step};
 use cg_core::ports::ProviderError;
 
@@ -41,6 +44,69 @@ fn single_shortcuts_run_without_a_model() {
 }
 
 #[test]
+fn keys_are_pressed_by_their_names() {
+    use Modifier::*;
+    for (said, modifiers, key) in [
+        ("press ctrl+shift+T", &[Ctrl, Shift][..], "t"),
+        ("Hey, could you please press Control C?", &[Ctrl], "c"),
+        ("press command K", &[Modifier::MAIN], "k"),
+        ("hit Alt F4", &[Alt], "f4"),
+        ("press windows left", &[Meta], "left"),
+        ("press ctrl page down", &[Ctrl], "pagedown"),
+        ("press Enter", &[], "return"),
+        ("press the down arrow", &[], "down"),
+        ("press F5", &[], "f5"),
+        ("press the space bar", &[], "space"),
+        ("press the delete key", &[], if cfg!(target_os = "macos") { "backspace" } else { "delete" }),
+        ("press the forward delete key", &[], "delete"),
+        ("press the K key", &[], "k"),
+        ("pulsa Intro", &[], "return"),
+        ("presiona control mayúsculas T", &[Ctrl, Shift], "t"),
+        ("pulsa la tecla inicio", &[], "home"),
+    ] {
+        let chord = KeyChord { key: key.into(), modifiers: modifiers.iter().copied().collect() };
+        assert_eq!(parse(said), Some(DesktopRequest::Press(chord)), "{said}");
+    }
+}
+
+#[test]
+fn suprimir_is_a_clear_key_except_on_a_mac() {
+    let delete = DesktopRequest::Press(KeyChord { key: "delete".into(), modifiers: [].into() });
+    assert_eq!(parse("pulsa la tecla suprimir"), (!cfg!(target_os = "macos")).then_some(delete));
+}
+
+#[test]
+fn keys_that_are_not_clear_go_to_the_model() {
+    for said in [
+        // As likely a button
+        "press delete",
+        "press back",
+        "press down",
+        "press 5",
+        "press Save",
+        "press option B",
+        "press the button",
+        // No key, or no whole one
+        "press ctrl",
+        "press a key",
+        "press any key",
+        "press ctrl hyperspace",
+        "press F13",
+        "press ctrl /",
+        "pulsa control ñ",
+        // More than one press
+        "press enter twice",
+        "press ctrl c and ctrl v",
+        "press ctrl a, then press delete",
+        "press and hold shift",
+        "press enter when it is done",
+        "don't press enter",
+    ] {
+        assert_eq!(parse(said), None, "{said}");
+    }
+}
+
+#[test]
 fn a_click_keeps_the_name_as_it_was_said() {
     for (said, label) in [
         ("click Save", "Save"),
@@ -58,7 +124,14 @@ fn a_click_keeps_the_name_as_it_was_said() {
 
 #[test]
 fn scrolling_has_a_direction() {
-    for (said, delta_y) in [("scroll down", -420.0), ("Scroll up, please", 420.0), ("desplázate hacia abajo", -420.0)] {
+    for (said, delta_y) in [
+        ("scroll down", -420.0),
+        ("scroll down some more", -420.0),
+        ("Scroll up, please", 420.0),
+        ("desplázate hacia abajo", -420.0),
+        ("page down", -900.0),
+        ("page up", 900.0),
+    ] {
         assert_eq!(parse(said), Some(DesktopRequest::Scroll { delta_y }), "{said}");
     }
 }
@@ -74,6 +147,7 @@ fn opening(said: &str) -> Option<(Openable, bool)> {
 fn something_to_open_keeps_its_name() {
     let named = |name: &str| Openable::Named(name.into());
     let site = |name| Openable::Website(website(name).unwrap());
+    let address = |name: &str, url: &str| Openable::Website(Website { name: name.into(), url: url.into() });
     for (said, what) in [
         ("open Firefox", named("Firefox")),
         ("Hey Skyplane, could you open up Visual Studio Code?", named("Visual Studio Code")),
@@ -87,6 +161,12 @@ fn something_to_open_keeps_its_name() {
         ("go to github.com", site("GitHub")),
         ("open https://www.youtube.com/", site("YouTube")),
         ("ve a Gmail", site("Gmail")),
+        // An application can have such a name.
+        ("open draw.io", named("draw.io")),
+        ("go to example.com", address("example.com", "https://example.com")),
+        ("Visit www.Example.museum, please.", address("www.example.museum", "https://www.Example.museum")),
+        ("go to github.com/theoneand33/Skyplane", address("github.com", "https://github.com/theoneand33/Skyplane")),
+        ("open HTTP://example.md:8080/a?b=C#d", address("example.md", "http://example.md:8080/a?b=C#d")),
     ] {
         assert_eq!(opening(said), Some((what, false)), "{said}");
     }
@@ -148,7 +228,12 @@ fn an_opening_that_is_not_clear_goes_to_the_model() {
         "open Firefox; close Spotify",
         "open Firefox and Spotify",
         "go to Downloads",
-        "go to github.com/theoneand33",
+        "go to setup.sh",
+        "open https://",
+        "go to https://user:secret@example.com",
+        "go to example.com/a b",
+        "go to example.com and click the first link",
+        "don't go to example.com",
         "go to notes.md",
         // Not finished
         "open",

@@ -1,13 +1,14 @@
-//! Instructions that need no model: one keyboard shortcut, a search on the page, one scroll, a
+//! Instructions that need no model: one keyboard shortcut or the keys to press, a search on the page, one scroll, a
 //! click on the only control with that label, or an application or a website to open. They go through the
 //! same checks as a model's decision.
 
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
 use crate::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, opens_first, parse, website};
-use crate::key_chord::Modifier;
+use crate::key_chord::{KeyChord, Modifier};
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D, ScreenFrame};
 use crate::ports::{DesktopExecutor, Installed};
+use crate::safety::apps::{AppClass, classify};
 
 pub(super) struct Direct {
     pub decision: ModelDecision,
@@ -31,6 +32,11 @@ pub(super) async fn decide(
         (DesktopRequest::Shortcut(shortcut), 0) => {
             let (status, modifiers, key) = keys(shortcut);
             (status.to_owned(), press(modifiers, key), true)
+        }
+        (DesktopRequest::Press(KeyChord { key, modifiers }), 0) => {
+            let held: Vec<_> = modifiers.into_iter().map(Modifier::name).collect();
+            let status = format!("Pressing {}", [&held[..], &[key.as_str()]].concat().join("+"));
+            (status, press(&held, &key), true)
         }
         (DesktopRequest::FindInPage { query }, 0) => (format!("Finding “{query}”"), press(&[MAIN], "f"), false),
         (DesktopRequest::FindInPage { query }, 1) => {
@@ -91,7 +97,12 @@ pub(super) async fn open(what: Openable, desktop: &dyn DesktopExecutor) -> Optio
         },
         Openable::Website(site) => site,
     };
-    Some((format!("Opening {}", site.name), action(Kind::OpenApp, site.url)))
+    // The safety rules take an address with a word such as "password" for a password manager, which would end
+    // the turn. The model can find another way to the page.
+    if classify(&site.url, &site.url) == AppClass::Credentials {
+        return None;
+    }
+    Some((format!("Opening {}", site.name), action(Kind::OpenApp, &site.url)))
 }
 
 /// An action at a global screen point, if the picture shows it.
