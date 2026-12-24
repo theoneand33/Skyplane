@@ -155,6 +155,27 @@ async fn more_and_too_far_go_on_from_the_last_scroll() {
 }
 
 #[tokio::test]
+async fn more_follows_a_window_that_moves_and_stays_inside_one_that_shrinks() {
+    let shown = |window: Rect2D| {
+        let mut screen = document(200, 0);
+        let mut controls = Controls::clone(screen.controls.as_ref().unwrap());
+        (controls.window, controls.scroll_areas) = (window, vec![window]);
+        screen.controls = Some(Arc::new(controls));
+        screen
+    };
+    let world = world(silent()).showing(shown(Rect2D::new(0.0, 0.0, 800.0, 800.0))).start();
+    world.engine.submit("scroll down", None).await;
+    let moved = Rect2D::new(400.0, 80.0, 800.0, 800.0);
+    let shrunk = Rect2D::new(400.0, 80.0, 200.0, 200.0);
+    for (window, x, y) in [(moved, 200.0, 120.0), (shrunk, 125.0, 45.0)] {
+        world.screen.change(|now| now.controls = shown(window).controls);
+        world.engine.submit("more", None).await;
+        let scroll = world.desktop.executed.lock().unwrap().last().unwrap().0.clone();
+        assert_eq!((scroll.x, scroll.y), (Some(x), Some(y)));
+    }
+}
+
+#[tokio::test]
 async fn more_of_something_else_is_for_the_model() {
     let (world, _) = reading(Model::script(vec![say("More of what?", done(vec![]))]), 200, 1.0).run("more").await;
     assert_eq!((world.model.calls(), scrolled(&world).len()), (1, 0));

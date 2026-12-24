@@ -36,6 +36,7 @@ const STILL: usize = 2;
 #[derive(Debug, Clone)]
 pub(super) struct LastScroll {
     action: DesktopAction,
+    /// Counted from the corner of the window, which may move.
     place: Point2D,
     window: String,
     at_ms: f64,
@@ -45,12 +46,20 @@ impl LastScroll {
     /// What `action` leaves for the next instruction. `None` if it scrolls nothing.
     pub fn of(action: &DesktopAction, frame: &ScreenFrame) -> Option<Self> {
         let scrolls = action.kind.scrolls() && action.modifiers.is_empty();
-        let place = ImageMapping::from(frame).to_screen(action.start().filter(|_| scrolls)?);
+        let at = ImageMapping::from(frame).to_screen(action.start().filter(|_| scrolls)?);
+        let corner = frame.controls.as_ref()?.window;
+        let place = Point2D::new(at.x - corner.x, at.y - corner.y);
         Some(Self { action: action.clone(), place, window: window(frame).to_owned(), at_ms: monotonic_ms() })
     }
 
     fn counts_on(&self, frame: &ScreenFrame) -> bool {
         self.window == window(frame) && monotonic_ms() - self.at_ms < MEMORY_MS
+    }
+
+    /// Where that is on the screen now. If the window has become too small for it, where a new scroll would go.
+    fn place_in(&self, controls: &Controls) -> Point2D {
+        let place = Point2D::new(controls.window.x + self.place.x, controls.window.y + self.place.y);
+        if controls.window.contains(place) { place } else { controls.spot_in(controls.scroll_area()) }
     }
 }
 
@@ -79,14 +88,14 @@ pub(super) fn plan(
 ) -> Option<(String, DesktopAction)> {
     let controls = frame.controls.as_ref()?;
     let last = last.filter(|last| last.counts_on(frame));
-    let place = last.map(|last| last.place);
+    let place = last.map(|last| last.place_in(controls));
     let refers = matches!(scrolling, Scrolling::Again { .. } | Scrolling::On(None));
     let area = if refers {
-        area_at(controls, last?.place)
+        area_at(controls, place?)
     } else {
         [pointer, place].into_iter().flatten().find_map(|at| controls.scroll_area_at(at)).unwrap_or(controls.scroll_area())
     };
-    let at = if refers { last?.place } else { controls.spot_in(area) };
+    let at = if refers { place? } else { controls.spot_in(area) };
     let (way, distance) = match scrolling {
         Scrolling::By { way, amount } => (way, Some(amount)),
         Scrolling::ToEnd(way) => (way, None),
