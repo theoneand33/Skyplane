@@ -187,6 +187,12 @@ impl AtSpi {
             // Not every toolkit answers that. Then it is what said so last.
             None => lock(&self.focused).clone()?,
         };
+        // Focus events cover all applications. A separately hosted page has its own coordinates
+        // and its own focus check. Walking past the application to the registry can disconnect AT-SPI.
+        let belongs = |object: &ObjectRefOwned| tree.objects.iter().any(|read| read.name() == object.name());
+        if !belongs(&object) {
+            return None;
+        }
         let (id, told) = tokio::join!(self.text_field(&object), self.told_place(&object));
         let (id, told, layout) = (id?, told?, tree.layout.as_ref()?);
         // What was not read is somewhere inside something that was.
@@ -196,6 +202,9 @@ impl AtSpi {
                 return Some(Field { id, place: Some(layout.place(index, told)) });
             }
             around = around.as_accessible_proxy(self.connection.connection()).await.ok()?.parent().await.ok()?;
+            if !belongs(&around) {
+                return None;
+            }
         }
         None
     }
