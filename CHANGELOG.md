@@ -36,6 +36,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
   - Local speech recognition takes half the time or less on computers without a separate graphics card, and an instruction that is clearly complete needs less silence at its end.
   - Typing is faster on Linux, and the pointer takes a shorter time for its way.
 - Your own `CLAUDE.md` files do not reach the Claude Code process that Skyplane runs.
+- On Linux, what plays, the volume and, on Plasma and Hyprland, the window in front change at once without asking the model, in English or Spanish: “pause the music”, “next song”, “volume up”, “mute”, “maximize this window”. Closing a window still asks first. What could mean something else still goes to the model, such as “pause” alone, two players at once, or “mute” in a call.
 - More simple instructions, in English or Spanish, run at once without asking the model: any web address (“go to example.com/news”) and keys by their names (“press Ctrl Shift T”, “press Enter”, “press the down arrow”). What is not clear still goes to the model, such as “press delete”, which can be a button, or “go to notes.md”, which can be a file.
 - How far a scroll goes depends on the height of what scrolls, and not on a fixed number. It starts and ends gently.
 - With several scrolling parts in a window, the one under the pointer scrolls, else the one that scrolled last, else the largest, as far as the application tells which parts scroll.
@@ -43,6 +44,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Fixed
 
+- Linux: Skyplane reads the controls of windows with very long lists or tables, such as a web page with a table of 3000 rows. Before, it gave up on them. Other windows are read faster too, most of all where the accessibility bus is `dbus-daemon`.
 - Hyprland, Sway and niri: a text with a character that your keyboard layout lacks, such as “—”, “→” or “’”, is typed as a whole. Before, typing stopped in the middle of a word and the task ended with “Could not complete the action”. Emoji cannot be typed there and are left out, instead of ending the task.
 - Hyprland, Sway and niri: a scroll goes about as far as it was meant to. Before, browsers and Electron applications went twelve times as far. If a view goes too short a way, Skyplane scrolls it on, and a distance that it could not measure is no longer reported as if it had.
 - A scroll to the side no longer scrolls down as well.

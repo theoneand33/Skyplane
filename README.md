@@ -133,6 +133,8 @@ Pin an instruction you use often: press the star in the composer to keep the one
 | Press keys | `"press ctrl shift T"`, `"press Enter"`, `"press the down arrow"`, `"pulsa control C"` |
 | Find on page | `"find X on this page"`, `"busca la palabra X en esta página"` |
 | Scroll | `"scroll down a tiny bit"`, `"scroll to the bottom"`, `"keep scrolling"`, then `"a bit more"`, `"too far"`, `"stop"`, `"baja una página"` |
+| Media & volume, on Linux | `"pause the music"`, `"next song"`, `"volume up"`, `"mute"`, `"sube el volumen"` |
+| The window in front, on Plasma and Hyprland | `"maximize this window"`, `"minimize this window"` (Plasma), `"close this window"`, which asks first |
 | Undo Skyplane's last step | `"undo that"`, `"take that back"`, `"deshaz eso"`. `"undo"` alone presses the undo shortcut of the application |
 | Be told later | `"tell me when this download finishes"`, `"stop watching"`, `"avísame cuando termine"` |
 | Smooth zoom | `"zoom in"`, `"zoom out"`, `"acerca"`, `"aleja"` |

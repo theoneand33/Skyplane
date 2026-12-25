@@ -1,4 +1,5 @@
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
+use cg_core::desktop_control::{DesktopControl, MediaControl, WindowChange};
 use cg_core::desktop_request::{
     Amount, DesktopRequest, Openable, Opening, Scrolling, Shortcut, Way, Website, is_unfinished, is_whole, opens_first, parse,
     steps, website,
@@ -362,6 +363,17 @@ fn a_search_that_is_not_clear_goes_to_the_model() {
 }
 
 #[test]
+fn a_change_of_what_plays_or_of_the_window_is_never_one_step_of_several() {
+    for said in ["open Firefox, then close this window", "pause the music, then click Save", "press Enter, then volume up"] {
+        assert_eq!(steps(said), None, "{said}");
+    }
+    for said in ["close this window", "mute", "volume up"] {
+        assert!(matches!(steps(said).as_deref(), Some([DesktopRequest::Control(_)])), "{said}");
+        assert!(!is_whole(said), "more words can follow: {said}");
+    }
+}
+
+#[test]
 fn an_application_waits_while_the_window_in_front_can_matter() {
     for said in [
         "open Firefox",
@@ -535,4 +547,66 @@ fn onboarding_offers_the_agents_that_are_signed_in() {
     assert_eq!(found, [("codex", "sol"), ("opencode", "fallback")]);
     assert_eq!(agent_step(Some(&healths), &catalog, true), AgentStep::Manual);
     assert_eq!(agent_step(Some(&healths[1..2]), &catalog, false), AgentStep::Manual);
+}
+
+#[test]
+fn media_volume_and_windows_are_asked_of_the_desktop() {
+    use DesktopControl::{Media, Window};
+    for (said, control) in [
+        ("pause the music", Media(MediaControl::Pause)),
+        ("Hey Skyplane, could you resume the music, please?", Media(MediaControl::Resume)),
+        ("Next song.", Media(MediaControl::Next)),
+        ("canción anterior", Media(MediaControl::Previous)),
+        ("volume up", Media(MediaControl::VolumeUp)),
+        ("Baja el volumen, por favor", Media(MediaControl::VolumeDown)),
+        ("mute", Media(MediaControl::Mute)),
+        ("unmute the sound", Media(MediaControl::Unmute)),
+        ("maximize this window", Window(WindowChange::Maximize)),
+        ("unmaximize the window", Window(WindowChange::Restore)),
+        ("minimiza esta ventana", Window(WindowChange::Minimize)),
+        ("close this window", Window(WindowChange::Close)),
+    ] {
+        assert_eq!(parse(said), Some(DesktopRequest::Control(control)), "{said}");
+    }
+}
+
+#[test]
+fn media_volume_and_windows_that_are_not_clear_go_to_the_model() {
+    for said in [
+        // Of what?
+        "pause",
+        "play",
+        "next",
+        "previous",
+        "stop",
+        "skip",
+        "pause the video",
+        "pause the game",
+        "pause the download",
+        "mute this tab",
+        "mute my microphone",
+        "mute Anna",
+        "turn it up",
+        "close it",
+        "maximize it",
+        "close the dialog",
+        "close all windows",
+        "close the other window",
+        "close the Firefox window",
+        // How much, when or what else?
+        "volume up a lot",
+        "set the volume to 30%",
+        "play some music",
+        "pause the music in five minutes",
+        "don't pause the music",
+        "pause the music and dim the screen",
+        "next song and volume up",
+        "close this window without saving",
+        // Not finished
+        "close the window...",
+        "next song,",
+        "make this window full screen",
+    ] {
+        assert_eq!(parse(said), None, "{said}");
+    }
 }

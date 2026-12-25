@@ -545,6 +545,71 @@ look, it answered `needsPicture` both times.
 
 Not measured: real applications under Plasma, macOS and Windows. Both of those were only checked by the compiler.
 
+## Reading the controls
+
+How long `outline` takes, **real**: windows of 1400 by 950 (Chromium 159, Electron) and 1000 by 800 (GTK, Qt 6) under
+Xvfb. Load 2 to 5. Medians in milliseconds, two rounds of 12 reads each, old and new in turns on the same window. The
+bus of the accessibility service is `dbus-daemon` or `dbus-broker`, by distribution.
+
+| Window | dbus-daemon before | After | dbus-broker before | After |
+|---|---:|---:|---:|---:|
+| Chromium, a page with 700 controls | 88 | 38 | 43 | 37 |
+| Electron, the same page | 81 | 32 | 37 | 31 |
+| Chromium, a small form | 30 | 14 | 15 | 14 |
+| GTK 3, 60 rows | 47 | 20 | 22 | 19 |
+| GTK 4, 60 rows | 95 | 75 | 58 | 49 |
+| Qt 6, 60 rows | 21 | 22 | 11 | 11 |
+| Chromium, a table of 3000 rows | nothing within 400 | 309 | nothing within 400 | 307 |
+
+With 0.6 s between the reads the table takes 170 to 230, since Chromium is then done with the search of the read before.
+What the model gets is the same in all windows but the table, of which it got nothing before.
+
+- The bus was busy for 95 % of a read. Applications that offer a connection of their own (Chromium, Electron, GTK 3) are now
+  asked past it. Name, description and number of children come in one answer, except from Qt.
+- Of more than 32 children only the first are asked for. Chromium takes 200 ms to list 3000.
+- What has the keyboard is taken from what was read, or from the last event. Only if neither tells is the application
+  asked to search (`GetMatches` of the Collection interface). Chromium goes through the whole page for that, 245 ms with
+  the table, and answers nothing else meanwhile.
+- **dropped:** `GetMatches` for all controls. It takes as long as that search, returns no names, places or parents, and GTK 4
+  does not have it.
+
+## Media, volume and windows without the model
+
+"Pause the music", "volume up" and "maximize this window", typed, are asked of the desktop itself
+(`desktop_request/controls`). Before, the model clicked a button for it and then looked once more. 10 runs in each
+round, one at a time, the two versions in turn and in the other order in round 2. Medians in milliseconds, with the p90
+in brackets, all **stand-in**. No run did anything else than asked. Load at the start of a scenario: 0.7 to 4.5 in
+round 1, 0.2 to 0.5 in round 2.
+
+| Scenario | Round | Request to first action, before | after | Whole request, before | after |
+|---|---|---:|---:|---:|---:|
+| `media` | 1 | 1733 (1764) | 210 (231) | 3575 (3597) | 481 (506) |
+| | 2 | 1732 (1751) | 180 (214) | 3572 (3592) | 455 (487) |
+| `volume` | 1 | 1757 (1768) | 230 (234) | 3599 (3614) | 508 (529) |
+| | 2 | 1743 (1754) | 201 (234) | 3583 (3601) | 495 (530) |
+| `window` | 1 | 1740 (1767) | 222 (234) | 3563 (3612) | 543 (574) |
+| | 2 | 1736 (1753) | 199 (206) | 3571 (3577) | 503 (544) |
+| `scroll`, to compare | 1 | 401 (410) | 408 (437) | 799 (817) | 813 (840) |
+| | 2 | 399 (437) | 406 (432) | 803 (822) | 810 (838) |
+
+The model is asked 0 instead of 2 times. That saves about 1.5 s until something happens and 3.1 s in all.
+
+- "Before" is the best case: a window with the right button in it, which the scripted model finds at once. The live model
+  was not asked. It has no keys for media and volume.
+- Closing a window asks the user first, as Alt+F4 does, so it has no scenario.
+- If the window is maximized already, nothing changes. After 1.5 s the model takes over, so this is slower than before.
+
+What the stand-ins for the desktop take was measured with the **real** programs in a container: KWin 6.8.4, Hyprland
+0.57.2 nested in it, with a configuration in each of its languages, mpv, and WirePlumber 0.5.21 with an output that plays
+nothing. One run each, so these are only rough:
+
+| | Time |
+|---|---:|
+| Find the player, then tell it | 1 to 3 ms, 1 to 4 ms |
+| Read the volume, then change it | 7 to 31 ms, 8 to 39 ms |
+| A window changes, until KWin reports it | 24 to 37 ms |
+| The same with Hyprland | 7 to 28 ms |
+
 ## Scripts
 
 How fast a script of the model (`runScript`) reacts, **real**: Skyplane's capture and executor in headless sway 1080p, with a small game in Chromium, without a graphics card. Load 7 to 14. The game measures from the frame in which it changes until it gets the click, so its own drawing is part of the time. Without the first click of each run, which waits for the script to start.

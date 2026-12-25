@@ -910,6 +910,7 @@ dependencies = [
  "wayland-server",
  "windows",
  "xkbcommon",
+ "zbus 5.19.0",
  "zbus 6.8.0",
 ]
 

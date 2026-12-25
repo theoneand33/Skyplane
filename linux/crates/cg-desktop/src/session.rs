@@ -5,9 +5,11 @@ use crate::capture::{Capture, Inspector, Screen};
 use crate::downloads;
 use crate::executor::{Executor, LateReturn};
 use crate::input::Input;
+use crate::media::Media;
 use crate::scripts;
 use crate::windows::{Pointer, Windows};
 use async_trait::async_trait;
+use cg_core::desktop_control::DesktopControl;
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Point2D, ScreenFrame};
 use cg_core::ports::{
     CaptureError, DesktopError, DesktopExecutor, Download, Installed, Pieces, ScreenCapture, Sharing, SharingError, SharingEvent,
@@ -31,6 +33,8 @@ pub struct Access {
     pub screen: Arc<dyn Screen>,
     pub inspector: Arc<dyn Inspector>,
     pub programs: Arc<dyn Programs>,
+    /// `None` if the desktop does not let programs control what plays.
+    pub media: Option<Arc<dyn Media>>,
     /// Told when the user presses a key or a button, or turns the wheel. `None` if the desktop keeps that from
     /// programs, as Wayland does.
     pub user_input: Option<Arc<Notify>>,
@@ -95,9 +99,10 @@ impl SharedDesktop {
 #[async_trait]
 impl Sharing for SharedDesktop {
     async fn start(&self) -> Result<(), SharingError> {
-        let Access { windows, pointer, input, screen, inspector, programs, user_input, grant } = self.gate.open().await?;
+        let Access { windows, pointer, input, screen, inspector, programs, media, user_input, grant } = self.gate.open().await?;
         let capture = Capture::new(screen, windows.clone(), pointer.clone(), inspector, programs.clone());
         let executor = Executor::new(input, windows, pointer, programs)
+            .with_media(media)
             .with_reduced_motion(self.reduced_motion.clone())
             .with_late_return(self.late.clone());
         self.replace(Some(Open { capture, executor, user_input, grant }));
@@ -164,6 +169,13 @@ impl DesktopExecutor for SharedDesktop {
         match self.open() {
             Some(open) => open.executor.installed(name).await,
             None => Installed::Unclear,
+        }
+    }
+
+    async fn can(&self, control: DesktopControl) -> bool {
+        match self.open() {
+            Some(open) => open.executor.can(control).await,
+            None => false,
         }
     }
 

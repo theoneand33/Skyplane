@@ -62,6 +62,7 @@ impl Fingerprint {
             Kind::RunRoutine | Kind::Watch => {
                 (action.kind, String::new(), fold_words(action.text.as_deref().unwrap_or_default()))
             }
+            Kind::Control => (action.kind, app, format!("{:?}", action.control)),
             Kind::ClearAnnotations | Kind::Finish => (action.kind, String::new(), String::new()),
         };
         Self { kind, app, detail }

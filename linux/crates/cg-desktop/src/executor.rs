@@ -3,6 +3,7 @@
 //! A click happens only after the desktop has reported the pointer on its target, and typing only while the
 //! same window stays in front. Whatever is held down is released on every way out.
 
+mod control;
 mod gestures;
 mod keyboard;
 mod pointer;
@@ -12,10 +13,12 @@ pub use way_back::LateReturn;
 
 use crate::apps::{Application, Programs};
 use crate::input::{Input, InputError};
+use crate::media::Media;
 use crate::windows::{Pointer, PointerPosition, Windows};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
 use cg_core::coordinates::ImageMapping;
+use cg_core::desktop_control::DesktopControl;
 use cg_core::held_input::{HeldInput, HeldInputs};
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Point2D, ScreenFrame};
 use cg_core::ports::{DesktopError, DesktopExecutor, Installed, Pieces, WayBack};
@@ -44,6 +47,8 @@ pub struct Executor {
     windows: Arc<dyn Windows>,
     pointer: Pointer,
     programs: Arc<dyn Programs>,
+    /// `None` if this desktop does not let programs control what plays.
+    media: Option<Arc<dyn Media>>,
     held: HeldInputs,
     /// Where `prepare_pointer` left the pointer, and for which action.
     prepared: Mutex<Option<(String, Point2D, Instant)>>,
@@ -58,6 +63,10 @@ impl Executor {
         self
     }
 
+    pub fn with_media(self, media: Option<Arc<dyn Media>>) -> Self {
+        Self { media, ..self }
+    }
+
     /// Goes on with what an executor before this one has begun.
     pub fn with_late_return(self, late: LateReturn) -> Self {
         Self { late, ..self }
@@ -70,6 +79,7 @@ impl Executor {
             windows,
             pointer,
             programs,
+            media: None,
             held: HeldInputs::default(),
             prepared: Mutex::default(),
             resting: watch::Sender::default(),
@@ -207,6 +217,7 @@ impl Executor {
                 self.programs.notify(title, message).await.map_err(|error| DesktopError::Failed(error.0))?;
                 done(format!("Showed the notification: {message}"))
             }
+            Kind::Control => self.control(action, frame, cancel).await,
             // The engine does it in steps, since it has to look after each.
             Kind::ScrollTo => Err(DesktopError::Failed("A scroll to something needs a shared screen".into())),
             // It needs eyes as well, so `SharedDesktop` runs it.
@@ -330,6 +341,10 @@ impl DesktopExecutor for Executor {
 
     async fn installed(&self, name: &str) -> Installed {
         self.programs.installed(name).await
+    }
+
+    async fn can(&self, control: DesktopControl) -> bool {
+        self.can_control(control).await
     }
 
     fn pointer(&self) -> Option<Point2D> {

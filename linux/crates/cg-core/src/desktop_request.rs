@@ -1,12 +1,13 @@
 //! Recognises instructions that are one keyboard shortcut, by its purpose or its keys, a search on the page, one scroll, one
-//! click on something named, one search on a website or one thing to open, in English and Spanish, so they run at
-//! once and without a model. Anything negated or unclear gives `None` and goes to the model. Several of them in one sentence are
-//! found by [`steps`]. In any other sentence with several steps something can be opened before the model does
-//! the rest.
+//! click on something named, one search on a website, one thing to open, or one change of what plays, the volume or
+//! the window in front, in English and Spanish, so they run at once and without a model. Anything negated or unclear
+//! gives `None` and goes to the model. Several of them in one sentence are found by [`steps`]. In any other sentence
+//! with several steps something can be opened before the model does the rest.
 //!
 //! The beginning of a sentence can be a request of its own: "open Notes" is one, and "open Notes and paste
 //! this" is none.
 
+mod controls;
 mod keys;
 mod opening;
 mod scrolling;
@@ -20,6 +21,7 @@ pub use steps::{is_whole, steps};
 pub(crate) use websites::unlisted_in as addresses;
 pub use websites::{Website, called as website};
 
+use crate::desktop_control::DesktopControl;
 use crate::key_chord::KeyChord;
 use crate::speech_cleanup::awaits_correction;
 use crate::text::{collapse_spaces, fold_words, pattern, patterns};
@@ -69,6 +71,7 @@ pub enum DesktopRequest {
     Type {
         text: String,
     },
+    Control(DesktopControl),
 }
 
 const MAX_LENGTH: usize = 260;
@@ -89,7 +92,10 @@ pub fn parse(input: &str) -> Option<DesktopRequest> {
     }
     let is_compound = compound.is_match(&text) || [";", "&&", "||"].iter().any(|s| text.contains(s));
     // "Open Mail," or "Open Visual Studio..." is not finished.
-    let opening = || if breaks_off(input) { None } else { opening::parse(&request).map(DesktopRequest::Open) };
+    let is_whole = !breaks_off(input);
+    let opening = || if is_whole { opening::parse(&request).map(DesktopRequest::Open) } else { None };
+    // "Close the window..." can go on with which one.
+    let control = || if is_whole { controls::parse(&fold_words(&request)).map(DesktopRequest::Control) } else { None };
     if is_compound {
         return opening();
     }
@@ -100,6 +106,7 @@ pub fn parse(input: &str) -> Option<DesktopRequest> {
         .or_else(|| keys::parse(&request).map(DesktopRequest::Press))
         .or_else(|| scrolling::parse(&fold_words(&request)).map(DesktopRequest::Scroll))
         .or_else(|| click_label(&request).map(|label| DesktopRequest::Click { label }))
+        .or_else(control)
         .or_else(opening)
 }
 

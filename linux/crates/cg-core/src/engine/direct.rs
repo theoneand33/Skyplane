@@ -1,6 +1,7 @@
 //! Instructions that need no model: the name of a saved routine, one keyboard shortcut or the keys to press, a search
 //! on the page or on a website, one scroll, the last step to take back, a click on the only control with that label, an
-//! application or a website to open, a text to type as it is, or several of these.
+//! application or a website to open, a text to type as it is, a change of what plays, the volume or the window in
+//! front, or several of these.
 //! They go through the same checks as a model's decision.
 
 use super::join;
@@ -8,12 +9,14 @@ use super::scrolling::{LastScroll, plan};
 use super::undo;
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
+use crate::desktop_control::{DesktopControl, MediaControl};
 use crate::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, click, opens_first, parse, steps, website};
 use crate::key_chord::{KeyChord, Modifier};
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D, ScreenFrame};
 use crate::ports::{DesktopExecutor, Installed};
 use crate::routines::{Routine, called};
 use crate::safety::apps::{AppClass, classify};
+use crate::text::{contains_term, fold_words};
 
 pub(super) struct Direct {
     pub decision: ModelDecision,
@@ -139,6 +142,16 @@ async fn first(
             let (status, action) = open(Openable::Website(results), desktop).await?;
             (status, action, true)
         }
+        (DesktopRequest::Control(control), 0) => {
+            let may_mean_microphone =
+                matches!(control, DesktopControl::Media(MediaControl::Mute | MediaControl::Unmute)) && is_call(frame);
+            if may_mean_microphone || !desktop.can(control).await {
+                return None;
+            }
+            let label = control.label().to_owned();
+            let action = DesktopAction { control: Some(control), reason: label.clone(), ..DesktopAction::new(Kind::Control) };
+            (label, action, true)
+        }
         _ => return None,
     };
     Some(Direct { decision: decision(status_label, action, done), target })
@@ -181,6 +194,13 @@ pub(super) async fn open(what: Openable, desktop: &dyn DesktopExecutor) -> Optio
         return None;
     }
     Some((format!("Opening {}", site.name), action(Kind::OpenApp, &site.url)))
+}
+
+/// Whether people may be talking to each other in the window in front.
+fn is_call(frame: &ScreenFrame) -> bool {
+    const CALLS: &[&str] = &["meet", "meeting", "call", "huddle", "zoom", "teams", "webex", "jitsi", "reunion", "llamada"];
+    let words = fold_words(&format!("{} {}", frame.frontmost_app, frame.window_title));
+    classify(&frame.frontmost_app_id, &frame.frontmost_app) == AppClass::Chat || contains_term(&words, CALLS)
 }
 
 /// An action at a global screen point, if the picture shows it.

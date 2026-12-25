@@ -28,6 +28,7 @@ pub(crate) use window_server::rect;
 pub use window_server::{WindowServer, return_focus};
 
 use async_trait::async_trait;
+use cg_core::desktop_control::WindowChange;
 use cg_core::models::{DisplayDescriptor, Point2D, Rect2D};
 use serde::Deserialize;
 use tokio::sync::watch;
@@ -129,6 +130,12 @@ pub trait Windows: Send + Sync {
     fn desktop(&self) -> watch::Receiver<Desktop>;
     /// Asks for `window` to come to the front. The desktop report shows whether it did.
     async fn activate(&self, window: &Window);
+    /// Whether [`Self::change`] does this here.
+    fn can(&self, _change: WindowChange) -> bool {
+        false
+    }
+    /// Asks for `window`, which is in front, to be changed. The desktop report shows whether it was.
+    async fn change(&self, _window: &Window, _change: WindowChange) {}
     /// Whether this stands for the desktop itself, on which no window has the keys. Getting the keys back does
     /// not bring it over other windows.
     fn is_backdrop(&self, _window: &Window) -> bool {
