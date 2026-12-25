@@ -216,6 +216,7 @@ impl Actor {
                     self.unshare("Stopped");
                 }
                 self.fail(&error.0);
+                self.open_question();
             }
         }
     }
@@ -398,7 +399,11 @@ impl Actor {
             (Some(beginning), Some(speech)) => beginning.rest.add(Part { speech, heard: Some(heard) }),
             // One that is unknown was given up.
             (Some(beginning), None) => drop(beginning.rest.hear(id, heard)),
-            (None, Some(_)) => return self.understand(heard),
+            (None, Some(_)) => {
+                self.understand(heard);
+                // The microphone may be off by now.
+                return self.open_question();
+            }
             (None, None) => return,
         }
         self.take_rest();

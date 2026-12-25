@@ -1,6 +1,6 @@
 //! Instructions, the turns that carry them out, and the user's answers to them.
 
-use super::{ActivityKind, Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
+use super::{ActivityKind, Actor, AssistantState, Cue, Instruction, Message, Signal};
 use crate::clock::monotonic_ms;
 use crate::confirmation::{ConfirmationReply, classify, looks_spanish};
 use crate::engine::{Ahead, CAPTURE_ERROR, HeadStart, MODEL_ERROR, TurnEnd, TurnResult, adds_nothing, goes_on, shorten};
@@ -223,13 +223,10 @@ impl Actor {
                 self.set_state(state);
             }
             TurnEvent::ConfirmationRequired(request) => {
-                let typed = turn.instruction.spoken_ms.is_none() && self.view.microphone == Microphone::Off;
                 self.set_state(AssistantState::AwaitingConfirmation(request.clone()));
                 self.set_confirmation(Some(request));
                 self.signal(Signal::Cue(Cue::Attention));
-                if typed {
-                    self.view.page = Some(Page::Composer);
-                }
+                self.open_question();
             }
             TurnEvent::ModelDecision { decision, .. } => {
                 let reply = decision.spoken_reply.trim();

@@ -297,7 +297,9 @@ impl Bar {
             self.hovered = false;
         }
         let asks_anew = self.assistant.confirmation.is_some() && confirmation_id(&self.assistant) != confirmation_id(&previous);
-        if asks_anew {
+        // A page that comes back with the same question takes the keys from something else once more.
+        let comes_back = self.assistant.confirmation.is_some() && self.needs_keys(&self.assistant) && !self.needs_keys(&previous);
+        if asks_anew || comes_back {
             // Not the time of `tx`, which is that of the last poll and can be long ago.
             (self.asked_at, self.takes_answers) = (None, false);
             tx.wake_after(look::FRAME);

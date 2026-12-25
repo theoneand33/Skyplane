@@ -634,6 +634,14 @@ impl Actor {
         self.view.confirmation = request.map(|request| Confirmation { request, question });
     }
 
+    /// While nobody listens, a question is answered by key or by click. Only a page gets the keys on every
+    /// desktop.
+    fn open_question(&mut self) {
+        if self.view.confirmation.is_some() && self.view.microphone == Microphone::Off {
+            self.view.page = Some(Page::Composer);
+        }
+    }
+
     /// Asks again, in the language of the unclear answer.
     fn ask_again(&mut self) {
         self.unclear = true;
