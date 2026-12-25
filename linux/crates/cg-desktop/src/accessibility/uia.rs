@@ -2,7 +2,7 @@
 // The names of the system for its kinds of controls.
 #![allow(non_upper_case_globals)]
 
-use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas, untold};
+use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas, told};
 use crate::capture::{Inspector, Outline};
 use crate::windows::{Window, handle_of, popups_over, rect};
 use async_trait::async_trait;
@@ -123,7 +123,7 @@ impl Inspector for Uia {
         });
         Outline {
             text: outline(&elements, picture),
-            untold: untold(&elements, content).filter(|_| unread == 0),
+            told: told(&elements, content).filter(|_| unread == 0),
             controls,
             popups: popups(&elements),
             lists: lists(&elements),

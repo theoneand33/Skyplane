@@ -485,7 +485,7 @@ for this branch, which was measured last, with all of `main` up to 6e439a4 in it
 | label: typed: "click Save" | never | 406 | 387 | 406 | 387 | 703 | 542 | -23 % |
 | scroll: typed: "scroll down" | never | 389 | 371 | 528 | 514 | 794 | 763 | -4 % |
 | one-screen: typed: search, then one more click | 2 | 1714 | 1076 | 4236 | 3361 | 4538 | 3552 | -22 % |
-| form: typed: click and fill in two fields | 1 | 1720 | 1109 | 2957 | 1495 | 3266 | 1560 | -52 % |
+| form: typed: click and fill in two fields (**) | 1 | 1720 | 1048 | 2957 | 1590 | 3266 | 1648 | -50 % |
 | long-text: typed: write 120 words | 2, now 1 | 1608 | 1040 | 6007 | 2462 | 7812 | 2761 | -65 % |
 | slow-app: typed: the window answers after 1 s | 5, now 1 | 1711 | 1094 | 5247 | 2288 | 8741 | 3351 | -62 % |
 | very-slow-app: typed: the window answers after 4 s | 9, now 3 | 1709 | 1103 | 9809 | 5295 | 17881 | 11213 | -37 % |
@@ -495,6 +495,9 @@ for this branch, which was measured last, with all of `main` up to 6e439a4 in it
 (*) `main` cuts the summary of the window after 1600 characters. In `export` the button of the dialog comes after that, and the stand-in, which
 looks at no picture, did not find it. So for this row alone, 3 runs, `main` was given the longer limit of this branch.
 
+(**) Measured again later, 7 runs at load 3 to 5: a click after a text now always waits the 220 ms, since suggestions can come up over
+what is clicked. That costs this row about 150 ms.
+
 No other run did anything else than asked. The benchmark is the same for both, with the delays of today, except for the transcript: 340 ms
 before (the constant at that time) and 240 after.
 
@@ -502,7 +505,7 @@ before (the constant at that time) and 240 after.
 
 | Change | Measured | Before | After |
 |---|---|---:|---:|
-| **No picture** if the outline describes the whole window, and only after a step whose effect it shows. The model can ask for the picture (`needsPicture`), and does then get it | live, first token, median of 6 | 1245 ms | 661 |
+| **No picture** if the outline describes the whole window, the picture shows nothing as large as an image outside of what is described (`Picture::shows_more`), and only after a step whose effect it shows. The model can ask for the picture (`needsPicture`), and does then get it | live, first token, median of 6 | 1245 ms | 661 |
 | **Several clear steps** in one sentence need no model: "click Format, then click Two columns" (`desktop_request/steps`) | stand-in, two-names, whole request | 3265 | 1212 |
 | **Plans for what is not on the screen yet**: `clickNamed` waits for a control by its name, so a menu or a dialog is one answer (`engine/follow`) | stand-in, see menu and export above | | |
 | **The model foretells what comes up** (`shows`), so the engine sees by itself that a page or a dialog opened | stand-in, see slow-app above | | |

@@ -41,8 +41,8 @@ struct Reader {
     password: AtomicBool,
     /// Something that happens while the window is read.
     meanwhile: Option<Box<dyn Fn() + Send + Sync>>,
-    /// What it cannot tell anything about.
-    untold: Option<Vec<Rect2D>>,
+    /// The places of what it tells about.
+    told: Option<Vec<Rect2D>>,
 }
 
 #[async_trait]
@@ -55,8 +55,8 @@ impl Inspector for Reader {
         if let Some(meanwhile) = &self.meanwhile {
             meanwhile();
         }
-        let (text, untold) = (format!("[0] frame \"{}\"", window.title), self.untold.clone());
-        Outline { text, untold, controls: Some(Controls::default()), ..Outline::default() }
+        let (text, told) = (format!("[0] frame \"{}\"", window.title), self.told.clone());
+        Outline { text, told, controls: Some(Controls::default()), ..Outline::default() }
     }
 }
 
@@ -83,18 +83,18 @@ async fn a_frame_describes_the_front_window_and_the_open_apps() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_window_is_described_if_only_empty_parts_of_it_are_untold() {
+async fn a_window_is_described_if_only_empty_parts_of_it_are_not_told() {
     let desk = Arc::new(Desk::new());
-    // The left half has a pattern on it, the right half is empty.
-    let half = (0..192 * 108 * 4).map(|at| if at / 4 % 192 < 96 { (at / 4 % 7) as u8 * 30 } else { 200 });
-    let pixels: Vec<u8> = half.collect();
-    let part = |x: f64| Rect2D::new(x, 200.0, 300.0, 300.0);
-    for (untold, expected) in
-        [(None, false), (Some(vec![]), true), (Some(vec![part(1_200.0)]), true), (Some(vec![part(1_200.0), part(300.0)]), false)]
+    // The left half of the window has a pattern on it, as the screen next to it does. The right half is empty.
+    let pattern = |at: usize| (at % 192 < 50 || at % 192 >= 90).then_some((at % 7) as u8 * 30);
+    let pixels: Vec<u8> = (0..192 * 108 * 4).map(|at| pattern(at / 4).unwrap_or(200)).collect();
+    let half = |x: f64| Rect2D::new(x, 100.0, 400.0, 600.0);
+    for (told, expected) in
+        [(None, false), (Some(vec![half(100.0)]), true), (Some(vec![half(500.0)]), false), (Some(vec![]), false)]
     {
-        let (shared, _, capture) = capture(&desk, Reader { untold: untold.clone(), ..Reader::default() });
+        let (shared, _, capture) = capture(&desk, Reader { told: told.clone(), ..Reader::default() });
         shared.show_pixels(pixels.clone(), monotonic_ms());
-        assert_eq!(capture.latest_frame().await.unwrap().is_described, expected, "{untold:?}");
+        assert_eq!(capture.latest_frame().await.unwrap().is_described, expected, "{told:?}");
     }
 }
 

@@ -59,19 +59,16 @@ fn is_shown(element: &Element) -> bool {
     !CONTAINERS.contains(&element.role.as_str()) && !(is_blank(&element.label) && is_blank(&element.value))
 }
 
-/// The ninths of the `window` that the outline tells nothing about. Something can be there that does not describe
-/// itself, such as a drawing or a web page. `None` if the outline is not complete.
-pub fn untold(elements: &[Element], window: Rect2D) -> Option<Vec<Rect2D>> {
+/// The places of what the outline tells about, in global screen points. What the `window` shows elsewhere does not
+/// describe itself, such as a drawing or a web page. `None` if the outline is not complete.
+pub fn told(elements: &[Element], window: Rect2D) -> Option<Vec<Rect2D>> {
     /// What tells of its own content, however large it is. An empty list would be empty in the picture as well.
     const CONTENT: &[&str] = &["entry", "label", "list", "list box", "paragraph", "table", "text", "tree", "tree table"];
     /// Its name does not tell what is in it.
     const PICTURES: &[&str] = &["canvas", "drawing area", "image"];
-    const SIDE: usize = 3;
-    let ninth = |column: usize, row: usize| {
-        let (width, height) = (window.width / SIDE as f64, window.height / SIDE as f64);
-        Rect2D::new(window.x + column as f64 * width, window.y + row as f64 * height, width, height)
-    };
-    let most = window.width * window.height / (SIDE * SIDE) as f64;
+    /// The name of anything larger, as a part of the window, does not tell all that is in it.
+    const MOST: f64 = 1.0 / 9.0;
+    let most = window.width * window.height * MOST;
     let tells = |element: &&Element| {
         let is_content = CONTENT.contains(&element.role.as_str());
         is_content && !(element.children.is_empty() && !is_shown(element))
@@ -79,12 +76,10 @@ pub fn untold(elements: &[Element], window: Rect2D) -> Option<Vec<Rect2D>> {
                 && !PICTURES.contains(&element.role.as_str())
                 && element.place.is_some_and(|place| place.width * place.height <= most)
     };
-    let places: Vec<Rect2D> = elements.iter().skip(1).filter(tells).filter_map(|element| element.place).collect();
     let is_complete = elements.iter().filter(|element| is_shown(element)).count() <= MAX_LINES
         // A password field is left out of the outline.
         && !elements.iter().any(|element| element.is_cut || element.role == "password text");
-    let ninths = (0..SIDE * SIDE).map(|at| ninth(at % SIDE, at / SIDE));
-    is_complete.then(|| ninths.filter(|ninth| !places.iter().any(|place| place.overlaps(*ninth))).collect())
+    is_complete.then(|| elements.iter().skip(1).filter(tells).filter_map(|element| element.place).collect())
 }
 
 /// What opens over the rest of the window.

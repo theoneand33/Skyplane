@@ -1,6 +1,6 @@
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::{DisplayDescriptor, Rect2D};
-use cg_desktop::accessibility::{Element, lists, named, outline, popups, scroll_areas, untold};
+use cg_desktop::accessibility::{Element, lists, named, outline, popups, scroll_areas, told};
 
 /// The outline next to a picture half as large as the screen, which is to the right of another.
 fn seen(window: &[Element]) -> String {
@@ -146,35 +146,30 @@ fn a_line_tells_what_only_the_picture_would_show() {
 }
 
 #[test]
-fn parts_of_the_window_that_do_not_describe_themselves_are_known() {
+fn only_what_describes_its_content_is_told() {
     let window = Rect2D::new(0.0, 0.0, 900.0, 600.0);
     let at = |element: Element, x: f64, y: f64, width: f64, height: f64| Element {
         place: Some(Rect2D::new(x, y, width, height)),
         ..element
     };
-    let bar = || at(element("push button", "Save", &[]), 0.0, 0.0, 80.0, 30.0);
-    let gaps = |parts: Vec<Element>| {
-        let all: Vec<usize> = (1..=parts.len()).collect();
+    let bar = Rect2D::new(0.0, 0.0, 80.0, 30.0);
+    let places = |parts: Vec<Element>| {
+        let all: Vec<usize> = (1..=parts.len() + 1).collect();
         let mut elements = vec![Element { place: Some(window), ..element("frame", "Notes", &all) }];
+        elements.push(Element { place: Some(bar), ..element("push button", "Save", &[]) });
         elements.extend(parts);
-        untold(&elements, window).map(|parts| parts.len())
+        told(&elements, window)
     };
     let filling = |role: &str, label: &str| at(element(role, label, &[]), 0.0, 0.0, 900.0, 600.0);
-    assert_eq!(gaps(vec![bar(), filling("text", "Document")]), Some(0));
-    let tile = |index: usize| {
-        let label = format!("Tile {index}");
-        at(element("push button", &label, &[]), (index % 3) as f64 * 300.0 + 20.0, (index / 3) as f64 * 200.0 + 20.0, 60.0, 30.0)
-    };
-    assert_eq!(gaps((0..9).map(tile).collect()), Some(0));
-    assert_eq!(gaps((0..7).map(tile).collect()), Some(2));
+    assert_eq!(places(vec![filling("text", "Document")]), Some(vec![bar, window]));
     for (role, label) in [("panel", ""), ("canvas", "Drawing"), ("image", "photo.jpg"), ("document web", "Shop"), ("text", "")] {
-        assert_eq!(gaps(vec![bar(), filling(role, label)]), Some(8), "{role}");
+        assert_eq!(places(vec![filling(role, label)]), Some(vec![bar]), "{role}");
     }
     let cut = Element { is_cut: true, ..filling("text", "Document") };
-    assert_eq!(gaps(vec![bar(), cut]), None);
-    assert_eq!(gaps(vec![bar(), filling("text", "Document"), element("password text", "Password", &[])]), None);
+    assert_eq!(places(vec![cut]), None);
+    assert_eq!(places(vec![filling("text", "Document"), element("password text", "Password", &[])]), None);
     let many = (0..260).map(|_| filling("text", "Document")).collect();
-    assert_eq!(gaps(many), None, "not all of them have a line");
+    assert_eq!(places(many), None, "not all of them have a line");
 }
 
 #[test]

@@ -63,9 +63,9 @@ impl Desk {
             ..Desktop::default()
         };
         let start = Point2D::new(960.0, 700.0);
-        let mut canvas = Canvas::screen(SIZE.0, SIZE.1);
+        let mut canvas = Canvas::window(SIZE.0, SIZE.1);
         for part in scene.parts.iter().filter(|part| part.is_shown) {
-            canvas.fill(share(part.place), shade(part));
+            draw(&mut canvas, part);
         }
         let desk = Self(Arc::new(Inner {
             runtime: Handle::current(),
@@ -186,7 +186,7 @@ impl Inner {
             for name in effect.shows {
                 let index = scene.parts.iter().position(|part| part.name == *name).expect("a part of the window");
                 scene.parts[index].is_shown = true;
-                lock(&self.canvas).fill(share(scene.parts[index].place), shade(&scene.parts[index]));
+                draw(&mut lock(&self.canvas), &scene.parts[index]);
             }
             for name in effect.hides {
                 let index = scene.parts.iter().position(|part| part.name == *name).expect("a part of the window");
@@ -195,7 +195,7 @@ impl Inner {
                 let mut canvas = lock(&self.canvas);
                 canvas.fill(share(place), 235);
                 for behind in scene.parts.iter().filter(|part| part.is_shown && part.place.overlaps(place)) {
-                    canvas.fill(share(behind.place), shade(behind));
+                    draw(&mut canvas, behind);
                 }
             }
             scene.focused = effect.focuses.or(scene.focused);
@@ -208,6 +208,16 @@ impl Inner {
     fn at(&self, point: Point2D) -> Option<&'static str> {
         let scene = lock(&self.scene);
         scene.parts.iter().rfind(|part| part.is_shown && part.place.contains(point)).map(|part| part.name)
+    }
+}
+
+/// Text is only where a part has it. Anywhere else nothing would describe it.
+fn draw(canvas: &mut Canvas, part: &Part) {
+    canvas.fill(share(part.place), shade(part));
+    if matches!(part.role, "text" | "document web") {
+        // Within the borders, also at the end of the last line.
+        let Rect2D { x, y, width, height } = part.place;
+        canvas.write(share(Rect2D::new(x + 20.0, y + 10.0, width - 40.0, height - 40.0)));
     }
 }
 
@@ -303,8 +313,8 @@ impl Inspector for Desk {
         let controls =
             Controls { window: WINDOW, named: accessibility::named(&elements), unread: 0, page: None, scroll_areas: Vec::new() };
         let (popups, lists) = (accessibility::popups(&elements), accessibility::lists(&elements));
-        let untold = accessibility::untold(&elements, WINDOW);
-        Outline { text: accessibility::outline(&elements, picture), untold, controls: Some(controls), popups, lists, field }
+        let told = accessibility::told(&elements, WINDOW);
+        Outline { text: accessibility::outline(&elements, picture), told, controls: Some(controls), popups, lists, field }
     }
 }
 

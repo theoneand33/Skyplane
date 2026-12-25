@@ -120,8 +120,8 @@ impl Hand {
             Ok(last.on.clone())
         } else {
             self.approach(&mut approach, next, last.on);
-            // Suggestions come after the text, and Enter or Tab could take one.
-            let can_tell = next.kind != Kind::PressKey && proof::can_show(last.action);
+            // Suggestions come after a text. Enter or Tab could take one, and one can cover what is clicked next.
+            let can_tell = next.kind != Kind::PressKey && last.action.kind == Kind::Click;
             let mut has_answered = |now: &ScreenFrame| proof::is_visible(last, now);
             self.look_after(since_ms, config.settle, can_tell.then_some(&mut has_answered)).await?
         };

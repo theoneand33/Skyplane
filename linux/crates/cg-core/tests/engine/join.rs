@@ -347,6 +347,7 @@ async fn the_next_action_waits_unless_the_screen_shows_that_the_last_one_worked(
     let cases = [
         ("the field has the keyboard", vec![click_search(), type_text("report")], 0),
         ("suggestions may come", vec![click_search(), type_text("report"), enter()], 1),
+        ("they may cover the button", vec![click_search(), type_text("report"), click(540.0, 112.0)], 1),
         ("the button may open something", vec![click(540.0, 112.0), click(340.0, 112.0)], 1),
     ];
     for (why, actions, waits) in cases {

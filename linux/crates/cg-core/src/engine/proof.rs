@@ -125,11 +125,6 @@ fn came_up(words: &str, on: &ScreenFrame, now: &ScreenFrame) -> bool {
     !words.is_empty() && (is_titled(now) && !is_titled(on) || is_labelled())
 }
 
-/// Whether something can show that such an action did what it was meant to.
-pub(super) fn can_show(action: &DesktopAction) -> bool {
-    matches!(action.kind, Kind::Click | Kind::TypeText)
-}
-
 /// Whether what `last` was meant to do can be seen `now`, so that the application needs no more time for it.
 pub(super) fn is_visible(last: join::Step<'_>, now: &ScreenFrame) -> bool {
     let join::Step { action, on } = last;
