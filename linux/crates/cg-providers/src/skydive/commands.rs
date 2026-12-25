@@ -209,10 +209,9 @@ impl Hands {
         };
         let action = at(self.pointer, kind);
         let twice = (Kind::Click, Kind::Click);
-        let before = batch
-            .actions
-            .last_mut()
-            .filter(|before| !self.has_moved && before.start() == action.start() && (before.kind, kind) == twice);
+        let before = batch.actions.last_mut().filter(|before| {
+            !self.has_moved && self.about.is_none() && before.start() == action.start() && (before.kind, kind) == twice
+        });
         if let Some(before) = before {
             before.kind = Kind::DoubleClick;
             let id = before.id.clone();

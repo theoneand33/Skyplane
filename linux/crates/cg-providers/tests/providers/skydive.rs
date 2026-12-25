@@ -481,6 +481,14 @@ async fn a_click_says_what_it_is_for() {
     let reasons: Vec<_> = decision.actions.iter().map(|action| action.reason.as_str()).collect();
     assert_eq!(reasons, ["“Delete account”", "pay the bill", ""]);
 
+    // The same place, but not the same click.
+    let rest = [json!({"type": "computer.text", "text": "@about pay the bill"}), click.clone()];
+    let twice = Rig::new(Service::new());
+    let commands: Vec<_> = [go(10, 10), click.clone()].into_iter().chain(rest).collect();
+    let decision_twice = twice.step(&look(Vec::new()), "input.text.append", "a", &commands).await;
+    assert_eq!(plan(&decision_twice), ["click 10,10", "click 10,10"]);
+    assert_eq!(decision_twice.actions[1].reason, "pay the bill");
+
     // The payment was put off. Skydive tries again, and does not say again what it is.
     let next = look(done(&decision.actions[..1]));
     let again = rig.step(&next, "computer.command.results", "b", &[go(300, 10), click.clone()]).await;
@@ -541,6 +549,30 @@ async fn a_reply_counts_although_the_service_hangs_up() {
     let (decision, ()) = tokio::join!(rig.decide(&context), play);
     let decision = decision.unwrap();
     assert_eq!((decision.done, decision.spoken_reply.as_str()), (true, "Saved."));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_goodbye_during_the_last_action_counts_only_if_that_worked() {
+    for (is_done, expected) in [(true, Ok("Saved.")), (false, Err("Skydive ended the task before its last action was done."))] {
+        let rig = Rig::new(Service::new());
+        let click = json!({"type": "computer.click", "button": "left"});
+        let first = rig.step(&look(Vec::new()), "input.text.append", "a", &[go(10, 10), click]).await;
+        let said = json!({"type": "computer.ink", "tool": "text1", "points": ["9,9"], "text": "Saved."});
+        rig.service.order("b", &[said, json!({"type": "computer.stop"})]).await;
+        rig.service.say(json!({"type": "session.closed", "reason": "server_closed"})).await;
+        // Until it is there.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let action = &first.actions[0];
+        let outcome = if is_done { ActionOutcome::success(action, "") } else { ActionOutcome::stale(action, "") };
+        let last = rig.decide(&look(vec![outcome])).await;
+        match expected {
+            Ok(reply) => {
+                let last = last.unwrap();
+                assert_eq!((last.done, last.spoken_reply.as_str()), (true, reply));
+            }
+            Err(message) => assert_eq!(shown(last), message),
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

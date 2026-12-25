@@ -30,6 +30,7 @@ const GATHER: Duration = Duration::from_millis(150);
 /// The most UTF-16 units an instruction may have.
 const MAX_INSTRUCTION: usize = 8_192;
 const SILENT_END: &str = "Skydive ended the task without saying how it went.";
+const EARLY_END: &str = "Skydive ended the task before its last action was done.";
 const SILENT_STOP: &str = "Skydive went quiet before it said that the task is finished.";
 
 pub struct Session {
@@ -96,6 +97,7 @@ impl Session {
         let is_first = self.steps == 0;
         self.steps += 1;
         let mut late = Batch::default();
+        let mut is_closed = false;
         if !is_first {
             let outcomes = &context.previous_outcomes;
             self.hands.keep_announcement(|action| outcomes.iter().any(|one| one.action_id == action && one.succeeded));
@@ -109,8 +111,21 @@ impl Session {
                     }
                     Event::Label(label) => self.label = label,
                     Event::Error(code) => self.error = Some(code),
+                    // It may close the session once it has said how the task went.
+                    Event::Closed if late.is_over || !late.said.is_empty() => is_closed = true,
                     event => self.handle_late(event).await?,
                 }
+            }
+            let is_done =
+                self.pending.iter().all(|(_, fate)| !matches!(answer(fate, outcomes), Answer::Skipped | Answer::Failed));
+            if (late.is_over || is_closed) && !is_done {
+                return Err(told(EARLY_END));
+            }
+            if is_closed {
+                self.pending.clear();
+                late.commands.clear();
+                late.is_over = true;
+                return self.decision(late, &context.frame).await;
             }
             // The picture first, so that Skydive does not go on from the old one.
             self.video.show(context.frame.jpeg.clone()).await.map_err(|error| told(error.to_string()))?;
