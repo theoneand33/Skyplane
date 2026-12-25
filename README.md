@@ -34,7 +34,7 @@ It runs on the AI subscription you already pay for, such as Claude or ChatGPT, o
 | macOS | 14 or later, Apple Silicon | 26 or later |
 | Windows | 11, and 10 from version 2004 | 11, and 10 from version 2004 |
 | AI | Claude, ChatGPT, Gemini, OpenRouter, Cursor and others | ChatGPT |
-| What you need | A subscription or API key for one of those | ChatGPT Pro, or a Premium seat in ChatGPT Business |
+| What you need | A subscription or API key for one of those | ChatGPT plus (until January), ChatGPT Pro, or a Premium seat in ChatGPT Business |
 | Where | Anywhere your AI provider works | Pro leaves out the EEA, the UK and Switzerland |
 | Source code | Open, MIT license | Closed |
 
