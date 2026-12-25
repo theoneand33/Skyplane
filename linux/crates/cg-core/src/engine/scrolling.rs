@@ -202,9 +202,9 @@ pub(super) fn is_short(action: &DesktopAction, movement: Movement) -> bool {
 }
 
 /// Whether the window is known to show no web page. A browser goes as far as it is asked, so a short way is the end of what
-/// scrolls there, and it would pass the rest on to the page around that.
+/// scrolls there, and it would pass the rest on to the page around that. One could be among what was not read.
 fn is_without_web(frame: &ScreenFrame) -> bool {
-    frame.controls.as_ref().is_some_and(|controls| !controls.shows_web)
+    frame.controls.as_ref().is_some_and(|controls| !controls.shows_web && controls.unread == 0)
 }
 
 /// The scroll that brings a view, which went only `by` for `action`, the rest of the way.
