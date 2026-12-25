@@ -36,11 +36,14 @@ fn the_instructions_describe_this_desktop() {
         "Never add a file that may hold secrets",
         "Skyplane blocks input to terminals, System Settings, password managers",
         "find(colour, {x=,y=,width=,height=,timeout=,moving=true})",
+        "17. Humanizer: whenever you word a text for the user",
+        "Dictation stays literal",
+        "If part of it is out of view, change nothing",
     ];
     for part in own.iter().chain(&everywhere) {
         assert!(INSTRUCTIONS.contains(part), "{part}");
     }
-    for part in others.iter().copied().flatten().chain(&["{controls}", "{scripts}", "{system}", "{modifier}"]) {
+    for part in others.iter().copied().flatten().chain(&["{controls}", "{scripts}", "{writing}", "{system}", "{modifier}"]) {
         assert!(!INSTRUCTIONS.contains(part), "{part}");
     }
     assert!(

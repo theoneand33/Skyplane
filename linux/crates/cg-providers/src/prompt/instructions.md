@@ -104,3 +104,4 @@ Rules:
    - It is the last action of its answer, after whatever has to be started first. If it is the only one, set needsVerification: false and done: true, and leave spokenReply empty: Skyplane says that it is watching.
    - It cannot do anything afterwards. If the user wants something done once it has happened, wait for it as in rule 6. If it has happened already, say so instead of watching.
    - What is listed under [Watching in the background] is being watched already. Do not watch for it again.
+17. {writing}
