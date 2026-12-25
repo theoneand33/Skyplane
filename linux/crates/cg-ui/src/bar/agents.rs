@@ -14,11 +14,18 @@ const ACTION: f32 = 112.0;
 /// Four lines. What an agent says about an error can be long, and the list needs room too.
 const MOST_MESSAGE: f32 = 64.0;
 
+/// Shown before the user chooses an unofficial agent, and for as long as it is there.
+const BAN_RISK: &str = "Unofficial: there is a small chance that your account gets banned for using it.";
+
 pub(super) fn list(bar: &Bar, menus: &mut Vec<El>) -> El {
     let of = |kind| bar.setup.agents.iter().filter(move |agent| agent.kind == kind);
     let mut rows = vec![section("Subscriptions")];
     for agent in of(AgentKind::Subscription) {
         rows.extend([subscription(bar, agent, menus), line()]);
+    }
+    for agent in of(AgentKind::Unofficial) {
+        let risk = quiet(BAN_RISK, 12.0).color(look::WARNING).wrap().pb(8.0);
+        rows.extend([subscription(bar, agent, menus), risk, line()]);
     }
     rows.push(custom(bar, of(AgentKind::Custom).next()));
     for agent in of(AgentKind::Local) {
@@ -114,6 +121,7 @@ fn subscription(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
     let status = match agent.status {
         AgentStatus::Checking => "Checking",
         AgentStatus::Ready | AgentStatus::FromEnvironment if agent.active => "Active",
+        AgentStatus::Ready if agent.kind == AgentKind::Unofficial => "Unofficial",
         AgentStatus::Ready | AgentStatus::FromEnvironment => "Ready",
         AgentStatus::SignedOut => "Signed out",
         AgentStatus::NotInstalled => "Not installed",

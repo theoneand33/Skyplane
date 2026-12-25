@@ -2,6 +2,7 @@
 
 use cg_providers::api::{Http, Request, Transport};
 use serde_json::json;
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -21,10 +22,12 @@ async fn serve(response: &'static str) -> (String, tokio::task::JoinHandle<Strin
 
 #[tokio::test]
 async fn a_question_is_posted_as_json() {
-    let (url, served) = serve("HTTP/1.1 429 Too Many Requests\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbusy").await;
+    let busy = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbusy";
+    let (url, served) = serve(busy).await;
     let request = Request { url, headers: vec![("x-api-key", "k".into())], body: Some(json!({"a": 1})) };
     let response = Http::new().unwrap().send(request).await.unwrap();
     assert_eq!((response.status, response.body.as_slice()), (429, b"busy".as_slice()));
+    assert_eq!(response.retry_after, Some(Duration::from_secs(30)));
     let received = served.await.unwrap().to_lowercase();
     for part in ["post /path", "x-api-key: k", "content-type: application/json", "user-agent: skyplane/", "{\"a\":1}"] {
         assert!(received.contains(part), "{part} is missing from {received}");

@@ -579,6 +579,15 @@ impl TurnContext {
     }
 }
 
+impl TurnContext {
+    /// What the turn's id begins with if it is no task, but a look in the background that only wants to know something.
+    pub const LOOK: &str = "live-obs-";
+
+    pub fn is_look(&self) -> bool {
+        self.turn_id.starts_with(Self::LOOK)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum TurnEvent {
     StateChanged(AssistantState),

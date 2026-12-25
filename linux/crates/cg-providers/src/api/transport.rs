@@ -16,6 +16,8 @@ pub struct Request {
 pub struct Response {
     pub status: u16,
     pub body: Vec<u8>,
+    /// How long the service wants to be left alone.
+    pub retry_after: Option<Duration>,
 }
 
 /// No answer arrived.
@@ -56,7 +58,9 @@ impl Transport for Http {
         }
         let response = call.send().await.map_err(|_| Unreachable)?;
         let status = response.status().as_u16();
+        let seconds = response.headers().get("Retry-After").and_then(|value| value.to_str().ok()?.trim().parse().ok());
+        let retry_after = seconds.map(Duration::from_secs);
         let body = response.bytes().await.map_err(|_| Unreachable)?.to_vec();
-        Ok(Response { status, body })
+        Ok(Response { status, body, retry_after })
     }
 }

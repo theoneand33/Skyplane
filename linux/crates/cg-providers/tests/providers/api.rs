@@ -22,7 +22,7 @@ impl Transport for Reply {
     async fn send(&self, request: Request) -> Result<Response, Unreachable> {
         self.requests.lock().unwrap().push(request);
         tokio::time::sleep(self.delay).await;
-        Ok(Response { status: self.status, body: self.body.clone().into() })
+        Ok(Response { status: self.status, body: self.body.clone().into(), retry_after: None })
     }
 }
 

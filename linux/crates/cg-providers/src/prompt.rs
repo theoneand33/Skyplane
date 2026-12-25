@@ -65,19 +65,13 @@ pub fn for_step(context: &TurnContext) -> String {
         line(format_args!("\nMemory & Continuity:\n{}", context.memory_context));
     }
     if !context.recent_history.is_empty() {
-        line(format_args!("\nRecent conversation:"));
-        for message in last(&context.recent_history, MAX_HISTORY) {
-            line(format_args!("[{}] {}", message.role, message.text));
-        }
+        line(format_args!("\nRecent conversation:\n{}", history(context)));
     }
     if !context.previous_outcomes.is_empty() {
         line(format_args!(
-            "\nPrevious action outcomes in this turn (do not repeat actions marked ok, except wait while an operation is still in progress and scroll while the view still moves; replan any deferred action from the current screen):"
+            "\nPrevious action outcomes in this turn (do not repeat actions marked ok, except wait while an operation is still in progress and scroll while the view still moves; replan any deferred action from the current screen):\n{}",
+            outcomes(context)
         ));
-        for outcome in last(&context.previous_outcomes, MAX_OUTCOMES) {
-            let reason = if outcome.reason.is_empty() { String::new() } else { format!("{}: ", outcome.reason) };
-            line(format_args!("- {}: {} ({reason}{})", outcome.kind.as_str(), status(outcome), outcome.detail));
-        }
     }
     if !frame.ax_summary.is_empty() {
         let summary: String = frame.ax_summary.chars().take(MAX_SUMMARY_CHARS).collect();
@@ -85,6 +79,29 @@ pub fn for_step(context: &TurnContext) -> String {
     }
     text.push_str("\nReply with ONLY the JSON object. Think first only if it is unclear which control is meant.");
     text
+}
+
+/// The last things that were said, one in each line.
+pub fn history(context: &TurnContext) -> String {
+    let said = last(&context.recent_history, MAX_HISTORY).iter();
+    said.map(|message| format!("[{}] {}", message.role, message.text)).collect::<Vec<_>>().join("\n")
+}
+
+/// Only what the user wants and what was done for it, for a model that gets everything else in another way.
+pub fn instruction(context: &TurnContext) -> String {
+    let wanted = context.user_instruction.clone();
+    if context.previous_outcomes.is_empty() {
+        return wanted;
+    }
+    format!("{wanted}\n\nThis is under way. Look at the screen and do only what is left. Done so far:\n{}", outcomes(context))
+}
+
+fn outcomes(context: &TurnContext) -> String {
+    let done = last(&context.previous_outcomes, MAX_OUTCOMES).iter().map(|outcome| {
+        let reason = if outcome.reason.is_empty() { String::new() } else { format!("{}: ", outcome.reason) };
+        format!("- {}: {} ({reason}{})", outcome.kind.as_str(), status(outcome), outcome.detail)
+    });
+    done.collect::<Vec<_>>().join("\n")
 }
 
 fn last<T>(items: &[T], count: usize) -> &[T] {
