@@ -67,11 +67,16 @@ impl Fingerprint {
         };
         Self { kind, app, detail }
     }
+
+    /// Whether it is this key alone.
+    fn is_return(&self) -> bool {
+        self.kind == Kind::PressKey && ["[] return", "[] enter"].contains(&self.detail.as_str())
+    }
 }
 
 #[derive(Default, Clone)]
 pub(super) struct Repeats {
-    /// Actions that change something; each runs once per turn.
+    /// Actions that change something; each runs once per turn, and Return once for each text.
     done: HashSet<Fingerprint>,
     opened_apps: HashSet<String>,
     /// The application opened last, and the one in front before that.
@@ -142,6 +147,10 @@ impl Repeats {
             }
             _ => {
                 self.last_repeatable = None;
+                if action.kind == Kind::TypeText {
+                    // Return is for the text before it. This one is new, or it would not have been typed.
+                    self.done.retain(|done| !(done.is_return() && done.app == seen.app));
+                }
                 self.done.insert(seen);
             }
         }

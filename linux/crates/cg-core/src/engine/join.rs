@@ -22,7 +22,7 @@
 
 use super::EngineConfig;
 use super::fence::{difference, same_geometry};
-use crate::controls::{Control, Focused};
+use crate::controls::{Control, Controls, Focused};
 use crate::coordinates::{ImageMapping, hash_distance};
 use crate::key_chord::{KeyChord, Modifier};
 use crate::models::{DesktopAction, DesktopActionKind as Kind, Field, ScreenFrame};
@@ -135,6 +135,25 @@ pub(super) struct Step<'a> {
     pub on: &'a ScreenFrame,
 }
 
+/// Why an action must not follow.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Objection {
+    pub reason: String,
+    /// The application may only be late: it has not moved the keyboard yet, or did not answer in time. So another
+    /// look can show that the action is right after all.
+    pub may_pass: bool,
+}
+
+impl Objection {
+    fn lasting(reason: impl Into<String>) -> Self {
+        Self { reason: reason.into(), may_pass: false }
+    }
+
+    fn passing(reason: impl Into<String>) -> Self {
+        Self { reason: reason.into(), may_pass: true }
+    }
+}
+
 /// Why `next` must not run on the screen `now`, right after `last`. `seen` is what the model decided on.
 pub(super) fn objection(
     seen: &ScreenFrame,
@@ -142,22 +161,26 @@ pub(super) fn objection(
     next: &DesktopAction,
     now: &ScreenFrame,
     config: &EngineConfig,
-) -> Option<String> {
-    let because = |reason: &str| Some(reason.to_owned());
+) -> Option<Objection> {
+    let because = |reason: &str| Some(Objection::lasting(reason));
+    let for_now = |reason: &str| Some(Objection::passing(reason));
     if !can_follow(last.action, next) {
         return because("it needs a new look");
     }
     if let Some(reason) = lost_ground(last.on, now) {
         return because(reason);
     }
+    if (next.kind == Kind::Click || last.action.kind == Kind::TypeText) && is_unread(last.on, now) {
+        return for_now(UNREAD);
+    }
     if next.kind == Kind::Click {
         if let Some(reason) = difference(seen, now, 0.0, false, config) {
-            return Some(reason);
+            return because(&reason);
         }
         if last.action.kind == Kind::Click
-            && let Some(reason) = rearranged(&last, now)
+            && let Some(objection) = rearranged(&last, now)
         {
-            return because(reason);
+            return Some(objection);
         }
         let target = |frame: &ScreenFrame| Some(control_at(frame, next)?.clone());
         let (was, is) = (target(seen), target(now));
@@ -166,15 +189,13 @@ pub(super) fn objection(
             (None, None) => is_same_page(seen, now),
             _ => false,
         };
-        return (!is_same).then(|| "its target cannot be told for certain".to_owned());
+        return (!is_same).then(|| Objection::lasting("its target cannot be told for certain"));
     }
     if last.action.kind == Kind::TypeText {
         // Enter or Tab could take a suggestion that nobody has read.
         let (Some(was), Some(is)) = (&last.on.controls, &now.controls) else { return because(UNREAD) };
         // Suggestions open next to the field, so that has to be in the part that was read.
-        if !is.is_whole()
-            && !focused(now).is_some_and(|field| field.place.is_some() && is.named.iter().any(|named| named.place == field.place))
-        {
+        if !is.is_whole() && !focused(now).is_some_and(|field| was_read(field, is)) {
             return because("the field is in a part of the window that was not read");
         }
         let lists = |frame: &ScreenFrame| frame.ground.as_ref().map_or(0, |ground| ground.lists);
@@ -185,34 +206,54 @@ pub(super) fn objection(
             return because("more than the text appeared, such as suggestions");
         }
     }
-    let Some(field) = focused(now) else { return because("no text field is known to have the keyboard") };
+    let Some(field) = focused(now) else { return for_now("no text field is known to have the keyboard") };
     let is_meant = match last.action.kind {
         Kind::Click if field.place.is_none() => {
             // A field that had the keyboard before keeps it as well when the click goes to a toolbar.
             let Some(given) = given_focus(&last, now) else {
-                return because("it is not known whether the click reached the field");
+                return for_now("it is not known whether the click reached the field");
             };
             given.id == field.id
         }
         Kind::Click => is_at(field, last.action, now),
         _ => keeps_field(last.on, now),
     };
-    (!is_meant).then(|| "another field has the keyboard".to_owned())
+    // A click can still be on its way to the field. Nothing else is to move the keyboard.
+    let may_pass = last.action.kind == Kind::Click;
+    (!is_meant).then(|| Objection { reason: "another field has the keyboard".into(), may_pass })
+}
+
+/// Whether the window of `then`, or the page inside, did not tell in time what is in it `now`.
+fn is_unread(then: &ScreenFrame, now: &ScreenFrame) -> bool {
+    let has_page = |frame: &ScreenFrame| frame.controls.as_ref().is_some_and(|controls| controls.page.is_some());
+    then.controls.is_some() && now.controls.is_none() || has_page(then) && !has_page(now)
+}
+
+/// Whether `field` is in the part of its window that was read, or of the page inside.
+fn was_read(field: &Field, controls: &Controls) -> bool {
+    let is_on_page = || {
+        let focused = controls.page.as_ref().and_then(|page| page.focused.as_ref());
+        focused.is_some_and(|focused| focused.id == field.id && focused.place.is_some())
+    };
+    field.place.is_some() && controls.named.iter().any(|named| named.place == field.place) || is_on_page()
 }
 
 /// What shows that a click opened, closed or moved something, or may still do so.
-fn rearranged(click: &Step<'_>, now: &ScreenFrame) -> Option<&'static str> {
-    let (Some(was), Some(is)) = (&click.on.controls, &now.controls) else { return Some(UNREAD) };
+fn rearranged(click: &Step<'_>, now: &ScreenFrame) -> Option<Objection> {
+    let (Some(was), Some(is)) = (&click.on.controls, &now.controls) else { return Some(Objection::lasting(UNREAD)) };
     let role = control_at(click.on, click.action).map(|control| &control.role);
     let role = role.or_else(|| given_focus(click, now).filter(|given| given.takes_clicks()).map(|given| &given.role));
-    let Some(role) = role else { return Some("it is not known what was clicked") };
+    let Some(role) = role else {
+        // Only on a page the keyboard tells it, once it is there.
+        return Some(Objection { reason: "it is not known what was clicked".into(), may_pass: is.page.is_some() });
+    };
     if OPENERS.contains(&role.as_str()) {
-        return Some("what was clicked can open something");
+        return Some(Objection::lasting("what was clicked can open something"));
     }
     let open = |frame: &ScreenFrame| frame.ground.as_ref().map(|ground| (ground.popups, ground.lists));
     // Names may change, as from "Play" to "Pause", and so may texts such as "2 selected".
     let same = open(click.on) == open(now) && was.unread == is.unread && was.has_same_places(is);
-    (!same).then_some("something opened, closed or moved")
+    (!same).then(|| Objection::lasting("something opened, closed or moved"))
 }
 
 /// What the click reached on the page: it can be where the click was, and it has the keyboard now but did not

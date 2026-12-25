@@ -210,6 +210,43 @@ async fn completed_typing_is_not_repeated_even_when_the_screen_changes() {
 }
 
 #[tokio::test]
+async fn enter_is_pressed_once_for_each_text() {
+    let enter = || press("Return", &[]);
+    let model = Model::script(vec![
+        check(vec![type_text("example.com")]),
+        check(vec![enter()]),
+        check(vec![type_text("example.org")]),
+        check(vec![enter()]),
+        check(vec![enter()]),
+        done(vec![]),
+    ]);
+    let (world, result) = world(model).run("Open both").await;
+    assert_eq!(world.desktop.kinds(), [Kind::TypeText, Kind::PressKey, Kind::TypeText, Kind::PressKey]);
+    assert_eq!(result.outcomes.last().unwrap().detail, "Skipped already-completed action: pressKey");
+}
+
+#[tokio::test]
+async fn a_text_allows_only_return_again_and_only_in_its_own_application() {
+    // The text goes to another application.
+    let back_and_forth = vec![
+        check(vec![press("Return", &[])]),
+        check(vec![open_app("Notes")]),
+        check(vec![type_text("Agenda")]),
+        check(vec![open_app("Form")]),
+        check(vec![press("Return", &[])]),
+        done(vec![]),
+    ];
+    let form = in_app("Form", "org.example.Form");
+    let (world, _) = world(Model::script(back_and_forth)).showing(form).on_action(switch_app).run("Send it").await;
+    assert_eq!(world.desktop.count(Kind::PressKey), 1);
+
+    let delete = || check(vec![press("delete", &[])]);
+    let model = Model::script(vec![delete(), check(vec![type_text("report")]), delete(), done(vec![])]);
+    let (world, _) = crate::support::world(model).run("Delete it").await;
+    assert_eq!(world.desktop.count(Kind::PressKey), 1);
+}
+
+#[tokio::test]
 async fn a_script_may_run_again_when_the_screen_changes() {
     let play = || script("while true do click(1, 2) end");
     let model = Model::script(vec![check(vec![play()]), check(vec![play()]), done(vec![])]);
