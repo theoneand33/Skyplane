@@ -80,6 +80,12 @@ impl Next {
     }
 }
 
+/// Whether `next` needs no more than to see that `last` worked. Suggestions come after a text: Enter or Tab could take
+/// one, and one can cover what is clicked next.
+fn can_tell(last: Step<'_>, next: &DesktopAction) -> bool {
+    next.kind != Kind::PressKey && last.action.kind == Kind::Click
+}
+
 /// What came before an action.
 #[derive(Clone, Copy)]
 pub(super) struct Trail<'a> {
@@ -120,10 +126,8 @@ impl Hand {
             Ok(last.on.clone())
         } else {
             self.approach(&mut approach, next, last.on);
-            // Suggestions come after a text. Enter or Tab could take one, and one can cover what is clicked next.
-            let can_tell = next.kind != Kind::PressKey && last.action.kind == Kind::Click;
             let mut has_answered = |now: &ScreenFrame| proof::is_visible(last, now);
-            self.look_after(since_ms, config.settle, can_tell.then_some(&mut has_answered)).await?
+            self.look_after(since_ms, config.settle, can_tell(last, next).then_some(&mut has_answered)).await?
         };
         let found = match now {
             // A key can be for what the step before opened, but not after a text.
@@ -155,7 +159,7 @@ impl Hand {
                 None => {
                     let since = *right_since.get_or_insert_with(monotonic_ms);
                     let has_settled = monotonic_ms() - since >= millis(self.shared.config.settle);
-                    if !was_late || has_settled || proof::is_visible(last, &now) {
+                    if !was_late || has_settled || can_tell(last, next) && proof::is_visible(last, &now) {
                         return Ok(Next::ready(now, next.clone()));
                     }
                 }

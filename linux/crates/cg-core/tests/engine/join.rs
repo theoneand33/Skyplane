@@ -697,20 +697,21 @@ async fn a_shortcut_that_gives_a_field_the_keyboard_can_be_followed_by_a_text() 
     assert_eq!(world.desktop.kinds(), [Kind::PressKey, Kind::TypeText, Kind::PressKey]);
 }
 
-/// Clicks, and lets the application answer only later.
+/// Does the first action, and lets the application answer only later.
 async fn answered_late(before: ScreenFrame, actions: Vec<DesktopAction>, answers: [fn(&mut ScreenFrame); 3]) -> Vec<Kind> {
     let [at_once, later, then] = answers;
     let model = Model::script(vec![check(actions), done(vec![])]);
-    let click = move |action: &DesktopAction, screen: &mut ScreenFrame| {
-        if action.kind == Kind::Click {
+    let count = AtomicUsize::new(0);
+    let answer = move |_: &DesktopAction, screen: &mut ScreenFrame| {
+        if count.fetch_add(1, Ordering::SeqCst) == 0 {
             at_once(screen);
         }
     };
-    let world = world(model).showing(before).on_action(click).config(|config| config.settle = ms(100)).start();
+    let world = world(model).showing(before).on_action(answer).config(|config| config.settle = ms(100)).start();
     let turn = world.submit("Do it");
-    until(|| world.desktop.kinds() == [Kind::Click]).await;
+    until(|| world.desktop.kinds().len() == 1).await;
     tokio::time::sleep(ms(300)).await;
-    assert_eq!(world.desktop.kinds(), [Kind::Click], "nothing runs before the application has answered");
+    assert_eq!(world.desktop.kinds().len(), 1, "nothing runs before the application has answered");
     world.screen.change(later);
     tokio::time::sleep(ms(40)).await;
     world.screen.change(then);
@@ -757,6 +758,20 @@ async fn what_opens_while_an_application_is_awaited_still_ends_the_answer() {
     let then: fn(&mut ScreenFrame) = |screen| screen.ground.as_mut().unwrap().popups = 1;
     let two = vec![tick(0), tick(1)];
     assert_eq!(answered_late(checkboxes(), two, [|screen| screen.controls = None, is_read, then]).await, [Kind::Click]);
+}
+
+#[tokio::test]
+async fn suggestions_that_come_after_a_late_text_are_not_taken() {
+    let hide: fn(&mut ScreenFrame) = |screen| screen.controls = None;
+    let is_there: fn(&mut ScreenFrame) = |screen| {
+        screen.controls = form(None).controls;
+        set_focus(screen, search().map(|field| Field { text: Some("report".into()), ..field }));
+    };
+    let suggest: fn(&mut ScreenFrame) = |screen| screen.ground.as_mut().unwrap().lists = 1;
+    for (then, runs) in [((|_| {}) as fn(&mut ScreenFrame), 2), (suggest, 1)] {
+        let actions = vec![type_text("report"), enter()];
+        assert_eq!(answered_late(form(search()), actions, [hide, is_there, then]).await.len(), runs);
+    }
 }
 
 #[tokio::test]
