@@ -5,7 +5,7 @@ mod stream;
 pub use stream::DecisionStream;
 
 use cg_core::models::{
-    AnnotationKind, DesktopAction, MemoryUpdate, ModelDecision, Point2D, Rect2D, ScreenAnnotation, TokenUsage,
+    AnnotationKind, DesktopAction, DesktopActionKind, MemoryUpdate, ModelDecision, Point2D, Rect2D, ScreenAnnotation, TokenUsage,
 };
 use cg_core::ports::ProviderError;
 use serde::de::DeserializeOwned;
@@ -32,6 +32,7 @@ pub fn parse(answer: Answer) -> Result<ModelDecision, ProviderError> {
     let actions: Vec<_> = proposed.iter().map_while(action).collect();
     let is_cut = actions.len() < proposed.len();
     let needs_verification = flag(&fields, "needsVerification").unwrap_or(false);
+    let needs_picture = proposed.is_empty() && flag(&fields, "needsPicture").unwrap_or(false);
     Ok(ModelDecision {
         task_title: string(&fields, "taskTitle"),
         spoken_reply: string(&fields, "spokenReply").unwrap_or_default(),
@@ -40,7 +41,9 @@ pub fn parse(answer: Answer) -> Result<ModelDecision, ProviderError> {
         annotations: objects(&fields, "annotations").into_iter().filter_map(annotation).collect(),
         memory_updates: objects(&fields, "memoryUpdates").into_iter().filter_map(memory_update).collect(),
         needs_verification,
-        done: flag(&fields, "done").unwrap_or(!needs_verification) && !is_cut,
+        done: flag(&fields, "done").unwrap_or(!needs_verification) && !is_cut && !needs_picture,
+        shows: string(&fields, "shows"),
+        needs_picture,
         is_cut,
         usage: answer.usage,
     })
@@ -63,7 +66,7 @@ fn short_form(kind: &str) -> Option<&'static [&'static str]> {
         "drag" => &["x", "y", "toX", "toY"],
         "scroll" => &["x", "y", "deltaY"],
         "scrollTo" => &["x", "y", "deltaY", "text"],
-        "typeText" | "runRoutine" | "watch" => &["text"],
+        "typeText" | "runRoutine" | "watch" | "clickNamed" => &["text"],
         "pressKey" => &["key", "modifiers"],
         "openApp" | "focusApp" => &["appName"],
         "wait" => &["durationMs"],
@@ -97,6 +100,11 @@ fn action(item: &Value) -> Option<DesktopAction> {
 /// `None` for an unknown kind, and for one with a malformed list of files or modifiers: dropping
 /// only some files, or pressing a key without its modifier, would be a different action.
 fn long_action(fields: &Fields) -> Option<DesktopAction> {
+    if fields.get("kind").and_then(Value::as_str) == Some("clickNamed") {
+        let named = string(fields, "text").filter(|name| !name.trim().is_empty())?;
+        let reason = string(fields, "reason").unwrap_or_default();
+        return Some(DesktopAction { named: Some(named), reason, ..DesktopAction::new(DesktopActionKind::Click) });
+    }
     Some(DesktopAction {
         x: number(fields, "x"),
         y: number(fields, "y"),

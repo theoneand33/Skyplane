@@ -38,6 +38,10 @@ impl Listener {
         }
     }
 
+    pub fn expect_end(&mut self) {
+        self.detector.expect_end();
+    }
+
     /// Ends the current utterance now, if there is one.
     pub fn finish(&mut self) -> Option<VoiceEvent> {
         if !self.detector.is_speaking() {

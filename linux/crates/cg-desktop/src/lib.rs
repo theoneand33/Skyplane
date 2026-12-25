@@ -13,6 +13,7 @@
 //! | [`capture::Screen`] | [`capture::PipeWire`], pictures through the ScreenCast portal | `ScreenCaptureKit` | `GraphicsCapture`, Windows Graphics Capture |
 //! | [`capture::Inspector`] | [`accessibility::AtSpi`] | `Ax`, the Accessibility API | `Uia`, UI Automation |
 //! | [`apps::Programs`] | [`apps::System`] | the same | the same |
+//! | [`media::Media`] | [`media::SystemMedia`]: MPRIS, and `wpctl` for the volume | none yet | none yet |
 
 pub mod accessibility;
 pub mod apps;
@@ -22,6 +23,7 @@ pub mod executor;
 pub mod hotkeys;
 pub mod input;
 pub mod local;
+pub mod media;
 #[cfg(target_os = "linux")]
 pub mod portal;
 mod scripts;

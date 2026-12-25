@@ -133,6 +133,8 @@ Pin an instruction you use often: press the star in the composer to keep the one
 | Press keys | `"press ctrl shift T"`, `"press Enter"`, `"press the down arrow"`, `"pulsa control C"` |
 | Find on page | `"find X on this page"`, `"busca la palabra X en esta página"` |
 | Scroll | `"scroll down a tiny bit"`, `"scroll to the bottom"`, `"keep scrolling"`, then `"a bit more"`, `"too far"`, `"stop"`, `"baja una página"` |
+| Media & volume, on Linux | `"pause the music"`, `"next song"`, `"volume up"`, `"mute"`, `"sube el volumen"` |
+| The window in front, on Plasma and Hyprland | `"maximize this window"`, `"minimize this window"` (Plasma), `"close this window"`, which asks first |
 | Undo Skyplane's last step | `"undo that"`, `"take that back"`, `"deshaz eso"`. `"undo"` alone presses the undo shortcut of the application |
 | Be told later | `"tell me when this download finishes"`, `"stop watching"`, `"avísame cuando termine"` |
 | Smooth zoom | `"zoom in"`, `"zoom out"`, `"acerca"`, `"aleja"` |
@@ -199,11 +201,13 @@ The words stay in Skyplane's memory on your computer. Speech services do not get
 
 Turn on **Settings → Access → Edit before sending** to look over what was heard before Skyplane acts. What you say then goes into the text field and the microphone closes: fix a word, or talk again to add more, and press Return. Answers such as "yes" and commands such as "stop" still work at once.
 
+You can say “um” and change your mind: “Um, send it to Sam, I mean Alex” becomes “Send it to Alex”. Skyplane replaces only what is certain and leaves the rest to the model. The text field shows the cleaned-up sentence, and **Settings → History** what was heard. What you type stays as it is.
+
 Choose who turns your speech into text in **Settings → Access → Voice**. The setting always says where your speech goes. It never goes to another service or model than the one you chose, also when that one fails.
 
 ### On this computer
 
-The default. The local models run on Metal on a Mac and on Vulkan on Windows and Linux, through [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0), and your speech does not leave the computer. Only they show your words while you are still speaking. Models are saved in `~/Library/Application Support/Skyplane/Models/`, or `%LOCALAPPDATA%\Skyplane\Models` on Windows, and verified by SHA-256 on download.
+The default. The local models run on Metal on a Mac, and on Windows and Linux on Vulkan if there is a separate graphics card, else on the processor, through [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0), and your speech does not leave the computer. Only they show your words while you are still speaking. Models are saved in `~/Library/Application Support/Skyplane/Models/`, or `%LOCALAPPDATA%\Skyplane\Models` on Windows, and verified by SHA-256 on download.
 
 | Model | Notes | Size | Languages |
 |---|---|---|---|

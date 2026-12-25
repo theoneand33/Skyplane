@@ -359,19 +359,33 @@ async fn a_screen_that_changed_after_aiming_is_not_clicked() {
 
 #[tokio::test]
 async fn the_look_at_a_result_waits_from_the_action_and_not_from_the_end_of_the_answer() {
-    // The answer goes on for 300 ms after the click. The pause of 200 ms is over by then.
-    for (delay, at_least, at_most) in [(300, 300.0, 480.0), (0, 200.0, 5_000.0)] {
+    // The answer goes on for 2 s after the click, and the pause of 1 s is over by then. One after the other they would
+    // take 3 s, and a click that waited for the answer would leave only the pause.
+    for (delay, at_least, at_most) in [(2_000, 1_500.0, 2_500.0), (0, 1_000.0, 5_000.0)] {
         let go = click(540.0, 112.0);
-        let model = Model::script(vec![check(vec![go.clone()]), done(vec![])]).writing(vec![whole(0, go)]).delay(ms(delay));
-        let world = world(model).showing(form(None)).config(|c| c.settle = ms(200)).start();
-        let turn = world.submit("Do it");
-        until(|| !world.desktop.kinds().is_empty()).await;
-        let clicked = monotonic_ms();
-        until(|| world.model.calls() == 2).await;
-        let passed = monotonic_ms() - clicked;
-        // The click is noticed late, on Windows by up to 16 ms more than elsewhere.
-        assert!((at_least - 30.0..at_most).contains(&passed), "{passed}");
-        assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded);
+        // Both write down the time themselves, since a test that watches them notices it late on a busy computer.
+        let (clicked, asked) = (Arc::new(OnceLock::new()), Arc::new(OnceLock::new()));
+        let model = Model::answering({
+            let (go, clicked, asked) = (go.clone(), clicked.clone(), asked.clone());
+            move |_| {
+                if clicked.get().is_none() {
+                    return Ok(check(vec![go.clone()]));
+                }
+                asked.get_or_init(monotonic_ms);
+                Ok(done(vec![]))
+            }
+        });
+        let click_time = clicked.clone();
+        let world = world(model.writing(vec![whole(0, go)]).delay(ms(delay)))
+            .showing(form(None))
+            .on_action(move |_, _| {
+                click_time.get_or_init(monotonic_ms);
+            })
+            .config(|c| c.settle = ms(1_000));
+        let (_, result) = world.run("Do it").await;
+        assert_eq!(result.end, TurnEnd::Succeeded);
+        let passed = asked.get().unwrap() - clicked.get().unwrap();
+        assert!((at_least..at_most).contains(&passed), "{passed}");
     }
 }
 

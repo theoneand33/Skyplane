@@ -6,6 +6,7 @@
 //! a held modifier).
 
 use crate::capabilities::{ProviderCapabilities, ProviderHealth};
+use crate::desktop_control::DesktopControl;
 use crate::models::{ActionOutcome, DesktopAction, ModelDecision, Point2D, ScreenAnnotation, ScreenFrame, TurnContext};
 use crate::vad::VadEvent;
 use async_trait::async_trait;
@@ -129,6 +130,11 @@ pub trait DesktopExecutor: Send + Sync {
         Installed::Unclear
     }
 
+    /// Whether it is certain what `control` would change now, and that this desktop can do it.
+    async fn can(&self, _control: DesktopControl) -> bool {
+        false
+    }
+
     /// What is in the folder for downloads, because a download goes on while its window is covered.
     async fn downloads(&self) -> Vec<Download> {
         Vec::new()
@@ -213,6 +219,9 @@ pub trait Voice: Send + Sync {
     /// Ends the current utterance without waiting for silence. False if nothing was being said. The
     /// utterance itself is reported like any other, perhaps after this returns.
     async fn finish_utterance(&self) -> bool;
+    /// What was said until the current pause is all of an instruction, so less silence is enough to end the
+    /// utterance.
+    fn expect_end(&self);
     /// While the assistant is busy only clear speech counts, so noise does not interrupt it.
     fn set_assistant_busy(&self, busy: bool);
     async fn transcribe(&self, samples: Arc<[f32]>, cancel: &CancellationToken) -> Result<String, VoiceError>;

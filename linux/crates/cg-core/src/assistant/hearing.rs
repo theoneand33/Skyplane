@@ -9,6 +9,7 @@ use crate::confirmation::{ConfirmationReply, classify};
 use crate::engine::Ahead;
 use crate::memory::LogKind;
 use crate::ports::{Voice, VoiceError, VoiceEvent};
+use crate::speech_cleanup::{clean, without_fillers};
 use crate::trace::{self, Stage};
 use crate::vad::VadEvent;
 use crate::voice_sleep::should_stop_voice;
@@ -411,8 +412,8 @@ impl Actor {
         let stopped_turn = std::mem::take(&mut self.hearing.stopped_turn);
         let words = std::mem::take(&mut self.hearing.words);
         let asked = self.view.confirmation.is_some();
-        let text = match &heard.text {
-            Ok(text) => text.clone(),
+        let said = match &heard.text {
+            Ok(said) => said,
             // The question stays, and shows this below it.
             Err(error) if asked => return self.report(&error.0),
             Err(error) => {
@@ -426,9 +427,12 @@ impl Actor {
                 return;
             }
         };
-        // A cough or a click.
+        let text = without_fillers(said);
+        // A cough, a click or an "um".
         if !text.contains(char::is_alphanumeric) {
             if asked {
+                // A "hmm" is no answer, so they are asked again.
+                self.answered(said);
                 return;
             }
             self.rest();
@@ -441,7 +445,9 @@ impl Actor {
             }
             return;
         }
-        self.write_history(LogKind::Heard, &text);
+        self.write_history(LogKind::Heard, said);
+        // An answer is judged with everything the user said: after an "uh", a "yes" is not certain.
+        let text = if asked { said.clone() } else { text };
         if should_stop_voice(&text) {
             return self.stop_talking();
         }
@@ -485,7 +491,7 @@ impl Actor {
             self.rest();
             return self.remind_of_request();
         }
-        let text = beginning.map_or(text.clone(), |beginning| beginning.with(&text));
+        let text = clean(&beginning.map_or(text.clone(), |beginning| beginning.with(&text)));
         if self.is_about_watching(&text) {
             // Speech stops a turn before anyone knows what it is about.
             if stopped_turn {

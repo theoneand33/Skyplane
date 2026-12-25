@@ -1,8 +1,9 @@
 # Where the time goes
 
 How long Skyplane takes from the end of a request to its first action, and for each step after
-that, before and after the work on the `linux-perf` branch. The part [Fewer steps](#fewer-steps) is
-newer: it is about tasks of several steps, and has a baseline of its own.
+that, before and after the work on the `linux-perf` branch. [Fewer steps](#fewer-steps) is newer: it is about
+tasks of several steps. [Speech to finish](#speech-to-finish) is the newest, and holds the times of today. Both have a
+baseline of their own.
 
 Every number says how it was made:
 
@@ -19,7 +20,7 @@ CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- stages    # pictures and speech, real
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- outline --pid PID --title TITLE
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- model     # asks your Claude Code
-CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 36 questions to it, right or wrong
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 37 questions to it, right or wrong
 SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the stages of your own requests
 ```
 
@@ -238,7 +239,7 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 | Give the places of the controls in the picture's pixels | own | **build** | They came in screen points, while the model has to answer in pixels. It thought before it answered the first question of a conversation, for up to 173 tokens, and its first token came after 2634 to 2965 ms. With pixels and shorter answers it did so in one of four such calls (2859 ms). The others took 1350 to 1797 ms |
 | Turn the model's thinking off | own | **drop** | `MAX_THINKING_TOKENS=0` did not prevent it in 2 of 4 calls, and once the model aimed 10 pixels off |
 | Run each action while the model still writes | open-skydive, freefall | **build** nothing, **propose** for API keys | In the port already for every command-line provider: the 298 ms after the first action overlap with aiming. The API providers do not stream at all |
-| Read the controls first, a picture only if needed | open-skydive-alternative, opendive | **drop** | Reading them costs 6 ms and encoding the picture 6 ms, at the same time. A live question without a picture got its answer started at 1188 ms, three with one at 1255 to 1425. That is too little to have the model act on a screen it cannot see |
+| Read the controls first, a picture only if needed | open-skydive-alternative, opendive | **drop**, later **built**, see [below](#speech-to-finish) | Reading them costs 6 ms and encoding the picture 6 ms, at the same time. A live question without a picture got its answer started at 1188 ms, three with one at 1255 to 1425. That is too little to have the model act on a screen it cannot see |
 | Skip unchanged frames | open-skydive, cua | **drop** | Making, encoding and fingerprinting a picture takes 9 to 13 ms, next to the outline's 6 |
 | Wait until the screen stops changing | open-skydive, cua | **drop** | Of the 246 ms, the application itself is busy for 201. The other 45 are at stake, and a button that shows its press before its dialog opens would look settled too early |
 | Start on a partial transcript | open-skydive-alternative | **drop** for single steps | The transcript is started 200 ms into the silence, the action waits for the end of speech at 420 ms. What is left to gain is under 120 ms of 541. Built since then for two cases: opening an application once the second step of the sentence has begun, and asking the model at a pause, which is off (`max_questions_ahead`). The model would get the question 540 ms after the last word, so this helps only if the talk key is held for longer than that |
@@ -247,7 +248,7 @@ Sources were read, not run. All of them are MIT, open-skydive is also Apache-2.0
 | KWin input and capture pitfalls | cua-driver-kwin-fixes | **propose** | An application that draws 24 times a second missed a click of 12 ms. The port holds it for 34 ms, which must not get shorter. Laptop only |
 | Compile the patterns for local commands at the start | own | **drop** | 20 ms, once after each start |
 | Notice when the keyboard is back | own | **propose** | 121 ms on every typed request, but only KWin can show how soon it is back. Too early would type into Skyplane's own bar |
-| Move the pointer faster | own | **propose** | 140 to 480 ms by distance. It is made to be seen, so this is a matter of taste |
+| Move the pointer faster | own | **propose**, later **built** | 140 to 175 ms by distance. It is made to be seen, so this is a matter of taste. Now 60 to 90 |
 | Voice and screen in one live connection (Gemini Live, OpenAI Realtime) | paper only | **propose** | It would replace the 541 ms for the transcript and part of the 1250 ms. It needs a paid key, sends the microphone and the screen out all the time, and the safety check would have to stay on our side |
 | Point with a local model (Dexter-1) | paper only | **drop** | It needs a GPU. The model writes a click in 134 to 212 ms, and that is all it could save beside the first token |
 
@@ -464,6 +465,150 @@ button does. Both versions of `typed`, `spoken` and `one-screen`, which end with
 The time until the last input is the same. Live, **real** model and stand-in desktop: 16 of 16 cases right before, and
 32 of 32 after in two passes. `cases` counts a turn as ended only if it did end, and also shows where the model called its
 answer the last one and the engine looked again. Not measured with real applications.
+
+## Speech to finish
+
+The time from the last word, or from Enter, to the end of the task, for every kind of request. `main` at 48e892c against
+this branch.
+
+7 runs each, one at a time. Medians in milliseconds, all **stand-in**. The load was 12 to 0.4 for `main`, highest for `spoken`, and 1 to 4
+for this branch, which was measured last, with all of `main` up to 6e439a4 in it.
+
+| Scenario | Model asked | First action before | after | Last input before | after | Whole request before | after | |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| spoken: two clicks in two steps | 2 | 2176 | 1396 | 4007 | 3157 | 4318 | 3357 | -22 % |
+| two-names: spoken: "click Save, then click Bold" | 2, now never | 2123 | 641 | 3945 | 981 | 4238 | 1095 | -74 % |
+| menu: spoken: open a menu and choose from it | 3, now 1 | 2108 | 1389 | 3930 | 1583 | 5711 | 1720 | -70 % |
+| menu-names: spoken: the same, with both names said | 3, now never | 2103 | 650 | 3907 | 857 | 5678 | 990 | -83 % |
+| export: spoken: open a dialog, fill in a name, confirm (*) | 4, now 1 | 2177 | 1381 | 6347 | 1805 | 8148 | 2090 | -74 % |
+| typed: two clicks in two steps | 2 | 1704 | 1092 | 3546 | 2860 | 3849 | 3090 | -20 % |
+| label: typed: "click Save" | never | 406 | 387 | 406 | 387 | 703 | 542 | -23 % |
+| scroll: typed: "scroll down" | never | 389 | 371 | 528 | 514 | 794 | 763 | -4 % |
+| one-screen: typed: search, then one more click | 2 | 1714 | 1076 | 4236 | 3361 | 4538 | 3552 | -22 % |
+| form: typed: click and fill in two fields (**) | 1 | 1720 | 1048 | 2957 | 1590 | 3266 | 1648 | -50 % |
+| long-text: typed: write 120 words | 2, now 1 | 1608 | 1040 | 6007 | 2462 | 7812 | 2761 | -65 % |
+| slow-app: typed: the window answers after 1 s | 5, now 1 | 1711 | 1094 | 5247 | 2288 | 8741 | 3351 | -62 % |
+| very-slow-app: typed: the window answers after 4 s | 9, now 3 | 1709 | 1103 | 9809 | 5295 | 17881 | 11213 | -37 % |
+| after-stop: typed, right after a stopped request | 2 | 1675 | 1045 | 3508 | 2832 | 3810 | 3028 | -21 % |
+| long-talk: typed, 15th question | 2 | 1715 | 1086 | 3529 | 2873 | 3830 | 3091 | -19 % |
+
+(*) `main` cuts the summary of the window after 1600 characters. In `export` the button of the dialog comes after that, and the stand-in, which
+looks at no picture, did not find it. So for this row alone, 3 runs, `main` was given the longer limit of this branch.
+
+(**) Measured again later, 7 runs at load 3 to 5: a click after a text now always waits the 220 ms, since suggestions can come up over
+what is clicked. That costs this row about 150 ms.
+
+No other run did anything else than asked. The benchmark is the same for both, with the delays of today, except for the transcript: 340 ms
+before (the constant at that time) and 240 after.
+
+### What was changed
+
+| Change | Measured | Before | After |
+|---|---|---:|---:|
+| **No picture** if the outline describes the whole window, the picture shows nothing as large as an image outside of what is described (`Picture::shows_more`), and only after a step whose effect it shows. The model can ask for the picture (`needsPicture`), and does then get it | live, first token, median of 6 | 1245 ms | 661 |
+| **Several clear steps** in one sentence need no model: "click Format, then click Two columns" (`desktop_request/steps`) | stand-in, two-names, whole request | 3265 | 1212 |
+| **Plans for what is not on the screen yet**: `clickNamed` waits for a control by its name, so a menu or a dialog is one answer (`engine/follow`) | stand-in, see menu and export above | | |
+| **The model foretells what comes up** (`shows`), so the engine sees by itself that a page or a dialog opened | stand-in, see slow-app above | | |
+| **All of the text in the field** is read, on this computer only, so a long text needs no closing look | stand-in, long-text, whole request | 3660 | 2692 |
+| **The processor instead of Vulkan on the graphics inside it**, and half of the threads | real, 2 s of speech, Cohere | 595 | 236 |
+| | real, the same, Moonshine | 416 | 152 |
+| **The transcript begins after 100 ms of silence** instead of 200, and an instruction that is clearly complete ends after 300 ms instead of 420 or 560 | by design | | |
+| **The user's own `CLAUDE.md`** no longer reaches Skyplane's Claude Code process | fewer words for each question | | |
+| **"Answer directly"** in the instructions, since Sonnet thinks before some answers | live cases, first token, 90 % of the cases within | 3592 | 2455 |
+| **Keys of a text** 2 ms apart on Linux instead of 10 | stand-in, long-text, whole request | 6606 | 3660 |
+| **The pointer** takes less time for its way, 60 to 90 ms | real, 4 ways across a 1080p screen | 140 to 149 | 71 to 86 |
+| **A search on a website** is one address: "search YouTube for cats", "google …" | needs no model | | |
+
+The typing speed was tried with Skyplane's own input in headless sway, 741 characters: Chromium (a text area, a field that
+draws itself anew, an editable page, and a field that takes 12 ms for each key) lost nothing down to 0.4 ms for each character. A
+terminal lost nothing at 1.2 ms and some at 0.4. macOS and Windows keep the 10 ms, since nothing was measured there.
+
+The size of the picture hardly matters: one of half the width gave 1132 ms instead of 1245. A longer outline costs little: 32 ms
+more for 100 lines and 90 for 250. So it now has up to 250 lines instead of 65. Haiku answered not sooner than Sonnet without a picture
+(707 ms against 661).
+
+The delays of the stand-in are those of now, so older numbers in this file cannot be compared: 660 ms to the
+first token without a picture, 1250 with one, and 240 ms for the transcript (340 before).
+
+The live cases, 17 of 17 right, before the 20 newer cases and the newer instructions of `main` were merged. The desktop is a stand-in, the model is **real**, one pass each, median (p90):
+
+| | Before the last changes | After |
+|---|---:|---:|
+| First token | 1399 (3592) | 1236 (1936) |
+| First action written after it | | 173 (323) |
+| Whole answer written after it | | 648 (898) |
+| Tokens of an answer | (421) | 105 (152) |
+
+"Before" is an earlier state of this branch, without "answer directly" and with a picture in more of the questions. It got 16 of 17: the last
+one was a right way that the cases did not know. Where the first token still takes over a second, the model thinks before it answers. Asked for the colour of the tool bar, and to click an icon by its
+look, it answered `needsPicture` both times.
+
+Not measured: real applications under Plasma, macOS and Windows. Both of those were only checked by the compiler.
+
+## Reading the controls
+
+How long `outline` takes, **real**: windows of 1400 by 950 (Chromium 159, Electron) and 1000 by 800 (GTK, Qt 6) under
+Xvfb. Load 2 to 5. Medians in milliseconds, two rounds of 12 reads each, old and new in turns on the same window. The
+bus of the accessibility service is `dbus-daemon` or `dbus-broker`, by distribution.
+
+| Window | dbus-daemon before | After | dbus-broker before | After |
+|---|---:|---:|---:|---:|
+| Chromium, a page with 700 controls | 88 | 38 | 43 | 37 |
+| Electron, the same page | 81 | 32 | 37 | 31 |
+| Chromium, a small form | 30 | 14 | 15 | 14 |
+| GTK 3, 60 rows | 47 | 20 | 22 | 19 |
+| GTK 4, 60 rows | 95 | 75 | 58 | 49 |
+| Qt 6, 60 rows | 21 | 22 | 11 | 11 |
+| Chromium, a table of 3000 rows | nothing within 400 | 309 | nothing within 400 | 307 |
+
+With 0.6 s between the reads the table takes 170 to 230, since Chromium is then done with the search of the read before.
+What the model gets is the same in all windows but the table, of which it got nothing before.
+
+- The bus was busy for 95 % of a read. Applications that offer a connection of their own (Chromium, Electron, GTK 3) are now
+  asked past it. Name, description and number of children come in one answer, except from Qt.
+- Of more than 32 children only the first are asked for. Chromium takes 200 ms to list 3000.
+- What has the keyboard is taken from what was read, or from the last event. Only if neither tells is the application
+  asked to search (`GetMatches` of the Collection interface). Chromium goes through the whole page for that, 245 ms with
+  the table, and answers nothing else meanwhile.
+- **dropped:** `GetMatches` for all controls. It takes as long as that search, returns no names, places or parents, and GTK 4
+  does not have it.
+
+## Media, volume and windows without the model
+
+"Pause the music", "volume up" and "maximize this window", typed, are asked of the desktop itself
+(`desktop_request/controls`). Before, the model clicked a button for it and then looked once more. 10 runs in each
+round, one at a time, the two versions in turn and in the other order in round 2. Medians in milliseconds, with the p90
+in brackets, all **stand-in**. No run did anything else than asked. Load at the start of a scenario: 0.7 to 4.5 in
+round 1, 0.2 to 0.5 in round 2.
+
+| Scenario | Round | Request to first action, before | after | Whole request, before | after |
+|---|---|---:|---:|---:|---:|
+| `media` | 1 | 1733 (1764) | 210 (231) | 3575 (3597) | 481 (506) |
+| | 2 | 1732 (1751) | 180 (214) | 3572 (3592) | 455 (487) |
+| `volume` | 1 | 1757 (1768) | 230 (234) | 3599 (3614) | 508 (529) |
+| | 2 | 1743 (1754) | 201 (234) | 3583 (3601) | 495 (530) |
+| `window` | 1 | 1740 (1767) | 222 (234) | 3563 (3612) | 543 (574) |
+| | 2 | 1736 (1753) | 199 (206) | 3571 (3577) | 503 (544) |
+| `scroll`, to compare | 1 | 401 (410) | 408 (437) | 799 (817) | 813 (840) |
+| | 2 | 399 (437) | 406 (432) | 803 (822) | 810 (838) |
+
+The model is asked 0 instead of 2 times. That saves about 1.5 s until something happens and 3.1 s in all.
+
+- "Before" is the best case: a window with the right button in it, which the scripted model finds at once. The live model
+  was not asked. It has no keys for media and volume.
+- Closing a window asks the user first, as Alt+F4 does, so it has no scenario.
+- If the window is maximized already, nothing changes. After 1.5 s the model takes over, so this is slower than before.
+
+What the stand-ins for the desktop take was measured with the **real** programs in a container: KWin 6.8.4, Hyprland
+0.57.2 nested in it, with a configuration in each of its languages, mpv, and WirePlumber 0.5.21 with an output that plays
+nothing. One run each, so these are only rough:
+
+| | Time |
+|---|---:|
+| Find the player, then tell it | 1 to 3 ms, 1 to 4 ms |
+| Read the volume, then change it | 7 to 31 ms, 8 to 39 ms |
+| A window changes, until KWin reports it | 24 to 37 ms |
+| The same with Hyprland | 7 to 28 ms |
 
 ## Scripts
 

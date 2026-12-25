@@ -33,7 +33,11 @@ impl Shown {
     /// Shows a dark screen, with squares of 40 x 40 around these places.
     fn show(&self, squares: &[([u8; 3], Point2D)]) {
         // Painting takes long on a busy machine, and the squares are where they were before it.
-        let taken_at = monotonic_ms();
+        self.show_as_of(monotonic_ms(), squares);
+    }
+
+    /// Shows where the squares were at `taken_at`.
+    fn show_as_of(&self, taken_at: f64, squares: &[([u8; 3], Point2D)]) {
         let mut pixels = [50, 50, 50, 0].repeat(960 * 540);
         for ([red, green, blue], middle) in squares {
             for y in middle.y as usize - 20..middle.y as usize + 20 {
@@ -88,6 +92,7 @@ impl Gate for User {
             screen: shown.clone(),
             inspector: shown.clone(),
             programs: desk.clone(),
+            media: None,
             user_input: None,
             grant: Box::new(Always),
         })
@@ -191,13 +196,21 @@ async fn a_script_clicks_as_soon_as_a_spot_has_the_colour() {
 #[tokio::test]
 async fn a_script_reacts_to_any_change_of_a_spot() {
     let game = Game::new().await;
-    let source = "print(waitForChange(180, 130, 40, 40, {timeout = 100}))
-        if waitForChange(180, 130, 40, 40) then click(300, 200) end";
-    let (said, ()) = tokio::join!(game.finished(source), async {
-        after(50, || game.shown.show(&[(RED, Point2D::new(400.0, 300.0))])).await;
-        after(150, || game.shown.show(&[(RED, SQUARE)])).await;
-    });
+    let (said, ()) = tokio::join!(
+        game.finished("print(waitForChange(180, 130, 40, 40, {timeout = 100}))"),
+        after(50, || game.shown.show(&[(RED, Point2D::new(400.0, 300.0))]))
+    );
     assert!(said.ends_with("It printed: false"), "a change elsewhere does not count: {said}");
+    // The spot goes on changing, since nobody can tell when the script begins to wait.
+    tokio::select! {
+        _ = game.finished("if waitForChange(180, 130, 40, 40) then click(300, 200) end") => {}
+        () = async {
+            loop {
+                after(50, || game.shown.show(&[(RED, SQUARE)])).await;
+                after(50, || game.shown.show(&[])).await;
+            }
+        } => unreachable!(),
+    }
     assert_eq!(game.clicks(), [Point2D::new(300.0, 200.0)]);
 }
 
@@ -255,24 +268,31 @@ async fn a_search_ends_in_time_when_pictures_come_faster_than_it_looks() {
 #[tokio::test]
 async fn a_click_on_a_moving_target_lands_ahead_of_where_it_was_seen() {
     let game = Game::new().await;
-    // It moves 300 pixels in a second, so 30 during the wait.
+    // It moves 100 pixels in a second, so it stays in the window for more than three.
     let source = "local t repeat t = find('red', {timeout = 2000, moving = true}) until t.vx ~= 0
         wait(100)
         click(t)
-        print(t.x)";
-    let started = Instant::now();
+        print(t.x, t.vx, t.seenAt)";
+    let started = monotonic_ms();
     let said = tokio::select! {
         said = game.finished(source) => said,
         () = async {
             loop {
-                game.shown.show(&[(RED, Point2D::new(80.0 + started.elapsed().as_secs_f64() * 300.0, 150.0))]);
+                let now = monotonic_ms();
+                game.shown.show_as_of(now, &[(RED, Point2D::new(80.0 + (now - started) / 10.0, 150.0))]);
                 sleep(Duration::from_millis(33)).await;
             }
         } => unreachable!(),
     };
-    let seen: f64 = said.rsplit(' ').next().unwrap().parse().unwrap();
-    let ahead = game.clicks()[0].x - seen;
-    assert!((25.0..100.0).contains(&ahead), "it clicked {ahead} pixels ahead");
+    let ended = monotonic_ms();
+    let printed: Vec<f64> = said.rsplit(' ').take(3).map(|number| number.parse().unwrap()).collect();
+    let [seen_at, speed, seen] = printed[..] else { unreachable!() };
+    // A square is drawn at whole pixels, which matters from one picture to the next.
+    assert!((60.0..140.0).contains(&speed), "it moves {speed} pixels in a second");
+    // At least the wait, and at most all the time until the end, however long a busy machine took. The first click
+    // reckons with 10 ms for the pointer, which can be there sooner.
+    let ahead_ms = (game.clicks()[0].x - seen) / speed * 1_000.0;
+    assert!((99.0..ended - seen_at + 11.0).contains(&ahead_ms), "it clicked {ahead_ms} ms ahead");
 }
 
 #[tokio::test]

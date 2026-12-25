@@ -15,6 +15,7 @@ mod context;
 mod direct;
 mod early;
 mod fence;
+mod follow;
 mod hand;
 mod join;
 mod log;

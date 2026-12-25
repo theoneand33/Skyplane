@@ -247,3 +247,51 @@ async fn stopping_does_not_nag_but_the_work_is_still_there() {
     let view = user.view_until(|view| view.unfinished.is_some()).await;
     assert_eq!((view.notice, view.offers_to_continue), (None, false));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_change_of_mind_counts_also_after_a_pause() {
+    let user = user(answering());
+    user.starts_listening().await;
+    user.says("Um, write an email to Sam, no wait");
+    hears(&user, "Write an email to Sam, no wait").await;
+    // Neither a pause nor an "um" ends it.
+    user.says("Um.");
+    until(|| user.voice.transcriptions() == 2).await;
+    assert!(asked(&user).is_empty());
+    user.says("to Alex, uh, about the party");
+    until(|| user.world.model.calls() == 1).await;
+    assert_eq!(asked(&user), ["Write an email to Alex, about the party"]);
+}
+
+/// Neither taking back a "no" nor a hesitation is enough to approve something.
+#[tokio::test]
+async fn an_answer_is_judged_by_every_word() {
+    let model = Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]);
+    let user = user(world(model));
+    user.starts_listening().await;
+    user.says("Quit");
+    user.view_until(|view| view.confirmation.is_some()).await;
+    user.says("Hmm");
+    user.view_until(|view| view.confirmation.as_ref().is_some_and(|asked| asked.question.starts_with("Not clear"))).await;
+    user.says("No, I mean yes");
+    user.view_until(|view| view.confirmation.is_none()).await;
+    user.view_until(|view| matches!(view.state, AssistantState::Listening { .. })).await;
+    assert!(user.world.desktop.kinds().is_empty());
+}
+
+#[tokio::test]
+async fn a_hesitant_yes_approves_nothing() {
+    for answer in ["Uh, yes", "Hmm, okay"] {
+        let model = Model::answering(|context| {
+            Ok(done(if context.user_instruction == "Quit" { vec![press("q", &[Modifier::MAIN_NAME])] } else { vec![] }))
+        });
+        let user = user(world(model));
+        user.starts_listening().await;
+        user.says("Quit");
+        user.view_until(|view| view.confirmation.is_some()).await;
+        user.says(answer);
+        until(|| user.world.model.calls() == 2).await;
+        user.view_until(|view| matches!(view.state, AssistantState::Listening { .. })).await;
+        assert!(user.world.desktop.kinds().is_empty(), "{answer}");
+    }
+}

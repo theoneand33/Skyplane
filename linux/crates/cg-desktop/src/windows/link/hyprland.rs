@@ -1,5 +1,6 @@
 use super::{Desktop, Pointer, PointerPosition, Screen, Window, Windows, publish};
 use async_trait::async_trait;
+use cg_core::desktop_control::WindowChange;
 use cg_core::models::{Point2D, Rect2D};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -20,6 +21,8 @@ const LOOK_INTERVAL: Duration = Duration::from_millis(400);
 const POINTER_INTERVAL: Duration = Duration::from_millis(16);
 /// Hyprland separates replies in a batch with three newlines.
 const BATCH_SEPARATOR: &str = "\n\n\n";
+/// How close to the middle of a window the pointer is just after Hyprland has put it there.
+const MIDDLE_REACH: f64 = 4.0;
 /// Events come in groups.
 const EVENT_PAUSE: Duration = Duration::from_millis(5);
 
@@ -73,9 +76,21 @@ struct Monitor {
     special_workspace: Workspace,
 }
 
+/// All of it is missing if no window has the focus.
 #[derive(Deserialize)]
 struct Active {
     address: Option<String>,
+    /// 1 is maximized, and 2 and 3 cover the whole screen. Before version 0.42 it was only yes or no.
+    fullscreen: Option<serde_json::Value>,
+    at: Option<(f64, f64)>,
+    size: Option<(f64, f64)>,
+}
+
+impl Active {
+    fn middle(&self) -> Option<Point2D> {
+        let ((x, y), (width, height)) = (self.at?, self.size?);
+        Some(Point2D::new(x + width / 2.0, y + height / 2.0))
+    }
 }
 
 /// The folder of the Hyprland that runs this session.
@@ -124,7 +139,7 @@ impl Hyprland {
     }
 }
 
-/// Serialise polls with focus requests so an older reply cannot undo a newer position.
+/// Serialise polls with commands so an older reply cannot undo a newer position.
 struct Cursor {
     folder: PathBuf,
     reports: watch::Sender<Option<PointerPosition>>,
@@ -133,7 +148,12 @@ struct Cursor {
 
 impl Cursor {
     /// The screen capture protocol reports moves only with a new picture, which a still screen often lacks.
+    ///
+    /// A window can also take the focus by itself, as a browser does that is given an address. Hyprland then puts
+    /// the pointer in the middle of it. So a leap that ends there together with a change of focus is not the user's.
+    /// What the user moved since the last reading is lost with it. Their next move counts again.
     async fn poll(self: Arc<Self>) {
+        let mut front = None;
         loop {
             // The link keeps one receiver for later users.
             if self.reports.receiver_count() <= 1 {
@@ -142,16 +162,20 @@ impl Cursor {
             }
             sleep(POINTER_INTERVAL).await;
             let _order = self.order.lock().await;
-            let Ok(answer) = ask(&self.folder, "cursorpos").await else { continue };
-            if let Some(at) = Hyprland::place(&answer) {
-                self.report(at, at);
-            }
+            // Together, so that no change of focus comes between the answers.
+            let Ok(answer) = ask(&self.folder, "[[BATCH]]cursorpos;j/activewindow").await else { continue };
+            let Some((at, active)) = answer.split_once(BATCH_SEPARATOR) else { continue };
+            let (Some(at), Ok(active)) = (Hyprland::place(at), serde_json::from_str::<Active>(active)) else { continue };
+            let is_in_middle = active.middle().is_some_and(|middle| middle.distance(at) <= MIDDLE_REACH);
+            let took_focus = front.replace(active.address.clone()).is_some_and(|before| before != active.address);
+            let last = self.reports.borrow().map_or(at, |last| last.at);
+            self.report(if took_focus && is_in_middle { last } else { at }, at);
         }
     }
 
     /// Hyprland runs these three commands together, without processing mouse events between them.
-    /// A move up to the first reading still counts, even if focus immediately moves the pointer again.
-    async fn focus(&self, command: &str) -> Result<bool, Error> {
+    /// A move up to the first reading still counts, even if the command immediately moves the pointer again.
+    async fn dispatch(&self, command: &str) -> Result<bool, Error> {
         let _order = self.order.lock().await;
         let answer = ask(&self.folder, &format!("[[BATCH]]cursorpos;dispatch {command};cursorpos")).await?;
         let Some((before, rest)) = answer.split_once(BATCH_SEPARATOR) else { return Ok(false) };
@@ -181,10 +205,42 @@ impl Windows for Hyprland {
 
     async fn activate(&self, window: &Window) {
         let id = &window.id;
-        // Which of its two languages for commands it takes depends on the user's configuration.
-        for command in [format!("focuswindow address:{id}"), format!("hl.dsp.focus({{ window = 'address:{id}' }})")] {
-            // A failure shows in the desktop reports, where the window does not come to the front.
-            if self.cursor.focus(&command).await.is_ok_and(|ok| ok) {
+        // A failure shows in the desktop reports, where the window does not come to the front.
+        self.dispatch([format!("focuswindow address:{id}"), format!("hl.dsp.focus({{ window = 'address:{id}' }})")]).await;
+    }
+
+    /// Hyprland has no place for minimized windows.
+    fn can(&self, change: WindowChange) -> bool {
+        change != WindowChange::Minimize
+    }
+
+    async fn change(&self, window: &Window, change: WindowChange) {
+        let id = &window.id;
+        let (is_wanted, action) = match change {
+            WindowChange::Maximize => (0, "set"),
+            WindowChange::Restore => (1, "unset"),
+            WindowChange::Close => {
+                let close = format!("hl.dsp.window.close({{ window = 'address:{id}' }})");
+                return self.dispatch([format!("closewindow address:{id}"), close]).await;
+            }
+            WindowChange::Minimize => return,
+        };
+        // The older command only switches between the two, and always the window in front.
+        let Ok(active) = answer::<Active>(&self.cursor.folder, "j/activewindow").await else { return };
+        if active.address.as_ref() != Some(id) || active.fullscreen != Some(is_wanted.into()) {
+            return;
+        }
+        let maximize =
+            format!("hl.dsp.window.fullscreen({{ mode = 'maximized', action = '{action}', window = 'address:{id}' }})");
+        self.dispatch(["fullscreen 1".into(), maximize]).await;
+    }
+}
+
+impl Hyprland {
+    /// Which of its two languages for commands it takes depends on the user's configuration.
+    async fn dispatch(&self, commands: [String; 2]) {
+        for command in commands {
+            if self.cursor.dispatch(&command).await.is_ok_and(|ok| ok) {
                 return;
             }
         }

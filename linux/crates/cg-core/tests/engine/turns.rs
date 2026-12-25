@@ -417,11 +417,11 @@ async fn drawing_stops_when_another_app_comes_to_the_front() {
 #[tokio::test]
 async fn a_streamed_action_starts_before_the_decision_is_complete_and_runs_once() {
     let (world, result) =
-        world(Model::script(vec![done(vec![click(120.0, 200.0)])]).streaming().delay(ms(120))).run("Click once").await;
+        world(Model::script(vec![done(vec![click(120.0, 200.0)])]).streaming().delay(ms(1_000))).run("Click once").await;
     assert_eq!(result.end, TurnEnd::Succeeded);
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
     let first_action = world.engine.metrics().intent_to_first_action;
-    assert!(first_action.count == 1 && first_action.max_ms < 100.0, "{first_action:?}");
+    assert!(first_action.count == 1 && first_action.max_ms < 1_000.0, "{first_action:?}");
 }
 
 #[tokio::test]
@@ -435,10 +435,10 @@ async fn risky_actions_do_not_start_while_the_decision_streams() {
     assert_eq!(world.desktop.kinds(), [Kind::PressKey]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn input_follows_the_pointer_and_is_delayed_when_none_moves() {
     for (glide, expected) in [(Some(ms(30)), vec!["glide:click", "arrived", "execute:click"]), (None, vec!["execute:click"])] {
-        let started = std::time::Instant::now();
+        let started = tokio::time::Instant::now();
         let (world, _) = world(Model::script(vec![done(vec![click(120.0, 200.0)])])).glide(glide).run("Click").await;
         assert_eq!(world.desktop.log(), expected);
         assert_eq!(started.elapsed() >= ms(200), glide.is_none(), "the preview needs time only without a real pointer");

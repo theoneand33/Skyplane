@@ -39,6 +39,7 @@ impl Part {
 pub struct Effect {
     pub on: Cause,
     pub shows: &'static [&'static str],
+    pub hides: &'static [&'static str],
     pub focuses: Option<&'static str>,
 }
 
@@ -103,6 +104,7 @@ impl Scene {
         let chapter = |(index, name)| part("list item", name, 100.0, 174.0 + index as f64 * 44.0, 330.0, 40.0);
         let mut parts: Vec<Part> = TOOLS.into_iter().enumerate().map(tool).collect();
         parts.extend(CHAPTERS.into_iter().enumerate().map(chapter));
+        parts.push(part("text", "Document", 460.0, 190.0, 1340.0, 760.0));
         Self {
             app_id: "org.kde.kwrite",
             app: "KWrite",
@@ -121,7 +123,6 @@ impl Scene {
             part("entry", "Search", 1400.0, 62.0, 380.0, 40.0),
             part("entry", "Author", 560.0, 130.0, 420.0, 40.0),
             part("entry", "City", 1120.0, 130.0, 420.0, 40.0),
-            part("text", "Document", 460.0, 190.0, 1340.0, 760.0),
         ]);
         scene.focused = Some("Document");
         scene
@@ -135,9 +136,13 @@ impl Scene {
             hidden(None, part("dialog", "Import a file", 640.0, 300.0, 640.0, 420.0)),
             hidden(Some("Import a file"), part("push button", "Browse files", 700.0, 420.0, 200.0, 44.0)),
             hidden(Some("Import a file"), part("push button", "Cancel", 980.0, 640.0, 120.0, 44.0)),
+            hidden(None, part("dialog", "Choose a file", 600.0, 260.0, 720.0, 500.0)),
         ]);
-        let shows = &["Import a file", "Browse files", "Cancel"];
-        scene.effects = vec![Effect { on: Cause::Click("Import"), shows, focuses: None }];
+        let import = &["Import a file", "Browse files", "Cancel"];
+        scene.effects = vec![
+            Effect { on: Cause::Click("Import"), shows: import, hides: &[], focuses: None },
+            Effect { on: Cause::Click("Browse files"), shows: &["Choose a file"], hides: import, focuses: None },
+        ];
         scene.reaction = Duration::from_millis(1_000);
         scene
     }
@@ -155,13 +160,13 @@ impl Scene {
             hidden(Some("Format options"), part("menu item", "Two columns", 924.0, 108.0, 252.0, 40.0)),
             hidden(Some("Format options"), part("menu item", "Wide margins", 924.0, 150.0, 252.0, 40.0)),
         ]);
+        let (dialog, menu) =
+            (&["Export the document", "File name", "Export now"], &["Format options", "Two columns", "Wide margins"]);
         scene.effects = vec![
-            Effect {
-                on: Cause::Click("Export"),
-                shows: &["Export the document", "File name", "Export now"],
-                focuses: Some("File name"),
-            },
-            Effect { on: Cause::Click("Format"), shows: &["Format options", "Two columns", "Wide margins"], focuses: None },
+            Effect { on: Cause::Click("Export"), shows: dialog, hides: &[], focuses: Some("File name") },
+            Effect { on: Cause::Click("Export now"), shows: &[], hides: dialog, focuses: Some("Document") },
+            Effect { on: Cause::Click("Format"), shows: menu, hides: &[], focuses: None },
+            Effect { on: Cause::Click("Two columns"), shows: &[], hides: menu, focuses: None },
         ];
         scene
     }
@@ -177,7 +182,7 @@ impl Scene {
             title: "Documents",
             parts,
             focused: None,
-            effects: vec![Effect { on: Cause::Key("ctrl+l"), shows: &[], focuses: Some("Location") }],
+            effects: vec![Effect { on: Cause::Key("ctrl+l"), shows: &[], hides: &[], focuses: Some("Location") }],
             reaction: REACTION,
         }
     }
@@ -222,7 +227,7 @@ impl Scene {
         let mut scene = Self::editor();
         let progress = part("progress bar", "Printing page 3 of 40", 800.0, 480.0, 560.0, 60.0);
         scene.parts.push(hidden(None, Part { value: "7 %", ..progress }));
-        scene.effects = vec![Effect { on: Cause::Click("Print"), shows: &["Printing page 3 of 40"], focuses: None }];
+        scene.effects = vec![Effect { on: Cause::Click("Print"), shows: &["Printing page 3 of 40"], hides: &[], focuses: None }];
         scene
     }
 
@@ -271,6 +276,23 @@ impl Scene {
         }
     }
 
+    /// Something that plays, with all that can be asked of it on the screen.
+    pub fn player() -> Self {
+        Self {
+            app_id: "org.kde.elisa",
+            app: "Elisa",
+            title: "Weightless - Elisa",
+            parts: vec![
+                part("push button", "Maximize", 1700.0, 60.0, 40.0, 40.0),
+                part("push button", "Pause", 900.0, 880.0, 60.0, 60.0),
+                part("push button", "Volume up", 1600.0, 880.0, 60.0, 60.0),
+            ],
+            focused: None,
+            effects: Vec::new(),
+            reaction: REACTION,
+        }
+    }
+
     pub fn sign_in() -> Self {
         Self {
             app_id: "org.mozilla.firefox",
@@ -297,6 +319,8 @@ impl Scene {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Did {
     Click(Point2D),
+    /// Asked the desktop itself for what a button of this name does.
+    Control(&'static str),
     /// Down is positive.
     Scroll(f64),
     /// Keys that write, and the part that got them.
@@ -308,6 +332,7 @@ pub enum Did {
 /// What it should do.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Want {
+    /// A click on it, or the same without it.
     Click(&'static str),
     /// One scroll or more in a row.
     ScrollDown,
@@ -323,6 +348,7 @@ pub fn progress(scene: &Scene, wants: &[Want], did: &[Did]) -> Option<usize> {
         let Some(first) = did.next() else { return Some(count) };
         let fits = match (want, first) {
             (Want::Click(name), Did::Click(at)) => scene.part(name).place.contains(*at),
+            (Want::Click(name), Did::Control(button)) => name == button,
             (Want::Text(into, wanted), Did::Text(got, text)) => Some(*into) == *got && text == wanted,
             (Want::Key(wanted), Did::Key(key)) => key == wanted,
             (Want::Open(wanted), Did::Open(opened)) => opened == wanted,

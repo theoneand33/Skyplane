@@ -331,8 +331,9 @@ async fn a_click_that_pays_waits_for_the_user_also_after_a_text() {
 
 #[tokio::test]
 async fn stopping_between_two_actions_stops_the_second() {
+    // Nothing shows that the click arrived.
     let model = Model::script(vec![check(vec![click_search(), type_text("report")])]);
-    let world = world(model).showing(form(None)).on_action(click_focuses).config(|c| c.settle = ms(500)).start();
+    let world = world(model).showing(form(None)).config(|c| c.settle = ms(500)).start();
     let turn = world.submit("Search");
     until(|| world.desktop.kinds() == [Kind::Click]).await;
     world.engine.interrupt("Stop").await;
@@ -342,12 +343,32 @@ async fn stopping_between_two_actions_stops_the_second() {
 }
 
 #[tokio::test]
-async fn the_next_action_waits_as_long_as_every_look_at_a_result() {
+async fn the_next_action_waits_unless_the_screen_shows_that_the_last_one_worked() {
+    let cases = [
+        ("the field has the keyboard", vec![click_search(), type_text("report")], 0),
+        ("suggestions may come", vec![click_search(), type_text("report"), enter()], 1),
+        ("they may cover the button", vec![click_search(), type_text("report"), click(540.0, 112.0)], 1),
+        ("the button may open something", vec![click(540.0, 112.0), click(340.0, 112.0)], 1),
+    ];
+    for (why, actions, waits) in cases {
+        let (started, count) = (std::time::Instant::now(), actions.len());
+        let model = Model::script(vec![done(actions)]);
+        let settle = |config: &mut cg_core::engine::EngineConfig| config.settle = ms(400);
+        let (world, _) = world(model).showing(form(None)).on_action(click_focuses).config(settle).run("Do it").await;
+        assert_eq!(world.desktop.kinds().len(), count, "{why}");
+        let took = started.elapsed();
+        assert!(took >= ms(400) * waits && took < ms(400) * (waits + 1), "{why}: {took:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_pointer_sets_off_for_the_next_click_while_the_application_answers() {
     let started = std::time::Instant::now();
-    let model = Model::script(vec![done(vec![click_search(), type_text("report"), enter()])]);
-    let (world, _) = world(model).showing(form(None)).on_action(click_focuses).config(|c| c.settle = ms(60)).run("Search").await;
-    assert_eq!(world.desktop.kinds().len(), 3);
-    assert!(started.elapsed() >= ms(180), "twice between the actions and once at the end");
+    let model = Model::script(vec![done(vec![click(540.0, 112.0), click(340.0, 112.0)])]);
+    let world = world(model).showing(form(None)).glide(Some(ms(300))).config(|c| c.settle = ms(300));
+    let (world, _) = world.run("Do it").await;
+    assert_eq!(world.desktop.log().iter().filter(|entry| *entry == "execute:click").count(), 2);
+    assert!(started.elapsed() < ms(300) * 3, "{:?}", started.elapsed());
 }
 
 #[tokio::test]
@@ -433,7 +454,7 @@ fn click_on_page(action: &DesktopAction, screen: &mut ScreenFrame) {
         row => focus("Page", "document web", row),
     };
     let writes = given.as_ref().is_some_and(|given| given.role == "entry");
-    set_focus(screen, writes.then(|| Field { id: "Name".into(), place: None }));
+    set_focus(screen, writes.then(|| Field { id: "Name".into(), place: None, text: None }));
     change_page(screen, |page| page.as_mut().unwrap().focused = given);
 }
 
@@ -533,4 +554,145 @@ async fn on_a_partly_read_page_at_an_unknown_place_no_click_follows() {
     let model = Model::script(vec![check(vec![tick(0), tick(1)]), done(vec![])]);
     let (world, _) = world(model).showing(partly_read(page(), 3)).on_action(click_on_page).run("Tick both").await;
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
+}
+
+// What the model only expects
+
+fn named(label: &str) -> DesktopAction {
+    DesktopAction { named: Some(label.into()), reason: "Choose it".into(), ..DesktopAction::new(Kind::Click) }
+}
+
+/// The form with a dialog that has a field, a button and one that is called like a button behind it.
+fn with_dialog(screen: &mut ScreenFrame) {
+    let mut named = screen.controls.as_ref().unwrap().named.clone();
+    named.extend([
+        control("entry", "File name", 100.0, 300.0),
+        control("push button", "Save now", 300.0, 300.0),
+        control("push button", "Go", 500.0, 300.0),
+    ]);
+    let ground = Ground { popups: 1, ..screen.ground.clone().unwrap() };
+    *screen = ScreenFrame { ground: Some(ground), ..with_controls(named) };
+}
+
+fn is_at(action: &DesktopAction, x: f64, y: f64) -> bool {
+    action.start().is_some_and(|at| (at.x - x).abs() < 40.0 && (at.y - y).abs() < 12.0)
+}
+
+/// "Go" opens the dialog, which gives its field the keyboard, and each of its buttons closes it.
+fn dialog(action: &DesktopAction, screen: &mut ScreenFrame) {
+    if is_at(action, 540.0, 112.0) {
+        with_dialog(screen);
+        set_focus(screen, field("File name", 100.0, 300.0));
+    } else if is_at(action, 340.0, 312.0) || is_at(action, 540.0, 312.0) {
+        *screen = form(None);
+    } else if let Some(text) = &action.text {
+        let field = screen.ground.as_mut().unwrap().field.as_mut().unwrap();
+        field.text.as_mut().unwrap().push_str(text);
+    }
+}
+
+#[tokio::test]
+async fn what_opens_is_used_by_its_name_in_the_same_answer() {
+    let go = || click(540.0, 112.0);
+    let filling = vec![go(), named("File name"), type_text("notes"), named("Save now")];
+    let short = vec![go(), named("Name"), type_text("notes"), named("Save now")];
+    for (actions, clicks) in [(filling, 2), (short, 2), (vec![go(), named("save now")], 2), (vec![go(), named("Go")], 2)] {
+        for streams in [false, true] {
+            let model = Model::script(vec![ModelDecision { needs_verification: true, ..done(actions.clone()) }]);
+            let model = if streams { model.streaming() } else { model };
+            let (world, result) = world(model).showing(form(None)).on_action(dialog).run("Save it").await;
+            assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 1), "the dialog has closed: {:?}", result.outcomes);
+            assert_eq!(world.desktop.count(Kind::Click), clicks, "a field that has the keyboard needs no click");
+            assert_eq!(result.outcomes.len(), actions.len());
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_error_right_after_the_dialog_closed_is_for_the_model() {
+    let actions = vec![click(540.0, 112.0), named("Save now")];
+    let model = Model::script(vec![ModelDecision { needs_verification: true, ..done(actions) }, done(vec![])]);
+    let setup = world(model).showing(form(None)).on_action(dialog).config(|config| config.settle = ms(300));
+    let world = setup.start();
+    let turn = world.submit("Save it");
+    until(|| world.desktop.count(Kind::Click) == 2).await;
+    tokio::time::sleep(ms(100)).await;
+    world.screen.change(|screen| screen.ground.as_mut().unwrap().popups += 1);
+    turn.await.unwrap();
+    assert_eq!(world.model.calls(), 2);
+}
+
+#[tokio::test]
+async fn what_opens_late_is_waited_for() {
+    let model =
+        Model::script(vec![ModelDecision { needs_verification: true, ..done(vec![click(540.0, 112.0), named("Save now")]) }]);
+    let world = world(model).showing(form(None)).start();
+    let later = async {
+        while world.desktop.kinds().is_empty() {
+            tokio::time::sleep(ms(5)).await;
+        }
+        tokio::time::sleep(ms(700)).await;
+        world.screen.change(with_dialog);
+    };
+    let (result, ()) = tokio::join!(world.engine.submit("Save it", None), later);
+    assert_eq!(world.desktop.count(Kind::Click), 2, "{:?}", result.outcomes);
+}
+
+#[tokio::test]
+async fn what_does_not_come_or_is_not_the_only_one_goes_back_to_the_model() {
+    let twice = |action: &DesktopAction, screen: &mut ScreenFrame| {
+        if is_at(action, 540.0, 112.0) {
+            with_dialog(screen);
+            let controls = screen.controls.as_ref().unwrap();
+            let mut named = controls.named.clone();
+            named.push(control("push button", "Save now", 700.0, 300.0));
+            screen.controls = Some(Controls { named, ..Controls::clone(controls) }.into());
+        }
+    };
+    type Change = Box<dyn Fn(&DesktopAction, &mut ScreenFrame) + Send + Sync>;
+    let cases: [(&str, Change); 4] = [
+        ("Print", Box::new(dialog)),
+        // Only a field may be called more than that.
+        ("Save", Box::new(dialog)),
+        ("Save now", Box::new(twice)),
+        ("City", Box::new(dialog)),
+    ];
+    for (name, effect) in cases {
+        let model = Model::script(vec![check(vec![click(540.0, 112.0), named(name)]), say("Seen.", done(vec![]))]);
+        let (world, result) = world(model).showing(form(None)).on_action(effect).run("Do it").await;
+        assert_eq!((world.desktop.count(Kind::Click), result.steps), (1, 2), "{name}");
+        assert!(result.outcomes[1].skipped_due_to_stale_frame, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn the_label_of_what_opens_decides_whether_the_user_is_asked() {
+    let deletes = |action: &DesktopAction, screen: &mut ScreenFrame| {
+        if is_at(action, 540.0, 112.0) {
+            *screen = with_controls(vec![control("push button", "Delete", 100.0, 300.0)]);
+            screen.ground = Some(Ground { window: "1".into(), popups: 1, lists: 0, field: None });
+        }
+    };
+    let model = Model::script(vec![check(vec![click(540.0, 112.0), named("Delete")])]);
+    let world = world(model).showing(form(None)).on_action(deletes).start();
+    let turn = world.submit("Tidy up");
+    let pending = world.confirmation().await;
+    let action = asked_action(&pending);
+    assert!(action.reason.contains("Delete"), "{}", action.reason);
+    world.engine.respond_to_confirmation(&pending.id, false);
+    assert_eq!(turn.await.unwrap().end, TurnEnd::Failed);
+    assert_eq!(world.desktop.count(Kind::Click), 1);
+}
+
+#[tokio::test]
+async fn a_shortcut_that_gives_a_field_the_keyboard_can_be_followed_by_a_text() {
+    let address = |action: &DesktopAction, screen: &mut ScreenFrame| {
+        if action.kind == Kind::PressKey {
+            set_focus(screen, city());
+        }
+    };
+    let actions = vec![press("l", &[Modifier::MAIN_NAME]), type_text("example.org"), enter()];
+    let model = Model::script(vec![check(actions), done(vec![])]);
+    let (world, _) = world(model).showing(form(search())).on_action(address).run("Go there").await;
+    assert_eq!(world.desktop.kinds(), [Kind::PressKey, Kind::TypeText, Kind::PressKey]);
 }

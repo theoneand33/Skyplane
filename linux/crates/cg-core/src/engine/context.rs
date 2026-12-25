@@ -5,7 +5,7 @@ use super::turn::Taught;
 use super::{Shared, State};
 use crate::clock::{monotonic_ms, unix_seconds};
 use crate::memory::{TaskRecord, TaskState, Unfinished};
-use crate::models::{ActionOutcome, ConversationMessage, ScreenFrame, TurnContext};
+use crate::models::{ActionOutcome, ConversationMessage, MAX_SUMMARY_CHARS, ScreenFrame, TurnContext};
 use crate::routines::Routine;
 use crate::vocabulary::{self, Word};
 
@@ -32,6 +32,10 @@ pub(super) struct Asked<'a> {
     pub step_index: usize,
     pub max_steps: usize,
     pub display_changed: bool,
+    /// The model asked for it.
+    pub needs_picture: bool,
+    /// The screen that the last action was done on.
+    pub acted_on: Option<&'a ScreenFrame>,
 }
 
 impl Shared {
@@ -48,6 +52,8 @@ impl Shared {
             step_index,
             max_steps,
             display_changed,
+            needs_picture,
+            acted_on,
         } = asked;
         let notes = self.remember(self.memory.render_context(task.id, instruction));
         let observed = if step_index == 0 { self.observed_context(frame) } else { None };
@@ -62,6 +68,11 @@ impl Shared {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");
+        // The first word of an answer takes about twice as long with a picture. It is needed if the summary does not
+        // tell what the last action did, and to see whether the screen is right for a routine.
+        let tells_effect = acted_on.is_none_or(|before| before.ax_summary != frame.ax_summary);
+        let is_whole = frame.ax_summary.chars().count() <= MAX_SUMMARY_CHARS;
+        let leaves_out_picture = frame.is_described && is_whole && !needs_picture && tells_effect && taught.is_none();
         TurnContext {
             turn_id,
             task_id: task.id,
@@ -75,6 +86,7 @@ impl Shared {
             max_steps,
             ms_since_last_action: last_action_ms.map(|last| (frame.monotonic_ms - last).max(0.0)),
             display_changed_since_last_step: display_changed,
+            leaves_out_picture,
         }
     }
 

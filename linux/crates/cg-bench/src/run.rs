@@ -3,7 +3,10 @@
 use crate::delays::{self, MODEL_START};
 use crate::desk::Desk;
 use crate::scene::progress;
-use crate::script::{self, FORM, LONG_TEXT, ONE_CLICK, SCROLL, SEARCH, SLOW, TWO_CLICKS, VERY_SLOW, WARM};
+use crate::script::{
+    self, EXPORT, FORM, LONG_TEXT, MAXIMIZE, MENU, ONE_CLICK, PAUSE_MUSIC, SCROLL, SEARCH, SLOW, TWO_CHANGES, TWO_CLICKS,
+    TWO_NAMES, VERY_SLOW, VOLUME_UP, WARM,
+};
 use crate::voice::{Recorded, recognizer};
 use cg_core::assistant::{Assistant, Order, Setup, SharingState};
 use cg_core::engine::{EngineConfig, TurnEngine};
@@ -54,18 +57,18 @@ enum Before {
     LongTalk,
 }
 
-pub const SCENARIOS: [Scenario; 12] = [
+pub const SCENARIOS: [Scenario; 19] = [
     Scenario {
         name: "typed",
         about: "typed, two clicks in two steps",
-        instruction: TWO_CLICKS,
+        instruction: TWO_CHANGES,
         input: Input::Typed,
         before: Before::Nothing,
     },
     Scenario {
         name: "spoken",
         about: "spoken just after the microphone was switched on, two clicks in two steps",
-        instruction: TWO_CLICKS,
+        instruction: TWO_CHANGES,
         input: Input::Spoken,
         before: Before::Nothing,
     },
@@ -86,14 +89,14 @@ pub const SCENARIOS: [Scenario; 12] = [
     Scenario {
         name: "after-stop",
         about: "typed, right after another request was stopped",
-        instruction: TWO_CLICKS,
+        instruction: TWO_CHANGES,
         input: Input::Typed,
         before: Before::Stopped,
     },
     Scenario {
         name: "long-talk",
         about: "typed, as the 15th question of a conversation",
-        instruction: TWO_CLICKS,
+        instruction: TWO_CHANGES,
         input: Input::Typed,
         before: Before::LongTalk,
     },
@@ -129,6 +132,55 @@ pub const SCENARIOS: [Scenario; 12] = [
         name: "very-slow-app",
         about: "typed: two clicks, and the window answers the first after 4 s",
         instruction: VERY_SLOW,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "two-names",
+        about: "spoken: \"click Save, then click Bold\"",
+        instruction: TWO_CLICKS,
+        input: Input::Spoken,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "menu",
+        about: "spoken: open a menu and choose from it, not named in the request",
+        instruction: MENU,
+        input: Input::Spoken,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "menu-names",
+        about: "spoken: the same, with both names in the request",
+        instruction: TWO_NAMES,
+        input: Input::Spoken,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "export",
+        about: "spoken: open a dialog, fill in a name and confirm",
+        instruction: EXPORT,
+        input: Input::Spoken,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "media",
+        about: "typed, \"pause the music\"",
+        instruction: PAUSE_MUSIC,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "volume",
+        about: "typed, \"volume up\"",
+        instruction: VOLUME_UP,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "window",
+        about: "typed, \"maximize this window\"",
+        instruction: MAXIMIZE,
         input: Input::Typed,
         before: Before::Nothing,
     },
@@ -243,7 +295,11 @@ impl Scenario {
         // The application may still be moving.
         sleep(Duration::from_millis(300)).await;
         let wants = script::wants(self.instruction);
-        let is_right = ended && progress(&scene, &wants, &desk.did()) == Some(wants.len());
+        let did = desk.did();
+        let is_right = ended && progress(&scene, &wants, &did) == Some(wants.len());
+        if !is_right {
+            eprintln!("{}: instead of {wants:?} it did {did:?}", self.name);
+        }
         let run = Run { marks, delays: delays::drain(), last_input_at: desk.last_input_at(), is_right };
         assistant.close().await;
         provider.shutdown().await;
@@ -271,6 +327,7 @@ fn question(text: &str) -> TurnContext {
             frontmost_app_id: String::new(),
             window_title: String::new(),
             ax_summary: String::new(),
+            is_described: false,
             controls: None,
             ground: None,
             shades: None,
@@ -282,5 +339,6 @@ fn question(text: &str) -> TurnContext {
         max_steps: 1,
         display_changed_since_last_step: false,
         ms_since_last_action: None,
+        leaves_out_picture: false,
     }
 }

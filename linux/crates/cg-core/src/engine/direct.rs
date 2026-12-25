@@ -1,18 +1,22 @@
 //! Instructions that need no model: the name of a saved routine, one keyboard shortcut or the keys to press, a search
-//! on the page, one scroll, the last step to take back, a click on the only control with that label, or an application
-//! or a website to open.
+//! on the page or on a website, one scroll, the last step to take back, a click on the only control with that label, an
+//! application or a website to open, a text to type as it is, a change of what plays, the volume or the window in
+//! front, or several of these.
 //! They go through the same checks as a model's decision.
 
+use super::join;
 use super::scrolling::{LastScroll, plan};
 use super::undo;
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
-use crate::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, opens_first, parse, website};
+use crate::desktop_control::{DesktopControl, MediaControl};
+use crate::desktop_request::{DesktopRequest, Openable, Opening, Shortcut, click, opens_first, parse, steps, website};
 use crate::key_chord::{KeyChord, Modifier};
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D, ScreenFrame};
 use crate::ports::{DesktopExecutor, Installed};
 use crate::routines::{Routine, called};
 use crate::safety::apps::{AppClass, classify};
+use crate::text::{contains_term, fold_words};
 
 pub(super) struct Direct {
     pub decision: ModelDecision,
@@ -39,8 +43,67 @@ pub(super) async fn decide(
             DesktopAction { text: Some(name.clone()), reason: format!("Run {name}"), ..DesktopAction::new(Kind::RunRoutine) };
         return (round == 0).then(|| Direct { decision: decision(format!("Running {name}"), action, true), target: None });
     }
+    if undo::is_asked_for(instruction) {
+        return if round == 0 { undo::plan(last_step, frame) } else { None };
+    }
+    if round == 0 {
+        // "Cut and paste" can also be the name of one button.
+        let named = || click(instruction).filter(|name| frame.controls.as_ref().is_some_and(|all| all.only(name).is_some()));
+        let requests = steps(instruction)?;
+        let requests = match named().filter(|_| requests.len() > 1) {
+            Some(label) => vec![DesktopRequest::Click { label }],
+            None => requests,
+        };
+        return sequence(requests, frame, desktop, last_scroll).await;
+    }
+    // Of several steps the model takes over the rest.
+    let [request] = <[DesktopRequest; 1]>::try_from(steps(instruction)?).ok()?;
+    first(request, round, frame, desktop, last_scroll).await
+}
+
+/// All of the steps in one decision. The first has to be possible on the screen `frame`. The others are waited
+/// for, and if one does not get possible, or is a scroll, the model takes over from there.
+async fn sequence(
+    requests: Vec<DesktopRequest>,
+    frame: &ScreenFrame,
+    desktop: &dyn DesktopExecutor,
+    last_scroll: Option<&LastScroll>,
+) -> Option<Direct> {
+    let mut requests = requests.into_iter();
+    let mut direct = first(requests.next()?, 0, frame, desktop, last_scroll).await?;
+    let ModelDecision { actions, done, needs_verification, .. } = &mut direct.decision;
+    for request in requests {
+        let (reason, next, is_all) = match request {
+            DesktopRequest::Click { label } => {
+                (format!("Click {label}"), DesktopAction { named: Some(label), ..DesktopAction::new(Kind::Click) }, true)
+            }
+            DesktopRequest::Type { text } => ("Typing".into(), typed(text), true),
+            // Where and how far depends on what the steps before bring up, so the model goes on from there.
+            DesktopRequest::Scroll(_) => {
+                (*done, *needs_verification) = (false, true);
+                break;
+            }
+            other => {
+                let mut one = first(other, 0, frame, desktop, last_scroll).await?.decision;
+                (one.status_label, one.actions.pop()?, one.done)
+            }
+        };
+        actions.push(DesktopAction { reason, ..next });
+        (*done, *needs_verification) = (is_all, !is_all);
+    }
+    Some(direct)
+}
+
+/// One step, or the second half of one in round 1.
+async fn first(
+    request: DesktopRequest,
+    round: usize,
+    frame: &ScreenFrame,
+    desktop: &dyn DesktopExecutor,
+    last_scroll: Option<&LastScroll>,
+) -> Option<Direct> {
     let mut target = None;
-    let (status_label, action, done) = match (parse(instruction)?, round) {
+    let (status_label, action, done) = match (request, round) {
         (DesktopRequest::Shortcut(shortcut), 0) => {
             let (status, modifiers, key) = keys(shortcut);
             (status.to_owned(), press(modifiers, key), true)
@@ -53,13 +116,16 @@ pub(super) async fn decide(
         (DesktopRequest::FindInPage { query }, 0) => (format!("Finding “{query}”"), press(&[MAIN], "f"), false),
         (DesktopRequest::FindInPage { query }, 1) => {
             let status = format!("Finding “{query}”");
-            (status, DesktopAction { text: Some(query), ..DesktopAction::new(Kind::TypeText) }, true)
+            (status, typed(query), true)
         }
+        // Where the text would go has to be known.
+        (DesktopRequest::Type { text }, 0) if join::keeps_field(frame, frame) => ("Typing".to_owned(), typed(text), true),
         (DesktopRequest::Scroll(scrolling), 0) => {
             let (status, action) = plan(scrolling, frame, last_scroll, desktop.pointer())?;
             (status, action, true)
         }
-        (DesktopRequest::UndoStep, 0) => return undo::plan(last_step, frame),
+        // Only alone, since the last step is not known before the others are done.
+        (DesktopRequest::UndoStep, _) => return None,
         (DesktopRequest::Click { label }, 0) => {
             let control = frame.controls.as_ref()?.only(&label)?;
             // The safety rules read the control's own label here, not what the user called it.
@@ -71,6 +137,20 @@ pub(super) async fn decide(
         (DesktopRequest::Open(opening), 0) => {
             let (status, action) = open(opening.what, desktop).await?;
             (status, action, !opening.goes_on)
+        }
+        (DesktopRequest::SearchWebsite(results), 0) => {
+            let (status, action) = open(Openable::Website(results), desktop).await?;
+            (status, action, true)
+        }
+        (DesktopRequest::Control(control), 0) => {
+            let may_mean_microphone =
+                matches!(control, DesktopControl::Media(MediaControl::Mute | MediaControl::Unmute)) && is_call(frame);
+            if may_mean_microphone || !desktop.can(control).await {
+                return None;
+            }
+            let label = control.label().to_owned();
+            let action = DesktopAction { control: Some(control), reason: label.clone(), ..DesktopAction::new(Kind::Control) };
+            (label, action, true)
         }
         _ => return None,
     };
@@ -116,10 +196,21 @@ pub(super) async fn open(what: Openable, desktop: &dyn DesktopExecutor) -> Optio
     Some((format!("Opening {}", site.name), action(Kind::OpenApp, &site.url)))
 }
 
+/// Whether people may be talking to each other in the window in front.
+fn is_call(frame: &ScreenFrame) -> bool {
+    const CALLS: &[&str] = &["meet", "meeting", "call", "huddle", "zoom", "teams", "webex", "jitsi", "reunion", "llamada"];
+    let words = fold_words(&format!("{} {}", frame.frontmost_app, frame.window_title));
+    classify(&frame.frontmost_app_id, &frame.frontmost_app) == AppClass::Chat || contains_term(&words, CALLS)
+}
+
 /// An action at a global screen point, if the picture shows it.
 fn at(point: Point2D, kind: Kind, frame: &ScreenFrame) -> Option<DesktopAction> {
     let pixel = ImageMapping::from(frame).from_screen(point)?;
     Some(DesktopAction { x: Some(pixel.x), y: Some(pixel.y), ..DesktopAction::new(kind) })
+}
+
+fn typed(text: String) -> DesktopAction {
+    DesktopAction { text: Some(text), ..DesktopAction::new(Kind::TypeText) }
 }
 
 pub(super) fn press(modifiers: &[&str], key: &str) -> DesktopAction {

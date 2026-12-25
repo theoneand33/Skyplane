@@ -2,7 +2,9 @@
 
 use super::{Pointer, PointerPosition};
 use cg_core::models::Point2D;
-use objc2_core_foundation::{CFMachPort, CFRetained, CFRunLoop, kCFRunLoopCommonModes};
+use objc2_core_foundation::{
+    CFMachPort, CFRetained, CFRunLoop, CFRunLoopRunResult, kCFRunLoopCommonModes, kCFRunLoopDefaultMode,
+};
 use objc2_core_graphics::{
     CGEvent, CGEventMask, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CGEventType,
 };
@@ -15,14 +17,31 @@ use tokio::sync::{oneshot, watch};
 const MOVES: [CGEventType; 4] =
     [CGEventType::MouseMoved, CGEventType::LeftMouseDragged, CGEventType::RightMouseDragged, CGEventType::OtherMouseDragged];
 
+/// How long the pointer's place may go unread, in seconds. The events come late, or not at all, when the computer
+/// is busy.
+const LOOK_INTERVAL: f64 = 0.02;
+
 struct Watch {
     reports: watch::Sender<Option<PointerPosition>>,
     tap: OnceLock<CFRetained<CFMachPort>>,
 }
 
+impl Watch {
+    /// Reports where the pointer is now. An event only says where it was when that was sent.
+    fn look(&self) {
+        let Some(at) = place() else { return };
+        let now = Some(at.into());
+        self.reports.send_if_modified(|reported| {
+            let is_new = *reported != now;
+            *reported = now;
+            is_new
+        });
+    }
+}
+
 /// Follows the pointer on a thread that ends once nobody listens any more.
 pub async fn follow() -> std::io::Result<Pointer> {
-    let reports = watch::Sender::new(Some(place(CGEvent::new(None).as_deref()).into()));
+    let reports = watch::Sender::new(place().map(PointerPosition::from));
     let pointer = reports.subscribe();
     let (started, is_started) = oneshot::channel();
     std::thread::Builder::new().name("pointer".into()).spawn(move || run(reports, started))?;
@@ -53,7 +72,15 @@ fn run(reports: watch::Sender<Option<PointerPosition>>, started: oneshot::Sender
     run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
     let tap = watch.tap.get_or_init(|| tap);
     let _ = started.send(true);
-    CFRunLoop::run();
+    while !watch.reports.is_closed() {
+        // SAFETY: a constant of the system.
+        let end = CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, LOOK_INTERVAL, false);
+        // The system has taken the tap away, so there is nothing left to wait for.
+        if end == CFRunLoopRunResult::Finished {
+            break;
+        }
+        watch.look();
+    }
     tap.invalidate();
 }
 
@@ -63,22 +90,20 @@ unsafe extern "C-unwind" fn moved(
     event: NonNull<CGEvent>,
     watch: *mut c_void,
 ) -> *mut CGEvent {
-    // SAFETY: this is what `run` gave with the callback, and the event lasts as long as the call.
-    let (watch, moved) = unsafe { (&*watch.cast::<Watch>(), event.as_ref()) };
+    // SAFETY: this is what `run` gave with the callback.
+    let watch = unsafe { &*watch.cast::<Watch>() };
     if matches!(kind, CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput) {
         // The system does that when the computer was too busy to answer in time.
         if let Some(tap) = watch.tap.get() {
             CGEvent::tap_enable(tap, true);
         }
-    } else if watch.reports.is_closed() {
-        CFRunLoop::current().inspect(|run_loop| run_loop.stop());
-    } else {
-        watch.reports.send_replace(Some(place(Some(moved)).into()));
     }
+    watch.look();
     event.as_ptr()
 }
 
-fn place(event: Option<&CGEvent>) -> Point2D {
-    let at = CGEvent::location(event);
-    Point2D::new(at.x, at.y)
+/// Where the pointer is now.
+fn place() -> Option<Point2D> {
+    let at = CGEvent::location(Some(&*CGEvent::new(None)?));
+    Some(Point2D::new(at.x, at.y))
 }

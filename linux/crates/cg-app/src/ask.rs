@@ -54,6 +54,7 @@ fn context(question: String) -> TurnContext {
         max_steps: 1,
         display_changed_since_last_step: false,
         ms_since_last_action: None,
+        leaves_out_picture: false,
     }
 }
 
@@ -70,6 +71,7 @@ fn no_screen() -> ScreenFrame {
         frontmost_app_id: String::new(),
         window_title: String::new(),
         ax_summary: String::new(),
+        is_described: false,
         controls: None,
         ground: None,
         shades: None,

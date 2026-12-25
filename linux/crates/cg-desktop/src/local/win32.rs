@@ -44,6 +44,7 @@ impl Gate for LocalDesktop {
             input: Arc::new(Events),
             inspector: Arc::new(inspector),
             programs: Arc::new(System::default()),
+            media: None,
             user_input: Some(user.noticed()),
             grant: Box::new(Shared::new(screen.ended(), windows.desktop(), user)),
             windows: Arc::new(windows),

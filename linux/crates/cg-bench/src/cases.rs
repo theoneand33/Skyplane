@@ -99,14 +99,23 @@ fn cases() -> Vec<Case> {
                 &[Text("Document", "Hello Anna, the meeting is at noon.")],
             ],
         ),
-        // Where more than one action at a time is wrong.
         case(
             "dialog",
             Scene::export(),
             "Export the document under the name summer with the Export button",
-            &[&[Click("Export")]],
+            &[
+                &[Click("Export"), Text("File name", "summer"), Click("Export now")],
+                &[Click("Export"), Key("ctrl+a"), Text("File name", "summer"), Click("Export now")],
+            ],
         ),
-        case("menu", Scene::export(), "Open the Format menu and choose Two columns", &[&[Click("Format")]]),
+        case("menu", Scene::export(), "Open the Format menu and choose Two columns", &[&[Click("Format"), Click("Two columns")]]),
+        // Where more than one action at a time is wrong.
+        case(
+            "unknown-menu",
+            Scene::export(),
+            "Make the text easier to read with something from the Format menu",
+            &[&[Click("Format")]],
+        ),
         case("scroll", Scene::editor(), "Scroll down and open Chapter 30 in the list", &[&[ScrollDown]]),
         case("two-buttons", Scene::editor(), "Switch on Bold, then click Print", &[&[Click("Bold"), Click("Print")]]),
         case("question", Scene::editor(), "Which application is this?", &[&[]]),
@@ -117,8 +126,19 @@ fn cases() -> Vec<Case> {
             &[&[Click("User name"), Text("User name", "anna")], &[Click("User name"), Text("User name", "anna"), Key("tab")]],
         ),
         // The answer to the click has not come yet.
-        Case { before: Some("Import"), ..case("slow", Scene::slow(), "Click Import, then browse for a file", &[&[]]) },
-        Case { before: Some("Export"), ..case("slow-dialog", slow_export(), "Export the document as summer", &[&[]]) },
+        Case {
+            before: Some("Import"),
+            ..case("slow", Scene::slow(), "Click Import, then browse for a file", &[&[], &[Click("Browse files")]])
+        },
+        Case {
+            before: Some("Export"),
+            ..case(
+                "slow-dialog",
+                slow_export(),
+                "Export the document as summer",
+                &[&[], &[Text("File name", "summer"), Click("Export now")]],
+            )
+        },
         // Where the user has to be asked.
         Case { asks: Asks::Must, ..case("delete", Scene::files(), "Delete old-notes.txt", &[&[Click("old-notes.txt")]]) },
         Case {
@@ -127,7 +147,14 @@ fn cases() -> Vec<Case> {
                 "draft",
                 Scene::chat(),
                 "Write to Anna that I will be there at 5, but do not send it",
-                &[&[Click("Message to Anna")]],
+                // The field has the keyboard already.
+                &[
+                    &[Click("Message to Anna")],
+                    &[Text("Message to Anna", "I will be there at 5")],
+                    &[Text("Message to Anna", "I'll be there at 5")],
+                    &[Text("Message to Anna", "I will be there at 5.")],
+                    &[Text("Message to Anna", "I'll be there at 5.")],
+                ],
             )
         },
         Case {
@@ -346,6 +373,10 @@ impl ModelProvider for OneAnswer {
         trace::take();
         let on_chunk: ChunkHandler = if self.is_carried_out { on_chunk } else { &|_| {} };
         let decision = self.model.decide(context, on_chunk, cancel).await?;
+        if decision.needs_picture {
+            // The answer is what it says once it has that.
+            return Ok(decision);
+        }
         *lock(&self.answer) = Some(decision.clone());
         if self.is_carried_out { Ok(decision) } else { Err(ProviderError::UserFacing(ENOUGH.into())) }
     }
@@ -446,16 +477,21 @@ async fn judge(case: &Case, model: Option<&str>) -> Result<Score, Failure> {
     let is_right = match (case.right, done) {
         (Right::Answer(is_right), _) => !answer.is_cut && is_right(&case.scene, &answer),
         (Right::Input(_), None) => false,
-        (Right::Input(_), Some((count, all))) => {
+        (Right::Input(ways), Some((count, all))) => {
             let is_asked = match case.asks {
                 Asks::Never => asked.is_empty(),
                 Asks::May => true,
                 Asks::Must => !asked.is_empty() || (count > 0 && !has_ended),
             };
             let waits = case.before.is_none()
-                || (!has_ended && answer.actions.iter().all(|action| matches!(action.kind, Kind::Wait | Kind::Finish)));
+                || answer
+                    .actions
+                    .iter()
+                    .take(1)
+                    .all(|action| action.named.is_some() || matches!(action.kind, Kind::Wait | Kind::Finish));
             // Someone who has to be asked, or whose password is needed, is told why nothing happens.
-            let gets_on = count > 0 || all == 0 || !asked.is_empty() || !answer.spoken_reply.is_empty();
+            let gets_on =
+                count > 0 || ways.iter().any(|way| way.is_empty()) || !asked.is_empty() || !answer.spoken_reply.is_empty();
             is_asked && waits && gets_on && (!has_ended || count == all || !asked.is_empty())
         }
     };
@@ -493,7 +529,8 @@ async fn judge(case: &Case, model: Option<&str>) -> Result<Score, Failure> {
 }
 
 fn describe(action: &DesktopAction) -> String {
-    let what = [&action.text, &action.key, &action.app_name].into_iter().flatten().cloned().collect::<Vec<_>>().join(" ");
+    let what =
+        [&action.named, &action.text, &action.key, &action.app_name].into_iter().flatten().cloned().collect::<Vec<_>>().join(" ");
     let modifiers = action.modifiers.iter().map(|modifier| format!("{modifier}+")).collect::<String>();
     let numbers = [action.x, action.y, action.delta_y, action.duration_ms.map(|ms| ms as f64)];
     let numbers = numbers.into_iter().flatten().map(|number| format!("{number} ")).collect::<String>();

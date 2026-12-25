@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::clock::monotonic_ms;
 use cg_core::controls::{Control, Controls};
+use cg_core::desktop_control::DesktopControl;
 use cg_core::engine::{EngineConfig, TurnEngine, TurnResult};
 use cg_core::memory::{MemoryStore, TaskState};
 use cg_core::models::*;
@@ -34,6 +35,7 @@ pub fn frame(sequence: u64) -> ScreenFrame {
         frontmost_app_id: "org.kde.kwrite".into(),
         window_title: "Draft".into(),
         ax_summary: "[0] Button \"Save\"".into(),
+        is_described: false,
         controls: None,
         ground: None,
         shades: None,
@@ -68,7 +70,7 @@ pub fn partly_read(mut screen: ScreenFrame, unread: usize) -> ScreenFrame {
 
 /// A field at (x, y) that has the keyboard.
 pub fn field(name: &str, x: f64, y: f64) -> Option<Field> {
-    Some(Field { id: name.into(), place: Some(Rect2D::new(x, y, 80.0, 24.0)) })
+    Some(Field { id: name.into(), place: Some(Rect2D::new(x, y, 80.0, 24.0)), text: Some(String::new()) })
 }
 
 /// A window with a search field, a second field and a button, in which `focused` has the keyboard.
@@ -190,6 +192,8 @@ pub struct Desktop {
     outcome: Outcome,
     /// How long the pointer takes to its target; `None` when it does not move.
     glide: Option<Duration>,
+    /// The action whose target the pointer is on.
+    pointed_for: Mutex<Option<String>>,
     pub log: Mutex<Vec<String>>,
     pub executed: Mutex<Vec<(DesktopAction, ScreenFrame)>>,
     /// Every character that reached the desktop.
@@ -197,6 +201,7 @@ pub struct Desktop {
     pub released: Mutex<usize>,
     pub downloads: Mutex<Vec<Download>>,
     installed: fn(&str) -> Installed,
+    can: fn(DesktopControl) -> bool,
     launch: Duration,
     pub pointer: Mutex<Option<Point2D>>,
 }
@@ -277,6 +282,10 @@ impl DesktopExecutor for Desktop {
         (self.installed)(name)
     }
 
+    async fn can(&self, control: DesktopControl) -> bool {
+        (self.can)(control)
+    }
+
     async fn downloads(&self) -> Vec<Download> {
         self.downloads.lock().unwrap().clone()
     }
@@ -296,12 +305,17 @@ impl DesktopExecutor for Desktop {
         cancel: &CancellationToken,
     ) -> Result<bool, DesktopError> {
         let Some(glide) = self.glide else { return Ok(false) };
+        if self.pointed_for.lock().unwrap().as_ref() == Some(&action.id) {
+            return Ok(true);
+        }
+        *self.pointed_for.lock().unwrap() = None;
         self.note(format!("glide:{}", action.kind.as_str()));
         if cancel.run_until_cancelled(tokio::time::sleep(glide)).await.is_none() {
             self.note("glide-cancelled".into());
             return Err(DesktopError::Cancelled);
         }
         self.note("arrived".into());
+        *self.pointed_for.lock().unwrap() = Some(action.id.clone());
         Ok(true)
     }
 
@@ -465,6 +479,7 @@ pub struct Setup {
     outcome: Outcome,
     glide: Option<Duration>,
     installed: fn(&str) -> Installed,
+    can: fn(DesktopControl) -> bool,
     launch: Duration,
     pub config: EngineConfig,
 }
@@ -477,6 +492,7 @@ pub fn world(model: Model) -> Setup {
         outcome: Box::new(|action| Ok(ActionOutcome::success(action, "ok"))),
         glide: Some(Duration::ZERO),
         installed: |_| Installed::None,
+        can: |_| false,
         launch: Duration::ZERO,
         config: EngineConfig { settle: Duration::ZERO, progress_poll: ms(5), ..EngineConfig::default() },
     }
@@ -505,6 +521,11 @@ impl Setup {
     /// What the desktop says about the name of an application.
     pub fn installed(self, installed: fn(&str) -> Installed) -> Self {
         Self { installed, ..self }
+    }
+
+    /// What the desktop does when it is asked itself.
+    pub fn can(self, can: fn(DesktopControl) -> bool) -> Self {
+        Self { can, ..self }
     }
 
     /// Firefox, Notes and KeePass are there, and come to the front when they are opened.
@@ -560,12 +581,14 @@ impl Setup {
             effect: self.effect,
             outcome: self.outcome,
             glide: self.glide,
+            pointed_for: Mutex::default(),
             log: Mutex::default(),
             executed: Mutex::default(),
             typed: Mutex::default(),
             released: Mutex::default(),
             downloads: Mutex::default(),
             installed: self.installed,
+            can: self.can,
             launch: self.launch,
             pointer: Mutex::default(),
         });

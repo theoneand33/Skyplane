@@ -1,9 +1,11 @@
 use crate::support::{CTRL, Desk, Sent, app, frame, window};
+use cg_core::desktop_control::{DesktopControl, MediaControl, WindowChange};
 use cg_core::key_chord::Modifier;
-use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Point2D};
+use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Ground, Point2D, ScreenFrame};
 use cg_core::ports::{DesktopError, DesktopExecutor};
 use cg_desktop::executor::Executor;
 use cg_desktop::input::{LEFT_BUTTON, RIGHT_BUTTON, TextUse};
+use cg_desktop::media::{Media, MediaError};
 use cg_desktop::windows::PointerPosition;
 use std::sync::Arc;
 use std::time::Duration;
@@ -508,5 +510,73 @@ async fn cursor_travel_samples_the_preference_for_each_click() {
         assert_eq!(moves.last(), Some(&target));
         assert_eq!(moves.iter().all(|p| *p == target), still);
         assert_eq!(desk.sent.lock().unwrap().iter().rev().nth(1), Some(&(Sent::Button(LEFT_BUTTON, true), Some(target))));
+    }
+}
+
+/// Changes the window in front, which the model saw as `seen`.
+async fn change(desk: Desk, seen: &str, change: WindowChange) -> (Arc<Desk>, ActionOutcome) {
+    let (desk, executor) = on(desk);
+    let control = Some(DesktopControl::Window(change));
+    let action = DesktopAction { control, ..DesktopAction::new(Kind::Control) };
+    let frame = ScreenFrame { ground: Some(Ground { window: seen.into(), ..Ground::default() }), ..frame() };
+    let outcome = executor.execute(&action, &frame, &CancellationToken::new()).await.unwrap();
+    (desk, outcome)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_window_has_changed_once_the_desktop_reports_it() {
+    let (_, outcome) = change(Desk::new(), "1", WindowChange::Maximize).await;
+    assert!(outcome.succeeded, "{}", outcome.detail);
+    let (desk, outcome) = change(Desk::new(), "1", WindowChange::Close).await;
+    assert!(outcome.succeeded && desk.desktop.borrow().windows.is_empty(), "{}", outcome.detail);
+
+    // One that closes late must not make the model close the window behind it.
+    for (asked, may_try_again) in [(WindowChange::Maximize, true), (WindowChange::Close, false), (WindowChange::Minimize, false)]
+    {
+        let (_, outcome) = change(Desk { windows_are_stuck: true, ..Desk::new() }, "1", asked).await;
+        assert_eq!((outcome.succeeded, outcome.safe_to_replan), (false, may_try_again), "{}", outcome.detail);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_the_window_that_was_seen_is_changed() {
+    let (desk, outcome) = change(Desk::new(), "another", WindowChange::Close).await;
+    assert!(!outcome.succeeded && outcome.safe_to_replan);
+    assert_eq!(desk.desktop.borrow().windows.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_what_the_desktop_can_do_is_promised() {
+    let window = DesktopControl::Window;
+    let (desk, executor) = on(Desk::new());
+    assert!(executor.can(window(WindowChange::Maximize)).await);
+    assert!(!executor.can(window(WindowChange::Minimize)).await);
+    assert!(!executor.can(DesktopControl::Media(MediaControl::Pause)).await, "it has no players");
+    desk.show("0", "backdrop");
+    assert!(!executor.can(window(WindowChange::Close)).await, "the desktop itself is no window");
+}
+
+struct Failing(MediaError);
+
+#[async_trait::async_trait]
+impl Media for Failing {
+    async fn can(&self, _: MediaControl) -> bool {
+        true
+    }
+    async fn control(&self, _: MediaControl) -> Result<String, MediaError> {
+        Err(self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn a_player_that_may_have_done_it_is_not_asked_again() {
+    let next = DesktopAction { control: Some(DesktopControl::Media(MediaControl::Next)), ..DesktopAction::new(Kind::Control) };
+    for (error, may_try_again) in
+        [(MediaError::Unchanged("it refused".into()), true), (MediaError::Unclear("no answer".into()), false)]
+    {
+        let desk = Arc::new(Desk::default());
+        let executor = Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk);
+        let outcome = run(&executor.with_media(Some(Arc::new(Failing(error)))), &next).await.unwrap();
+        assert_eq!((outcome.succeeded, outcome.safe_to_replan), (false, may_try_again));
     }
 }

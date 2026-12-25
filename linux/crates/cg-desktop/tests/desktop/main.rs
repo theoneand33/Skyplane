@@ -26,6 +26,8 @@ mod libei;
 mod local;
 #[cfg(target_os = "linux")]
 mod loudspeaker;
+#[cfg(target_os = "linux")]
+mod media;
 mod outline;
 mod picture;
 #[cfg(target_os = "linux")]

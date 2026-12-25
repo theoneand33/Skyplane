@@ -5,6 +5,7 @@
 pub mod apps;
 pub mod fields;
 
+use crate::desktop_control::{DesktopControl, WindowChange};
 use crate::file_drop;
 use crate::key_chord::{KeyChord, Modifier};
 use crate::models::{DesktopAction, DesktopActionKind as Kind};
@@ -127,6 +128,13 @@ impl SafetyPolicy {
                     SafetyAssessment::new(Forbidden, format!("Opening credential manager ({name}) is blocked."))
                 }
                 _ => SafetyAssessment::new(Reversible, "Switching or opening an application."),
+            },
+
+            Kind::Control => match action.control {
+                Some(DesktopControl::Window(WindowChange::Close)) => {
+                    SafetyAssessment::new(Consequential, "This closes the window.")
+                }
+                _ => SafetyAssessment::new(Reversible, "Media, volume or the place of a window."),
             },
 
             Kind::PressKey => {

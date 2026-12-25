@@ -1,13 +1,14 @@
 //! A desktop with one window. It answers like KWin: pictures come when something changes and no
 //! faster than asked for, and the pointer is reported a moment after it moved.
 
-use crate::delays::{self, ANIMATION, OUTLINE, PASSWORD_CHECK, POINTER_REPORT, REACTION};
+use crate::delays::{self, ANIMATION, OUTLINE, PASSWORD_CHECK, PLAYER, POINTER_REPORT, REACTION, VOLUME, WINDOW_CHANGE};
 use crate::picture::Canvas;
 use crate::scene::{Cause, Did, Part, Scene, WINDOW};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
 use cg_core::controls::Controls;
 use cg_core::coordinates::ImageMapping;
+use cg_core::desktop_control::{MediaControl, WindowChange};
 use cg_core::key_chord::KeyChord;
 use cg_core::models::{Field, Point2D, Rect2D};
 use cg_core::ports::{Installed, SharingError};
@@ -15,6 +16,7 @@ use cg_desktop::accessibility::{self, Element};
 use cg_desktop::apps::{Application, Programs, StartError};
 use cg_desktop::capture::{Inspector, Outline, PICTURES_PER_SECOND, Picture, Pictures, Screen};
 use cg_desktop::input::{Input, InputError, TextUse};
+use cg_desktop::media::{Media, MediaError};
 use cg_desktop::session::{Access, Gate, Grant};
 use cg_desktop::windows::{Desktop, PointerPosition, Screen as Monitor, Window, Windows};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -63,9 +65,9 @@ impl Desk {
             ..Desktop::default()
         };
         let start = Point2D::new(960.0, 700.0);
-        let mut canvas = Canvas::screen(SIZE.0, SIZE.1);
+        let mut canvas = Canvas::window(SIZE.0, SIZE.1);
         for part in scene.parts.iter().filter(|part| part.is_shown) {
-            canvas.fill(share(part.place), shade(part));
+            draw(&mut canvas, part);
         }
         let desk = Self(Arc::new(Inner {
             runtime: Handle::current(),
@@ -186,7 +188,17 @@ impl Inner {
             for name in effect.shows {
                 let index = scene.parts.iter().position(|part| part.name == *name).expect("a part of the window");
                 scene.parts[index].is_shown = true;
-                lock(&self.canvas).fill(share(scene.parts[index].place), shade(&scene.parts[index]));
+                draw(&mut lock(&self.canvas), &scene.parts[index]);
+            }
+            for name in effect.hides {
+                let index = scene.parts.iter().position(|part| part.name == *name).expect("a part of the window");
+                scene.parts[index].is_shown = false;
+                let place = scene.parts[index].place;
+                let mut canvas = lock(&self.canvas);
+                canvas.fill(share(place), 235);
+                for behind in scene.parts.iter().filter(|part| part.is_shown && part.place.overlaps(place)) {
+                    draw(&mut canvas, behind);
+                }
             }
             scene.focused = effect.focuses.or(scene.focused);
         }
@@ -198,6 +210,16 @@ impl Inner {
     fn at(&self, point: Point2D) -> Option<&'static str> {
         let scene = lock(&self.scene);
         scene.parts.iter().rfind(|part| part.is_shown && part.place.contains(point)).map(|part| part.name)
+    }
+}
+
+/// Text is only where a part has it. Anywhere else nothing would describe it.
+fn draw(canvas: &mut Canvas, part: &Part) {
+    canvas.fill(share(part.place), shade(part));
+    if matches!(part.role, "text" | "document web") {
+        // Within the borders, also at the end of the last line.
+        let Rect2D { x, y, width, height } = part.place;
+        canvas.write(share(Rect2D::new(x + 20.0, y + 10.0, width - 40.0, height - 40.0)));
     }
 }
 
@@ -252,6 +274,7 @@ impl Gate for Desk {
             screen: Arc::new(self.clone()),
             inspector: Arc::new(self.clone()),
             programs: Arc::new(self.clone()),
+            media: Some(Arc::new(self.clone())),
             grant: Box::new(self.clone()),
         })
     }
@@ -286,7 +309,10 @@ impl Inspector for Desk {
         let elements = elements(&scene, &lock(&self.0.typed));
         let focused = scene.focused.map(|name| scene.part(name));
         let field = focused.filter(|part| part.takes_text() && part.role != "password text");
-        let field = field.map(|part| Field { id: part.name.into(), place: Some(part.place) });
+        let field = field.map(|part| {
+            let text = elements.iter().find(|element| element.label == part.name).map(|element| element.value.clone());
+            Field { id: part.name.into(), place: Some(part.place), text }
+        });
         let controls = Controls {
             window: WINDOW,
             named: accessibility::named(&elements),
@@ -296,7 +322,8 @@ impl Inspector for Desk {
             shows_web: accessibility::shows_web(&elements),
         };
         let (popups, lists) = (accessibility::popups(&elements), accessibility::lists(&elements));
-        Outline { text: accessibility::outline(&elements, picture), controls: Some(controls), popups, lists, field }
+        let told = accessibility::told(&elements, WINDOW);
+        Outline { text: accessibility::outline(&elements, picture), told, controls: Some(controls), popups, lists, field }
     }
 }
 
@@ -334,6 +361,47 @@ impl Windows for Desk {
     async fn activate(&self, window: &Window) {
         self.0.desktop.send_modify(|desktop| desktop.front = Some(window.id.clone()));
         self.redraw();
+    }
+
+    fn can(&self, change: WindowChange) -> bool {
+        change == WindowChange::Maximize
+    }
+
+    async fn change(&self, _: &Window, _: WindowChange) {
+        self.note(Did::Control("Maximize"));
+        self.answer(None);
+        let inner = self.0.clone();
+        self.0.runtime.spawn(async move {
+            delays::take(WINDOW_CHANGE).await;
+            let everything = Rect2D::new(0.0, 0.0, f64::from(SIZE.0), f64::from(SIZE.1));
+            inner.desktop.send_modify(|desktop| desktop.windows[0].content = Some(everything));
+        });
+    }
+}
+
+/// The button that does the same, and how long it takes to ask for it without the button.
+fn button(control: MediaControl) -> Option<(&'static str, Duration)> {
+    match control {
+        MediaControl::Pause => Some(("Pause", PLAYER)),
+        MediaControl::VolumeUp => Some(("Volume up", VOLUME)),
+        _ => None,
+    }
+}
+
+#[async_trait]
+impl Media for Desk {
+    async fn can(&self, control: MediaControl) -> bool {
+        let Some((name, delay)) = button(control) else { return false };
+        delays::take(delay).await;
+        lock(&self.0.scene).parts.iter().any(|part| part.name == name)
+    }
+
+    async fn control(&self, control: MediaControl) -> Result<String, MediaError> {
+        let (name, delay) = button(control).ok_or_else(|| MediaError::Unchanged("Nothing here does that".into()))?;
+        delays::take(delay).await;
+        self.note(Did::Control(name));
+        self.answer(None);
+        Ok(name.into())
     }
 }
 

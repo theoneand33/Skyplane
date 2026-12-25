@@ -2,6 +2,7 @@
 
 mod ahead;
 mod confirmation;
+mod controls;
 mod direct;
 mod early;
 mod fence;
@@ -9,6 +10,7 @@ mod interruption;
 mod join;
 mod log;
 mod observation;
+mod picture;
 mod progress;
 mod proof;
 mod routines;

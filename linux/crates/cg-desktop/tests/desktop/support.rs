@@ -1,6 +1,7 @@
 //! A desktop made of plain values, which does what it is told and writes down the input it gets.
 
 use async_trait::async_trait;
+use cg_core::desktop_control::WindowChange;
 use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::models::{DisplayDescriptor, Point2D, Rect2D, ScreenFrame};
 use cg_core::ports::Installed;
@@ -39,6 +40,8 @@ pub struct Desk {
     /// Another window comes to the front as soon as the pointer moves.
     pub interrupt_on_move: bool,
     pub text_use: TextUse,
+    /// Windows do not change when they are asked to.
+    pub windows_are_stuck: bool,
 }
 
 impl Desk {
@@ -95,6 +98,7 @@ pub fn frame() -> ScreenFrame {
         frontmost_app_id: "org.kde.kate".into(),
         window_title: String::new(),
         ax_summary: String::new(),
+        is_described: false,
         controls: None,
         ground: None,
         shades: None,
@@ -109,6 +113,23 @@ impl Windows for Desk {
 
     async fn activate(&self, window: &Window) {
         self.desktop.send_modify(|desktop| desktop.front = Some(window.id.clone()));
+    }
+
+    fn can(&self, change: WindowChange) -> bool {
+        change != WindowChange::Minimize
+    }
+
+    async fn change(&self, window: &Window, change: WindowChange) {
+        if self.windows_are_stuck {
+            return;
+        }
+        self.desktop.send_modify(|desktop| match change {
+            WindowChange::Close | WindowChange::Minimize => desktop.windows.retain(|open| open.id != window.id),
+            WindowChange::Maximize | WindowChange::Restore => {
+                let changed = desktop.windows.iter_mut().find(|open| open.id == window.id).unwrap();
+                changed.content = Some(Rect2D::new(0.0, 0.0, 1920.0, 1040.0));
+            }
+        });
     }
 
     fn is_backdrop(&self, window: &Window) -> bool {

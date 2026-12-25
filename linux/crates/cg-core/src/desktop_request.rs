@@ -1,22 +1,29 @@
 //! Recognises instructions that are one keyboard shortcut, by its purpose or its keys, a search on the page, one scroll, one
-//! click on something named or one thing to open, in English and Spanish, so they run at once and without a
-//! model. Anything negated or unclear gives `None` and goes to the model, and so does anything compound,
-//! except that something can be opened before the model does the rest.
+//! click on something named, one search on a website, one thing to open, or one change of what plays, the volume or
+//! the window in front, in English and Spanish, so they run at once and without a model. Anything negated or unclear
+//! gives `None` and goes to the model. Several of them in one sentence are found by [`steps`]. In any other sentence
+//! with several steps something can be opened before the model does the rest.
 //!
 //! The beginning of a sentence can be a request of its own: "open Notes" is one, and "open Notes and paste
 //! this" is none.
 
+mod controls;
 mod keys;
 mod opening;
 mod scrolling;
+mod searching;
+mod steps;
 mod websites;
 
 pub use opening::{Openable, Opening};
 pub use scrolling::{Amount, Scrolling, Way};
+pub use steps::{is_whole, steps};
 pub(crate) use websites::unlisted_in as addresses;
 pub use websites::{Website, called as website};
 
+use crate::desktop_control::DesktopControl;
 use crate::key_chord::KeyChord;
+use crate::speech_cleanup::awaits_correction;
 use crate::text::{collapse_spaces, fold_words, pattern, patterns};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,20 +65,37 @@ pub enum DesktopRequest {
         label: String,
     },
     Open(Opening),
+    /// The page with the results of a search on a website.
+    SearchWebsite(Website),
+    /// Only [`steps`] finds this one: whether a text can be typed depends on what has the keyboard.
+    Type {
+        text: String,
+    },
+    Control(DesktopControl),
 }
 
 const MAX_LENGTH: usize = 260;
 const MAX_QUERY_LENGTH: usize = 120;
+/// What says nothing about what to look for.
+const PRONOUNS: &[&str] = &["eso", "esto", "algo", "that", "this", "it", "something"];
 
 pub fn parse(input: &str) -> Option<DesktopRequest> {
     let text = plain(input)?;
     let compound = pattern!(
         r#"(?i)(?:(?:\s+y\s+|,\s*)(?:luego|despu[eé]s|despues|entonces|ahora)\b|(?:\s+and\s+|,\s*)(?:then|after|afterwards)\b|(?:\s+y\s+|,\s*)(?:haz\s+clic|haz\s+click|hacer\s+clic|clica|clickea|clic|click|pulsa|pulsar|presiona|presionar|toca|escribe|escribir|dicta|teclea|se[ñn]ala|apunta|sube|baja|despl[aá]zate|desplazate|haz\s+scroll|copia|copiar|pega|pegar|corta|selecciona|seleccionar|abre|abrir|cierra|cerrar|env[ií]a|envia|enviar|manda|mandar|borra|borrar|elimina|eliminar|confirma|confirmar|paga|pagar|compra|comprar|busca|buscar|guarda|guardar|dale|cambia|pasa|ve\s+a|deshaz|rehaz)\b|(?:\s+and\s+|,\s*)(?:click|press|tap|hit|type|write|dictate|point|hover|scroll|copy|paste|cut|select|open|close|send|submit|delete|remove|erase|confirm|pay|buy|search|find|save|switch|go\s+to|undo|redo)\b|\b(?:antes\s+de|despu[eé]s\s+de|despues\s+de|para\s+luego)\s+|\b(?:before|after)\s+(?:clicking|pressing|typing|sending|deleting|opening|closing|scrolling|that)\b)"#
     );
-    let is_compound = compound.is_match(&text) || [";", "&&", "||"].iter().any(|s| text.contains(s));
     let request = without_request(&text);
+    if !is_unfinished(input)
+        && let Some(results) = searching::parse(&request)
+    {
+        return Some(DesktopRequest::SearchWebsite(results));
+    }
+    let is_compound = compound.is_match(&text) || [";", "&&", "||"].iter().any(|s| text.contains(s));
     // "Open Mail," or "Open Visual Studio..." is not finished.
-    let opening = || if breaks_off(input) { None } else { opening::parse(&request).map(DesktopRequest::Open) };
+    let is_whole = !breaks_off(input);
+    let opening = || if is_whole { opening::parse(&request).map(DesktopRequest::Open) } else { None };
+    // "Close the window..." can go on with which one.
+    let control = || if is_whole { controls::parse(&fold_words(&request)).map(DesktopRequest::Control) } else { None };
     if is_compound {
         return opening();
     }
@@ -82,7 +106,13 @@ pub fn parse(input: &str) -> Option<DesktopRequest> {
         .or_else(|| keys::parse(&request).map(DesktopRequest::Press))
         .or_else(|| scrolling::parse(&fold_words(&request)).map(DesktopRequest::Scroll))
         .or_else(|| click_label(&request).map(|label| DesktopRequest::Click { label }))
+        .or_else(control)
         .or_else(opening)
+}
+
+/// What the user wants to click, if all of `input` is its name, such as "Cut and paste".
+pub fn click(input: &str) -> Option<String> {
+    click_label(&without_request(&plain(input)?))
 }
 
 /// What the user wants to have open, whatever comes after it. This is for the beginning of a sentence, such
@@ -99,12 +129,17 @@ pub fn is_unfinished(text: &str) -> bool {
         "and", "or", "then", "to", "for", "of", "with", "from", "the", "a", "an", "my", "y", "o", "de", "del", "con", "el", "un",
         "una", "mi",
     ];
-    breaks_off(text) || fold_words(text).rsplit(' ').next().is_some_and(|last| LINKS.contains(&last))
+    breaks_off(text) || awaits_correction(text) || fold_words(text).rsplit(' ').next().is_some_and(|last| LINKS.contains(&last))
 }
 
 fn breaks_off(text: &str) -> bool {
     let text = text.trim_end();
     text.ends_with([',', '…', '-', ':']) || text.ends_with("..")
+}
+
+/// Whether a sentence ends in the middle of `text`. What comes then can be another instruction.
+fn has_several_sentences(text: &str) -> bool {
+    pattern!(r"[.?!…]\s+\S").is_match(text)
 }
 
 /// The text without what is only polite. `None` if it asks for nothing that is to be done now.
@@ -155,7 +190,6 @@ fn find_query(text: &str) -> Option<String> {
         .filter_map(|form| form.capture(text))
         .map(|query| without_quotes(trim_outer(query)).trim())
         .find(|query| !query.is_empty() && query.chars().count() <= MAX_QUERY_LENGTH)?;
-    const PRONOUNS: &[&str] = &["eso", "esto", "algo", "that", "this", "it", "something"];
     (!PRONOUNS.contains(&fold_words(query).as_str())).then(|| query.to_owned())
 }
 

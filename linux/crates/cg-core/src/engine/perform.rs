@@ -1,7 +1,7 @@
 //! Carries out one action, either in a turn's action loop or early, while the model still writes.
 
 use super::fence::Stale;
-use super::{Shared, log};
+use super::{Shared, join, log};
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
@@ -12,6 +12,19 @@ use tokio_util::sync::CancellationToken;
 
 /// Time for the on-screen preview to arrive when the executor moves no pointer of its own.
 const PREVIEW: Duration = Duration::from_millis(215);
+
+/// A screen that was looked at for an action this short a time ago is as new as another look could be, which waits
+/// as long for the next picture.
+const JUST_SEEN_MS: f64 = 60.0;
+
+/// When to check that the screen is still the same, right before the input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Check {
+    Never,
+    Always,
+    /// The screen was looked at for this action, so only if the pointer's way has taken time since.
+    IfOlder,
+}
 
 #[derive(Debug, Clone)]
 pub(super) struct Performed {
@@ -42,8 +55,7 @@ impl Performed {
 pub(super) struct Lead {
     /// Bring the pointer to the target first.
     pub approach: bool,
-    /// Check that the screen is still the same.
-    pub check_frame: bool,
+    pub check: Check,
     /// Check that this control is still there as well.
     pub target: Option<Control>,
     /// Check that the same text field still has the keyboard as well.
@@ -61,6 +73,11 @@ impl Shared {
         cancel: &CancellationToken,
     ) -> Performed {
         let _in_use = self.desktop_in_use.lock().await;
+        // A click would only move the cursor, or undo that all of a suggested name is selected.
+        if action.named.is_some() && join::has_keyboard(frame, action) {
+            self.state().steps.drop(action);
+            return ActionOutcome::success(action, "It had the keyboard already").into();
+        }
         let performed = self.carry_out(action, frame, lead, cancel).await;
         // One that was skipped is tried again or planned anew, and that is listed.
         if !performed.outcome.skipped_due_to_stale_frame {
@@ -87,7 +104,12 @@ impl Shared {
                 Err(error) => return failed(error).into(),
             }
         }
-        if lead.check_frame
+        let checks = match lead.check {
+            Check::Never => false,
+            Check::Always => true,
+            Check::IfOlder => monotonic_ms() - frame.monotonic_ms > JUST_SEEN_MS,
+        };
+        if checks
             && !cancel.is_cancelled()
             && let Err(stale) = self.check_frame(frame, lead.target.as_ref(), lead.keeps_field, lead.approved).await
         {

@@ -10,13 +10,19 @@ use std::sync::Arc;
 
 type Change = fn(&mut ScreenFrame);
 
-const WRITTEN: &str = "\n[1] entry \"Search\" val=\"Lisbon\"";
+/// The search field has `text` in it, or nothing.
+fn write(screen: &mut ScreenFrame, text: &str) {
+    let summary = screen.ax_summary.split("\n[1]").next().unwrap().to_owned();
+    let shown = if text.is_empty() { String::new() } else { format!("\n[1] entry \"Search\" val=\"{text}\"") };
+    screen.ax_summary = summary + &shown;
+    screen.ground.as_mut().unwrap().field.as_mut().unwrap().text = Some(text.into());
+}
 
 /// The search field has the keyboard, and shows what is typed until that is undone.
 fn editor(decisions: Vec<ModelDecision>) -> Setup {
     world(Model::script(decisions)).showing(form(field("Search", 100.0, 100.0))).on_action(|action, screen| match action.kind {
-        Kind::TypeText => screen.ax_summary.push_str(WRITTEN),
-        Kind::PressKey if action.key.as_deref() == Some("z") => screen.ax_summary = screen.ax_summary.replace(WRITTEN, ""),
+        Kind::TypeText => write(screen, action.text.as_deref().unwrap()),
+        Kind::PressKey if action.key.as_deref() == Some("z") => write(screen, ""),
         _ => {}
     })
 }
@@ -63,7 +69,7 @@ async fn the_model_looks_if_the_text_is_still_there() {
     let answers = [finished(type_text("Lisbon")), vec![cannot]].concat();
     let setup = editor(answers).on_action(|action, screen| {
         if action.kind == Kind::TypeText {
-            screen.ax_summary.push_str(WRITTEN);
+            write(screen, "Lisbon");
         }
     });
     let (world, _) = setup.run("write Lisbon").await;
@@ -77,12 +83,11 @@ async fn the_model_looks_if_the_text_is_still_there() {
 
 #[tokio::test]
 async fn a_text_that_is_only_partly_undone_goes_to_the_model() {
-    let rest = "\n[1] entry \"Search\" val=\"Lis\"";
     let setup = editor([finished(type_text("Lisbon")), finished(press("z", &[Modifier::MAIN_NAME]))].concat());
-    let setup = setup.on_action(move |action, screen| match action.kind {
-        Kind::TypeText => screen.ax_summary.push_str(WRITTEN),
-        Kind::PressKey if screen.ax_summary.contains(WRITTEN) => screen.ax_summary = screen.ax_summary.replace(WRITTEN, rest),
-        _ => screen.ax_summary = screen.ax_summary.replace(rest, ""),
+    let setup = setup.on_action(|action, screen| match action.kind {
+        Kind::TypeText => write(screen, "Lisbon"),
+        Kind::PressKey if screen.ax_summary.contains("Lisbon") => write(screen, "Lis"),
+        _ => write(screen, ""),
     });
     let (world, _) = setup.run("write Lisbon").await;
     assert_eq!(undo(&world).await.end, TurnEnd::Succeeded);
@@ -91,13 +96,11 @@ async fn a_text_that_is_only_partly_undone_goes_to_the_model() {
 
 #[tokio::test]
 async fn the_same_text_in_another_field_proves_nothing() {
-    let other = "\n[2] entry \"City\" val=\"Lisbon\"";
+    let other = "\n[0] entry \"City\" val=\"Lisbon\"";
     let mut screen = form(field("Search", 100.0, 100.0));
     screen.ax_summary.push_str(other);
     let (world, _) = editor(finished(type_text("Lisbon"))).showing(screen).run("write Lisbon").await;
-    world
-        .screen
-        .change(|now| now.ax_summary = now.ax_summary.replace(WRITTEN, "\n[1] entry \"Search\" val=\"Lisbon and Porto\""));
+    world.screen.change(|now| write(now, "Lisbon and Porto"));
     undo(&world).await;
     assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
 }
@@ -132,7 +135,7 @@ async fn a_drawing_that_explains_why_not_undoes_nothing() {
 #[tokio::test]
 async fn nothing_is_pressed_where_the_text_is_not() {
     let changes: [(&str, Change); 4] = [
-        ("the user typed on", |now| now.ax_summary = now.ax_summary.replace("Lisbon", "Lisbon and Porto")),
+        ("the user typed on", |now| write(now, "Lisbon and Porto")),
         ("another application", |now| now.frontmost_app_id = "org.mozilla.firefox".into()),
         ("another window", |now| now.ground.as_mut().unwrap().window = "2".into()),
         ("another field", |now| now.ground.as_mut().unwrap().field = field("City", 300.0, 100.0)),
@@ -227,6 +230,12 @@ async fn a_step_that_was_cut_off_is_the_one_to_undo_and_the_work_can_go_on() {
     let note = note(&world);
     assert!(note.contains("opened: Notes") && note.contains("It was cut off"), "{note}");
     assert_eq!(world.engine.unfinished().as_deref(), Some("plan the trip"));
+}
+
+#[tokio::test]
+async fn a_step_to_undo_among_others_is_left_to_the_model() {
+    let (world, _) = world(Model::script(vec![done(vec![])])).showing(form(None)).run("click Go, then undo that").await;
+    assert_eq!((world.model.calls(), world.desktop.kinds().len()), (1, 0));
 }
 
 #[tokio::test]

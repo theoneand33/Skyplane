@@ -4,6 +4,7 @@
 //! logical (scaled) units. Image pixels have their origin at the top left of the captured frame.
 
 use crate::controls::Controls;
+use crate::desktop_control::DesktopControl;
 use crate::movement::Shades;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -73,6 +74,9 @@ pub struct DisplayDescriptor {
     pub is_primary: bool,
 }
 
+/// How much of `ax_summary` the model gets, in characters.
+pub const MAX_SUMMARY_CHARS: usize = 16_000;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScreenFrame {
     pub sequence: u64,
@@ -88,6 +92,8 @@ pub struct ScreenFrame {
     pub frontmost_app_id: String,
     pub window_title: String,
     pub ax_summary: String,
+    /// Whether `ax_summary` tells what is in every part of the front window.
+    pub is_described: bool,
     /// What the front window consists of, if it could be read. It never leaves the machine.
     pub controls: Option<Arc<Controls>>,
     /// What input that follows on another action rests on. `None` if no window is in front.
@@ -118,6 +124,8 @@ pub struct Field {
     pub id: String,
     /// Global screen points. `None` for one in a [`Page`](crate::controls::Page).
     pub place: Option<Rect2D>,
+    /// All that is written in it. Of a very long text only the beginning, and `None` if it is not known.
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -207,10 +215,14 @@ pub enum DesktopActionKind {
     RunRoutine,
     /// Watches in the background until `text` has happened, and then tells the user. The engine does it.
     Watch,
+    /// Asks the desktop itself for `control`. Only Skyplane chooses it, never the model.
+    #[serde(skip_deserializing)]
+    Control,
     Finish,
 }
 
 impl DesktopActionKind {
+    /// Those that the model can choose.
     pub const ALL: [Self; 20] = [
         Self::Click,
         Self::DoubleClick,
@@ -255,6 +267,7 @@ impl DesktopActionKind {
             Self::RunScript => "runScript",
             Self::RunRoutine => "runRoutine",
             Self::Watch => "watch",
+            Self::Control => "control",
             Self::Finish => "finish",
         }
     }
@@ -284,6 +297,9 @@ impl DesktopActionKind {
 pub struct DesktopAction {
     pub id: String,
     pub kind: DesktopActionKind,
+    /// What a click is meant for, by its label, instead of a place: something that the model expects but does not
+    /// see yet. The engine finds the place.
+    pub named: Option<String>,
     pub x: Option<f64>,
     pub y: Option<f64>,
     pub to_x: Option<f64>,
@@ -303,6 +319,7 @@ pub struct DesktopAction {
     pub app_name: Option<String>,
     pub duration_ms: Option<i64>,
     pub annotation: Option<ScreenAnnotation>,
+    pub control: Option<DesktopControl>,
     /// Absolute or `~/` paths to drop on `to_x`/`to_y`. When set, Skyplane itself is the drag
     /// source instead of pressing on an icon on screen.
     pub file_paths: Vec<String>,
@@ -314,6 +331,7 @@ impl DesktopAction {
         Self {
             id: new_id(),
             kind,
+            named: None,
             x: None,
             y: None,
             to_x: None,
@@ -328,6 +346,7 @@ impl DesktopAction {
             app_name: None,
             duration_ms: None,
             annotation: None,
+            control: None,
             file_paths: Vec::new(),
             reason: String::new(),
         }
@@ -397,6 +416,11 @@ pub struct ModelDecision {
     /// Nothing is left to do after the actions. If they also need verification, the engine checks by itself
     /// that they took effect, and asks again only if it cannot tell.
     pub done: bool,
+    /// Words that are not on the screen yet and tell, once they are, that the actions did what was asked for: the
+    /// title of a window or page that opens, or the label of something in it.
+    pub shows: Option<String>,
+    /// The model got no picture and cannot decide without it.
+    pub needs_picture: bool,
     /// Set if an action could not be understood. It and everything after it is missing in `actions`.
     pub is_cut: bool,
     pub usage: Option<TokenUsage>,
@@ -413,6 +437,8 @@ impl Default for ModelDecision {
             memory_updates: Vec::new(),
             needs_verification: false,
             done: false,
+            shows: None,
+            needs_picture: false,
             is_cut: false,
             usage: None,
         }
@@ -542,6 +568,15 @@ pub struct TurnContext {
     pub display_changed_since_last_step: bool,
     /// How long after the turn's last action the frame was captured. `None` before the first one.
     pub ms_since_last_action: Option<f64>,
+    /// The model gets no picture, since the summary describes the window. It can ask for one.
+    pub leaves_out_picture: bool,
+}
+
+impl TurnContext {
+    /// The picture that goes with the question. Empty if there is none.
+    pub fn picture(&self) -> Arc<[u8]> {
+        if self.leaves_out_picture { Arc::default() } else { self.frame.jpeg.clone() }
+    }
 }
 
 #[derive(Debug, Clone)]

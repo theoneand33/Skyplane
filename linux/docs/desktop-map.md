@@ -17,7 +17,7 @@
 | `PhysicalInputMonitor` | `executor`: `user_takes_over` | Pointer only, see below |
 | `AudioServices` | `cg-speech` | [speech-map.md](speech-map.md) |
 
-New, with no Swift file before it: `scripts`, `scripts/{sandbox,hands,sight}`. See [Scripts](#scripts).
+New, with no Swift file before it: `media`, which tells players over MPRIS to pause or skip and sets the volume with `wpctl`; `executor/control`, which asks for that or for a change of the window in front; and `scripts`, `scripts/{sandbox,hands,sight}`. See [Scripts](#scripts).
 
 ## Scripts
 
@@ -73,7 +73,7 @@ What follows about compositors is for Linux.
 
 - A click needs the compositor's report that the pointer is on the target. Wayfire reports nothing, so there the pointer counts as being where it was sent.
 - Characters are sent as text where the compositor takes it, and otherwise with keys of the current layout. On COSMIC, which loses letters that are sent as text, only what the layout lacks is. Text that neither can type is refused before the first key.
-- The user takes over by moving the mouse. Wayland does not let Skyplane see the user's keys, so typing is not noticed. The Stop shortcut always works. On Hyprland, Skyplane reads the pointer before and after its focus command in one batch. Only the movement caused by that command is discounted.
+- The user takes over by moving the mouse. Wayland does not let Skyplane see the user's keys, so typing is not noticed. The Stop shortcut always works. On Hyprland, Skyplane reads the pointer before and after its focus command in one batch. The movement caused by that command is discounted. So is a leap to the middle of a window that has just taken the focus by itself, which is where Hyprland puts the pointer unless `cursor:persistent_warps` is on. What the user moved in the moment before such a leap (one reading, about 16 ms) is lost with it, and their next move counts again.
 - Dropping files is not possible yet: on Wayland a drag starts only from a press on the application's own window. The model is told to use the file picker.
 - No picture is taken while a password field has the keyboard, or while a password manager or a system prompt is in front. After one closes, Skyplane waits for a new picture. COSMIC shows its own dialog for the administrator's password as no window and does not tell of it, so there only the password field can be noticed.
 - Nothing is captured once the compositor's reports of its windows have ended. Sharing again makes a new link.

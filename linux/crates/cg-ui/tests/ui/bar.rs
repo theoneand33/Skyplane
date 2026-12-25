@@ -132,7 +132,7 @@ impl Screen {
         self.runtime.elements().iter().any(|element| !element.exiting && element.text.as_deref() == Some(text))
     }
 
-    /// The tooltip that shows once the pointer rests on `key`.
+    /// The tooltip that appears when the pointer rests on `key`.
     fn help(&mut self, key: &str) -> String {
         let (x, y) = self.runtime.find(key).unwrap_or_else(|| panic!("no {key}"));
         self.runtime.pointer_move(x, y);

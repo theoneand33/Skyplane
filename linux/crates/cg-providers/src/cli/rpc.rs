@@ -27,7 +27,7 @@ pub(super) struct Rpc {
 
 impl Rpc {
     pub(super) fn start(program: &Program, args: &[String], answer: fn(&str) -> Option<Value>) -> Result<Self, ProviderError> {
-        Ok(Self { lines: JsonLines::start(program, args)?, next_id: 1, open: None, answer })
+        Ok(Self { lines: JsonLines::start(program, args, &[])?, next_id: 1, open: None, answer })
     }
 
     pub(super) fn folder(&self) -> &Path {

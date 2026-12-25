@@ -8,6 +8,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 - A small built-in version of the Humanizer skill: messages, emails and other texts that Skyplane words for you leave out the usual signs of AI writing, and follow your own style if some of your writing is on the screen. Ask “make this sound human” to rewrite a text that fits on the screen. What you dictate is still typed as you say it.
 - More steps for a long task: after 14 steps Skyplane asks whether it may take 14 more, and says what it did last. Say “yes” or press **Allow**, and it goes on where it is, as often as you allow it. Before, the task ended there. If you say no, “continue” still goes on with it later.
+- Speech is cleaned up by itself: sounds such as “um” and “ah” are left out, and when you change your mind in the middle of a sentence, what you meant takes the place of what you said. “Open Firefox, no wait, Chrome” opens Chrome. Where it is not clear what you took back, the model decides. In English and Spanish.
 - Personal vocabulary: Skyplane learns names, web addresses and titles, and puts them right when speech recognition mishears them. Say or type “learn the word Siobhan” or “when I say shove on I mean Siobhan”, or add them in the Memory settings. It also learns addresses that you type, and names whose spelling the model finds on the screen. Applications open when their name was misheard, as in “open fire fox”. It works with every voice, and your words are not sent to speech services.
 - Say “undo that” to take back the last thing Skyplane did. A typed text is undone in its application, a scroll goes back, a switch is switched back, and after opening something the window from before comes to the front. Where the way back is not certain the model looks for it, or says that there is none, such as for a message that was sent. Say it again for the step before. Before, it only pressed the undo shortcut in the front window, which could take back something of yours; “undo” alone still does that.
 - History, a new page in the settings: what Skyplane heard, clicked, typed, pressed and opened, with the time and the application, and why something was not done. It stays on your computer, keeps the latest 500 entries, and can be cleared. What is typed on a screen that looks private, such as a sign-in, is not kept.
@@ -22,11 +23,20 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - Go on with a task that was cut off: say or type “continue”, or press **Continue** in the notice or the text field. It works after you took the mouse, pressed Stop, a noise, an error or a restart. Skyplane keeps each step on your computer and does only what is left. An action that you denied is not tried again.
 - A sentence that breaks off, such as “write an email to…”, waits three seconds for its end instead of running half. Tap the talk key to send it at once. If speech recognition fails, the words understood so far are in the text field.
 - The setup, **Settings → Access** and the tooltip of the microphone say how to talk with the keyboard: hold the Voice shortcut while you speak, or tap it to keep listening.
+- Several clear steps in one sentence run without asking the model: “click Format, then click Two columns”, or “click Search, type quarterly report and press Enter”. If a step does not fit the screen, the model takes over from there.
+- Searches on YouTube, Google, Google Maps, GitHub, Reddit and other known websites open the results directly, without asking the model: “search YouTube for funny cats”, “google …”. In English and Spanish.
 
 ### Changed
 
 - When something fails, the notice says why, such as “The model took too long to answer”, and has a **Retry** button. Steps that are done already are not done again.
-- Tasks that end with typing a short text into an empty field or with switching something on or off finish about 1.5 seconds sooner. Skyplane reads the result by itself instead of asking the model once more. After anything else the model still looks again.
+- Tasks finish sooner. Menus, forms, long texts and slow applications take about half the time or less, and most others a fifth less:
+  - The model gets no picture of the screen if the window describes all of its content by itself. It answers about half a second sooner. If it needs the picture, it asks for it.
+  - Menus and dialogs are planned in one answer, such as opening the dialog, filling in the name and confirming.
+  - Skyplane sees by itself when a text is in its field, something was switched on or off, a choice closed its menu, or what the model foretold came up. Then it does not ask the model once more.
+  - Local speech recognition takes half the time or less on computers without a separate graphics card, and an instruction that is clearly complete needs less silence at its end.
+  - Typing is faster on Linux, and the pointer takes a shorter time for its way.
+- Your own `CLAUDE.md` files do not reach the Claude Code process that Skyplane runs.
+- On Linux, what plays, the volume and, on Plasma and Hyprland, the window in front change at once without asking the model, in English or Spanish: “pause the music”, “next song”, “volume up”, “mute”, “maximize this window”. Closing a window still asks first. What could mean something else still goes to the model, such as “pause” alone, two players at once, or “mute” in a call.
 - More simple instructions, in English or Spanish, run at once without asking the model: any web address (“go to example.com/news”) and keys by their names (“press Ctrl Shift T”, “press Enter”, “press the down arrow”). What is not clear still goes to the model, such as “press delete”, which can be a button, or “go to notes.md”, which can be a file.
 - How far a scroll goes depends on the height of what scrolls, and not on a fixed number. It starts and ends gently.
 - With several scrolling parts in a window, the one under the pointer scrolls, else the one that scrolled last, else the largest, as far as the application tells which parts scroll.
@@ -34,10 +44,13 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Fixed
 
+- Linux: Skyplane reads the controls of windows with very long lists or tables, such as a web page with a table of 3000 rows. Before, it gave up on them. Other windows are read faster too, most of all where the accessibility bus is `dbus-daemon`.
 - Hyprland, Sway and niri: a text with a character that your keyboard layout lacks, such as “—”, “→” or “’”, is typed as a whole. Before, typing stopped in the middle of a word and the task ended with “Could not complete the action”. Emoji cannot be typed there and are left out, instead of ending the task.
 - Hyprland, Sway and niri: a scroll goes about as far as it was meant to. Before, browsers and Electron applications went twelve times as far. If a view goes too short a way, Skyplane scrolls it on, and a distance that it could not measure is no longer reported as if it had.
 - A scroll to the side no longer scrolls down as well.
 - Scrolls that the model asks for go as far as it sees them on its smaller picture of the screen.
+- Hyprland: Skyplane no longer pauses with “you took over” when the browser comes to the front by itself after Skyplane opened a web address. Hyprland moves the pointer to it, which looked like you moving the mouse.
+- macOS: Skyplane no longer gives up a click with “The pointer did not reach…” when macOS is late to report that the pointer has arrived.
 
 ## [0.1.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.1.0) · 2026-12-23
 

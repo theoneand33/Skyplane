@@ -53,6 +53,22 @@ fn missing_fields_have_sensible_values() {
 }
 
 #[test]
+fn an_answer_can_foretell_what_will_be_on_the_screen() {
+    let shows = |text: &str| parse(text).unwrap().shows;
+    let answer = r#"{"actions":[["click",1,2,"Open"]],"needsVerification":true,"done":true,"shows":"Inbox"}"#;
+    assert_eq!(shows(answer).as_deref(), Some("Inbox"));
+    assert_eq!(shows(r#"{"actions":[],"done":true}"#), None);
+}
+
+#[test]
+fn an_answer_can_ask_for_the_picture() {
+    let decision = parse(r#"{"needsPicture":true}"#).unwrap();
+    assert!(decision.needs_picture && !decision.done && !decision.needs_verification);
+    let acts = parse(r#"{"actions":[["click",1,2,"Open"]],"needsVerification":true,"done":true,"needsPicture":true}"#).unwrap();
+    assert!(!acts.needs_picture && acts.done, "it did without");
+}
+
+#[test]
 fn an_unusable_answer_is_an_error_without_its_text() {
     for text in ["", "I cannot do that. secret", "{\"actions\": [ secret"] {
         let error = parse(text).unwrap_err().to_string();
@@ -245,6 +261,7 @@ fn a_short_action_means_the_same_as_a_long_one() {
         ["runScript", "click(1, 2)\nwait(5)", 30000, "Play"],
         ["runRoutine", "Daily report", "Run it"],
         ["watch", "the export has finished", "Watch the export"],
+        ["clickNamed", "Two columns", "Choose it"],
         {"kind": "finish"}
     ]);
     let long = json!([
@@ -260,6 +277,7 @@ fn a_short_action_means_the_same_as_a_long_one() {
         {"kind": "runScript", "text": "click(1, 2)\nwait(5)", "durationMs": 30000, "reason": "Play"},
         {"kind": "runRoutine", "text": "Daily report", "reason": "Run it"},
         {"kind": "watch", "text": "the export has finished", "reason": "Watch the export"},
+        {"kind": "clickNamed", "text": "Two columns", "reason": "Choose it"},
         {"kind": "finish"}
     ]);
     let read = |actions: &serde_json::Value| {
@@ -272,7 +290,9 @@ fn a_short_action_means_the_same_as_a_long_one() {
             .collect::<Vec<_>>()
     };
     assert_eq!(read(&short), read(&long));
-    assert_eq!(read(&short).len(), 13);
+    assert_eq!(read(&short).len(), 14);
+    let named = parse(&json!({"actions": [short[12]]}).to_string()).unwrap().actions.remove(0);
+    assert_eq!((named.kind, named.named.as_deref(), named.start()), (Kind::Click, Some("Two columns"), None));
 }
 
 #[test]
@@ -293,6 +313,8 @@ fn a_short_action_with_anything_missing_or_out_of_place_is_none() {
         json!(["pressKey", "s", "ctrl", "Save"]),
         json!(["pressKey", "s", [1], "Save"]),
         json!(["drag", 1, 2, 3, "Move it"]),
+        json!(["clickNamed", "Save"]),
+        json!(["clickNamed", " ", "Save it"]),
         json!(["finish", "Done"]),
         json!(["tpyeText", "a", "Write"]),
         json!([["click", 1, 2, "Click Save"]]),
