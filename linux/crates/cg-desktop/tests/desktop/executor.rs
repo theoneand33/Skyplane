@@ -530,9 +530,11 @@ async fn a_window_has_changed_once_the_desktop_reports_it() {
     let (desk, outcome) = change(Desk::new(), "1", WindowChange::Close).await;
     assert!(outcome.succeeded && desk.desktop.borrow().windows.is_empty(), "{}", outcome.detail);
 
-    for asked in [WindowChange::Maximize, WindowChange::Close] {
+    // One that closes late must not make the model close the window behind it.
+    for (asked, may_try_again) in [(WindowChange::Maximize, true), (WindowChange::Close, false), (WindowChange::Minimize, false)]
+    {
         let (_, outcome) = change(Desk { windows_are_stuck: true, ..Desk::new() }, "1", asked).await;
-        assert!(!outcome.succeeded && outcome.safe_to_replan, "{}", outcome.detail);
+        assert_eq!((outcome.succeeded, outcome.safe_to_replan), (false, may_try_again), "{}", outcome.detail);
     }
 }
 
