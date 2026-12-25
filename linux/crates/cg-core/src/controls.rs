@@ -61,6 +61,8 @@ pub struct Controls {
     pub page: Option<Page>,
     /// The parts of the window that scroll, as far as it tells, in global screen points.
     pub scroll_areas: Vec<Rect2D>,
+    /// Whether a part of the window is a web page, also one without a name.
+    pub shows_web: bool,
 }
 
 /// The content of a window whose application does not say where in the window it is. Some browsers draw

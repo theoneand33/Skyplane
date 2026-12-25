@@ -15,7 +15,7 @@ use super::perform::{Check, Lead, Performed, needs_same_screen};
 use super::progress::shorten;
 use super::proof;
 use super::repeats::{Fingerprint, Repeats};
-use super::scrolling::{LastScroll, measured, told};
+use super::scrolling::{LastScroll, is_short, measured, told};
 use super::{CAPTURE_ERROR, MODEL_ERROR, STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, TurnEnd, TurnResult, undo};
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
@@ -1049,12 +1049,26 @@ impl Turn {
     async fn measure_scroll(&mut self) -> Step<bool> {
         let (Some((action, before)), Some(now)) = (self.scrolled.take(), &self.result) else { return Ok(false) };
         let mut movement = measured(&action, &before, now);
-        if movement == Movement::Still {
+        let first = movement;
+        if movement == Movement::Still || is_short(&action, movement) {
             // The application may only be slow.
             self.hand.sleep(LATE_SCROLL).await?;
             if let Ok(later) = self.hand.shared.screen.fresh_frame().await {
                 movement = measured(&action, &before, &later);
                 self.result = Some(later);
+            }
+            self.hand.live()?;
+        }
+        // A view that still moves is late, and gets there without more.
+        if movement == first || !is_short(&action, movement) {
+            if is_short(&action, movement) {
+                self.hand.sleep(self.hand.user_quiet_left()).await?;
+            }
+            let now = self.result.as_ref().unwrap_or(&before);
+            if self.hand.shared.scroll_the_rest(&action, movement, now, &self.hand.cancel).await {
+                self.hand.sleep(self.hand.shared.config.settle).await?;
+                self.result = self.hand.shared.screen.fresh_frame().await.ok();
+                movement = self.result.as_ref().map_or(Movement::Unsure, |now| measured(&action, &before, now));
             }
             self.hand.live()?;
         }

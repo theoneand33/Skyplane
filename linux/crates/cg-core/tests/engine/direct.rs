@@ -112,6 +112,7 @@ fn a_name_finds_only_what_it_says() {
             unread: 0,
             page: None,
             scroll_areas: Vec::new(),
+            shows_web: false,
         }
     };
     let found = |controls: &[(&str, &str)], name: &str| labels(controls).only(name).map(|control| control.label.clone());
@@ -164,7 +165,14 @@ async fn a_label_click_keeps_to_the_safety_rules() {
 async fn a_scroll_needs_no_model_and_stays_in_the_front_window() {
     let window = Rect2D::new(200.0, 100.0, 400.0, 600.0);
     let screen = ScreenFrame {
-        controls: Some(Arc::new(Controls { window, named: vec![], unread: 0, page: None, scroll_areas: Vec::new() })),
+        controls: Some(Arc::new(Controls {
+            window,
+            named: vec![],
+            unread: 0,
+            page: None,
+            scroll_areas: Vec::new(),
+            shows_web: false,
+        })),
         ..frame(1)
     };
     let (world, result) = world(silent()).showing(screen).run("scroll down").await;

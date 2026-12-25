@@ -310,8 +310,14 @@ impl Inspector for Desk {
             let text = elements.iter().find(|element| element.label == part.name).map(|element| element.value.clone());
             Field { id: part.name.into(), place: Some(part.place), text }
         });
-        let controls =
-            Controls { window: WINDOW, named: accessibility::named(&elements), unread: 0, page: None, scroll_areas: Vec::new() };
+        let controls = Controls {
+            window: WINDOW,
+            named: accessibility::named(&elements),
+            unread: 0,
+            page: None,
+            scroll_areas: Vec::new(),
+            shows_web: accessibility::shows_web(&elements),
+        };
         let (popups, lists) = (accessibility::popups(&elements), accessibility::lists(&elements));
         let told = accessibility::told(&elements, WINDOW);
         Outline { text: accessibility::outline(&elements, picture), told, controls: Some(controls), popups, lists, field }

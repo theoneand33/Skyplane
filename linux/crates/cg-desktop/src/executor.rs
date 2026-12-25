@@ -185,7 +185,9 @@ impl Executor {
                 let (width, height) = if action.modifiers.is_empty() { ImageMapping::from(frame).scale() } else { (1.0, 1.0) };
                 let (x, y) = (-across * width, -along * height);
                 self.scroll(x, y, &action.modifiers, cancel).await?;
-                done(format!("Scrolled {} {}", direction(y, "down", "up"), direction(x, "right", "left")).trim().to_owned())
+                // Only the engine sees how far the view goes for it.
+                let (along, across) = (direction(y, "down", "up"), direction(x, "right", "left"));
+                done(format!("Asked for a scroll {along} {across}").trim().to_owned())
             }
             Kind::TypeText => {
                 let text = action.text.as_deref().filter(|text| !text.is_empty());
@@ -373,6 +375,10 @@ impl DesktopExecutor for Executor {
             self.release_all();
         }
         (typed, result)
+    }
+
+    fn scrolls_short(&self) -> bool {
+        self.input.scrolls_short()
     }
 
     fn left_out(&self, text: &str) -> String {

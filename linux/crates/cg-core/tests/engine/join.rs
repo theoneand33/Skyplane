@@ -677,7 +677,8 @@ async fn the_label_of_what_opens_decides_whether_the_user_is_asked() {
     let world = world(model).showing(form(None)).on_action(deletes).start();
     let turn = world.submit("Tidy up");
     let pending = world.confirmation().await;
-    assert!(pending.action.reason.contains("Delete"), "{}", pending.action.reason);
+    let action = asked_action(&pending);
+    assert!(action.reason.contains("Delete"), "{}", action.reason);
     world.engine.respond_to_confirmation(&pending.id, false);
     assert_eq!(turn.await.unwrap().end, TurnEnd::Failed);
     assert_eq!(world.desktop.count(Kind::Click), 1);

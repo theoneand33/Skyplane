@@ -31,6 +31,10 @@ const LEAP_MS: i64 = 10_000;
 const SLOW_MS: i64 = 120_000;
 /// So many steps in a row without a change are the end. One can be empty space, or a slow application.
 const STILL: usize = 2;
+/// A view that went less than this part of the way takes scrolls for less than they are, or is at its end.
+const SHORT: f64 = 0.5;
+/// How many times as much a view is sent at most to make up for that. GTK 4 needs 4.8.
+const MOST: f64 = 5.0;
 
 /// What "more" and "back a bit" refer to.
 #[derive(Debug, Clone)]
@@ -186,6 +190,31 @@ pub(super) fn measured(action: &DesktopAction, before: &ScreenFrame, now: &Scree
     was.movement(is, area, axis, matches!(way, Way::Up | Way::Left))
 }
 
+/// How far `action` is to move the view, in pixels of the picture. `None` if it does not say, or is a zoom.
+fn asked(action: &DesktopAction) -> Option<f64> {
+    let far = action.delta_x.unwrap_or(0.0).abs().max(action.delta_y.unwrap_or(0.0).abs());
+    (action.modifiers.is_empty() && far > 0.0).then_some(far)
+}
+
+/// Whether the view went clearly less far than `action` asked.
+pub(super) fn is_short(action: &DesktopAction, movement: Movement) -> bool {
+    matches!((movement, asked(action)), (Movement::Moved(by), Some(asked)) if by < asked * SHORT)
+}
+
+/// Whether the window is known to show no web page. A browser goes as far as it is asked, so a short way is the end of what
+/// scrolls there, and it would pass the rest on to the page around that. One could be among what was not read.
+fn is_without_web(frame: &ScreenFrame) -> bool {
+    frame.controls.as_ref().is_some_and(|controls| !controls.shows_web && controls.unread == 0)
+}
+
+/// The scroll that brings a view, which went only `by` for `action`, the rest of the way.
+fn rest_of(action: &DesktopAction, by: f64) -> Option<DesktopAction> {
+    let asked = asked(action)?;
+    let times = (asked / by).min(MOST) * (asked - by) / asked;
+    let more = |delta: Option<f64>| delta.map(|delta| delta * times);
+    Some(DesktopAction { delta_x: more(action.delta_x), delta_y: more(action.delta_y), ..action.clone() })
+}
+
 /// What to tell the model about a scroll.
 pub(super) fn told(action: &DesktopAction, movement: Movement) -> Option<String> {
     match movement {
@@ -193,7 +222,12 @@ pub(super) fn told(action: &DesktopAction, movement: Movement) -> Option<String>
             Some("Nothing moved: this is the end in that direction, or something else than what is at x, y scrolls".into())
         }
         Movement::Moved(by) => Some(format!("The view moved {} by {by:.0} px of the screenshot", way_of(action).name())),
-        Movement::Unsure => None,
+        Movement::Unsure => asked(action).map(|asked| {
+            let way = way_of(action).name();
+            format!(
+                "Asked for {asked:.0} px of the screenshot {way}. How far the view went is not known: look at what it shows now"
+            )
+        }),
     }
 }
 
@@ -228,6 +262,33 @@ fn is_same_place(known: Rect2D, place: Rect2D, shift: Point2D) -> bool {
 }
 
 impl Shared {
+    /// Scrolls `now` on if the view went only a part of the way for `action`, and returns whether it did. A window that
+    /// once went all the way is at its end when it does not.
+    pub(super) async fn scroll_the_rest(
+        &self,
+        action: &DesktopAction,
+        movement: Movement,
+        now: &ScreenFrame,
+        cancel: &CancellationToken,
+    ) -> bool {
+        let Movement::Moved(by) = movement else { return false };
+        if !is_short(action, movement) {
+            self.state().keeps_up = Some(window(now).to_owned());
+            return false;
+        }
+        if !self.desktop.scrolls_short() || !is_without_web(now) || self.state().keeps_up.as_deref() == Some(window(now)) {
+            return false;
+        }
+        let Some(rest) = rest_of(action, by) else { return false };
+        let _in_use = self.desktop_in_use.lock().await;
+        if self.check_frame(now, None, false, false).await.is_err() || cancel.is_cancelled() {
+            return false;
+        }
+        // One that fails may have sent a part.
+        let _ = self.desktop.execute(&rest, now, cancel).await;
+        true
+    }
+
     /// Scrolls step by step until the text of `action` is in view, or without one until the end.
     pub(super) async fn scroll_to(
         &self,

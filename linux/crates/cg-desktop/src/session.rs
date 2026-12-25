@@ -206,6 +206,10 @@ impl DesktopExecutor for SharedDesktop {
         }
     }
 
+    fn scrolls_short(&self) -> bool {
+        self.open().is_some_and(|open| open.executor.scrolls_short())
+    }
+
     fn left_out(&self, text: &str) -> String {
         self.open().map(|open| open.executor.left_out(text)).unwrap_or_default()
     }

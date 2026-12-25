@@ -1,4 +1,6 @@
-use super::{Element, Layout, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas, told};
+use super::{
+    Element, Layout, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas, shows_web, told,
+};
 use crate::capture::{Inspector, Outline};
 use crate::windows::Window;
 use ::atspi::connection::set_session_accessibility;
@@ -405,6 +407,7 @@ impl Inspector for AtSpi {
             unread: tree.unread + page.as_ref().map_or(0, |(page, _)| page.unread),
             page: page.as_ref().map(|(_, page)| page.clone()),
             scroll_areas: scroll_areas(&tree.elements, window),
+            shows_web: page.is_some() || shows_web(&tree.elements),
         });
         // The model gets no places on the page, since they would be wrong.
         let whole = controls.as_ref().filter(|controls| controls.is_whole() && controls.page.is_none());

@@ -49,7 +49,14 @@ pub fn control(role: &str, label: &str, x: f64, y: f64) -> Control {
 /// A frame of a window with these controls, which fills the screen.
 pub fn with_controls(named: Vec<Control>) -> ScreenFrame {
     ScreenFrame {
-        controls: Some(Arc::new(Controls { window: display().bounds, named, unread: 0, page: None, scroll_areas: Vec::new() })),
+        controls: Some(Arc::new(Controls {
+            window: display().bounds,
+            named,
+            unread: 0,
+            page: None,
+            scroll_areas: Vec::new(),
+            shows_web: false,
+        })),
         ..frame(1)
     }
 }
@@ -324,6 +331,10 @@ impl DesktopExecutor for Desktop {
             self.screen.change(|now| (self.effect)(&action, now));
         }
         (all.chars().count(), end)
+    }
+
+    fn scrolls_short(&self) -> bool {
+        true
     }
 
     fn left_out(&self, text: &str) -> String {
