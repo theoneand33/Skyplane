@@ -40,6 +40,7 @@ pub fn context() -> TurnContext {
         display_changed_since_last_step: false,
         ms_since_last_action: None,
         leaves_out_picture: false,
+        live: None,
     }
 }
 

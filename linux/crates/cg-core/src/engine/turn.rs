@@ -344,7 +344,7 @@ impl Turn {
                 if is_waiting(&decision) && (self.wait_spent || self.wait_left_ms(started_ms) < MIN_WAIT_MS as f64) {
                     return failed(STILL_WAITING_REPLY);
                 }
-                self.present(&decision, latency_ms, &frame, &early)?;
+                self.present(&decision, latency_ms, decision.seen.as_deref().unwrap_or(&frame), &early)?;
                 let (ran, drawn) = early.finish().await;
                 (decision, ran, drawn)
             }
@@ -361,6 +361,8 @@ impl Turn {
             }
             Err(stop) => return Err(stop),
         };
+        // A model that went on looking means the places of what it saw last, so everything is judged and checked on that.
+        let frame = decision.seen.as_deref().cloned().unwrap_or(frame);
         let (decision, waiting) = (&decision, is_waiting(&decision));
 
         if ran.is_empty() && decision.is_cut && decision.actions.is_empty() {

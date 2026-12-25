@@ -6,6 +6,7 @@ use super::{Shared, State};
 use crate::clock::{monotonic_ms, unix_seconds};
 use crate::memory::{TaskRecord, TaskState, Unfinished};
 use crate::models::{ActionOutcome, ConversationMessage, MAX_SUMMARY_CHARS, ScreenFrame, TurnContext};
+use crate::ports::LiveScreen;
 use crate::routines::Routine;
 use crate::vocabulary::{self, Word};
 
@@ -87,6 +88,7 @@ impl Shared {
             ms_since_last_action: last_action_ms.map(|last| (frame.monotonic_ms - last).max(0.0)),
             display_changed_since_last_step: display_changed,
             leaves_out_picture,
+            live: Some(LiveScreen(self.screen.clone())),
         }
     }
 

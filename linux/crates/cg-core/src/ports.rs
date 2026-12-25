@@ -75,6 +75,16 @@ pub trait ScreenCapture: Send + Sync {
     async fn fresh_frame(&self) -> Result<ScreenFrame, CaptureError>;
 }
 
+/// The screen as it goes on, for a model that watches it. What must stay private is refused here as everywhere.
+#[derive(Clone)]
+pub struct LiveScreen(pub Arc<dyn ScreenCapture>);
+
+impl std::fmt::Debug for LiveScreen {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("LiveScreen")
+    }
+}
+
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum DesktopError {
     #[error("Cancelled")]

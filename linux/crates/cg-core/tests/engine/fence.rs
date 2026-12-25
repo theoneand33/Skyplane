@@ -1,6 +1,6 @@
 use crate::support::*;
 use cg_core::engine::{TurnEnd, TurnResult};
-use cg_core::models::{DisplayDescriptor, ScreenFrame};
+use cg_core::models::{DesktopActionKind, DisplayDescriptor, ModelDecision, ScreenFrame};
 use cg_core::ports::CaptureError;
 
 async fn click_with_frames(decided_on: ScreenFrame, before_input: Result<ScreenFrame, CaptureError>) -> (World, TurnResult) {
@@ -112,4 +112,18 @@ async fn a_capture_failure_is_shown_as_an_error() {
     let result = world.engine.submit("Hello", None).await;
     assert_eq!((result.end, result.reply.as_str()), (TurnEnd::Failed, "Screen capture failed: no permission"));
     assert_eq!(world.model.calls(), 0);
+}
+
+#[tokio::test]
+async fn an_action_is_checked_against_the_screen_that_a_watching_model_saw_last() {
+    let later = |hash: u64| ScreenFrame { perceptual_hash: hash, ..frame(2) };
+    // The screen has changed since the question. What counts is whether the model has seen that.
+    for (seen, clicks) in [(later(u64::MAX), 1), (later(0), 0)] {
+        let decision = ModelDecision { seen: Some(Box::new(seen)), ..done(vec![click(10.0, 10.0)]) };
+        let world = world(Model::script(vec![decision, done(vec![])])).start();
+        world.screen.latest.lock().unwrap().push_back(Ok(frame(1)));
+        world.screen.change(|now| now.perceptual_hash = u64::MAX);
+        world.engine.submit("Click it", None).await;
+        assert_eq!(world.desktop.count(DesktopActionKind::Click), clicks);
+    }
 }

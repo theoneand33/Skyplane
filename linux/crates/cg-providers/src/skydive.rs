@@ -14,6 +14,7 @@ mod offer;
 mod peer;
 mod session;
 mod video;
+mod view;
 
 use crate::api::Transport;
 use async_trait::async_trait;
