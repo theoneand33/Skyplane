@@ -294,7 +294,7 @@ async fn each_action_is_judged_on_its_own() {
     let world = world(model).showing(chat).start();
     let turn = world.submit("Draft a message to Anna");
     let pending = world.confirmation().await;
-    assert_eq!((pending.action.kind, world.desktop.kinds()), (Kind::PressKey, vec![Kind::TypeText]));
+    assert_eq!((asked_action(&pending).kind, world.desktop.kinds()), (Kind::PressKey, vec![Kind::TypeText]));
     world.engine.respond_to_confirmation(&pending.id, false);
     assert_eq!(turn.await.unwrap().reply, "Action denied.");
     assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
@@ -323,7 +323,7 @@ async fn a_click_that_pays_waits_for_the_user_also_after_a_text() {
     let world = world(Model::script(vec![check(vec![type_text("London"), pay])])).showing(form(city())).start();
     let turn = world.submit("Fill in London");
     let pending = world.confirmation().await;
-    assert_eq!((pending.action.kind, world.desktop.kinds()), (Kind::Click, vec![Kind::TypeText]));
+    assert_eq!((asked_action(&pending).kind, world.desktop.kinds()), (Kind::Click, vec![Kind::TypeText]));
     world.engine.respond_to_confirmation(&pending.id, false);
     turn.await.unwrap();
     assert_eq!(world.desktop.kinds(), [Kind::TypeText]);

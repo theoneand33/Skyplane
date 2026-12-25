@@ -4,7 +4,7 @@
 //! always blocks approval. Any word that belongs to neither an approval nor the pending action
 //! ("yes open Spotify") makes the answer a new instruction instead of an approval.
 
-use crate::models::PendingConfirmation;
+use crate::models::{ConfirmationSubject, PendingConfirmation};
 use crate::text::{contains_phrase, fold, fold_reply, reply_words};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,32 +202,11 @@ const APPROVE_PHRASES: &[&str] = &[
     "lets do it",
     "let's go",
     "lets go",
-    "send it",
-    "ship it",
-    "run it",
-    "execute it",
-    "click it",
-    "press it",
-    "tap it",
-    "push it",
-    "submit it",
-    "post it",
-    "delete it",
-    "remove it",
-    "trash it",
-    "buy it",
-    "pay it",
-    "pay for it",
-    "save it",
-    "close it",
     "allow it",
     "grant it",
     "accept it",
     "confirm it",
     "approve it",
-    "hit it",
-    "fire away",
-    "full send",
     "pull the trigger",
     "all right",
     "all good",
@@ -287,6 +266,18 @@ const APPROVE_PHRASES: &[&str] = &[
     "si por favor",
     "vamos con eso",
 ];
+/// What approves an action besides [`APPROVE_WORDS`], and what it can be about. Where no action is pending,
+/// "send the email" asks for something else.
+const ACTION_WORDS: &[&str] = &[
+    "fire", "send", "ship", "delete", "remove", "trash", "click", "press", "tap", "push", "hit", "run", "execute", "submit",
+    "post", "buy", "pay", "save", "close",
+];
+const ACTION_FILLERS: &[&str] =
+    &["action", "button", "message", "email", "mail", "file", "item", "accion", "boton", "mensaje", "correo", "archivo"];
+/// The same for a request for more steps.
+const STEP_WORDS: &[&str] = &["more", "mas"];
+/// With the usual number of steps as speech recognition may spell it. In digits any number that was asked for counts.
+const STEP_FILLERS: &[&str] = &["step", "steps", "task", "fourteen", "paso", "pasos", "tarea", "catorce"];
 const APPROVE_WORDS: &[&str] = &[
     // English
     "yes",
@@ -334,25 +325,6 @@ const APPROVE_WORDS: &[&str] = &[
     "oki",
     "k",
     "mhm",
-    "fire",
-    "send",
-    "ship",
-    "delete",
-    "remove",
-    "trash",
-    "click",
-    "press",
-    "tap",
-    "push",
-    "hit",
-    "run",
-    "execute",
-    "submit",
-    "post",
-    "buy",
-    "pay",
-    "save",
-    "close",
     // Spanish + LatAm colloquial
     "si",
     "dale",
@@ -438,17 +410,14 @@ const APPROVE_WORDS: &[&str] = &[
     "subelo",
     "metele",
 ];
-/// Words that neither approve nor ask for anything.
+/// Words that neither approve nor ask for anything, first in English and then in Spanish.
 const FILLERS: &[&str] = &[
-    // English
     "i", "i'm", "im", "you", "you're", "youre", "we", "let's", "lets", "it", "it's", "its", "that", "that's", "thats", "this",
     "the", "a", "an", "my", "your", "me", "in", "on", "to", "for", "of", "by", "with", "and", "or", "is", "are", "be", "do",
     "make", "happen", "thing", "sounds", "looks", "works", "away", "full", "all", "course", "now", "already", "just", "right",
-    "please", "pls", "man", "dude", "bro", "hey", "um", "action", "button", "message", "email", "mail", "file", "item",
-    // Spanish
-    "el", "la", "los", "las", "lo", "un", "una", "eso", "esa", "esto", "esta", "en", "al", "del", "para", "sobre", "a", "y", "e",
-    "o", "que", "de", "con", "accion", "boton", "mensaje", "correo", "archivo", "por", "favor", "porfa", "pues", "entonces",
-    "ahi", "aqui", "ahora", "vez", "todo", "toda", "mi", "tu", "parcero", "amigo", "oye", "ey", "eh", "em",
+    "please", "pls", "man", "dude", "bro", "hey", "um", "el", "la", "los", "las", "lo", "un", "una", "eso", "esa", "esto",
+    "esta", "en", "al", "del", "para", "sobre", "a", "y", "e", "o", "que", "de", "con", "por", "favor", "porfa", "pues",
+    "entonces", "ahi", "aqui", "ahora", "vez", "todo", "toda", "mi", "tu", "parcero", "amigo", "oye", "ey", "eh", "em",
 ];
 
 const LONGEST_UNSURE_REPLY: usize = 6;
@@ -471,12 +440,22 @@ pub fn classify(reply: &str, pending: Option<&PendingConfirmation>) -> Confirmat
         return if agreed { ConfirmationReply::Approve } else { ConfirmationReply::NewInstruction };
     }
 
+    let (own_words, own_fillers, known_text) = match pending.map(|pending| &pending.subject) {
+        Some(ConfirmationSubject::MoreSteps { count, .. }) => (STEP_WORDS, STEP_FILLERS, count.to_string()),
+        Some(ConfirmationSubject::Action { action, risk_reason, target_app }) => {
+            (ACTION_WORDS, ACTION_FILLERS, fold(&format!("{} {risk_reason} {target_app}", action.reason)))
+        }
+        None => (ACTION_WORDS, ACTION_FILLERS, String::new()),
+    };
+    let approves = |word: &&str| APPROVE_WORDS.contains(word) || own_words.contains(word);
+    let is_filler = |word: &&str| FILLERS.contains(word) || own_fillers.contains(word);
+
     let any_word = |list: &[&str]| words.iter().any(|w| list.contains(w));
     let any_phrase = |list: &[&str]| list.iter().any(|p| contains_phrase(&text, p));
 
     // "Not sure" holds a negation, so uncertainty is checked before denial.
     if words.len() <= LONGEST_UNSURE_REPLY {
-        let decided = any_word(DENY_WORDS) || any_word(APPROVE_WORDS) || any_phrase(APPROVE_PHRASES);
+        let decided = any_word(DENY_WORDS) || words.iter().any(approves) || any_phrase(APPROVE_PHRASES);
         if any_phrase(AMBIGUOUS_PHRASES) || (any_word(AMBIGUOUS_WORDS) && !decided) {
             return ConfirmationReply::Ambiguous;
         }
@@ -489,21 +468,18 @@ pub fn classify(reply: &str, pending: Option<&PendingConfirmation>) -> Confirmat
     }
 
     if words.len() <= LONGEST_APPROVAL {
-        let pending = pending.map(|p| fold(&format!("{} {} {}", p.action.reason, p.risk_reason, p.target_app)));
-        let known = |word: &str| {
-            APPROVE_WORDS.contains(&word)
-                || FILLERS.contains(&word)
-                || (word.chars().count() >= 3 && pending.as_ref().is_some_and(|p| p.contains(word)))
+        let known = |word: &&str| {
+            approves(word) || is_filler(word) || known_text == *word || (word.chars().count() >= 3 && known_text.contains(*word))
         };
         let phrase_approves = |phrase: &&str| {
             contains_phrase(&text, phrase) && words.iter().all(|w| known(w) || phrase.split(' ').any(|p| p == *w))
         };
-        if APPROVE_PHRASES.iter().any(phrase_approves) || (any_word(APPROVE_WORDS) && words.iter().all(|w| known(w))) {
+        if APPROVE_PHRASES.iter().any(phrase_approves) || (words.iter().any(approves) && words.iter().all(known)) {
             return ConfirmationReply::Approve;
         }
     }
 
-    let only_fillers = words.iter().all(|w| FILLERS.contains(w) || AMBIGUOUS_WORDS.contains(w));
+    let only_fillers = words.iter().all(|w| is_filler(w) || AMBIGUOUS_WORDS.contains(w));
     if words.len() <= 3 && only_fillers { ConfirmationReply::Ambiguous } else { ConfirmationReply::NewInstruction }
 }
 

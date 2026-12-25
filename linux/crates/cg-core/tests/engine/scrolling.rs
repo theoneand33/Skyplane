@@ -218,7 +218,8 @@ async fn to_the_bottom_goes_on_until_nothing_moves() {
 #[tokio::test]
 async fn the_model_may_go_on_for_as_long_as_the_view_moves_and_hears_how_far() {
     let model = Model::script(vec![check(vec![scroll_at(180.0, 100.0)]); 6]);
-    let (world, _) = reading(model, 200, 1.0).max_steps(6).run("Read all of it").await;
+    let world = reading(model, 200, 1.0).max_steps(6).start();
+    world.deny_more_steps(world.submit("Read all of it")).await;
     assert_eq!(world.desktop.count(Kind::Scroll), 6);
     let contexts = world.model.contexts.lock().unwrap();
     assert_eq!(contexts[1].previous_outcomes[0].detail, "The view moved down by 60 px of the screenshot");

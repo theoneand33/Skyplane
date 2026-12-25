@@ -5,6 +5,7 @@ use crate::look::{BLACK, MIC, Passage, SCREEN, primary, quiet, reachable, round,
 use crate::placement::{EDGE, Rect, opens_down};
 use crate::{icons, look, mark};
 use cg_core::assistant::{Confirmation, Microphone, Order, Page};
+use cg_core::models::ConfirmationSubject;
 use rune::{El, canvas, col, el, icon, row, text};
 
 pub(super) const CONSENT: f32 = 344.0;
@@ -106,7 +107,10 @@ pub(super) fn status(bar: &Bar) -> String {
         State::Idle if bar.only_watches() => format!("Watching whether {}", bar.assistant.watches.join(", and whether ")),
         State::Idle if bar.is_sharing() => "Sharing the screen".into(),
         State::Idle => "Ready".into(),
-        State::AwaitingConfirmation(_) => "Review action".into(),
+        State::AwaitingConfirmation(pending) => match pending.subject {
+            ConfirmationSubject::Action { .. } => "Review action".into(),
+            ConfirmationSubject::MoreSteps { .. } => "Review more steps".into(),
+        },
         state => state.label(),
     }
 }
@@ -204,13 +208,39 @@ impl Offer {
 }
 
 fn reason(confirmation: &Confirmation) -> &str {
-    let request = &confirmation.request;
-    if request.action.reason.is_empty() || request.action.is_file_drop() { &request.risk_reason } else { &request.action.reason }
+    match &confirmation.request.subject {
+        ConfirmationSubject::Action { action, risk_reason, .. } if action.reason.is_empty() || action.is_file_drop() => {
+            risk_reason
+        }
+        ConfirmationSubject::Action { action, .. } => &action.reason,
+        ConfirmationSubject::MoreSteps { reason, .. } => reason,
+    }
+}
+
+/// The title on the bar, where there is less room than on a page.
+fn short_title(confirmation: &Confirmation) -> String {
+    match &confirmation.request.subject {
+        ConfirmationSubject::Action { target_app, .. } => format!("Confirm in {target_app}"),
+        ConfirmationSubject::MoreSteps { count, .. } => more_steps(*count),
+    }
+}
+
+fn page_title(confirmation: &Confirmation) -> String {
+    match &confirmation.request.subject {
+        ConfirmationSubject::Action { target_app, .. } => format!("Allow action in {target_app}?"),
+        ConfirmationSubject::MoreSteps { count, .. } => more_steps(*count),
+    }
+}
+
+fn more_steps(count: usize) -> String {
+    format!("Allow {count} more steps?")
 }
 
 /// All that a confirmation asks.
 pub(super) fn question(confirmation: &Confirmation) -> String {
-    format!("Confirm in {}. {}", confirmation.request.target_app, reason(confirmation))
+    let title = short_title(confirmation);
+    let end = if title.ends_with('?') { "" } else { "." };
+    format!("{title}{end} {}", reason(confirmation))
 }
 
 fn answers(bar: &Bar, confirmation: &Confirmation) -> El {
@@ -255,7 +285,7 @@ impl Question {
     fn on_bar(bar: &Bar, confirmation: &Confirmation) -> Self {
         let width = CONFIRMATION.min(bar.page_width()) - 32.0;
         Self {
-            title: format!("Confirm in {}", confirmation.request.target_app),
+            title: short_title(confirmation),
             title_size: 13.5,
             // Beside it is the button that stops.
             title_width: width - 38.0,
@@ -271,7 +301,7 @@ impl Question {
     fn on_page(bar: &Bar, confirmation: &Confirmation) -> Self {
         let width = bar.page_content();
         Self {
-            title: format!("Allow action in {}?", confirmation.request.target_app),
+            title: page_title(confirmation),
             title_size: 14.0,
             title_width: width,
             title_row: 0.0,

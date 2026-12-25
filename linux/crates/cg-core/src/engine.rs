@@ -53,7 +53,7 @@ pub const CONTINUE: &str = "Continue";
 /// What a reply begins with that tells why the model gave no answer, and why there was no picture of the screen.
 pub(crate) const MODEL_ERROR: &str = "Model error: ";
 pub(crate) const CAPTURE_ERROR: &str = "Screen capture failed: ";
-/// The model needs more actions than one turn allows; "continue" goes on with the same task.
+/// The task needs more steps, and the user did not allow them; "continue" goes on with it all the same.
 pub const STEP_LIMIT_REPLY: &str = "Reached the step limit before finishing. Say \"continue\" to keep going.";
 /// An export, download or the like outlasts the turn; "continue" goes on watching it.
 pub const STILL_WAITING_REPLY: &str = "Still waiting for the task to finish. Say \"continue\" to keep checking.";
@@ -66,7 +66,7 @@ pub struct EngineConfig {
     pub max_revalidated_frame_age: Duration,
     /// Hash bits that may differ between two frames that count as the same screen.
     pub max_hash_delta: u32,
-    /// Look, decide and act rounds in one turn.
+    /// Look, decide and act rounds in one turn before it asks the user for as many again.
     pub max_steps: usize,
     /// Pause after input before the result is looked at.
     pub settle: Duration,

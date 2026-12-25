@@ -474,9 +474,16 @@ impl ActionOutcome {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PendingConfirmation {
     pub id: String,
-    pub action: DesktopAction,
-    pub risk_reason: String,
-    pub target_app: String,
+    pub subject: ConfirmationSubject,
+}
+
+/// What the user is asked to allow.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ConfirmationSubject {
+    /// A risky action.
+    Action { action: DesktopAction, risk_reason: String, target_app: String },
+    /// The turn has used up its steps, and goes on with `count` more.
+    MoreSteps { count: usize, reason: String },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -500,7 +507,10 @@ impl AssistantState {
             Self::Thinking { label } => or(label, "Thinking..."),
             Self::Acting { label } => or(label, "Acting..."),
             Self::Verifying => "Verifying...".into(),
-            Self::AwaitingConfirmation(c) => format!("Confirm: {}", c.action.kind.as_str()),
+            Self::AwaitingConfirmation(pending) => match &pending.subject {
+                ConfirmationSubject::Action { action, .. } => format!("Confirm: {}", action.kind.as_str()),
+                ConfirmationSubject::MoreSteps { .. } => "Confirm: more steps".into(),
+            },
             Self::Paused => "Paused".into(),
             Self::Error(message) => format!("Error: {message}"),
         }

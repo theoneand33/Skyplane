@@ -590,6 +590,20 @@ impl World {
         until(|| pending().is_some()).await;
         pending().unwrap()
     }
+
+    /// Says no to the next confirmation, which has to be about more steps, and returns how the turn ended.
+    pub async fn deny_more_steps(&self, turn: tokio::task::JoinHandle<TurnResult>) -> TurnResult {
+        let pending = self.confirmation().await;
+        assert!(matches!(pending.subject, ConfirmationSubject::MoreSteps { .. }), "{pending:?}");
+        self.engine.respond_to_confirmation(&pending.id, false);
+        turn.await.unwrap()
+    }
+}
+
+/// The action that a confirmation is about.
+pub fn asked_action(pending: &PendingConfirmation) -> &DesktopAction {
+    let ConfirmationSubject::Action { action, .. } = &pending.subject else { panic!("{pending:?}") };
+    action
 }
 
 pub async fn until(condition: impl Fn() -> bool) {

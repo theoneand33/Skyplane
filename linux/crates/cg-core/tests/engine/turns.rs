@@ -3,8 +3,8 @@ use cg_core::engine::{STEP_LIMIT_REPLY, TurnEnd};
 use cg_core::key_chord::Modifier;
 use cg_core::memory::{MemoryScope, TaskState};
 use cg_core::models::{
-    ActionOutcome, AnnotationKind, DesktopAction, DesktopActionKind as Kind, MemoryUpdate, ModelDecision, Point2D,
-    ScreenAnnotation, TurnEvent,
+    ActionOutcome, AnnotationKind, AssistantState, ConfirmationSubject, DesktopAction, DesktopActionKind as Kind, MemoryUpdate,
+    ModelDecision, Point2D, ScreenAnnotation, TurnEvent,
 };
 use cg_core::ports::{DesktopError, ProviderError};
 
@@ -53,7 +53,8 @@ async fn a_click_with_finish_succeeds_in_one_step() {
 #[tokio::test]
 async fn done_with_a_requested_check_is_not_success_yet() {
     let decision = ModelDecision { done: true, ..check(vec![click(200.0, 220.0), finish()]) };
-    let (world, result) = world(Model::script(vec![decision])).max_steps(1).run("Export").await;
+    let world = world(Model::script(vec![decision])).max_steps(1).start();
+    let result = world.deny_more_steps(world.submit("Export")).await;
     assert_eq!((result.end, result.reply.as_str(), result.steps), (TurnEnd::Failed, STEP_LIMIT_REPLY, 1));
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
 }
@@ -68,11 +69,70 @@ async fn an_action_that_is_not_done_leads_to_another_step() {
 }
 
 #[tokio::test]
-async fn the_step_limit_leaves_the_task_resumable() {
-    let model = Model::script((0..6).map(|line| check(vec![type_text(&format!("line {line}"))])).collect());
-    let (world, result) = world(model).max_steps(3).run("Type six lines").await;
+async fn a_task_without_more_steps_can_be_continued_later() {
+    let world = world(six_lines()).max_steps(3).start();
+    let result = world.deny_more_steps(world.submit("Type six lines")).await;
     assert_eq!((result.end, result.reply.as_str(), result.steps), (TurnEnd::Failed, STEP_LIMIT_REPLY, 3));
+    assert!(result.can_continue);
     assert_eq!(world.task_state(&result), TaskState::Active);
+}
+
+/// Types a line in each step, and needs six of them.
+fn six_lines() -> Model {
+    let line =
+        |line| ModelDecision { status_label: format!("Typing line {line}"), ..check(vec![type_text(&format!("line {line}"))]) };
+    Model::script((0..6).map(line).chain([done(vec![])]).collect())
+}
+
+#[tokio::test]
+async fn more_steps_go_on_where_the_turn_stopped() {
+    let world = world(six_lines()).max_steps(3).start();
+    let turn = world.submit("Type six lines");
+    for used in [3, 6] {
+        let asks = || matches!(world.engine.state(), AssistantState::AwaitingConfirmation(_)) && world.model.calls() == used;
+        until(asks).await;
+        let pending = world.confirmation().await;
+        let ConfirmationSubject::MoreSteps { count: 3, reason } = &pending.subject else { panic!("{pending:?}") };
+        assert!(reason.contains(&format!("{used} steps")) && reason.contains(&format!("line {}", used - 1)), "{reason}");
+        assert_eq!(world.desktop.count(Kind::TypeText), used, "nothing goes on before the answer");
+        // The user may do something else before they answer.
+        world.screen.change(|now| now.window_title = format!("After {used}"));
+        world.engine.respond_to_confirmation(&pending.id, true);
+    }
+    let result = turn.await.unwrap();
+    assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 7));
+    let typed: Vec<_> = world.desktop.executed.lock().unwrap().iter().filter_map(|(action, _)| action.text.clone()).collect();
+    assert_eq!(typed, ["line 0", "line 1", "line 2", "line 3", "line 4", "line 5"]);
+    let contexts = world.model.contexts.lock().unwrap();
+    let place = |at: usize| (contexts[at].step_index, contexts[at].max_steps, contexts[at].previous_outcomes.len());
+    assert_eq!((place(2), place(3), place(6)), ((2, 3, 2), (3, 6, 3), (6, 9, 6)));
+    assert_eq!(contexts[3].frame.window_title, "After 3", "the screen is looked at again");
+}
+
+/// "Next" is at the same place on every page.
+#[tokio::test]
+async fn what_was_done_before_may_be_done_again_with_more_steps() {
+    let next = || check(vec![click(200.0, 200.0)]);
+    let world = world(Model::script(vec![next(), next(), done(vec![])])).max_steps(1).start();
+    let turn = world.submit("Go through the pages");
+    for calls in [1, 2] {
+        until(|| world.model.calls() == calls && matches!(world.engine.state(), AssistantState::AwaitingConfirmation(_))).await;
+        let pending = world.confirmation().await;
+        world.engine.respond_to_confirmation(&pending.id, true);
+    }
+    assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded);
+    assert_eq!(world.desktop.count(Kind::Click), 2);
+}
+
+#[tokio::test]
+async fn an_interruption_while_more_steps_are_asked_for_keeps_the_work() {
+    let world = world(six_lines()).max_steps(3).start();
+    let turn = world.submit("Type six lines");
+    let pending = world.confirmation().await;
+    world.engine.interrupt("Stop").await;
+    world.engine.respond_to_confirmation(&pending.id, true);
+    let result = turn.await.unwrap();
+    assert_eq!((result.end, result.can_continue, world.model.calls()), (TurnEnd::Cancelled, true, 3));
 }
 
 /// Pairs of actions in which the second relies on what the first leaves on the screen.

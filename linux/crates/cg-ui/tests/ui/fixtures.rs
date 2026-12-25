@@ -3,7 +3,7 @@
 use cg_core::assistant::{Activity, ActivityKind, Confirmation, Microphone, Page, SharingState, View};
 use cg_core::hotkey::Hotkey;
 use cg_core::memory::{LogEntry, LogKind, MemoryScope, Note};
-use cg_core::models::{AssistantState, DesktopAction, DesktopActionKind, PendingConfirmation};
+use cg_core::models::{AssistantState, ConfirmationSubject, DesktopAction, DesktopActionKind, PendingConfirmation};
 use cg_core::onboarding::DetectedAgent;
 use cg_ui::placement::Position;
 use cg_ui::setup::{
@@ -204,16 +204,17 @@ pub fn watching() -> View {
 }
 
 pub fn confirming() -> View {
-    let action = DesktopAction {
-        reason: "Send the message “See you at eight” to Sam in the open conversation.".into(),
-        ..DesktopAction::new(DesktopActionKind::Click)
-    };
-    let request = PendingConfirmation {
-        id: "send".into(),
-        action,
-        risk_reason: "This sends a message.".into(),
-        target_app: "Kontact".into(),
-    };
+    asking_to("Send the message “See you at eight” to Sam in the open conversation.".into())
+}
+
+/// The task has used up its steps.
+pub fn asking_for_steps() -> View {
+    let reason = "The task is not finished after 14 steps. Last step: Filling in the invoice for March".into();
+    asking("steps", ConfirmationSubject::MoreSteps { count: 14, reason })
+}
+
+fn asking(id: &str, subject: ConfirmationSubject) -> View {
+    let request = PendingConfirmation { id: id.into(), subject };
     View {
         state: AssistantState::AwaitingConfirmation(request.clone()),
         confirmation: Some(Confirmation { request, question: "Say yes or no." }),
@@ -235,9 +236,9 @@ pub fn long(words: usize) -> String {
 
 /// A confirmation with this reason.
 pub fn asking_to(reason: String) -> View {
-    let mut view = confirming();
-    view.confirmation.as_mut().unwrap().request.action.reason = reason;
-    view
+    let action = DesktopAction { reason, ..DesktopAction::new(DesktopActionKind::Click) };
+    let risk_reason = "This sends a message.".into();
+    asking("send", ConfirmationSubject::Action { action, risk_reason, target_app: "Kontact".into() })
 }
 
 /// The text field after an answer.

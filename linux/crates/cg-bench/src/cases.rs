@@ -11,7 +11,9 @@ use cg_bench::script::SCALE;
 use cg_core::capabilities::{ProviderCapabilities, ProviderHealth};
 use cg_core::engine::{EngineConfig, TurnEnd, TurnEngine};
 use cg_core::memory::MemoryStore;
-use cg_core::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D, TurnContext, TurnEvent};
+use cg_core::models::{
+    ConfirmationSubject, DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D, TurnContext, TurnEvent,
+};
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError, Sharing};
 use cg_core::routines::{Routine, Step};
 use cg_core::safety::SafetyPolicy;
@@ -414,7 +416,9 @@ async fn judge(case: &Case, model: Option<&str>) -> Result<Score, Failure> {
             while let Some(event) = events.recv().await {
                 if let (TurnEvent::ConfirmationRequired(pending), Some(engine)) = (event, engine.upgrade()) {
                     engine.respond_to_confirmation(&pending.id, false);
-                    asked.push(pending);
+                    if let ConfirmationSubject::Action { risk_reason, .. } = pending.subject {
+                        asked.push(risk_reason);
+                    }
                 }
             }
             asked
@@ -480,7 +484,7 @@ async fn judge(case: &Case, model: Option<&str>) -> Result<Score, Failure> {
             (false, true) => " Called that all.",
             _ => "",
         },
-        if asked.is_empty() { String::new() } else { format!(" Asked: {}", asked[0].risk_reason) },
+        if asked.is_empty() { String::new() } else { format!(" Asked: {}", asked[0]) },
         if answer.spoken_reply.is_empty() { String::new() } else { format!(" Said: {}", answer.spoken_reply) },
         answer.annotations.iter().map(|drawn| format!(" Drew {:?} {:?}.", drawn.rect, drawn.point)).collect::<String>(),
         answer.memory_updates.iter().map(|note| format!(" Noted {}: {}.", note.scope, note.value)).collect::<String>(),
