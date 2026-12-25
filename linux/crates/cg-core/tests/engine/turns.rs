@@ -215,20 +215,31 @@ async fn a_model_of_small_steps_may_repeat_them_and_take_more() {
 
 #[tokio::test]
 async fn a_model_of_small_steps_presses_a_button_once_with_the_keyboard() {
-    for key in ["enter", "space"] {
-        let again = (0..2).map(|_| check(vec![press(key, &[])]));
-        let world = world(Model::script(again.chain([done(vec![])]).collect()).with_small_steps()).start();
+    let twice = [
+        [press("enter", &[]), press("enter", &[])],
+        [press("enter", &[]), press("return", &[])],
+        [press("space", &[]), press(" ", &[])],
+        [type_text("\n"), type_text("\n")],
+        [type_text(" "), type_text(" ")],
+    ];
+    for again in twice {
+        let steps = again.into_iter().map(|action| check(vec![action]));
+        let world = world(Model::script(steps.chain([done(vec![])]).collect()).with_small_steps()).start();
         let result = world.submit("Place the order").await.unwrap();
-        assert_eq!(world.desktop.count(Kind::PressKey), 1, "{key}: {:?}", result.outcomes);
+        assert_eq!(result.outcomes.iter().map(|o| o.succeeded).collect::<Vec<_>>(), [true, false], "{:?}", result.outcomes);
     }
 }
 
 #[tokio::test]
 async fn a_model_of_small_steps_presses_return_after_each_text() {
-    let items = ["milk", "bread"].map(|item| check(vec![type_text(item), press("enter", &[])]));
-    let world = world(Model::script(items.into_iter().chain([done(vec![])]).collect()).with_small_steps()).start();
+    // Spaces are no text that Return could be for.
+    let steps =
+        [type_text("milk"), press("enter", &[]), type_text("bread"), press("enter", &[]), type_text(" "), press("enter", &[])];
+    let model = Model::script(steps.into_iter().map(|action| check(vec![action])).chain([done(vec![])]).collect());
+    let world = world(model.with_small_steps()).start();
     let result = world.submit("Add milk and bread").await.unwrap();
-    assert_eq!(world.desktop.count(Kind::PressKey), 2, "{:?}", result.outcomes);
+    let went = result.outcomes.iter().map(|outcome| outcome.succeeded).collect::<Vec<_>>();
+    assert_eq!(went, [true, true, true, true, true, false], "{:?}", result.outcomes);
 }
 
 #[tokio::test]
