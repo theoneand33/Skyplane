@@ -17,6 +17,7 @@ pub(crate) use websites::unlisted_in as addresses;
 pub use websites::{Website, called as website};
 
 use crate::key_chord::KeyChord;
+use crate::speech_cleanup::awaits_correction;
 use crate::text::{collapse_spaces, fold_words, pattern, patterns};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,7 +100,7 @@ pub fn is_unfinished(text: &str) -> bool {
         "and", "or", "then", "to", "for", "of", "with", "from", "the", "a", "an", "my", "y", "o", "de", "del", "con", "el", "un",
         "una", "mi",
     ];
-    breaks_off(text) || fold_words(text).rsplit(' ').next().is_some_and(|last| LINKS.contains(&last))
+    breaks_off(text) || awaits_correction(text) || fold_words(text).rsplit(' ').next().is_some_and(|last| LINKS.contains(&last))
 }
 
 fn breaks_off(text: &str) -> bool {

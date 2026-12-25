@@ -7,6 +7,7 @@
 use super::hearing::Heard;
 use super::parts::{Part, Parts};
 use super::{Actor, AssistantState, Message, Microphone, SharingState};
+use crate::speech_cleanup::clean;
 use std::time::Duration;
 
 /// A key that is up again before this was tapped.
@@ -209,7 +210,7 @@ impl Actor {
 
     /// Shows what was said before the last pause, and after it.
     pub(super) fn show_words(&mut self, latest: &str) {
-        let words = [self.words_before().as_str(), latest].join(" ").trim().to_owned();
+        let words = clean([self.words_before().as_str(), latest].join(" ").trim());
         self.hearing.words.clone_from(&words);
         // In any other state the whole of it is already being worked on.
         if let AssistantState::Listening { partial_transcript } = &mut self.view.state {
