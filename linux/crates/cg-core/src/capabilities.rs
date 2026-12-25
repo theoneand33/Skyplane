@@ -23,7 +23,7 @@ pub struct ProviderCapabilities {
     pub default_model: String,
     pub available_models: Vec<String>,
     /// It works like a hand: one small movement at a time, each a new wish made with the last one's result in view. So the same
-    /// action again is meant, and a task takes many more steps.
+    /// action again is meant, except for a key that can press a button, and a task takes many more steps.
     pub takes_small_steps: bool,
     pub notes: String,
 }

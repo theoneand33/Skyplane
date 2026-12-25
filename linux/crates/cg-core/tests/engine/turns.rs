@@ -214,6 +214,24 @@ async fn a_model_of_small_steps_may_repeat_them_and_take_more() {
 }
 
 #[tokio::test]
+async fn a_model_of_small_steps_presses_a_button_once_with_the_keyboard() {
+    for key in ["enter", "space"] {
+        let again = (0..2).map(|_| check(vec![press(key, &[])]));
+        let world = world(Model::script(again.chain([done(vec![])]).collect()).with_small_steps()).start();
+        let result = world.submit("Place the order").await.unwrap();
+        assert_eq!(world.desktop.count(Kind::PressKey), 1, "{key}: {:?}", result.outcomes);
+    }
+}
+
+#[tokio::test]
+async fn a_model_of_small_steps_presses_return_after_each_text() {
+    let items = ["milk", "bread"].map(|item| check(vec![type_text(item), press("enter", &[])]));
+    let world = world(Model::script(items.into_iter().chain([done(vec![])]).collect()).with_small_steps()).start();
+    let result = world.submit("Add milk and bread").await.unwrap();
+    assert_eq!(world.desktop.count(Kind::PressKey), 2, "{:?}", result.outcomes);
+}
+
+#[tokio::test]
 async fn a_model_of_small_steps_is_stopped_too() {
     let model = Model::script(vec![check(vec![click(300.0, 300.0)])]).with_small_steps();
     let world = world(model).max_steps(2).start();

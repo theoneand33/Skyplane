@@ -730,7 +730,7 @@ impl Turn {
             let (performed, ended_ms) = match done_early {
                 Some(done) => done,
                 None => {
-                    if !self.takes_small_steps
+                    if (!self.takes_small_steps || join::activates(&action))
                         && let Some(objection) =
                             self.repeats.objection(&action, &fingerprint, &frame, self.hand.shared.config.max_hash_delta)
                     {

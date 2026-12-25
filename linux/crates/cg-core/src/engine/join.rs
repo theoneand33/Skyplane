@@ -111,6 +111,11 @@ fn confirms_text(press: &DesktopAction) -> bool {
     chord(press).is_some_and(|chord| chord.modifiers.is_empty() && ["return", "tab"].contains(&chord.key.as_str()))
 }
 
+/// Whether it can press the button that has the keyboard, which nobody is asked about.
+pub(super) fn activates(press: &DesktopAction) -> bool {
+    chord(press).is_some_and(|chord| ["return", "space"].contains(&chord.key.as_str()))
+}
+
 pub(super) fn selects_all(press: &DesktopAction) -> bool {
     is_main(press, "a")
 }
