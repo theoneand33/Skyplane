@@ -732,7 +732,13 @@ impl Turn {
             let (performed, ended_ms) = match done_early {
                 Some(done) => done,
                 None => {
-                    if (!self.takes_small_steps || join::activates(&action))
+                    // An answer that presses a key several times means that.
+                    let is_pressed_again = || {
+                        let key = join::chord(&action);
+                        key.is_some() && acted.steps.iter().any(|step| join::chord(&step.action) == key)
+                    };
+                    let is_meant = self.takes_small_steps || is_pressed_again();
+                    if (!is_meant || join::activates(&action))
                         && let Some(objection) =
                             self.repeats.objection(&action, &fingerprint, &frame, self.hand.shared.config.max_hash_delta)
                     {

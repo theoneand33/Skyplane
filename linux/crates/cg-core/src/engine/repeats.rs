@@ -2,7 +2,7 @@
 //! submitted twice and a stuck model does not scroll forever.
 
 use super::fence::is_unchanged;
-use super::join::{chord, selects_all, undoes};
+use super::join::{chord, navigates, selects_all, undoes};
 use super::scrolling::measured;
 use crate::file_drop;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ScreenFrame};
@@ -166,21 +166,6 @@ impl Repeats {
 
 /// Actions that make sense several times in a row, such as scrolling down a long page.
 fn is_repeatable(action: &DesktopAction) -> bool {
-    const NAVIGATION_KEYS: &[&str] = &[
-        "up",
-        "down",
-        "left",
-        "right",
-        "uparrow",
-        "downarrow",
-        "leftarrow",
-        "rightarrow",
-        "tab",
-        "pageup",
-        "pagedown",
-        "home",
-        "end",
-    ];
     match action.kind {
         Kind::Scroll | Kind::ScrollTo | Kind::Move | Kind::Annotate | Kind::ClearAnnotations | Kind::SystemNotify => true,
         // A game can take longer than one run may.
@@ -189,10 +174,7 @@ fn is_repeatable(action: &DesktopAction) -> bool {
         Kind::PressKey if selects_all(action) => true,
         // Some applications undo a text word by word.
         Kind::PressKey if undoes(action) => true,
-        Kind::PressKey => {
-            action.modifiers.iter().all(|m| m.trim().is_empty())
-                && NAVIGATION_KEYS.contains(&normal(action.key.as_deref().unwrap_or_default()).as_str())
-        }
+        Kind::PressKey => chord(action).is_some_and(|chord| navigates(&chord) && chord.modifiers.is_empty()),
         _ => false,
     }
 }

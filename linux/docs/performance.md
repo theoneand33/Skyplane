@@ -610,6 +610,42 @@ nothing. One run each, so these are only rough:
 | A window changes, until KWin reports it | 24 to 37 ms |
 | The same with Hyprland | 7 to 28 ms |
 
+## Plans of a model that takes small steps
+
+Skydive writes several commands at once, but the engine often carried out only the first ones and put off the rest, so
+Skydive had to plan them again. Now more of them go on where the screen bears them out (`engine/join`): a text after a Tab that
+went to an empty field or after a Return that emptied its own, a key after a key, and a key or text after a wait or a mere
+move of the pointer. The rules hold for every model.
+
+**Real** Skydive (`sd-fast`), engine, capture and input, with Chromium test pages in a private headless sway. Seconds for the whole
+request, old and new side by side, 26 December 2026. All 20 runs ended in the right state.
+
+| Task | Before | After | Median |
+|---|---|---|---:|
+| Draft a mail: three fields, with Tab in between | 8.2, 9.1, 9.2 | 6.1, 6.3, 6.5 | -31 % |
+| Fill in and submit a form | 12.0, 12.7 | 10.6, 11.8 | -9 % |
+| Change a text and save it | 10.7, 13.0 | 10.0, 11.4 | -10 % |
+| Three items for a list, then tick one | 11.0, 11.0, 14.3 | 10.0, 11.1, 12.7 | none to be seen |
+
+- The mail needed 2 answers instead of 4. In the list, Skydive plans one item at a time, so there is nothing to join.
+- Part of each gain is the wait after Skydive's last words, 1 s instead of 2. In 25 earlier recordings of such words, Skydive went on
+  twice, after 146 and 187 ms, and otherwise not at all.
+- These runs are first tasks. From the second task on, a session no longer waits for the companion that is chosen in ChatGPT: 0.41 to
+  0.71 s here, by design and not measured in a second task.
+
+Plans that Skydive did not make in these tasks, one run each, **stand-in**: a made-up desktop, and a model that takes 1000 ms
+for each answer and plans again what was put off.
+
+| Plan | Model asked before | After | Whole request before, ms | After |
+|---|---:|---:|---:|---:|
+| Three items, each with Return | 4 | 2 | 5471 | 3433 |
+| Backspace, five times | 6 | 2 | 7125 | 2330 |
+| Select all, then Backspace | 3 | 2 | 3448 | 2445 |
+| Down, four times | 5 | 2 | 5897 | 2890 |
+
+Encoding a picture of 1024 by 576 for the video took mostly about 20 ms (**real**), so that was left as it is. **Dropped:** a scroll
+after a scroll, since only the last one of an answer is measured and corrected.
+
 ## Scripts
 
 How fast a script of the model (`runScript`) reacts, **real**: Skyplane's capture and executor in headless sway 1080p, with a small game in Chromium, without a graphics card. Load 7 to 14. The game measures from the frame in which it changes until it gets the click, so its own drawing is part of the time. Without the first click of each run, which waits for the script to start.

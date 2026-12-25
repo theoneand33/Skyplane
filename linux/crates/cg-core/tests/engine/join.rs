@@ -793,3 +793,112 @@ async fn enter_follows_a_text_on_a_page_that_is_too_large_to_be_read() {
         assert_eq!(world.desktop.kinds().len(), runs, "read: {is_read}");
     }
 }
+
+/// Keys and texts change the field with the keyboard, and Return hands its text over.
+fn edits(action: &DesktopAction, screen: &mut ScreenFrame) {
+    let Some(field) = screen.ground.as_mut().unwrap().field.as_mut() else { return };
+    let written = field.text.as_mut().unwrap();
+    match (action.key.as_deref(), &action.text) {
+        (Some("Return"), _) => written.clear(),
+        (Some("BackSpace"), _) => drop(written.pop()),
+        (Some("Tab"), _) if field.id == "Search" => *field = city().unwrap(),
+        (_, Some(text)) => written.push_str(text),
+        _ => {}
+    }
+}
+
+fn filled(text: &str) -> ScreenFrame {
+    form(search().map(|field| Field { text: Some(text.into()), ..field }))
+}
+
+fn hover() -> DesktopAction {
+    DesktopAction { kind: Kind::Move, ..click(700.0, 500.0) }
+}
+
+#[tokio::test]
+async fn a_plan_that_the_screen_bears_out_needs_one_answer() {
+    let (back, down) = (|| press("BackSpace", &[]), || press("Down", &[]));
+    let plans = [
+        vec![type_text("milk"), enter(), type_text("bread"), enter(), type_text("eggs"), enter()],
+        vec![back(), back(), back()],
+        vec![press("a", &[Modifier::MAIN_NAME]), back()],
+        vec![down(), down(), press("End", &["shift"]), press("Tab", &[]), press("Tab", &[])],
+        vec![hover(), type_text("milk"), enter()],
+        vec![type_text("milk"), press("Tab", &[]), type_text("London")],
+        vec![wait(10), click_search()],
+    ];
+    for plan in plans {
+        let kinds: Vec<_> = plan.iter().map(|action| action.kind).collect();
+        let model = Model::script(vec![check(plan), done(vec![])]);
+        let (world, result) = world(model).showing(filled("old")).on_action(edits).run("Do it").await;
+        assert_eq!((world.desktop.kinds(), result.steps), (kinds, 2), "{:?}", result.outcomes);
+    }
+}
+
+#[tokio::test]
+async fn a_plan_stops_where_the_screen_does_not_bear_it_out() {
+    type Change = fn(&DesktopAction, &mut ScreenFrame);
+    let nothing: Change = |_, _| {};
+    let opens: Change = |_, screen| screen.ground.as_mut().unwrap().popups = 1;
+    let closes: Change = |_, screen| screen.ground.as_mut().unwrap().popups = 0;
+    let lists: Change = |_, screen| screen.ground.as_mut().unwrap().lists = 1;
+    let fills: Change = |_, screen| set_focus(screen, city().map(|field| Field { text: Some("Paris".into()), ..field }));
+    let leaves: Change = |_, screen| set_focus(screen, city());
+    let moves: Change = |_, screen| *screen = ScreenFrame { ground: screen.ground.clone(), ..with_controls(vec![]) };
+    let repaints: Change = |_, screen| screen.perceptual_hash = !0;
+    let (back, down) = (|| press("BackSpace", &[]), || press("Down", &[]));
+    let cases: [(&str, DesktopAction, DesktopAction, Change); 20] = [
+        ("Return did not take the text", enter(), type_text("bread"), nothing),
+        ("Return went to another field", enter(), type_text("bread"), leaves),
+        ("a dialog opened", down(), down(), opens),
+        ("a dialog closed", down(), down(), closes),
+        ("suggestions opened", back(), down(), lists),
+        ("another field would be changed", press("Tab", &[]), back(), leaves),
+        ("nobody saw what Return presses", press("Tab", &[]), enter(), nothing),
+        ("nobody saw what Space presses", press("Tab", &[]), press("space", &[]), nothing),
+        ("a shortcut can do anything", press("w", &[Modifier::MAIN_NAME]), down(), nothing),
+        ("a shortcut can do anything", down(), press("w", &[Modifier::MAIN_NAME]), nothing),
+        ("Escape can close something", press("Escape", &[]), down(), nothing),
+        ("the pointer brought something up", hover(), type_text("a"), repaints),
+        ("the pointer took the keyboard along", hover(), type_text("a"), leaves),
+        ("what was waited for came", wait(10), click_search(), repaints),
+        ("a list came that Return could choose from", wait(10), enter(), lists),
+        ("the target went away", wait(10), click_search(), moves),
+        ("Tab went to a field that has a text", press("Tab", &[]), type_text("a"), fills),
+        ("Tab stayed where it was", press("Tab", &[]), type_text("a"), nothing),
+        ("Tab may still be on its way", press("Tab", &[]), back(), nothing),
+        ("only the last scroll is measured", scroll(), scroll(), nothing),
+    ];
+    for (why, first, second, effect) in cases {
+        let mut screen = filled("old");
+        screen.ground.as_mut().unwrap().popups = usize::from(why == "a dialog closed");
+        let model = Model::script(vec![check(vec![first, second]), done(vec![])]).with_small_steps();
+        let (world, result) = world(model).showing(screen).on_action(effect).run("Do both").await;
+        assert_eq!(world.desktop.kinds().len(), 1, "{why}: {:?}", result.outcomes);
+    }
+}
+
+#[tokio::test]
+async fn no_key_follows_one_that_wrote_in_an_unknown_place() {
+    for next in ["BackSpace", "Down"] {
+        let model = Model::script(vec![check(vec![press("BackSpace", &[]), press(next, &[])]), done(vec![])]);
+        let (world, _) = world(model.with_small_steps()).showing(form(None)).run("Clear it").await;
+        assert_eq!(world.desktop.kinds().len(), 1, "{next}");
+    }
+}
+
+#[tokio::test]
+async fn no_way_around_leads_from_tab_to_a_key_that_writes() {
+    let plan = vec![press("Tab", &[]), press("End", &[]), press("BackSpace", &[])];
+    let model = Model::script(vec![check(plan), done(vec![])]);
+    let (world, result) = world(model).showing(filled("old")).on_action(edits).run("Do it").await;
+    assert_eq!(world.desktop.kinds().len(), 1, "{:?}", result.outcomes);
+}
+
+#[tokio::test]
+async fn a_key_of_an_earlier_answer_is_not_pressed_again_after_a_wait() {
+    let paste = || check(vec![wait(10), press("v", &[Modifier::MAIN_NAME])]);
+    let model = Model::script(vec![paste(), paste(), done(vec![])]);
+    let (world, result) = world(model).showing(filled("old")).run("Paste it").await;
+    assert_eq!(world.desktop.count(Kind::PressKey), 1, "{:?}", result.outcomes);
+}
