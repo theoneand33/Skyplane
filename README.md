@@ -10,7 +10,7 @@ It runs on the AI subscription you already pay for, such as Claude or ChatGPT, o
 
 ![Skyplane adding an event in GNOME Calendar. Its pointer is on 8 January with the label "Select Friday 8 January", a window for the new event is open, and the bar at the bottom says "Working".](assets/screenshots/calendar-task.png)
 
-[Download](https://github.com/theoneand33/Skyplane/releases/latest) · Install on [Linux](linux/README.md#install), [macOS](#installation-on-macos) or [Windows](#installation-on-windows) · [What you can say](#controls--shortcuts)
+[Download](https://github.com/theoneand33/Skyplane/releases/latest) · Install on [Linux](linux/README.md#install), [macOS](#installation-on-macos) or [Windows](#installation-on-windows) · [All features](FEATURES.md) · [What you can say](#controls--shortcuts)
 
 ## What it does
 
