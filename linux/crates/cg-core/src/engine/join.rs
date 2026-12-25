@@ -44,10 +44,8 @@ pub(super) fn can_follow(last: &DesktopAction, next: &DesktopAction) -> bool {
         (Kind::Click, Kind::TypeText) => true,
         (Kind::Click, Kind::PressKey) => selects_all(next),
         (Kind::PressKey, Kind::TypeText) => selects_all(last) || is_return(last) || is_tab(last),
-        // Tab is on its way to another field.
-        (Kind::PressKey, Kind::PressKey) if chord(last).is_some_and(|chord| chord.key == "tab") => {
-            stays_in_window(next) && !writes(next)
-        }
+        // Nobody has seen yet which field Tab went to, so no other key may lead on to one that writes there.
+        (Kind::PressKey, Kind::PressKey) if goes_by_tab(last) => goes_by_tab(next),
         (Kind::PressKey, Kind::PressKey) => (stays_in_window(last) || selects_all(last)) && stays_in_window(next),
         (Kind::Move | Kind::Wait, Kind::Click | Kind::PressKey | Kind::TypeText) => true,
         (Kind::TypeText, Kind::PressKey) => stays_in_field(last) && (confirms_text(next) || is_main(next, "s")),
@@ -149,6 +147,11 @@ pub(super) fn writes(press: &DesktopAction) -> bool {
 
 fn is_tab(press: &DesktopAction) -> bool {
     chord(press).is_some_and(|chord| chord.key == "tab" && chord.modifiers.is_empty())
+}
+
+/// Also backwards.
+fn goes_by_tab(press: &DesktopAction) -> bool {
+    chord(press).is_some_and(|chord| chord.key == "tab" && is_plain(&chord))
 }
 
 fn is_plain(chord: &KeyChord) -> bool {

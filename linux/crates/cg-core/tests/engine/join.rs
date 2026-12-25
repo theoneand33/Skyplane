@@ -822,7 +822,7 @@ async fn a_plan_that_the_screen_bears_out_needs_one_answer() {
         vec![type_text("milk"), enter(), type_text("bread"), enter(), type_text("eggs"), enter()],
         vec![back(), back(), back()],
         vec![press("a", &[Modifier::MAIN_NAME]), back()],
-        vec![down(), down(), press("Tab", &[]), press("End", &["shift"])],
+        vec![down(), down(), press("End", &["shift"]), press("Tab", &[]), press("Tab", &[])],
         vec![hover(), type_text("milk"), enter()],
         vec![type_text("milk"), press("Tab", &[]), type_text("London")],
         vec![wait(10), click_search()],
@@ -885,6 +885,14 @@ async fn no_key_follows_one_that_wrote_in_an_unknown_place() {
         let (world, _) = world(model.with_small_steps()).showing(form(None)).run("Clear it").await;
         assert_eq!(world.desktop.kinds().len(), 1, "{next}");
     }
+}
+
+#[tokio::test]
+async fn no_way_around_leads_from_tab_to_a_key_that_writes() {
+    let plan = vec![press("Tab", &[]), press("End", &[]), press("BackSpace", &[])];
+    let model = Model::script(vec![check(plan), done(vec![])]);
+    let (world, result) = world(model).showing(filled("old")).on_action(edits).run("Do it").await;
+    assert_eq!(world.desktop.kinds().len(), 1, "{:?}", result.outcomes);
 }
 
 #[tokio::test]
