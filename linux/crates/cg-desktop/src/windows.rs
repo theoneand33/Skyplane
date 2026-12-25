@@ -156,7 +156,7 @@ fn publish(reports: &watch::Sender<Desktop>, desktop: Desktop) {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PointerPosition {
     pub at: Point2D,
-    /// Total displacement from focus commands. Keeping this with the position preserves user
+    /// Total displacement from changes of focus. Keeping this with the position preserves user
     /// movement even when several reports arrive before the takeover watcher runs.
     pub warp_offset: (f64, f64),
 }

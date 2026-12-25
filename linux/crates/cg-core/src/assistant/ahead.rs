@@ -2,6 +2,7 @@
 
 use super::{Actor, spoken};
 use crate::desktop_request::is_whole;
+use crate::speech_cleanup::clean;
 use crate::voice_sleep::should_stop_voice;
 
 impl Actor {
@@ -49,7 +50,7 @@ impl Actor {
                 None => String::new(),
             },
         };
-        let words = [before.as_str(), latest.trim()].join(" ").trim().to_owned();
+        let words = clean([before.as_str(), latest.trim()].join(" ").trim());
         words.contains(char::is_alphanumeric).then_some(words)
     }
 

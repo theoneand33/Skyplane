@@ -8,6 +8,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 - A small built-in version of the Humanizer skill: messages, emails and other texts that Skyplane words for you leave out the usual signs of AI writing, and follow your own style if some of your writing is on the screen. Ask “make this sound human” to rewrite a text that fits on the screen. What you dictate is still typed as you say it.
 - More steps for a long task: after 14 steps Skyplane asks whether it may take 14 more, and says what it did last. Say “yes” or press **Allow**, and it goes on where it is, as often as you allow it. Before, the task ended there. If you say no, “continue” still goes on with it later.
+- Speech is cleaned up by itself: sounds such as “um” and “ah” are left out, and when you change your mind in the middle of a sentence, what you meant takes the place of what you said. “Open Firefox, no wait, Chrome” opens Chrome. Where it is not clear what you took back, the model decides. In English and Spanish.
 - Personal vocabulary: Skyplane learns names, web addresses and titles, and puts them right when speech recognition mishears them. Say or type “learn the word Siobhan” or “when I say shove on I mean Siobhan”, or add them in the Memory settings. It also learns addresses that you type, and names whose spelling the model finds on the screen. Applications open when their name was misheard, as in “open fire fox”. It works with every voice, and your words are not sent to speech services.
 - Say “undo that” to take back the last thing Skyplane did. A typed text is undone in its application, a scroll goes back, a switch is switched back, and after opening something the window from before comes to the front. Where the way back is not certain the model looks for it, or says that there is none, such as for a message that was sent. Say it again for the step before. Before, it only pressed the undo shortcut in the front window, which could take back something of yours; “undo” alone still does that.
 - History, a new page in the settings: what Skyplane heard, clicked, typed, pressed and opened, with the time and the application, and why something was not done. It stays on your computer, keeps the latest 500 entries, and can be cleared. What is typed on a screen that looks private, such as a sign-in, is not kept.
@@ -46,6 +47,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - Hyprland, Sway and niri: a scroll goes about as far as it was meant to. Before, browsers and Electron applications went twelve times as far. If a view goes too short a way, Skyplane scrolls it on, and a distance that it could not measure is no longer reported as if it had.
 - A scroll to the side no longer scrolls down as well.
 - Scrolls that the model asks for go as far as it sees them on its smaller picture of the screen.
+- Hyprland: Skyplane no longer pauses with “you took over” when the browser comes to the front by itself after Skyplane opened a web address. Hyprland moves the pointer to it, which looked like you moving the mouse.
 
 ## [0.1.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.1.0) · 2026-12-23
 
