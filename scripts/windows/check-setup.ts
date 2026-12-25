@@ -81,6 +81,12 @@ async function start() {
   return running;
 }
 
+/** Whether any Skyplane shows its bar, also one that this script has not started. */
+async function isRunning() {
+  const { stdout } = await $`tasklist /fi ${"imagename eq Skyplane.exe"} /fo csv /nh`.quiet();
+  return stdout.toString().includes("Skyplane.exe");
+}
+
 /** Fails if the program is still running after a while. */
 async function ended(running: Bun.Subprocess, why: string) {
   await Promise.race([running.exited, Bun.sleep(10_000)]);
@@ -148,9 +154,11 @@ try {
   await Promise.race([replaced.exited, Bun.sleep(60_000)]);
   check(replaced.exitCode !== null, "Skyplane still runs after its own update.");
   // The setup program started it, so it is not among those that this script knows.
+  const limit = Date.now() + 60_000;
+  while (!(await isRunning()) && Date.now() < limit) await Bun.sleep(500);
+  // It starts right before the setup program ends, and has to stay.
   await Bun.sleep(5_000);
-  const { stdout: tasks } = await $`tasklist /fi ${"imagename eq Skyplane.exe"} /fo csv /nh`.quiet();
-  check(tasks.toString().includes("Skyplane.exe"), "The new version does not start after an update.");
+  check(await isRunning(), "The new version does not start after an update.");
   console.log("The new version starts after an update.");
 
   await $`${join(installed, "unins000.exe")} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`;
@@ -164,5 +172,10 @@ try {
   for (const program of started) program.kill();
   await $`taskkill /f /im Skyplane.exe`.quiet().nothrow();
   await Promise.all(started.map((program) => program.exited));
-  rmSync(data, { recursive: true, force: true, maxRetries: 5 });
+  try {
+    rmSync(data, { recursive: true, force: true, maxRetries: 5 });
+  } catch (error) {
+    // Thrown, it would hide why a check failed.
+    console.error(error);
+  }
 }
