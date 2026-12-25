@@ -40,6 +40,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - A scroll to the side no longer scrolls down as well.
 - Scrolls that the model asks for go as far as it sees them on its smaller picture of the screen.
 - Hyprland: Skyplane no longer pauses with “you took over” when the browser comes to the front by itself after Skyplane opened a web address. Hyprland moves the pointer to it, which looked like you moving the mouse.
+- macOS: Skyplane no longer gives up a click with “The pointer did not reach…” when macOS is late to report that the pointer has arrived.
 
 ## [0.1.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.1.0) · 2026-12-23
 
