@@ -59,7 +59,7 @@ pub(super) async fn decide(
 }
 
 /// All of the steps in one decision. The first has to be possible on the screen `frame`. The others are waited
-/// for, and if one does not get possible, the model takes over from there.
+/// for, and if one does not get possible, or is a scroll, the model takes over from there.
 async fn sequence(
     requests: Vec<DesktopRequest>,
     frame: &ScreenFrame,
@@ -75,6 +75,11 @@ async fn sequence(
                 (format!("Click {label}"), DesktopAction { named: Some(label), ..DesktopAction::new(Kind::Click) }, true)
             }
             DesktopRequest::Type { text } => ("Typing".into(), typed(text), true),
+            // Where and how far depends on what the steps before bring up, so the model goes on from there.
+            DesktopRequest::Scroll(_) => {
+                (*done, *needs_verification) = (false, true);
+                break;
+            }
             other => {
                 let mut one = first(other, 0, frame, desktop, last_scroll).await?.decision;
                 (one.status_label, one.actions.pop()?, one.done)

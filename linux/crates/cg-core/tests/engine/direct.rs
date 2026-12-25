@@ -381,6 +381,19 @@ async fn a_key_is_not_pressed_where_the_step_before_did_nothing() {
     }
 }
 
+/// What was in front before must not scroll while the application or the page is slow to come.
+#[tokio::test]
+async fn a_scroll_after_another_step_is_left_to_the_model() {
+    let export = || with_controls(vec![control("push button", "Export", 100.0, 40.0)]);
+    for (said, first) in [("open chrome and scroll down", Kind::OpenApp), ("click Export, then scroll down", Kind::Click)] {
+        let model = Model::script(vec![done(vec![])]);
+        let (world, result) = world(model).installed(apps).showing(export()).run(said).await;
+        assert_eq!((result.end, world.desktop.kinds(), world.model.calls()), (TurnEnd::Succeeded, vec![first], 1), "{said}");
+    }
+    let (world, _) = world(silent()).showing(export()).run("scroll down, then click Export").await;
+    assert_eq!(world.desktop.kinds(), [Kind::Scroll, Kind::Click], "the first step is on the screen that is there");
+}
+
 #[tokio::test]
 async fn a_key_after_a_text_is_only_pressed_where_the_text_is() {
     let changes: [fn(&mut ScreenFrame); 3] = [
