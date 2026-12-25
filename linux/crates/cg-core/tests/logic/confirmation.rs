@@ -108,6 +108,8 @@ fn more_steps_are_allowed_in_both_languages() {
         ("yes, more steps", Approve),
         ("yes, 14 more steps", Approve),
         ("14 more", Approve),
+        ("yes, fourteen more steps", Approve),
+        ("sí, catorce más", Approve),
         ("yes, 50 more steps", NewInstruction),
         ("sí, más pasos", Approve),
         ("no", Deny),

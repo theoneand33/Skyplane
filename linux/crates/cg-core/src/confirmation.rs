@@ -276,7 +276,8 @@ const ACTION_FILLERS: &[&str] =
     &["action", "button", "message", "email", "mail", "file", "item", "accion", "boton", "mensaje", "correo", "archivo"];
 /// The same for a request for more steps.
 const STEP_WORDS: &[&str] = &["more", "mas"];
-const STEP_FILLERS: &[&str] = &["step", "steps", "task", "paso", "pasos", "tarea"];
+/// With the usual number of steps as speech recognition may spell it. In digits any number that was asked for counts.
+const STEP_FILLERS: &[&str] = &["step", "steps", "task", "fourteen", "paso", "pasos", "tarea", "catorce"];
 const APPROVE_WORDS: &[&str] = &[
     // English
     "yes",
