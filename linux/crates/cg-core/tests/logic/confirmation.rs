@@ -1,11 +1,12 @@
 use cg_core::confirmation::{ConfirmationReply, ConfirmationReply::*, classify, looks_spanish, prompt_hint};
-use cg_core::models::{DesktopAction, DesktopActionKind, PendingConfirmation};
+use cg_core::models::{ConfirmationSubject, DesktopAction, DesktopActionKind, PendingConfirmation};
 use cg_core::voice_sleep::should_stop_voice;
 
 fn assert_all(replies: &[&str], expected: ConfirmationReply) {
     let action = DesktopAction { reason: "Send message in Mail".into(), ..DesktopAction::new(DesktopActionKind::Click) };
     let risk_reason = "Sending message requires confirmation.".into();
-    let pending = PendingConfirmation { id: "1".into(), action, risk_reason, target_app: "Mail".into() };
+    let subject = ConfirmationSubject::Action { action, risk_reason, target_app: "Mail".into() };
+    let pending = PendingConfirmation { id: "1".into(), subject };
     for reply in replies {
         assert_eq!(classify(reply, Some(&pending)), expected, "{reply}");
     }
@@ -94,6 +95,24 @@ fn unclear_replies_are_asked_again() {
         &["maybe", "not sure", "I don't know", "hmm", "depends", "quizás", "tal vez", "no sé", "puede ser", "depende", "a ver"],
         Ambiguous,
     );
+}
+
+#[test]
+fn more_steps_are_allowed_in_both_languages() {
+    let subject = ConfirmationSubject::MoreSteps { count: 14, reason: "Last step: Opening Spotify".into() };
+    let pending = PendingConfirmation { id: "1".into(), subject };
+    for (reply, expected) in [
+        ("yes", Approve),
+        ("continue", Approve),
+        ("keep going", Approve),
+        ("yes, more steps", Approve),
+        ("sí, más pasos", Approve),
+        ("no", Deny),
+        ("no more steps", Deny),
+        ("yes, open Spotify", NewInstruction),
+    ] {
+        assert_eq!(classify(reply, Some(&pending)), expected, "{reply}");
+    }
 }
 
 #[test]

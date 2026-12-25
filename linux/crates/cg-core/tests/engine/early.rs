@@ -96,7 +96,7 @@ async fn a_text_that_turns_out_to_be_risky_waits_for_the_user_with_its_risky_par
             let world = world(model).showing(screen.clone()).start();
             let turn = world.submit("Draft it");
             let pending = world.confirmation().await;
-            assert_eq!(pending.action.text.as_deref(), Some(text), "the user is shown all of it");
+            assert_eq!(asked_action(&pending).text.as_deref(), Some(text), "the user is shown all of it");
             let before = world.desktop.typed();
             assert!(before.len() >= 12 && text.starts_with(&before) && !before.contains(risky), "{before}");
             world.engine.respond_to_confirmation(&pending.id, approved);

@@ -4,7 +4,7 @@
 //! always blocks approval. Any word that belongs to neither an approval nor the pending action
 //! ("yes open Spotify") makes the answer a new instruction instead of an approval.
 
-use crate::models::PendingConfirmation;
+use crate::models::{ConfirmationSubject, PendingConfirmation};
 use crate::text::{contains_phrase, fold, fold_reply, reply_words};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -489,7 +489,13 @@ pub fn classify(reply: &str, pending: Option<&PendingConfirmation>) -> Confirmat
     }
 
     if words.len() <= LONGEST_APPROVAL {
-        let pending = pending.map(|p| fold(&format!("{} {} {}", p.action.reason, p.risk_reason, p.target_app)));
+        let pending = pending.map(|pending| match &pending.subject {
+            ConfirmationSubject::Action { action, risk_reason, target_app } => {
+                fold(&format!("{} {risk_reason} {target_app}", action.reason))
+            }
+            // Not what the task is about: "yes, open Spotify" asks for something else here too.
+            ConfirmationSubject::MoreSteps { .. } => "more steps task mas pasos tarea".into(),
+        });
         let known = |word: &str| {
             APPROVE_WORDS.contains(&word)
                 || FILLERS.contains(&word)

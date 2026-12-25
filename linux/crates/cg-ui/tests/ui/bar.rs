@@ -686,6 +686,18 @@ fn a_confirmation_is_answered_with_its_id() {
     }
 }
 
+#[test]
+fn a_request_for_more_steps_says_how_many_and_is_answered() {
+    for page in [None, Some(Page::Composer)] {
+        let mut screen = resting();
+        let said = screen.hears(|bar, tx| bar.show(fixtures::asking_for_steps(), tx));
+        assert!(matches!(said.as_slice(), [(text, _)] if text.starts_with("Allow 14 more steps? The task")), "{said:?}");
+        screen.show(View { page, ..fixtures::asking_for_steps() });
+        screen.click("allow");
+        assert!(matches!(screen.order(), Order::Answer { id, approved: true } if id == "steps"));
+    }
+}
+
 /// Shows `view`, which asks something, for long enough that keys answer it.
 fn asked(view: View) -> Screen {
     let mut screen = Screen::new(view, fixtures::setup());

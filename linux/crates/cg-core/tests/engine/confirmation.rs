@@ -1,7 +1,7 @@
 use crate::support::*;
 use cg_core::engine::TurnEnd;
 use cg_core::key_chord::Modifier;
-use cg_core::models::{AssistantState, TurnEvent};
+use cg_core::models::{AssistantState, ConfirmationSubject, TurnEvent};
 
 fn trash() -> Model {
     Model::script(vec![done(vec![press("delete", &[Modifier::MAIN_NAME])]), done(vec![])])
@@ -16,7 +16,7 @@ async fn a_denied_action_never_runs() {
     let world = in_dolphin(trash());
     let turn = world.submit("Delete this file");
     let pending = world.confirmation().await;
-    assert_eq!(pending.target_app, "Dolphin");
+    assert!(matches!(&pending.subject, ConfirmationSubject::Action { target_app, .. } if target_app == "Dolphin"));
     world.engine.respond_to_confirmation(&pending.id, false);
     let result = turn.await.unwrap();
     assert_eq!((result.end, result.reply.as_str()), (TurnEnd::Failed, "Action denied."));

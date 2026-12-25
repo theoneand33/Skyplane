@@ -21,8 +21,8 @@ use crate::controls::Control;
 use crate::key_chord::Modifier;
 use crate::memory::{MemoryScope, TaskRecord, TaskState, Unfinished};
 use crate::models::{
-    ActionOutcome, AssistantState, DesktopAction, DesktopActionKind as Kind, ModelDecision, PendingConfirmation, Rect2D,
-    ScreenAnnotation, ScreenFrame, TurnContext, TurnEvent, new_id,
+    ActionOutcome, AssistantState, ConfirmationSubject, DesktopAction, DesktopActionKind as Kind, ModelDecision,
+    PendingConfirmation, Rect2D, ScreenAnnotation, ScreenFrame, TurnContext, TurnEvent, new_id,
 };
 use crate::movement::Movement;
 use crate::ports::{DecisionChunk, ProviderError};
@@ -67,9 +67,13 @@ pub(super) struct Turn {
     outcomes: Vec<ActionOutcome>,
     /// The last thing the assistant said.
     reply: String,
-    /// Rounds so far, and how many of them counted against `max_steps`.
+    /// What the last decision was about, in a few words.
+    status: String,
+    /// Rounds so far, and how many of them counted against `allowed_steps`.
     rounds: usize,
     steps: usize,
+    /// `max_steps`, and as many again each time the user allows it.
+    allowed_steps: usize,
     decisions: usize,
     display_bounds: Option<Rect2D>,
     /// When the last action ended. Waiting is none.
@@ -164,6 +168,7 @@ impl Turn {
     }
 
     fn with(hand: Hand, task: TaskRecord, begun: HeadStart, taught: Option<Taught>) -> Self {
+        let allowed_steps = hand.shared.config.max_steps;
         Self {
             hand,
             begun,
@@ -174,8 +179,10 @@ impl Turn {
             is_recorded: false,
             outcomes: Vec::new(),
             reply: String::new(),
+            status: String::new(),
             rounds: 0,
             steps: 0,
+            allowed_steps,
             decisions: 0,
             display_bounds: None,
             last_action_ms: None,
@@ -259,7 +266,10 @@ impl Turn {
     }
 
     async fn rounds(&mut self) -> Step<()> {
-        while self.steps < self.hand.shared.config.max_steps {
+        loop {
+            if self.steps >= self.allowed_steps {
+                self.ask_for_more_steps().await?;
+            }
             let started = monotonic_ms();
             match self.round(started).await? {
                 Round::Done => {
@@ -273,7 +283,20 @@ impl Turn {
             }
             self.rounds += 1;
         }
-        failed(STEP_LIMIT_REPLY)
+    }
+
+    /// Goes on with this turn if the user allows it. After a "no" the task can still be continued later.
+    async fn ask_for_more_steps(&mut self) -> Step<()> {
+        let count = self.hand.shared.config.max_steps;
+        let used = format!("The task is not finished after {} steps.", self.steps);
+        let reason = if self.status.is_empty() { used } else { format!("{used} Last step: {}", self.status) };
+        if !self.confirm(ConfirmationSubject::MoreSteps { count, reason }).await? {
+            return failed(STEP_LIMIT_REPLY);
+        }
+        self.allowed_steps += count;
+        // The answer may have taken long, so the next round looks anew.
+        self.result = None;
+        Ok(())
     }
 
     async fn round(&mut self, started_ms: f64) -> Step<Round> {
@@ -468,7 +491,7 @@ impl Turn {
             outcomes: self.outcomes.clone(),
             last_action_ms: self.last_action_ms,
             step_index: self.rounds,
-            max_steps: shared.config.max_steps + (self.rounds - self.steps),
+            max_steps: self.allowed_steps + (self.rounds - self.steps),
             display_changed,
         };
         shared.context(asked, frame)
@@ -499,6 +522,7 @@ impl Turn {
     fn present(&mut self, decision: &ModelDecision, latency_ms: f64, frame: &ScreenFrame, early: &Early) -> Step<()> {
         self.emit(TurnEvent::ModelDecision { decision: decision.clone(), latency_ms })?;
         self.decisions += 1;
+        self.status.clone_from(&decision.status_label);
         let memory = &self.hand.shared.memory;
         if let Some(title) = decision.task_title.as_deref().filter(|title| !title.is_empty()) {
             self.hand.shared.remember(memory.update_task(self.task.id, Some(title), None, None));
@@ -562,9 +586,6 @@ impl Turn {
         self.empty_steps += 1;
         if self.empty_steps >= MAX_EMPTY_STEPS {
             return failed(reply_or(UNVERIFIED_REPLY));
-        }
-        if !progress && self.is_last_step() {
-            return failed(reply_or(STEP_LIMIT_REPLY));
         }
         let pause =
             if progress { config.settle.max(config.progress_poll).min(self.wait_left(started_ms)) } else { config.settle };
@@ -853,7 +874,12 @@ impl Turn {
             return Err(Stop::Refused("Controlling this app is not allowed.".into()));
         }
         let asks = risky && self.hand.shared.safety.confirm_consequential;
-        let allowed = if asks { self.confirm(action, frame, assessment.reason).await } else { Ok(true) };
+        let allowed = if asks {
+            let (action, target_app) = (action.clone(), frame.frontmost_app.clone());
+            self.confirm(ConfirmationSubject::Action { action, risk_reason: assessment.reason, target_app }).await
+        } else {
+            Ok(true)
+        };
         if !matches!(allowed, Ok(true)) {
             self.hand.shared.log(action, frame, Some("You did not allow it"));
         }
@@ -900,7 +926,7 @@ impl Turn {
         // click nobody knows whether it arrived, and trying again could submit something twice.
         let harmless = matches!(outcome.kind, Kind::OpenApp | Kind::FocusApp | Kind::Move | Kind::Scroll | Kind::ScrollTo)
             || outcome.safe_to_replan;
-        if outcome.skipped_due_to_stale_frame || (harmless && !self.is_last_step()) {
+        if outcome.skipped_due_to_stale_frame || harmless {
             return Ok(false);
         }
         let reason = shorten(&outcome.detail);
@@ -925,9 +951,9 @@ impl Turn {
         self.outcomes.len() > before
     }
 
-    async fn confirm(&self, action: &DesktopAction, frame: &ScreenFrame, risk_reason: String) -> Step<bool> {
-        let pending =
-            PendingConfirmation { id: new_id(), action: action.clone(), risk_reason, target_app: frame.frontmost_app.clone() };
+    /// Waits for the user's answer.
+    async fn confirm(&self, subject: ConfirmationSubject) -> Step<bool> {
+        let pending = PendingConfirmation { id: new_id(), subject };
         let (sender, answer) = oneshot::channel();
         self.hand.with_state(|state| {
             state.confirmation = Some((pending.clone(), sender));
@@ -1013,10 +1039,6 @@ impl Turn {
 
     fn wait_left(&self, started_ms: f64) -> Duration {
         from_millis(self.wait_left_ms(started_ms))
-    }
-
-    fn is_last_step(&self) -> bool {
-        self.steps + 1 >= self.hand.shared.config.max_steps
     }
 }
 

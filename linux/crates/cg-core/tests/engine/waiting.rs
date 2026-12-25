@@ -93,7 +93,8 @@ async fn a_wait_between_scrolls_does_not_make_the_scroll_new() {
 
 #[tokio::test]
 async fn a_wait_after_finish_never_runs_and_is_a_step() {
-    let (world, result) = world(Model::script(vec![check(vec![finish(), wait(1)])])).max_steps(3).run("Export").await;
+    let world = world(Model::script(vec![check(vec![finish(), wait(1)])])).max_steps(3).start();
+    let result = world.deny_more_steps(world.submit("Export")).await;
     assert_eq!((result.steps, result.reply.as_str()), (3, STEP_LIMIT_REPLY));
     assert!(world.desktop.kinds().is_empty());
 }
@@ -115,7 +116,8 @@ async fn waits_are_cut_to_the_time_left_and_prove_nothing() {
 #[tokio::test]
 async fn a_streamed_wait_does_not_let_the_next_click_through() {
     let model = Model::script(vec![check(vec![wait(1)]), done(vec![wait(1), click(300.0, 300.0)])]);
-    let (world, result) = world(model.streaming()).max_steps(1).run("Wait, then click").await;
+    let world = world(model.streaming()).max_steps(1).start();
+    let result = world.deny_more_steps(world.submit("Wait, then click")).await;
     assert_eq!(result.end, TurnEnd::Failed);
     assert_eq!(world.desktop.kinds(), [Kind::Wait, Kind::Wait]);
 }

@@ -144,6 +144,8 @@ Skyplane begins while you are still talking: it opens Firefox at "open Firefox a
 
 Routine prompts sent to the active chat execute directly. Sensitive or destructive actions (such as deleting files, sending external mail, broadcasts, or payments) ask for confirmation first (`"yes"`, `"sí, dale"` to allow; `"no"`, `"cancel"` to stop). On the keyboard, `Command + Return` allows and `Escape` cancels; on Linux and Windows it is `Ctrl + Enter`.
 
+A task may take 14 steps, each of them a look at the screen and what follows from it. If it needs more, Skyplane asks for another 14 in the same way and goes on where it is once you allow them. After a "no" you can still say "continue" later.
+
 ### Watch tasks
 
 Say or type “tell me when this download finishes”, “let me know when the build is done” or “avísame cuando termine la exportación”. Skyplane watches in the background and sends you a notification once it has happened, or once it has failed. You can use the computer and give other instructions meanwhile.

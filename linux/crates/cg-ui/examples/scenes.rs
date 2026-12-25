@@ -53,6 +53,10 @@ fn main() {
                 let reply = "The meeting with Robin is at 14:30 in room 4. You have an hour before it starts.";
                 *bar = scene(fixtures::answered(reply.into()), fixtures::setup());
             }),
+            ("more-steps", |bar| *bar = scene(fixtures::asking_for_steps(), fixtures::setup())),
+            ("page-more-steps", |bar| {
+                *bar = scene(View { page: Some(Page::Composer), ..fixtures::asking_for_steps() }, fixtures::setup());
+            }),
             ("confirming-long", |bar| *bar = scene(fixtures::asking_to(fixtures::long(40)), fixtures::setup())),
             ("agent", |bar| *bar = scene(fixtures::on(Page::Agent), fixtures::setup())),
             ("general", |bar| *bar = scene(fixtures::on(Page::General), fixtures::setup())),
