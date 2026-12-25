@@ -123,6 +123,7 @@ impl ModelProvider for Stub {
             supports_cancellation: true,
             default_model: "m".into(),
             available_models: vec!["m".into()],
+            takes_small_steps: false,
             notes: String::new(),
         }
     }

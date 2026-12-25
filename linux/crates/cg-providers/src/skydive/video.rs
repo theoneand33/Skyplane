@@ -33,6 +33,8 @@ struct Stream {
     track: Track,
     picture: Arc<Mutex<Picture>>,
     sent: Instant,
+    /// The picture is out of date, so it is not sent again.
+    is_held: bool,
 }
 
 struct Picture {
@@ -44,15 +46,18 @@ impl Video {
     /// Returns once the first picture is on its way.
     pub async fn start(track: Track, jpeg: Arc<[u8]>) -> Result<Self, Unsent> {
         let picture = spawn_blocking(move || Picture::new(&jpeg)).await.ok().flatten().ok_or(Unsent)?;
-        let mut stream = Stream { track, picture: Arc::new(Mutex::new(picture)), sent: Instant::now() };
+        let mut stream = Stream { track, picture: Arc::new(Mutex::new(picture)), sent: Instant::now(), is_held: false };
         stream.send(None).await?;
         let stream = Arc::new(tokio::sync::Mutex::new(stream));
         let shared = stream.clone();
         let repeats = tokio::spawn(async move {
             loop {
                 tokio::time::sleep(PAUSE).await;
-                // A lost connection shows on the data channel.
-                let _ = shared.lock().await.send(None).await;
+                let mut stream = shared.lock().await;
+                if !stream.is_held {
+                    // A lost connection shows on the data channel.
+                    let _ = stream.send(None).await;
+                }
             }
         });
         Ok(Self { stream, repeats })
@@ -60,7 +65,15 @@ impl Video {
 
     /// Returns once the new picture is on its way.
     pub async fn show(&self, jpeg: Arc<[u8]>) -> Result<(), Unsent> {
-        self.stream.lock().await.send(Some(jpeg)).await
+        let mut stream = self.stream.lock().await;
+        stream.is_held = false;
+        stream.send(Some(jpeg)).await
+    }
+
+    /// Sends nothing until there is a new picture. From one that stays the same, the service takes it that what it
+    /// asked for had no effect.
+    pub async fn hold(&self) {
+        self.stream.lock().await.is_held = true;
     }
 }
 

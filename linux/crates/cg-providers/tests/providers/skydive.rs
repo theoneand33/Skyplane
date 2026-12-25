@@ -338,6 +338,31 @@ async fn the_offer_says_who_is_asking() {
     }
 }
 
+/// The kinds of messages in which the real service writes its commands, as recorded in December 2026.
+fn click_now() -> Value {
+    json!({"type": "computer.click", "button": "left"})
+}
+
+fn text(text: &str) -> Value {
+    json!({"type": "computer.text", "text": text})
+}
+
+fn press(key: &str) -> Value {
+    json!({"type": "computer.press", "key": key})
+}
+
+fn hold(key: &str) -> Value {
+    json!({"type": "computer.hold", "key": key})
+}
+
+fn release() -> Value {
+    json!({"type": "computer.release"})
+}
+
+fn ink(text: &str) -> Value {
+    json!({"type": "computer.ink", "tool": "text1", "points": ["600,150"], "text": text})
+}
+
 /// What the commands of one step become, in short.
 fn plan(decision: &ModelDecision) -> Vec<String> {
     let place = |x: Option<f64>, y: Option<f64>| x.zip(y).map(|(x, y)| format!(" {x},{y}")).unwrap_or_default();
@@ -639,4 +664,374 @@ async fn nothing_is_sent_without_a_sign_in_a_picture_or_a_task() {
     let background = TurnContext { turn_id: format!("{}1", TurnContext::LOOK), ..look(Vec::new()) };
     assert!(shown(rig.decide(&background).await).contains("cannot watch in the background"));
     assert!(rig.service.requests.lock().unwrap().is_empty());
+}
+
+/// The first step of a turn, in which the service sends these messages 35 ms apart.
+async fn first_plan(rig: &Rig, messages: &[&[Value]]) -> ModelDecision {
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        for (at, commands) in messages.iter().enumerate() {
+            rig.service.order(&format!("m{at}-"), commands).await;
+            tokio::time::sleep(Duration::from_millis(35)).await;
+        }
+    };
+    let context = look(Vec::new());
+    let (decision, ()) = tokio::join!(rig.decide(&context), play);
+    decision.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_in_several_messages_is_one_step() {
+    let steps: [(&[&[Value]], &[&str]); 7] = [
+        // An item for a list.
+        (
+            &[&[go(126, 182), click_now()], &[text("milk")], &[press("enter")]],
+            &["click 126,182", "typeText milk", "pressKey enter"],
+        ),
+        // The whole text of a field anew.
+        (
+            &[
+                &[go(37, 152), click_now()],
+                &[hold("ctrl"), json!({"type": "computer.press", "character": "a"})],
+                &[release(), text("Thursday")],
+            ],
+            &["click 37,152", "pressKey ctrl a", "typeText Thursday"],
+        ),
+        // The keys of a calculator.
+        (
+            &[&[go(42, 133), click_now()], &[go(94, 133), click_now()], &[go(146, 133)], &[click_now()]],
+            &["click 42,133", "click 94,133", "click 146,133"],
+        ),
+        // A card that is moved to another column.
+        (
+            &[
+                &[go(84, 225)],
+                &[json!({"type": "computer.drag", "button": "left"})],
+                &[go(150, 225)],
+                &[go(250, 225)],
+                &[go(300, 170), release()],
+            ],
+            &["drag 84,225 300,170 by 4"],
+        ),
+        // Two files of a list, and the button for both.
+        (
+            &[&[go(60, 99), click_now()], &[hold("ctrl"), go(64, 120)], &[click_now(), release()], &[go(160, 170), click_now()]],
+            &["click 60,99", "click 64,120 ctrl", "click 160,170"],
+        ),
+        // A click with its label, which may come once the pointer is there.
+        (&[&[go(72, 150)], &[text("@about delete song.mp3")], &[click_now()]], &["click 72,150"]),
+        // Search in a page.
+        (
+            &[&[hold("cmd"), json!({"type": "computer.press", "character": "f"}), release()], &[text("1883")], &[press("enter")]],
+            &["pressKey cmd f", "typeText 1883", "pressKey enter"],
+        ),
+    ];
+    for (messages, expected) in steps {
+        let rig = Rig::new(Service::new());
+        assert_eq!(plan(&first_plan(&rig, messages).await), expected, "{messages:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_that_is_still_written_belongs_to_the_plan() {
+    let rig = Rig::new(Service::new());
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        rig.service.order("a", &[go(10, 10), click_now()]).await;
+        let update = |update: Value| json!({"type": "computer.commands", "batch_seq": 2, "updates": [update]});
+        rig.service.say(update(json!({"op": "begin", "command_id": "b0", "command_type": "computer.text"}))).await;
+        for part in ["Please call ", "me back ", "on Monday."] {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            rig.service.say(update(json!({"op": "delta", "command_id": "b0", "field": "text", "append": part}))).await;
+        }
+        let whole = text("Please call me back on Monday.");
+        rig.service.say(update(json!({"op": "ready", "command_id": "b0", "command": whole}))).await;
+    };
+    let context = look(Vec::new());
+    let (decision, ()) = tokio::join!(rig.decide(&context), play);
+    assert_eq!(plan(&decision.unwrap()), ["click 10,10", "typeText Please call me back on Monday."]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_old_picture_is_sent_while_something_is_done() {
+    let rig = Rig::new(Service::new());
+    let first = rig.step(&look_at([200, 40, 40], Vec::new()), "input.text.append", "a", &[go(10, 10), click_now()]).await;
+    let mut video = rig.service.line.lock().await.as_ref().unwrap().video.clone();
+    // What was under way arrives.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    video.mark_unchanged();
+    let another = timeout(Duration::from_millis(900), video.changed()).await;
+    assert!(another.is_err(), "the picture from before the click was sent again");
+    let play = async {
+        rig.service.see([40, 40, 200]).await;
+        // While Skydive thinks, the video goes on.
+        video.mark_unchanged();
+        timeout(LIMIT, video.changed()).await.expect("the video stopped").unwrap();
+        rig.service.order("b", &[json!({"type": "computer.stop"})]).await;
+    };
+    let next = look_at([40, 40, 200], done(&first.actions));
+    let (last, ()) = tokio::join!(rig.decide(&next), play);
+    assert!(last.unwrap().done);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_typed_is_not_typed_again_by_a_plan_that_did_not_know() {
+    for (between, expected) in [(None, "typeText Sí"), (Some(press("tab")), "pressKey tab")] {
+        let rig = Rig::new(Service::new());
+        let first = first_plan(&rig, &[&[go(125, 165), click_now()], &[text("José Núñez")]]).await;
+        // It takes too long for Skydive, which begins anew.
+        rig.service.order("late", &[go(120, 165), click_now()]).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let play = async {
+            let results = rig.service.results().await;
+            assert_eq!(results.last().unwrap(), &told("late1", "skipped"));
+            let is_meant = between.is_some();
+            rig.service.order("b", &between.into_iter().chain([text("José Núñez")]).collect::<Vec<_>>()).await;
+            if !is_meant {
+                assert_eq!(rig.service.results().await, [told("b0", "skipped")]);
+                rig.service.order("c", &[text("Sí")]).await;
+            }
+        };
+        let next = look(done(&first.actions));
+        let (decision, ()) = tokio::join!(rig.decide(&next), play);
+        assert_eq!(plan(&decision.unwrap())[0], expected);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_outdated_plan_is_dropped_as_a_whole() {
+    let rig = Rig::new(Service::new());
+    let first = first_plan(&rig, &[&[go(10, 10), click_now()]]).await;
+    // Its beginning is there when the next step begins, and the rest comes after that.
+    rig.service.order("late", &[go(50, 50)]).await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let play = async {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        rig.service.order("rest", &[click_now(), text("milk"), press("enter")]).await;
+        let results = rig.service.results().await;
+        rig.service.order("b", &[go(70, 70), click_now()]).await;
+        results
+    };
+    let next = look(done(&first.actions));
+    let (decision, results) = tokio::join!(rig.decide(&next), play);
+    let dropped = ["late0", "rest0", "rest1", "rest2"].map(|id| told(id, "skipped"));
+    assert_eq!(results[2..], dropped);
+    assert_eq!(plan(&decision.unwrap()), ["click 70,70"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_click_that_was_missed_keeps_its_own_label() {
+    let rig = Rig::new(Service::new());
+    let two = [go(10, 10), text("@about delete a.txt"), click_now(), go(20, 20), text("@about send b.txt"), click_now()];
+    let first = first_plan(&rig, &[&two]).await;
+    let reasons: Vec<_> = first.actions.iter().map(|action| action.reason.as_str()).collect();
+    assert_eq!(reasons, ["delete a.txt", "send b.txt"]);
+    let again = rig.step(&look(Vec::new()), "computer.command.results", "b", &[go(10, 12), click_now()]).await;
+    assert_eq!(again.actions[0].reason, "delete a.txt");
+    // Once that is done, the label is used up.
+    let other = rig.step(&look(done(&again.actions)), "computer.command.results", "c", &[go(30, 30), click_now()]).await;
+    let last = rig.step(&look(done(&other.actions)), "computer.command.results", "d", &[go(40, 40), click_now()]).await;
+    assert_eq!((other.actions[0].reason.as_str(), last.actions[0].reason.as_str()), ("", ""));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_may_hang_up_after_a_reply_that_came_early() {
+    let rig = Rig::new(Service::new());
+    let first = first_plan(&rig, &[&[go(10, 10), click_now()]]).await;
+    rig.service.order("late", &[ink("Saved.")]).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let play = async {
+        rig.service.results().await;
+        rig.service.say(json!({"type": "session.closed"})).await;
+    };
+    let next = look(done(&first.actions));
+    let (last, ()) = tokio::join!(rig.decide(&next), play);
+    let last = last.unwrap();
+    assert_eq!((last.done, last.spoken_reply.as_str()), (true, "Saved."));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_text_can_be_typed_twice_on_purpose() {
+    let rig = Rig::new(Service::new());
+    let first = first_plan(&rig, &[&[text("ha")]]).await;
+    let again = rig.step(&look(done(&first.actions)), "computer.command.results", "b", &[text("ha")]).await;
+    assert_eq!(plan(&again), ["typeText ha"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_service_is_shown_the_screen_and_asked_to_go_on() {
+    let rig = Rig::new(Service::new());
+    // A report that takes a while.
+    let first = first_plan(&rig, &[&[go(74, 152), click_now()]]).await;
+    let waiting = rig.decide(&look(done(&first.actions))).await.unwrap();
+    assert!(!waiting.done && waiting.spoken_reply.is_empty());
+    let [wait] = &waiting.actions[..] else { panic!("{:?}", waiting.actions) };
+    assert_eq!(wait.kind, Kind::Wait);
+    let play = async {
+        let reminder = rig.service.hear("input.text.append").await;
+        let words = reminder["text"].as_str().unwrap();
+        assert!(words.contains("go on with it") && !words.contains("  "), "{reminder}");
+        rig.service.see([40, 200, 40]).await;
+        rig.service.order("b", &[go(123, 170), click_now()]).await;
+    };
+    let ready = look_at([40, 200, 40], done(&waiting.actions));
+    let (decision, ()) = tokio::join!(rig.decide(&ready), play);
+    assert_eq!(plan(&decision.unwrap()), ["click 123,170"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn words_about_an_old_screen_count_only_if_nothing_more_comes() {
+    for goes_on in [true, false] {
+        let rig = Rig::new(Service::new());
+        let first = first_plan(&rig, &[&[go(120, 170), click_now()]]).await;
+        rig.service.order("late", &[ink("The controls aren’t responding.")]).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let play = async {
+            rig.service.results().await;
+            if goes_on {
+                rig.service.order("b", &[press("enter")]).await;
+            }
+        };
+        let next = look(done(&first.actions));
+        let (decision, ()) = tokio::join!(rig.decide(&next), play);
+        let decision = decision.unwrap();
+        if goes_on {
+            assert_eq!((plan(&decision), decision.spoken_reply.as_str()), (vec!["pressKey enter".to_owned()], ""));
+        } else {
+            assert_eq!((decision.done, decision.spoken_reply.as_str()), (true, "The controls aren’t responding."));
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_that_comes_twice_is_shown_once() {
+    let rig = Rig::new(Service::new());
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        for prefix in ["a", "b"] {
+            rig.service.order(prefix, &[ink("Call Ana moved to Done.")]).await;
+            tokio::time::sleep(Duration::from_millis(460)).await;
+        }
+    };
+    let context = look(Vec::new());
+    let (decision, ()) = tokio::join!(rig.decide(&context), play);
+    let decision = decision.unwrap();
+    assert_eq!((decision.done, decision.spoken_reply.as_str()), (true, "Call Ana moved to Done."));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn many_results_go_in_messages_that_the_service_takes() {
+    let rig = Rig::new(Service::new());
+    // The keys for 123456 + 98765 - 4321.
+    let keys: Vec<_> = (0..18).flat_map(|at| [go(20 + at * 10, 100), click_now()]).collect();
+    let first = first_plan(&rig, &[&keys]).await;
+    assert_eq!(first.actions.len(), 18);
+    let play = async {
+        let mut results = Vec::new();
+        while results.len() < keys.len() {
+            let part = rig.service.results().await;
+            assert!(part.len() <= 16, "the service refuses {} results at once", part.len());
+            results.extend(part);
+        }
+        rig.service.order("b", &[ink("217900"), json!({"type": "computer.hangup"})]).await;
+        results
+    };
+    let next = look(done(&first.actions));
+    let (last, results) = tokio::join!(rig.decide(&next), play);
+    let expected: Vec<_> = (0..36).map(|at| told(&format!("m0-{at}"), "succeeded")).collect();
+    assert_eq!(results, expected, "each is answered once, in order");
+    assert_eq!(last.unwrap().spoken_reply, "217900");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clicks_keep_the_keys_that_are_held() {
+    let right = json!({"type": "computer.click", "button": "right"});
+    let steps: [(&[Value], &[&str]); 4] = [
+        (&[hold("shift"), go(10, 20), click_now(), release()], &["click 10,20 shift"]),
+        (&[hold("ctrl"), hold("shift"), go(10, 20), right, release()], &["rightClick 10,20 ctrl shift"]),
+        // Two clicks are a double click only if both are the same.
+        (&[go(10, 20), click_now(), hold("ctrl"), click_now(), release()], &["click 10,20", "click 10,20 ctrl"]),
+        (&[hold("ctrl"), go(10, 20), click_now(), release(), go(30, 20), click_now()], &["click 10,20 ctrl", "click 30,20"]),
+    ];
+    for (commands, expected) in steps {
+        let rig = Rig::new(Service::new());
+        assert_eq!(plan(&first_plan(&rig, &[commands]).await), expected, "{commands:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_safety_check_holds_nothing_up_that_was_there_before() {
+    let rig = Rig::new(Service::new());
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        rig.service.order("a", &[go(72, 170), click_now()]).await;
+        rig.service.say(json!({"type": "computer.safety.started", "check_id": "c"})).await;
+    };
+    let context = look(Vec::new());
+    let (first, ()) = timeout(Duration::from_secs(5), async { tokio::join!(rig.decide(&context), play) }).await.unwrap();
+    let first = first.unwrap();
+    assert_eq!(plan(&first), ["click 72,170"]);
+    // What it was about is stopped, also if that comes while the click is done.
+    let blocked =
+        json!({"type": "computer.safety.finished", "check_id": "c", "outcome": "blocked", "explanation": "It deletes."});
+    rig.service.say(blocked).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let message = "Skydive's own safety check stopped this. It deletes.";
+    assert_eq!(shown(rig.decide(&look(done(&first.actions))).await), message);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_skyplane_does_not_know_is_refused_and_does_no_harm() {
+    let rig = Rig::new(Service::new());
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        rig.service.say(json!({"type": "computer.something.new", "updates": 7})).await;
+        rig.service.say(json!(["no", "event"])).await;
+        rig.service.say(json!({"type": "tool.call", "call_id": "t1", "name": "browse"})).await;
+        assert_eq!(rig.service.hear("tool.result.submit").await["status"], "failed");
+        let unknown = [
+            json!({"type": "computer.confirm", "text": "Buy it?"}),
+            json!({"type": "computer.hotkey", "name": "spotlight"}),
+            json!({"type": "computer.hold", "character": "w"}),
+            json!({"type": "computer.click", "button": "middle", "x": 5, "y": 5}),
+            json!({"type": "computer.press", "key": "volume_up"}),
+            json!({"type": "computer.text", "text": ""}),
+            json!({"type": "computer.ink", "tool": "pen", "points": ["1,1", "9,9"]}),
+            json!("nonsense"),
+        ];
+        rig.service.order("a", &unknown).await;
+        let results = rig.service.results().await;
+        let expected: Vec<_> = (0..unknown.len()).map(|at| told(&format!("a{at}"), "failed")).collect();
+        rig.service.order("b", &[press("escape")]).await;
+        assert_eq!(results, expected);
+    };
+    let context = look(Vec::new());
+    let (decision, ()) = tokio::join!(rig.decide(&context), play);
+    assert_eq!(plan(&decision.unwrap()).last().unwrap(), "pressKey escape");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_that_the_account_may_not_use_is_named_as_the_reason() {
+    let error = json!({"type": "error", "error": {"code": "model_not_found", "param": "session.model"}});
+    let rig = Rig::new(Service { greeting: error, ..Service::new() });
+    let message = "This ChatGPT account cannot use this Skydive model. Choose another one in Settings, Agent.";
+    assert_eq!(shown(rig.decide(&look(Vec::new())).await), message);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_next_task_gets_a_session_of_its_own() {
+    let rig = Rig::new(Service::new());
+    first_plan(&rig, &[&[go(10, 10), click_now()]]).await;
+    // The user stopped the first one and asks for something else.
+    let next = TurnContext { turn_id: "another".into(), user_instruction: "Open the menu".into(), ..look(Vec::new()) };
+    let play = async {
+        while rig.service.sent("/realtime/sd").len() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        while rig.service.hear("input.text.append").await["text"] != "Open the menu" {}
+        rig.service.order("m0-", &[go(20, 20), click_now()]).await;
+    };
+    let (decision, ()) = tokio::join!(rig.decide(&next), play);
+    assert_eq!(plan(&decision.unwrap()), ["click 20,20"], "an id from the session before is no repetition");
 }

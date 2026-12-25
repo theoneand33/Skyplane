@@ -2,7 +2,7 @@
 //! submitted twice and a stuck model does not scroll forever.
 
 use super::fence::is_unchanged;
-use super::join::{selects_all, undoes};
+use super::join::{chord, selects_all, undoes};
 use super::scrolling::measured;
 use crate::file_drop;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ScreenFrame};
@@ -30,7 +30,7 @@ impl Fingerprint {
         let (kind, app, detail) = match action.kind {
             Kind::OpenApp | Kind::FocusApp => (Kind::OpenApp, String::new(), app_name(action)),
             Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Move => {
-                (action.kind, app, format!("{:.0?}", action.start()))
+                (action.kind, app, format!("{:.0?} {:?}", action.start(), held(action)))
             }
             Kind::Drag | Kind::DrawPath => {
                 let files = file_drop::canonical_paths(&action.file_paths, home);
@@ -43,9 +43,9 @@ impl Fingerprint {
             }
             Kind::TypeText | Kind::RunScript => (action.kind, app, action.text.clone().unwrap_or_default()),
             Kind::PressKey => {
-                let mut modifiers: Vec<_> = action.modifiers.iter().map(|m| normal(m)).filter(|m| !m.is_empty()).collect();
-                modifiers.sort();
-                (action.kind, app, format!("{modifiers:?} {}", normal(action.key.as_deref().unwrap_or_default())))
+                // A key has several names. One that is unknown is not pressed.
+                let key = chord(action).map_or_else(|| action.key.clone().unwrap_or_default(), |chord| chord.key);
+                (action.kind, app, format!("{:?} {key}", held(action)))
             }
             Kind::Wait => (action.kind, app, format!("{:?}", action.duration_ms)),
             Kind::Annotate => {
@@ -70,8 +70,15 @@ impl Fingerprint {
 
     /// Whether it is this key alone.
     fn is_return(&self) -> bool {
-        self.kind == Kind::PressKey && ["[] return", "[] enter"].contains(&self.detail.as_str())
+        self.kind == Kind::PressKey && self.detail == "[] return"
     }
+}
+
+/// The modifiers in one order and spelling.
+fn held(action: &DesktopAction) -> Vec<String> {
+    let mut modifiers: Vec<_> = action.modifiers.iter().map(|name| normal(name)).filter(|name| !name.is_empty()).collect();
+    modifiers.sort();
+    modifiers
 }
 
 #[derive(Default, Clone)]
@@ -147,7 +154,7 @@ impl Repeats {
             }
             _ => {
                 self.last_repeatable = None;
-                if action.kind == Kind::TypeText {
+                if action.text.as_deref().is_some_and(|text| action.kind == Kind::TypeText && !text.trim().is_empty()) {
                     // Return is for the text before it. This one is new, or it would not have been typed.
                     self.done.retain(|done| !(done.is_return() && done.app == seen.app));
                 }

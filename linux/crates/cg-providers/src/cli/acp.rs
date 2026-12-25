@@ -202,6 +202,7 @@ impl Agent for Acp {
             supports_cancellation: true,
             default_model: self.model.clone(),
             available_models: self.profile.models.clone(),
+            takes_small_steps: false,
             notes: "Uses an agent on this computer over the Agent Client Protocol.".into(),
         }
     }

@@ -280,6 +280,17 @@ async fn a_chord_holds_its_modifiers_around_the_key() {
     assert_eq!(desk.sent(), [Sent::Key(CTRL, true), Sent::Key(s, true), Sent::Key(s, false), Sent::Key(CTRL, false)]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_click_holds_its_modifiers_around_the_button() {
+    let (desk, executor) = on(Desk::new());
+    let click = DesktopAction { x: Some(10.0), y: Some(10.0), modifiers: vec!["cmd".into()], ..DesktopAction::new(Kind::Click) };
+    run(&executor, &click).await.unwrap();
+    let sent = desk.sent();
+    let [.., held, down, up, released] = &sent[..] else { panic!("{sent:?}") };
+    assert_eq!((held, released), (&Sent::Key(CTRL, true), &Sent::Key(CTRL, false)));
+    assert!(matches!((down, up), (Sent::Button(_, true), Sent::Button(_, false))), "{sent:?}");
+}
+
 /// How far each step of a scroll went.
 async fn steps(scroll: DesktopAction) -> Vec<(f64, f64)> {
     let (desk, executor) = on(Desk::new());

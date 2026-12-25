@@ -529,6 +529,7 @@ fn health(id: &str, available: bool, models: &[&str]) -> ProviderHealth {
         supports_cancellation: true,
         default_model: models.first().copied().unwrap_or_default().into(),
         available_models: models.iter().map(|m| (*m).into()).collect(),
+        takes_small_steps: false,
         notes: String::new(),
     };
     let state = if available { Ok("Signed in".into()) } else { Err(ProviderError::UserFacing("Sign in first".into())) };

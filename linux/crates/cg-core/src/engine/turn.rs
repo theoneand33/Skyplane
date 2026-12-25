@@ -44,6 +44,8 @@ const EXPIRED_REPLY: &str = "Screen capture expired before acting.";
 const MAX_EMPTY_STEPS: usize = 2;
 /// Rounds in which the model asked for something already done.
 const MAX_DUPLICATE_STEPS: usize = 2;
+/// How many small steps make one of another model.
+const SMALL_STEPS: usize = 4;
 /// Waits the executor honours, in milliseconds.
 const MIN_WAIT_MS: i64 = 10;
 const MAX_WAIT_MS: i64 = 5_000;
@@ -73,8 +75,12 @@ pub(super) struct Turn {
     /// Rounds so far, and how many of them counted against `allowed_steps`.
     rounds: usize,
     steps: usize,
-    /// `max_steps`, and as many again each time the user allows it.
+    /// `steps_at_once`, and as many again each time the user allows it.
     allowed_steps: usize,
+    /// How many steps the turn may take before it asks the user.
+    steps_at_once: usize,
+    /// See [`ProviderCapabilities::takes_small_steps`](crate::capabilities::ProviderCapabilities::takes_small_steps).
+    takes_small_steps: bool,
     decisions: usize,
     display_bounds: Option<Rect2D>,
     /// When the last action ended. Waiting is none.
@@ -173,7 +179,8 @@ impl Turn {
     }
 
     fn with(hand: Hand, task: TaskRecord, begun: HeadStart, taught: Option<Taught>) -> Self {
-        let allowed_steps = hand.shared.config.max_steps;
+        let takes_small_steps = hand.shared.state().provider.capabilities().takes_small_steps;
+        let steps_at_once = hand.shared.config.max_steps * if takes_small_steps { SMALL_STEPS } else { 1 };
         Self {
             hand,
             begun,
@@ -187,7 +194,9 @@ impl Turn {
             status: String::new(),
             rounds: 0,
             steps: 0,
-            allowed_steps,
+            allowed_steps: steps_at_once,
+            steps_at_once,
+            takes_small_steps,
             decisions: 0,
             display_bounds: None,
             last_action_ms: None,
@@ -294,7 +303,7 @@ impl Turn {
 
     /// Goes on with this turn if the user allows it. After a "no" the task can still be continued later.
     async fn ask_for_more_steps(&mut self) -> Step<()> {
-        let count = self.hand.shared.config.max_steps;
+        let count = self.steps_at_once;
         let used = format!("The task is not finished after {} steps.", self.steps);
         let reason = if self.status.is_empty() { used } else { format!("{used} Last step: {}", self.status) };
         if !self.confirm(ConfirmationSubject::MoreSteps { count, reason }).await? {
@@ -721,8 +730,9 @@ impl Turn {
             let (performed, ended_ms) = match done_early {
                 Some(done) => done,
                 None => {
-                    if let Some(objection) =
-                        self.repeats.objection(&action, &fingerprint, &frame, self.hand.shared.config.max_hash_delta)
+                    if (!self.takes_small_steps || join::activates(&action))
+                        && let Some(objection) =
+                            self.repeats.objection(&action, &fingerprint, &frame, self.hand.shared.config.max_hash_delta)
                     {
                         self.outcomes.push(ActionOutcome::failure(&action, objection));
                         acted.duplicate = true;

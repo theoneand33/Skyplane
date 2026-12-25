@@ -71,6 +71,7 @@ impl ModelProvider for ApiProvider {
             supports_cancellation: true,
             default_model: self.model.clone(),
             available_models: models,
+            takes_small_steps: false,
             notes: if is_local { "Runs on a server you chose." } else { "Billed by the service for each request." }.into(),
         }
     }

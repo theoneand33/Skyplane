@@ -96,6 +96,7 @@ impl ModelProvider for Skydive {
             supports_cancellation: true,
             default_model: self.desk.model.clone(),
             available_models: models,
+            takes_small_steps: true,
             notes: "Unofficial. Uses the Skydive allowance of the ChatGPT account that Codex is signed in to.".into(),
         }
     }
