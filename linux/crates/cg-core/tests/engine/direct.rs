@@ -440,3 +440,45 @@ async fn a_button_whose_name_sounds_like_two_steps_is_one() {
     let (world, _) = world(silent()).showing(screen).run("click Cut and press Enter").await;
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
 }
+
+/// What was in front before has a "Documents" too.
+fn documents(app: &str, title: &str, x: f64) -> ScreenFrame {
+    ScreenFrame {
+        frontmost_app: app.into(),
+        window_title: title.into(),
+        ground: Some(Ground { window: app.into(), popups: 0, lists: 0, field: None }),
+        ..with_controls(vec![control("push button", "Documents", x, 40.0)])
+    }
+}
+
+#[tokio::test]
+async fn a_click_after_opening_something_waits_until_it_is_there() {
+    for (said, app) in [("open Dolphin and click Documents", "Dolphin"), ("go to github.com and click Documents", "Firefox")] {
+        let world = world(silent()).installed(apps).showing(documents("Firefox", "Old", 100.0)).start();
+        let turn = world.submit(said);
+        until(|| !world.desktop.kinds().is_empty()).await;
+        tokio::time::sleep(ms(600)).await;
+        assert_eq!(world.desktop.kinds(), [Kind::OpenApp], "{said}: the old one was not meant");
+        world.screen.change(|screen| *screen = documents(app, "New", 700.0));
+        assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded, "{said}");
+        assert_eq!(world.desktop.kinds(), [Kind::OpenApp, Kind::Click], "{said}");
+        let click = world.desktop.executed.lock().unwrap()[1].0.clone();
+        assert!(click.x.is_some_and(|x| x > 700.0), "{said}: the new one is meant");
+    }
+}
+
+#[tokio::test]
+async fn a_click_after_opening_something_that_does_not_come_goes_to_the_model() {
+    for said in ["switch to Dolphin and click Documents", "go to github.com and click Documents"] {
+        let model = Model::script(vec![done(vec![])]);
+        let (world, _) = world(model).installed(apps).showing(documents("Firefox", "Old", 100.0)).run(said).await;
+        assert_eq!((world.desktop.kinds().len(), world.model.calls()), (1, 1), "{said}");
+    }
+}
+
+#[tokio::test]
+async fn a_click_in_an_application_that_is_in_front_already_needs_no_model() {
+    let setup = world(silent()).installed(apps).showing(documents("Dolphin", "Home", 100.0));
+    let (world, result) = setup.run("switch to Dolphin and click Documents").await;
+    assert_eq!((result.end, world.desktop.kinds()), (TurnEnd::Succeeded, vec![Kind::FocusApp, Kind::Click]));
+}

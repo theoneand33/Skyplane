@@ -244,6 +244,9 @@ impl Expected<'_> {
             let is_meant = last.is_some_and(|last| join::is_field_for(last, self.next, now));
             return (is_right || is_told && has_settled && is_meant).then(|| self.next.clone());
         };
+        if self.awaits_opening(now) {
+            return None;
+        }
         let (controls, known) = (now.controls.as_ref()?, seen.controls.as_ref()?);
         // What was just clicked is not what that click brings up, even if it has changed.
         let clicked = last.filter(|last| last.action.kind == Kind::Click);
@@ -268,8 +271,23 @@ impl Expected<'_> {
         (has_settled && is_right()).then_some(click)
     }
 
-    /// What the user named and is there already will most likely be it, unless something has opened.
+    /// Whether what the user had opened just before is still to come, so that a name on the screen `now` is not meant.
+    fn awaits_opening(&self, now: &ScreenFrame) -> bool {
+        let Trail { last, since_ms, is_told, .. } = self.trail;
+        let opening = last.filter(|last| is_told && matches!(last.action.kind, Kind::OpenApp | Kind::FocusApp));
+        opening.is_some_and(|last| {
+            // Then nothing has to change, but a new window can still come.
+            let was_in_front = last.action.app_name.as_ref() == Some(&last.on.frontmost_app);
+            let is_late = now.monotonic_ms - since_ms >= CHANGED_MS;
+            !proof::has_led_somewhere(last, now) && !(was_in_front && is_late)
+        })
+    }
+
+    /// What the user named and is there already will most likely be it, unless something has opened or is to come.
     fn likely(&self, now: &ScreenFrame) -> Option<DesktopAction> {
+        if self.awaits_opening(now) {
+            return None;
+        }
         let last = self.trail.last.filter(|last| self.trail.is_told && !join::has_opened(last.on, now))?;
         let is_other = |control: &Control| join::control_at(last.on, last.action).is_none_or(|clicked| !clicked.is_same(control));
         self.click(now.controls.as_ref()?.named(self.next.named.as_deref()?, is_other)?, now)
@@ -287,7 +305,8 @@ impl Expected<'_> {
     fn patience_ms(&self, now: &ScreenFrame) -> f64 {
         let is_on_page = |name: &String| now.controls.as_ref().is_some_and(|controls| controls.is_on_page(name));
         let from = self.trail.last.map_or(self.trail.seen, |last| last.on);
-        if self.next.named.as_ref().is_some_and(|name| self.trail.seen.controls.is_none() || is_on_page(name)) {
+        let is_on_new_page = |name: &String| is_on_page(name) && !self.awaits_opening(now);
+        if self.next.named.as_ref().is_some_and(|name| self.trail.seen.controls.is_none() || is_on_new_page(name)) {
             // Waiting does not help to find it.
             0.0
         } else if join::has_opened(from, now) && (!self.trail.is_told || join::lost_ground(from, now).is_some()) {
