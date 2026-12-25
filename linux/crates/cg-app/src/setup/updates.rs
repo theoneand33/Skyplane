@@ -12,6 +12,8 @@ const PAUSE: Duration = Duration::from_hours(6);
 /// What the search for a new version has to tell.
 pub enum News {
     Progress(Update),
+    /// The newest version that is out, before it is downloaded.
+    Found(Version),
     /// It is out, but the user has to install it by hand.
     Out(Version),
     Downloaded(Version),
@@ -65,6 +67,7 @@ impl Setup {
                     if updates.way() == Way::ByHand {
                         return Ok(News::Out(release.version));
                     }
+                    let _ = messages.send(Message::Update(number, News::Found(release.version.clone())));
                     let (arrived, version) = (messages.clone(), release.version.to_string());
                     let progress = Box::new(move |share| {
                         let update = Update::Arriving { version: version.clone(), share };
@@ -131,6 +134,8 @@ impl Setup {
                 }
                 self.view.update = update;
             }
+            // A higher one was taken back.
+            News::Found(version) => self.downloaded = self.downloaded.take().filter(|downloaded| *downloaded <= version),
             News::Out(version) => {
                 self.announce(&version, "Update it the way you installed it.");
                 self.view.update = Update::Out(version.to_string());

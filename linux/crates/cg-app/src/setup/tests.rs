@@ -213,6 +213,8 @@ struct FakeUpdates {
     /// Whether the user lets it be installed.
     installs: Mutex<bool>,
     looked: Notify,
+    /// Whether downloads arrive.
+    arrives: Mutex<bool>,
 }
 
 #[async_trait]
@@ -226,7 +228,7 @@ impl Updates for FakeUpdates {
     }
     async fn download(&self, _: &Release, progress: updates::Progress) -> Result<(), String> {
         progress(0.5);
-        Ok(())
+        if *self.arrives.lock().unwrap() { Ok(()) } else { Err("The connection is gone".into()) }
     }
     async fn install(&self, _: &Version) -> Result<(), String> {
         if *self.installs.lock().unwrap() { Ok(()) } else { Err("Request dismissed".into()) }
@@ -262,7 +264,13 @@ fn updating(way: Way, found: Result<Option<Release>, String>) -> User {
 }
 
 fn user_with(agent: Option<&str>, prepare: impl FnOnce(&FakeAgents), way: Way, found: Result<Option<Release>, String>) -> User {
-    let updates = Arc::new(FakeUpdates { way, found: Mutex::new(found), installs: Mutex::new(true), looked: Notify::new() });
+    let updates = Arc::new(FakeUpdates {
+        way,
+        found: Mutex::new(found),
+        installs: Mutex::new(true),
+        looked: Notify::new(),
+        arrives: Mutex::new(true),
+    });
     let notifications = Arc::new(Mutex::new(Vec::new()));
     let notified = notifications.clone();
     let folder = tempfile::tempdir().unwrap();
@@ -908,4 +916,16 @@ async fn a_release_that_was_taken_back_is_not_offered_any_more() {
     user.order(SetupOrder::InstallUpdate);
     user.order(SetupOrder::Quit);
     assert_eq!(user.task.await.unwrap(), End::Quit);
+}
+
+#[tokio::test]
+async fn a_release_that_was_taken_back_does_not_return_when_a_lower_one_cannot_be_downloaded() {
+    let mut user = updating(Way::ByItself, Ok(Some(Release::of("9.2.0"))));
+    user.until(|view| matches!(view.update, Update::Ready { .. })).await;
+    *user.updates.found.lock().unwrap() = Ok(Some(Release::of("9.1.0")));
+    *user.updates.arrives.lock().unwrap() = false;
+    // Turned off and on, it looks again without being asked.
+    user.order(SetupOrder::UseAutomaticUpdates(false));
+    user.order(SetupOrder::UseAutomaticUpdates(true));
+    user.until(|view| view.update == Update::Unknown).await;
 }

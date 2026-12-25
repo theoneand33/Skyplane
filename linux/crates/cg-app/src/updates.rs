@@ -154,10 +154,9 @@ impl Updates for Updater {
         let answer = response.error_for_status().map_err(unreachable)?.bytes().await.map_err(unreachable)?;
         let releases = serde_json::from_slice(&answer).map_err(|_| "GitHub gave an answer that Skyplane does not understand.")?;
         let newest = newest(releases, &self.current, |version| self.installation.package(version));
-        if newest.is_none() {
-            // A release that was taken back must not be installed at the next start.
-            self.remove(|_| false);
-        }
+        // A release that was taken back must not be installed at the next start.
+        let is_out = |version: Version| newest.as_ref().is_some_and(|newest| version <= newest.version);
+        self.remove(|name| Version::parse(name).is_ok_and(is_out));
         Ok(newest)
     }
 

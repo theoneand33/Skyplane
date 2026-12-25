@@ -174,6 +174,16 @@ mod from_release_to_program {
     }
 
     #[tokio::test]
+    async fn a_release_that_was_taken_back_goes_even_if_a_lower_one_is_out() {
+        let (folder, updater, _) = setting(true).await;
+        let taken_back = folder.path().join("updates/2.0.0");
+        create_dir_all(&taken_back).unwrap();
+        write(taken_back.join("skyplane-desktop-2.0.0-linux-x86_64.tar.gz"), "").unwrap();
+        assert_eq!(updater.find().await.unwrap().unwrap().version, Version::new(1, 0, 0));
+        assert!(!taken_back.exists());
+    }
+
+    #[tokio::test]
     async fn a_download_stays_until_a_newer_one_is_there() {
         let (_folder, updater, release) = setting(true).await;
         updater.download(&release, Box::new(|_| {})).await.unwrap();
