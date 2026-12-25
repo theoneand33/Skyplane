@@ -150,7 +150,13 @@ impl Actor {
     pub(super) fn send_hold(&mut self) {
         let Some(whole) = self.hearing.hold.as_mut().and_then(Hold::whole) else { return };
         self.hearing.hold = None;
-        if whole.text.as_ref().is_ok_and(String::is_empty) { self.nothing_said() } else { self.understand(whole) }
+        if whole.text.as_ref().is_ok_and(String::is_empty) {
+            self.nothing_said()
+        } else {
+            self.understand(whole)
+        }
+        // The key has closed its page, and this may not have answered it.
+        self.open_question();
     }
 
     /// Closes the microphone and leaves alone what goes on without it.
@@ -159,6 +165,7 @@ impl Actor {
             return self.stop_talking();
         }
         self.stop_listening();
+        self.open_question();
         if self.turn.is_none() {
             self.rest();
             // It waited without a limit in the text field, which the key has closed.

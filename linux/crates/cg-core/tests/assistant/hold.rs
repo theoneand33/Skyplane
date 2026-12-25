@@ -268,6 +268,36 @@ async fn holds_can_answer_a_question() {
     }
 }
 
+/// The compact bar has no keyboard on GNOME, and after a hold nobody listens for a "yes" either.
+#[tokio::test]
+async fn a_question_after_a_hold_can_be_answered_by_key() {
+    let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
+    // The first asks. The others leave it open: one without words, one that is no clear answer.
+    for words in ["Quit", "", "Not sure"] {
+        presses(&user).await;
+        assert_eq!(user.view().page, None, "{words}");
+        if !words.is_empty() {
+            user.voice.is_saying(words);
+        }
+        user.order(RELEASE);
+        let view = user.view_until(|view| view.microphone == Microphone::Off && view.page.is_some()).await;
+        assert_eq!((view.page, view.confirmation.is_some()), (Some(Page::Composer), true), "{words}");
+    }
+    let id = user.view().confirmation.unwrap().request.id;
+    user.order(Order::Answer { id, approved: true });
+    until(|| user.world.desktop.count(Kind::PressKey) == 1).await;
+    assert_eq!(user.view().page, None);
+}
+
+#[tokio::test]
+async fn a_question_while_listening_stays_on_the_bar() {
+    let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
+    user.starts_listening().await;
+    user.says("Quit");
+    let view = user.view_until(|view| view.confirmation.is_some()).await;
+    assert_eq!((view.microphone, view.page), (Microphone::On, None));
+}
+
 #[tokio::test]
 async fn a_tap_drops_the_question() {
     let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));

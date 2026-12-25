@@ -741,6 +741,26 @@ fn a_confirmation_is_answered_with_the_keyboard() {
 }
 
 #[test]
+fn a_question_that_comes_back_does_not_answer_to_keys_at_once() {
+    let asking = |page| View { page, ..fixtures::confirming() };
+    let mut screen = Screen::of(Part::Page, false, asking(Some(Page::Composer)), fixtures::setup());
+    screen.read();
+    // The user holds the Voice shortcut, which closes the page, and does not answer.
+    screen.show(asking(None));
+    screen.runtime.update(|bar, tx| bar.show(asking(Some(Page::Composer)), tx));
+    screen.runtime.frame(1.0 / 60.0);
+    screen.poll();
+    screen.hold_allow(false);
+    screen.let_go();
+    screen.press(Key::Escape);
+    assert!(screen.orders.try_recv().is_err(), "the user may be typing elsewhere");
+    screen.read();
+    screen.hold_allow(false);
+    screen.let_go();
+    assert!(matches!(screen.order(), Order::Answer { approved: true, .. }));
+}
+
+#[test]
 fn keys_meant_for_something_else_answer_nothing() {
     let mut screen = resting();
     // Nothing has been polled for a while.
