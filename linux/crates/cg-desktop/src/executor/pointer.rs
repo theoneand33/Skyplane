@@ -85,7 +85,7 @@ impl Executor {
     /// Moves the pointer along a natural path and returns when the desktop reports it there.
     pub(super) async fn glide(&self, to: Point2D, cancel: &CancellationToken) -> Result<(), DesktopError> {
         self.resting.send_replace(None);
-        let from = self.pointer.borrow().unwrap_or(to);
+        let from = self.pointer.borrow().map_or(to, |place| place.at);
         let screens: Vec<Rect2D> = self.windows.desktop().borrow().screens.iter().map(|screen| screen.bounds).collect();
         let glide = PointerGlide::new(from, to, &screens, *self.reduced_motion.borrow());
         let start = Instant::now();
@@ -109,14 +109,14 @@ impl Executor {
             self.input.move_to(to).map_err(failed)?;
             self.confirm_pointer(to, cancel).await?;
         }
-        self.resting.send_replace(Some(to));
+        self.rest(to);
         Ok(())
     }
 
     /// Waits until the desktop reports the pointer on `at`.
     pub(super) async fn confirm_pointer(&self, at: Point2D, cancel: &CancellationToken) -> Result<(), DesktopError> {
         let mut pointer = self.pointer.clone();
-        let arrived = pointer.wait_for(|place| place.is_some_and(|place| PointerGlide::has_arrived(place, at)));
+        let arrived = pointer.wait_for(|place| place.is_some_and(|place| PointerGlide::has_arrived(place.at, at)));
         tokio::select! {
             biased;
             () = cancel.cancelled() => Err(DesktopError::Cancelled),

@@ -34,7 +34,7 @@ impl Executor {
             }
             pause(step.pause_after_ms, cancel).await?;
         }
-        self.resting.send_replace(Some(to));
+        self.rest(to);
         Ok(())
     }
 
@@ -63,7 +63,7 @@ impl Executor {
             }
             pause(16.0, cancel).await?;
             self.release(BUTTON)?;
-            self.resting.send_replace(Some(*last));
+            self.rest(*last);
             drawn += points.len();
         }
         Ok(drawn)

@@ -152,5 +152,28 @@ fn publish(reports: &watch::Sender<Desktop>, desktop: Desktop) {
     });
 }
 
-/// The pointer's place in global screen points, as it moves. `None` until it is first reported.
-pub type Pointer = watch::Receiver<Option<Point2D>>;
+/// Where the pointer is, in global screen points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointerPosition {
+    pub at: Point2D,
+    /// Total displacement from focus commands. Keeping this with the position preserves user
+    /// movement even when several reports arrive before the takeover watcher runs.
+    pub warp_offset: (f64, f64),
+}
+
+impl PointerPosition {
+    /// Position for comparing movement across focus changes.
+    pub fn without_warps(self) -> Point2D {
+        Point2D::new(self.at.x - self.warp_offset.0, self.at.y - self.warp_offset.1)
+    }
+}
+
+/// Ordinary position reports have no known focus displacement.
+impl From<Point2D> for PointerPosition {
+    fn from(at: Point2D) -> Self {
+        Self { at, warp_offset: (0.0, 0.0) }
+    }
+}
+
+/// The pointer's place, as it moves. `None` until it is first reported.
+pub type Pointer = watch::Receiver<Option<PointerPosition>>;

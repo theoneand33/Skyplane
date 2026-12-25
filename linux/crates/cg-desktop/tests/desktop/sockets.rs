@@ -109,9 +109,11 @@ async fn sway_reports_its_visible_windows_and_brings_one_to_the_front() {
 }
 
 /// Plays a Hyprland whose configuration is in Lua, so it refuses the older commands.
-async fn play_hyprland(folder: &Path, asked: Asked) {
+async fn play_hyprland(folder: &Path, asked: Asked) -> Arc<Mutex<&'static str>> {
     let answers = UnixListener::bind(folder.join(".socket.sock")).unwrap();
     let events = UnixListener::bind(folder.join(".socket2.sock")).unwrap();
+    let place = Arc::new(Mutex::new("10, 20"));
+    let cursor = place.clone();
     tokio::spawn(async move {
         let (mut listener, _) = events.accept().await.unwrap();
         let mut front = "0xa";
@@ -121,16 +123,20 @@ async fn play_hyprland(folder: &Path, asked: Asked) {
             let length = socket.read(&mut question).await.unwrap();
             let question = std::str::from_utf8(&question[..length]).unwrap();
             let answer = match question {
+                "cursorpos" => (*cursor.lock().unwrap()).into(),
                 "j/monitors" => MONITORS.into(),
                 "j/clients" => clients(front),
                 "j/activewindow" => format!(r#"{{"address":"{front}"}}"#),
                 command => {
                     asked.lock().unwrap().push(command.into());
+                    let mut at = cursor.lock().unwrap();
                     if command.contains("hl.dsp") {
                         front = "0xb";
-                        "ok".into()
+                        let from = *at;
+                        *at = "160, 120";
+                        format!("{from}\n\n\nok\n\n\n{at}", at = *at)
                     } else {
-                        "error: not a Lua expression".into()
+                        format!("{0}\n\n\nerror: not a Lua expression\n\n\n{0}", *at)
                     }
                 }
             };
@@ -141,6 +147,7 @@ async fn play_hyprland(folder: &Path, asked: Asked) {
             }
         }
     });
+    place
 }
 
 const MONITORS: &str = r#"[{"id":0,"name":"DP-1","x":0,"y":0,"width":2400,"height":1200,"scale":1.5,"transform":1,
@@ -178,35 +185,47 @@ async fn hyprland_reports_the_open_workspace_and_brings_a_window_to_the_front() 
     assert_eq!(desktop.screens[0].bounds, Rect2D::new(0.0, 0.0, 800.0, 1600.0), "in points, and turned");
 
     hyprland.activate(&desktop.windows[0]).await;
-    assert_eq!(*asked.lock().unwrap(), ["dispatch focuswindow address:0xb", "dispatch hl.dsp.focus({ window = 'address:0xb' })"]);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [
+            "[[BATCH]]cursorpos;dispatch focuswindow address:0xb;cursorpos",
+            "[[BATCH]]cursorpos;dispatch hl.dsp.focus({ window = 'address:0xb' });cursorpos"
+        ]
+    );
     assert_eq!(next(&mut reports).await.front.as_deref(), Some("0xb"));
 }
 
 #[tokio::test]
 async fn hyprland_tells_where_the_pointer_is_without_drawing_a_picture() {
     let folder = tempfile::tempdir().unwrap();
-    let answers = UnixListener::bind(folder.path().join(".socket.sock")).unwrap();
-    let place = Arc::new(Mutex::new("10, 20"));
-    tokio::spawn({
-        let place = place.clone();
-        async move {
-            loop {
-                let (mut socket, _) = answers.accept().await.unwrap();
-                let mut question = [0; 64];
-                let length = socket.read(&mut question).await.unwrap();
-                assert_eq!(&question[..length], b"cursorpos");
-                let answer = *place.lock().unwrap();
-                socket.write_all(answer.as_bytes()).await.unwrap();
-            }
-        }
-    });
-
-    let kept = Hyprland::pointer(folder.path().into()).await.unwrap();
-    assert_eq!(*kept.borrow(), Some(Point2D::new(10.5, 20.5)), "known before the first move");
+    let place = play_hyprland(folder.path(), Asked::default()).await;
+    let hyprland = Hyprland::connect(folder.path().into()).await.unwrap();
+    let kept = hyprland.pointer();
+    assert_eq!(*kept.borrow(), Some(Point2D::new(10.5, 20.5).into()), "known before the first move");
     let mut pointer = kept.clone();
     *place.lock().unwrap() = "400, 200";
-    let moved = pointer.wait_for(|at| *at == Some(Point2D::new(400.5, 200.5)));
+    let moved = pointer.wait_for(|at| *at == Some(Point2D::new(400.5, 200.5).into()));
     tokio::time::timeout(std::time::Duration::from_secs(5), moved).await.expect("a report").unwrap();
+}
+
+#[tokio::test]
+async fn focus_preserves_mouse_movement_on_both_sides_of_the_warp() {
+    let folder = tempfile::tempdir().unwrap();
+    let place = play_hyprland(folder.path(), Asked::default()).await;
+    let hyprland = Hyprland::connect(folder.path().into()).await.unwrap();
+    let kept = hyprland.pointer();
+    let window = hyprland.desktop().borrow().windows[0].clone();
+    *place.lock().unwrap() = "50, 20";
+    hyprland.activate(&window).await;
+    let focused = kept.borrow().unwrap();
+    assert_eq!(focused.at, Point2D::new(160.5, 120.5));
+    assert_eq!(focused.without_warps(), Point2D::new(50.5, 20.5));
+
+    let mut pointer = kept.clone();
+    *place.lock().unwrap() = "160, 150";
+    let moved = pointer.wait_for(|p| p.is_some_and(|p| p.at.y == 150.5));
+    let now = tokio::time::timeout(std::time::Duration::from_secs(5), moved).await.unwrap().unwrap().unwrap();
+    assert_eq!(now.without_warps(), Point2D::new(50.5, 50.5));
 }
 
 #[test]

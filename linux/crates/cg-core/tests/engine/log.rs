@@ -99,7 +99,7 @@ async fn an_action_that_was_not_allowed_or_failed_says_so() {
     assert_eq!(log(&failed), ["Click | KWrite | Failed, but it may have happened: No answer"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_action_that_was_stopped_is_listed_as_uncertain() {
     let world = world(Model::script(vec![done(vec![open_app("Notes")])])).launch(ms(5_000)).start();
     let turn = world.submit("Write a note");
@@ -108,8 +108,8 @@ async fn an_action_that_was_stopped_is_listed_as_uncertain() {
     turn.await.unwrap();
     assert_eq!(log(&world), ["Open Notes |  | Stopped, so it may not have happened"]);
 
-    // The pointer is only shown on its way there.
-    let world = crate::support::world(Model::script(vec![done(vec![click(10.0, 10.0)])])).start();
+    // Interrupt the preview before the click. The default zero-duration glide can finish between polls.
+    let world = crate::support::world(Model::script(vec![done(vec![click(10.0, 10.0)])])).glide(None).start();
     let turn = world.submit("Click it");
     until(|| matches!(world.engine.state(), AssistantState::Acting { .. })).await;
     world.engine.interrupt("Stop").await;

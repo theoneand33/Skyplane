@@ -6,7 +6,7 @@ use cg_core::models::{DisplayDescriptor, Point2D, Rect2D, ScreenFrame};
 use cg_core::ports::Installed;
 use cg_desktop::apps::{Application, Programs, StartError};
 use cg_desktop::input::{Input, InputError, TextUse};
-use cg_desktop::windows::{Desktop, Screen, Window, Windows};
+use cg_desktop::windows::{Desktop, PointerPosition, Screen, Window, Windows};
 use std::sync::Mutex;
 use tokio::sync::watch;
 
@@ -24,7 +24,7 @@ pub enum Sent {
 #[derive(Default)]
 pub struct Desk {
     pub desktop: watch::Sender<Desktop>,
-    pub pointer: watch::Sender<Option<Point2D>>,
+    pub pointer: watch::Sender<Option<PointerPosition>>,
     pub installed: Vec<Application>,
     /// The default browser, if the desktop tells.
     pub browser: Option<Application>,
@@ -50,7 +50,7 @@ impl Desk {
             front: Some("1".into()),
             hides_stacking: false,
         });
-        desk.pointer.send_replace(Some(Point2D::new(10.0, 10.0)));
+        desk.pointer.send_replace(Some(Point2D::new(10.0, 10.0).into()));
         desk
     }
 
@@ -67,7 +67,7 @@ impl Desk {
     }
 
     fn note(&self, sent: Sent) -> Result<(), InputError> {
-        self.sent.lock().unwrap().push((sent, *self.pointer.borrow()));
+        self.sent.lock().unwrap().push((sent, self.pointer.borrow().map(|place| place.at)));
         Ok(())
     }
 }
@@ -120,7 +120,8 @@ impl Input for Desk {
     fn move_to(&self, to: Point2D) -> Result<(), InputError> {
         self.moves.lock().unwrap().push(to);
         if !self.pointer_is_stuck {
-            self.pointer.send_replace(Some(to));
+            self.pointer
+                .send_modify(|place| *place = Some(place.map_or(to.into(), |before| PointerPosition { at: to, ..before })));
         }
         if self.interrupt_on_move {
             self.show("other", "org.kde.dolphin");

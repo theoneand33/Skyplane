@@ -2,8 +2,7 @@
 //! pointer apart from the picture. No picture is taken here.
 
 use super::{Output, Outputs, dispatch, follow_outputs, offers};
-use crate::windows::Pointer;
-use cg_core::models::Point2D;
+use crate::windows::{Pointer, PointerPosition};
 use std::io::Error;
 use tokio::sync::watch;
 use wayland_client::globals::registry_queue_init;
@@ -24,7 +23,7 @@ struct Follower {
     device: Option<WlPointer>,
     /// One for each screen, by the screen's id.
     sessions: Vec<(wayland_client::backend::ObjectId, Session)>,
-    pointer: watch::Sender<Option<Point2D>>,
+    pointer: watch::Sender<Option<PointerPosition>>,
     reading: Reading,
 }
 
@@ -129,7 +128,7 @@ impl Dispatch<Session, wayland_client::backend::ObjectId> for Follower {
             && let Some(output) = state.outputs.iter().find(|output| output.output.id() == *id)
         {
             let at = output.point_at((state.reading)(output, (x.into(), y.into())));
-            state.pointer.send_replace(Some(at));
+            state.pointer.send_replace(Some(at.into()));
         }
     }
 }

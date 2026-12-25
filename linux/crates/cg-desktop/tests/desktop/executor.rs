@@ -4,6 +4,7 @@ use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, P
 use cg_core::ports::{DesktopError, DesktopExecutor};
 use cg_desktop::executor::Executor;
 use cg_desktop::input::{LEFT_BUTTON, RIGHT_BUTTON, TextUse};
+use cg_desktop::windows::PointerPosition;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -98,7 +99,7 @@ async fn a_prepared_click_is_refused_once_the_user_moved_the_pointer() {
     let (desk, executor) = on(Desk::new());
     let click = at(Kind::Click, 200.0, 100.0);
     executor.prepare_pointer(&click, &frame(), &CancellationToken::new()).await.unwrap();
-    desk.pointer.send_replace(Some(Point2D::new(900.0, 900.0)));
+    desk.pointer.send_replace(Some(Point2D::new(900.0, 900.0).into()));
     assert!(error(run(&executor, &click).await).contains("did not reach"));
     assert_eq!(desk.sent(), []);
 }
@@ -458,10 +459,38 @@ async fn the_user_takes_over_by_moving_the_mouse_after_a_click() {
         async move { executor.user_takes_over().await }
     });
     run(&executor, &at(Kind::Click, 200.0, 100.0)).await.unwrap();
-    desk.pointer.send_replace(Some(Point2D::new(405.0, 200.0)));
+    desk.pointer.send_replace(Some(Point2D::new(405.0, 200.0).into()));
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(!takeover.is_finished(), "a nudge is no takeover");
-    desk.pointer.send_replace(Some(Point2D::new(500.0, 200.0)));
+    desk.pointer.send_replace(Some(Point2D::new(500.0, 200.0).into()));
+    tokio::time::timeout(Duration::from_secs(1), takeover).await.expect("a takeover").unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_grab_still_counts_when_focus_returns_the_pointer_before_the_next_read() {
+    let (desk, executor) = on(Desk::new());
+    run(&executor, &at(Kind::Click, 200.0, 100.0)).await.unwrap();
+    // Publish both moves without yielding. The watcher sees only the return to the click target.
+    desk.pointer.send_replace(Some(Point2D::new(500.0, 200.0).into()));
+    desk.pointer.send_replace(Some(PointerPosition { at: Point2D::new(400.0, 200.0), warp_offset: (-100.0, 0.0) }));
+    tokio::time::timeout(Duration::from_secs(1), executor.user_takes_over()).await.expect("a takeover");
+}
+
+#[tokio::test(start_paused = true)]
+async fn focus_warps_do_not_mask_a_grab_after_repeated_clicks() {
+    let (desk, executor) = on(Desk::new());
+    let takeover = tokio::spawn({
+        let executor = executor.clone();
+        async move { executor.user_takes_over().await }
+    });
+    // The second click starts with the offset from the first focus change.
+    for (window, warp_offset) in [(1300.0, (900.0, 300.0)), (900.0, (1400.0, 600.0))] {
+        run(&executor, &at(Kind::Click, 200.0, 100.0)).await.unwrap();
+        desk.pointer.send_replace(Some(PointerPosition { at: Point2D::new(window, 500.0), warp_offset }));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!takeover.is_finished(), "the pointer followed the focus");
+    }
+    desk.pointer.send_replace(Some(PointerPosition { at: Point2D::new(930.0, 500.0), warp_offset: (1400.0, 600.0) }));
     tokio::time::timeout(Duration::from_secs(1), takeover).await.expect("a takeover").unwrap();
 }
 

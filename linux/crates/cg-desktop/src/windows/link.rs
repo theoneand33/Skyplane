@@ -29,7 +29,7 @@ pub use kwin::KWin;
 pub use sway::Sway;
 pub use toplevels::Toplevels;
 
-use super::{Desktop, Pointer, Screen, Window, Windows, publish};
+use super::{Desktop, Pointer, PointerPosition, Screen, Window, Windows, publish};
 use crate::wayland::cursor;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -95,11 +95,10 @@ pub async fn connect(bus: Connection) -> Result<Link, LinkError> {
             let gnome = Gnome::connect(bus).await?;
             Link { pointer: Some(gnome.pointer()), windows: Arc::new(gnome), keys_first: false }
         }
-        Compositor::Hyprland(folder) => Link {
-            pointer: Some(Hyprland::pointer(folder.clone()).await?),
-            windows: Arc::new(Hyprland::connect(folder).await?),
-            keys_first: false,
-        },
+        Compositor::Hyprland(folder) => {
+            let hyprland = Hyprland::connect(folder).await?;
+            Link { pointer: Some(hyprland.pointer()), windows: Arc::new(hyprland), keys_first: false }
+        }
         Compositor::Sway(socket) => {
             Link { pointer: cursor::follow(cursor::UPRIGHT)?, windows: Arc::new(Sway::connect(socket).await?), keys_first: false }
         }

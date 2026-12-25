@@ -1,4 +1,4 @@
-use super::{Desktop, Pointer};
+use super::{Desktop, Pointer, PointerPosition};
 use cg_core::models::Point2D;
 use tokio::sync::watch;
 use zbus::Connection;
@@ -11,7 +11,7 @@ struct Reports {
     /// The compositor's connection. Calls from anyone else are refused, since they could fake a window.
     compositor: String,
     /// `None` once the compositor has said that no more reports come, which closes the channels.
-    senders: Option<(watch::Sender<Desktop>, watch::Sender<Option<Point2D>>)>,
+    senders: Option<(watch::Sender<Desktop>, watch::Sender<Option<PointerPosition>>)>,
 }
 
 #[zbus::interface(name = "io.github.theoneand33.Skyplane.Desktop")]
@@ -27,7 +27,7 @@ impl Reports {
     fn pointer(&self, report: &str, #[zbus(header)] header: Header<'_>) -> zbus::fdo::Result<()> {
         let (x, y) = self.read(report, &header)?;
         if let Some((_, pointer)) = &self.senders {
-            pointer.send_replace(Some(Point2D::new(x, y)));
+            pointer.send_replace(Some(Point2D::new(x, y).into()));
         }
         Ok(())
     }

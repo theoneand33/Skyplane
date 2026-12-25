@@ -1,5 +1,5 @@
 use super::{PICTURES_PER_SECOND, Picture, Pictures, PixelOrder, RawPicture, Screen};
-use crate::windows::Pointer;
+use crate::windows::{Pointer, PointerPosition};
 use cg_core::clock::monotonic_ms;
 use cg_core::models::{Point2D, Rect2D};
 use pipewire::channel;
@@ -45,7 +45,7 @@ pub struct PipeWire {
 struct Receiver {
     screen: SharedScreen,
     pictures: watch::Sender<Option<Arc<Picture>>>,
-    pointer: watch::Sender<Option<Point2D>>,
+    pointer: watch::Sender<Option<PointerPosition>>,
 }
 
 impl PipeWire {
@@ -161,7 +161,7 @@ fn follow<'a>(
                     |at: i32, pixels: u32, from: f64, points: f64| from + f64::from(at) * points / f64::from(pixels.max(1));
                 let x = place(at.x, size.width, bounds.x, bounds.width);
                 let y = place(at.y, size.height, bounds.y, bounds.height);
-                receiver.pointer.send_replace(Some(Point2D::new(x, y)));
+                receiver.pointer.send_replace(Some(Point2D::new(x, y).into()));
             }
             let Some(data) = buffer.datas_mut().first_mut() else { return };
             let chunk = data.chunk();
