@@ -27,15 +27,16 @@ const PER_POINT: f64 = 256.0;
 pub struct VirtualInput {
     connection: Connection,
     pointer: VirtualPointer,
-    keyboard: Keyboard,
     shared: Arc<Mutex<Shared>>,
     /// Where the pointer was sent last.
     sent: watch::Sender<Option<PointerPosition>>,
     follower: JoinHandle<()>,
 }
 
-#[derive(Default)]
 struct Shared {
+    keyboards: KeyboardMaker,
+    /// The one that types now.
+    keyboard: Keyboard,
     keymap: Keymap,
     spare: SpareKeys,
     /// Around all screens.
@@ -50,10 +51,22 @@ impl Shared {
     }
 }
 
+/// Adds keyboards to the desktop.
+struct KeyboardMaker {
+    keyboards: Keyboards,
+    seat: WlSeat,
+    queue: QueueHandle<Follower>,
+}
+
+impl KeyboardMaker {
+    fn make(&self) -> Keyboard {
+        self.keyboards.create_virtual_keyboard(&self.seat, &self.queue, ())
+    }
+}
+
 struct Follower {
     outputs: Outputs,
     shared: Arc<Mutex<Shared>>,
-    keyboard: Keyboard,
     /// The user's layout, which the virtual keyboard has too, apart from its spare keys.
     text: String,
     real_keyboard: Option<WlKeyboard>,
@@ -72,12 +85,18 @@ impl VirtualInput {
         let pointers: Pointers = globals.bind(&to_us, 1..=2, ()).map_err(failed)?;
         let keyboards: Keyboards = globals.bind(&to_us, 1..=1, ()).map_err(failed)?;
         let pointer = pointers.create_virtual_pointer(Some(&seat), &to_us, ());
-        let keyboard = keyboards.create_virtual_keyboard(&seat, &to_us, ());
-        let shared = Arc::new(Mutex::new(Shared::default()));
+        let keyboards = KeyboardMaker { keyboards, seat, queue: to_us.clone() };
+        let shared = Arc::new(Mutex::new(Shared {
+            keyboard: keyboards.make(),
+            keyboards,
+            keymap: Keymap::default(),
+            spare: SpareKeys::default(),
+            bounds: Rect2D::default(),
+            held: Vec::new(),
+        }));
         let mut follower = Follower {
             outputs: Outputs::bind(&globals, &to_us),
             shared: shared.clone(),
-            keyboard: keyboard.clone(),
             text: String::new(),
             real_keyboard: None,
         };
@@ -92,7 +111,7 @@ impl VirtualInput {
         queue.roundtrip(&mut follower).map_err(failed)?;
         let events = dispatch(connection.clone(), queue, follower);
         let follower = tokio::spawn(async move { drop(events.await) });
-        Ok(Some(Self { connection, pointer, keyboard, shared, sent: watch::Sender::new(None), follower }))
+        Ok(Some(Self { connection, pointer, shared, sent: watch::Sender::new(None), follower }))
     }
 
     /// Where Skyplane last put the pointer, for desktops that do not tell where it is.
@@ -139,19 +158,17 @@ impl Input for VirtualInput {
     }
 
     fn key(&self, key: u32, pressed: bool) -> Result<(), InputError> {
-        let modifiers = {
-            let mut shared = self.shared();
-            shared.held.retain(|held| *held != key);
-            if pressed {
-                shared.held.push(key);
-            }
-            // The compositor does not work out what a modifier key of this keyboard does.
-            (shared.keymap.modifier(key) != 0).then(|| shared.modifiers())
-        };
-        self.keyboard.key(now(), key, pressed.into());
-        if let Some(modifiers) = modifiers {
-            self.keyboard.modifiers(modifiers, 0, 0, 0);
+        let mut shared = self.shared();
+        shared.held.retain(|held| *held != key);
+        if pressed {
+            shared.held.push(key);
         }
+        shared.keyboard.key(now(), key, pressed.into());
+        // The compositor does not work out what a modifier key of this keyboard does.
+        if shared.keymap.modifier(key) != 0 {
+            shared.keyboard.modifiers(shared.modifiers(), 0, 0, 0);
+        }
+        drop(shared);
         self.flush()
     }
 
@@ -171,16 +188,28 @@ impl Input for VirtualInput {
         for c in text.chars() {
             let given = shared.spare.give(c);
             let Given { key, layout } = given.ok_or_else(|| InputError(format!("No key can type \"{c}\".")))?;
-            if let Some(layout) = layout {
-                let sent = send_layout(&self.keyboard, &layout, shared.modifiers());
-                if sent.is_err() {
-                    // The compositor has none of what is on the spare keys by now.
-                    shared.spare = SpareKeys::new(shared.spare.layout().to_owned());
+            // Hyprland tells an input method, such as Fcitx, the layout of a keyboard only when another
+            // keyboard is used. It would go on with the old layout, and lose the character or take it for
+            // another one. So each layout gets a keyboard of its own.
+            let before = match layout {
+                Some(layout) => {
+                    let keyboard = shared.keyboards.make();
+                    if let Err(error) = send_layout(&keyboard, &layout, shared.modifiers()) {
+                        keyboard.destroy();
+                        // The compositor has none of what is on the spare keys by now.
+                        shared.spare = SpareKeys::new(shared.spare.layout().to_owned());
+                        return Err(error);
+                    }
+                    Some(std::mem::replace(&mut shared.keyboard, keyboard))
                 }
-                sent?;
-            }
+                None => None,
+            };
             for pressed in [true, false] {
-                self.keyboard.key(now(), key, pressed.into());
+                shared.keyboard.key(now(), key, pressed.into());
+            }
+            // Only now, so that the desktop is never without a keyboard.
+            if let Some(before) = before {
+                before.destroy();
             }
         }
         self.flush()
@@ -193,11 +222,11 @@ impl Drop for VirtualInput {
         let shared = self.shared();
         if shared.spare.are_used() {
             // The compositor may go on with the last layout until the user presses a key.
-            let _ = send_layout(&self.keyboard, shared.spare.layout(), 0);
+            let _ = send_layout(&shared.keyboard, shared.spare.layout(), 0);
         }
+        shared.keyboard.destroy();
         drop(shared);
         self.pointer.destroy();
-        self.keyboard.destroy();
         let _ = self.connection.flush();
     }
 }
@@ -216,7 +245,7 @@ impl Follower {
         }
         let Some(keymap) = Keymap::parse(text.clone()) else { return Ok(()) };
         let mut shared = lock(&self.shared);
-        send_layout(&self.keyboard, &text, 0)?;
+        send_layout(&shared.keyboard, &text, 0)?;
         (shared.keymap, shared.held, shared.spare) = (keymap, Vec::new(), SpareKeys::new(text.clone()));
         self.text = text;
         Ok(())
