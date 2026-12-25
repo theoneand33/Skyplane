@@ -1,3 +1,4 @@
+mod around;
 mod line;
 
 use super::{
@@ -16,6 +17,7 @@ use ::atspi::{
     AccessibilityConnection, AtspiError, CoordType, Event, InterfaceSet, MatchType, ObjectEvents, ObjectMatchRule, Role,
     SortOrder, State, StateSet,
 };
+use around::closest;
 use async_trait::async_trait;
 use cg_core::controls::{Controls, Focused, Page};
 use cg_core::coordinates::ImageMapping;
@@ -211,18 +213,10 @@ impl AtSpi {
     async fn index_around(&self, object: ObjectRefOwned, tree: &Tree) -> Option<usize> {
         // Focus events cover all applications. A separately hosted page has its own coordinates
         // and its own focus check. Walking past the application to the registry can disconnect AT-SPI.
-        let belongs = |object: &ObjectRefOwned| tree.objects.iter().any(|read| read.name() == object.name());
-        let mut around = object;
-        for _ in 0..MAX_DEPTH {
-            if !belongs(&around) {
-                return None;
-            }
-            if let Some(index) = tree.objects.iter().position(|read| *read == around) {
-                return Some(index);
-            }
-            around = around.as_accessible_proxy(self.connection.connection()).await.ok()?.parent().await.ok()?;
-        }
-        None
+        let is_same_app = |a: &ObjectRefOwned, b: &ObjectRefOwned| a.name() == b.name();
+        let bus = self.connection.connection();
+        let parent = |object: ObjectRefOwned| async move { object.as_accessible_proxy(bus).await.ok()?.parent().await.ok() };
+        closest(&tree.objects, object, is_same_app, parent).await
     }
 
     /// What has the keyboard in this frame, of which `tree` was read. `None` if that is not known.

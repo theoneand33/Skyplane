@@ -42,3 +42,5 @@ mod spare_keys;
 #[cfg(target_os = "windows")]
 mod start_menu;
 mod support;
+#[cfg(target_os = "linux")]
+mod virtual_input;

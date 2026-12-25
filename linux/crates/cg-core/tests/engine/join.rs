@@ -696,3 +696,100 @@ async fn a_shortcut_that_gives_a_field_the_keyboard_can_be_followed_by_a_text() 
     let (world, _) = world(model).showing(form(search())).on_action(address).run("Go there").await;
     assert_eq!(world.desktop.kinds(), [Kind::PressKey, Kind::TypeText, Kind::PressKey]);
 }
+
+/// Does the first action, and lets the application answer only later.
+async fn answered_late(before: ScreenFrame, actions: Vec<DesktopAction>, answers: [fn(&mut ScreenFrame); 3]) -> Vec<Kind> {
+    let [at_once, later, then] = answers;
+    let model = Model::script(vec![check(actions), done(vec![])]);
+    let count = AtomicUsize::new(0);
+    let answer = move |_: &DesktopAction, screen: &mut ScreenFrame| {
+        if count.fetch_add(1, Ordering::SeqCst) == 0 {
+            at_once(screen);
+        }
+    };
+    let world = world(model).showing(before).on_action(answer).config(|config| config.settle = ms(100)).start();
+    let turn = world.submit("Do it");
+    until(|| world.desktop.kinds().len() == 1).await;
+    tokio::time::sleep(ms(300)).await;
+    assert_eq!(world.desktop.kinds().len(), 1, "nothing runs before the application has answered");
+    world.screen.change(later);
+    tokio::time::sleep(ms(40)).await;
+    world.screen.change(then);
+    assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded);
+    world.desktop.kinds()
+}
+
+#[tokio::test]
+async fn a_slow_application_gets_time_to_answer_a_click() {
+    let typing = || vec![click_search(), type_text("report"), enter()];
+    let has_search: fn(&mut ScreenFrame) = |screen| set_focus(screen, search());
+    // Such as one that is still busy, or the field that the user left for Skyplane's own window.
+    for before in [None, city()] {
+        assert_eq!(answered_late(form(before), typing(), [|_| {}, has_search, |_| {}]).await.len(), 3);
+    }
+    let is_read: fn(&mut ScreenFrame) = |screen| screen.controls = checkboxes().controls;
+    let two = || vec![tick(0), tick(1)];
+    let hide: fn(&mut ScreenFrame) = |screen| screen.controls = None;
+    assert_eq!(answered_late(checkboxes(), two(), [hide, is_read, |_| {}]).await.len(), 2);
+    let focuses: fn(&mut ScreenFrame) = |screen| click_on_page(&tick(0), screen);
+    assert_eq!(answered_late(page(), two(), [|_| {}, focuses, |_| {}]).await.len(), 2);
+    let is_described: fn(&mut ScreenFrame) = |screen| {
+        screen.controls = page().controls;
+        click_on_page(&tick(0), screen);
+    };
+    assert_eq!(
+        answered_late(page(), two(), [|screen| change_page(screen, |page| *page = None), is_described, |_| {}]).await.len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn what_opens_while_an_application_is_awaited_still_ends_the_answer() {
+    let opens: fn(&mut ScreenFrame) = |screen| {
+        set_focus(screen, search());
+        screen.ground.as_mut().unwrap().popups = 1;
+    };
+    assert_eq!(
+        answered_late(form(None), vec![click_search(), type_text("report")], [|_| {}, opens, |_| {}]).await,
+        [Kind::Click]
+    );
+    // Its first answer can come before what it opens.
+    let is_read: fn(&mut ScreenFrame) = |screen| screen.controls = checkboxes().controls;
+    let then: fn(&mut ScreenFrame) = |screen| screen.ground.as_mut().unwrap().popups = 1;
+    let two = vec![tick(0), tick(1)];
+    assert_eq!(answered_late(checkboxes(), two, [|screen| screen.controls = None, is_read, then]).await, [Kind::Click]);
+}
+
+#[tokio::test]
+async fn suggestions_that_come_after_a_late_text_are_not_taken() {
+    let hide: fn(&mut ScreenFrame) = |screen| screen.controls = None;
+    let is_there: fn(&mut ScreenFrame) = |screen| {
+        screen.controls = form(None).controls;
+        set_focus(screen, search().map(|field| Field { text: Some("report".into()), ..field }));
+    };
+    let suggest: fn(&mut ScreenFrame) = |screen| screen.ground.as_mut().unwrap().lists = 1;
+    for (then, runs) in [((|_| {}) as fn(&mut ScreenFrame), 2), (suggest, 1)] {
+        let actions = vec![type_text("report"), enter()];
+        assert_eq!(answered_late(form(search()), actions, [hide, is_there, then]).await.len(), runs);
+    }
+}
+
+#[tokio::test]
+async fn enter_follows_a_text_on_a_page_that_is_too_large_to_be_read() {
+    // The field itself was read, or not.
+    for (is_read, runs) in [(true, 3), (false, 2)] {
+        let model = Model::script(vec![check(vec![click(140.0, 350.0), type_text("Anna"), enter()]), done(vec![])]);
+        let effect = move |action: &DesktopAction, screen: &mut ScreenFrame| {
+            click_on_page(action, screen);
+            let hide = |page: &mut Option<Page>| {
+                if let Some(focused) = page.as_mut().unwrap().focused.as_mut().filter(|_| !is_read && action.kind != Kind::Click)
+                {
+                    focused.place = None;
+                }
+            };
+            change_page(screen, hide);
+        };
+        let (world, _) = world(model).showing(partly_read(page(), 90)).on_action(effect).run("Fill in the name").await;
+        assert_eq!(world.desktop.kinds().len(), runs, "read: {is_read}");
+    }
+}

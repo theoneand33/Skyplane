@@ -80,6 +80,12 @@ impl Next {
     }
 }
 
+/// Whether `next` needs no more than to see that `last` worked. Suggestions come after a text: Enter or Tab could take
+/// one, and one can cover what is clicked next.
+fn can_tell(last: Step<'_>, next: &DesktopAction) -> bool {
+    next.kind != Kind::PressKey && last.action.kind == Kind::Click
+}
+
 /// What came before an action.
 #[derive(Clone, Copy)]
 pub(super) struct Trail<'a> {
@@ -120,10 +126,8 @@ impl Hand {
             Ok(last.on.clone())
         } else {
             self.approach(&mut approach, next, last.on);
-            // Suggestions come after a text. Enter or Tab could take one, and one can cover what is clicked next.
-            let can_tell = next.kind != Kind::PressKey && last.action.kind == Kind::Click;
             let mut has_answered = |now: &ScreenFrame| proof::is_visible(last, now);
-            self.look_after(since_ms, config.settle, can_tell.then_some(&mut has_answered)).await?
+            self.look_after(since_ms, config.settle, can_tell(last, next).then_some(&mut has_answered)).await?
         };
         let found = match now {
             // A key can be for what the step before opened, but not after a text.
@@ -133,14 +137,45 @@ impl Hand {
                     Some(reason) => Next::Unclear(reason.into(), Some(now)),
                 }
             }
-            Ok(now) => match join::objection(seen, last, next, &now, config) {
-                None => Next::ready(now, next.clone()),
-                Some(reason) => Next::Unclear(reason, Some(now)),
-            },
+            Ok(now) => self.once_answered(trail, last, next, now).await?,
             Err(reason) => Next::Unclear(reason, None),
         };
         self.arrive(approach, &found).await;
         Ok(found)
+    }
+
+    /// Whether `next` can follow on the screen `now`, or on a later one if the application is only slow to answer.
+    async fn once_answered(
+        &self,
+        trail: Trail<'_>,
+        last: Step<'_>,
+        next: &DesktopAction,
+        mut now: ScreenFrame,
+    ) -> Result<Next, Cancelled> {
+        // An application that was late has only begun to answer, so it gets as long again as any other.
+        let (mut was_late, mut right_since) = (false, None);
+        loop {
+            match join::objection(trail.seen, last, next, &now, &self.shared.config) {
+                None => {
+                    let since = *right_since.get_or_insert_with(monotonic_ms);
+                    let has_settled = monotonic_ms() - since >= millis(self.shared.config.settle);
+                    if !was_late || has_settled || can_tell(last, next) && proof::is_visible(last, &now) {
+                        return Ok(Next::ready(now, next.clone()));
+                    }
+                }
+                Some(objection) if objection.may_pass && monotonic_ms() - trail.since_ms < CHANGED_MS => {
+                    (was_late, right_since) = (true, None);
+                }
+                Some(objection) => return Ok(Next::Unclear(objection.reason, Some(now))),
+            }
+            self.sleep(POLL).await?;
+            let later = self.shared.screen.fresh_frame().await;
+            self.live()?;
+            match later {
+                Ok(later) => now = later,
+                Err(error) => return Ok(Next::Unclear(error.to_string(), None)),
+            }
+        }
     }
 
     /// Waits until `last` has led somewhere, since a key that the user named can be meant for what it opens.

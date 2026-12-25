@@ -80,7 +80,11 @@ struct Follower {
 impl VirtualInput {
     /// `None` if the compositor does not offer that.
     pub fn connect() -> Result<Option<Self>, InputError> {
-        let connection = Connection::connect_to_env().map_err(failed)?;
+        Self::on(Connection::connect_to_env().map_err(failed)?)
+    }
+
+    /// The same for the compositor behind `connection`.
+    pub fn on(connection: Connection) -> Result<Option<Self>, InputError> {
         let (globals, mut queue) = registry_queue_init::<Follower>(&connection).map_err(failed)?;
         if [Pointers::interface().name, Keyboards::interface().name].iter().any(|name| !offers(&globals, name)) {
             return Ok(None);

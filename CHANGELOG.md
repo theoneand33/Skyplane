@@ -52,6 +52,10 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - A scroll to the side no longer scrolls down as well.
 - Scrolls that the model asks for go as far as it sees them on its smaller picture of the screen.
 - Hyprland: Skyplane no longer pauses with “you took over” when the browser comes to the front by itself after Skyplane opened a web address. Hyprland moves the pointer to it, which looked like you moving the mouse.
+- A text or a click that follows a click waits up to 1.5 seconds for a slow application. Before, Skyplane gave up after a fifth of a second with “no text field is known to have the keyboard”, “another field has the keyboard” or “the controls of the window could not be read”, and asked the model again.
+- Return is pressed once for each text, and not only once in a whole task. Before, Skyplane skipped it as “already completed” in a prompt if it had pressed it in the same application before.
+- Linux: Return follows a text also on web pages in Ardia that are too large to be read as a whole.
+- Hyprland with an input method such as Fcitx, as on Omarchy: letters that your keyboard layout lacks, such as “ü” or “é”, are no longer lost.
 - macOS: Skyplane no longer gives up a click with “The pointer did not reach…” when macOS is late to report that the pointer has arrived.
 
 ## [0.1.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.1.0) · 2026-12-23
