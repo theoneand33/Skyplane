@@ -164,6 +164,10 @@ impl Input for VirtualInput {
         self.flush()
     }
 
+    fn scrolls_short(&self) -> bool {
+        true
+    }
+
     fn key(&self, key: u32, pressed: bool) -> Result<(), InputError> {
         let mut shared = self.shared();
         shared.held.retain(|held| *held != key);

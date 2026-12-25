@@ -94,6 +94,11 @@ pub fn scroll_areas(elements: &[Element], window: Rect2D) -> Vec<Rect2D> {
     areas
 }
 
+/// Whether one of them is a web page. Windows does not tell those from other documents.
+pub fn shows_web(elements: &[Element]) -> bool {
+    elements.iter().any(|element| element.role == "document web")
+}
+
 /// Everything with a name, except password fields.
 pub fn named(elements: &[Element]) -> Vec<Control> {
     let is_named = |element: &&Element| element.role != "password text" && !element.label.trim().is_empty();

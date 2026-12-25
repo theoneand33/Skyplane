@@ -33,7 +33,14 @@ fn document(lines: usize, at: usize) -> ScreenFrame {
     let labels = shown.map(|line| control("label", &says(line), 0.0, ((line * LINE - at) * 4) as f64));
     let title = Control { place: Some(display().bounds), ..control("frame", "All about line 150", 0.0, 0.0) };
     let named = [title].into_iter().chain(labels).collect();
-    let controls = Controls { window: display().bounds, named, unread: 0, page: None, scroll_areas: vec![display().bounds] };
+    let controls = Controls {
+        window: display().bounds,
+        named,
+        unread: 0,
+        page: None,
+        scroll_areas: vec![display().bounds],
+        shows_web: false,
+    };
     ScreenFrame {
         image_width: WIDTH as u32,
         image_height: HEIGHT as u32,
@@ -239,15 +246,14 @@ async fn a_web_page_that_goes_a_short_way_is_not_scrolled_on() {
     // It is at its end, and the rest would move what is around it.
     let mut screen = document(200, 0);
     let mut controls = Controls::clone(screen.controls.as_ref().unwrap());
-    let page = Control { place: Some(display().bounds), ..control("document web", "Issue 179", 0.0, 0.0) };
-    controls.named.push(page.clone());
+    controls.shows_web = true;
     screen.controls = Some(Arc::new(controls));
     let model = Model::script(vec![check(vec![scroll_at(180.0, 100.0)]), done(vec![])]);
     let setup = world(model).showing(screen).on_action(move |action, screen| {
         if action.kind == Kind::Scroll {
             let next = document(200, 12);
             let mut controls = Controls::clone(next.controls.as_ref().unwrap());
-            controls.named.push(page.clone());
+            controls.shows_web = true;
             (screen.controls, screen.shades) = (Some(Arc::new(controls)), next.shades);
         }
     });

@@ -375,6 +375,10 @@ impl DesktopExecutor for Executor {
         (typed, result)
     }
 
+    fn scrolls_short(&self) -> bool {
+        self.input.scrolls_short()
+    }
+
     fn left_out(&self, text: &str) -> String {
         text.chars().filter(|c| matches!(self.stroke(*c), Ok(Stroke::Nothing))).collect()
     }

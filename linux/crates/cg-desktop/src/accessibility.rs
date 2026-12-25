@@ -19,7 +19,7 @@ pub use ax::Ax;
 pub(crate) use ax::{AxElement, window_at};
 #[cfg(target_os = "linux")]
 pub use layout::Layout;
-pub use outline::{Element, lists, named, outline, popups, scroll_areas};
+pub use outline::{Element, lists, named, outline, popups, scroll_areas, shows_web};
 #[cfg(target_os = "windows")]
 pub use uia::Uia;
 
