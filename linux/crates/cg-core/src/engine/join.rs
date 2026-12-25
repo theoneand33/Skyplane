@@ -7,7 +7,11 @@
 //! - for keys, that the field which was meant has them, and for Enter after a text, that no list of
 //!   suggestions opened,
 //! - for a click, that the same control is still at that place, on a screen that looks as it did,
-//! - for a click after a click, also that the first one opened, closed and moved nothing.
+//! - for a click after a click, also that the first one opened, closed and moved nothing,
+//! - for a key after a key, that nothing opened or closed, and unless both only navigate, that the same field has them,
+//! - for a text after Return, that Return has emptied the field, as in a list that takes one item after the other,
+//! - for a text after Tab, that another field has the keyboard now, and that it is empty,
+//! - for a key or a text after a wait or a mere move of the pointer, that the screen is still the one that the model saw.
 //!
 //! Of a large window, such as a web page, only a part is read: the upper levels first, and with everything the
 //! number of its own parts. So the read part shows that a control is still there, and what opens changes that
@@ -39,7 +43,13 @@ pub(super) fn can_follow(last: &DesktopAction, next: &DesktopAction) -> bool {
         _ if gives_field(last, next) => true,
         (Kind::Click, Kind::TypeText) => true,
         (Kind::Click, Kind::PressKey) => selects_all(next),
-        (Kind::PressKey, Kind::TypeText) => selects_all(last),
+        (Kind::PressKey, Kind::TypeText) => selects_all(last) || is_return(last) || is_tab(last),
+        // Tab is on its way to another field.
+        (Kind::PressKey, Kind::PressKey) if chord(last).is_some_and(|chord| chord.key == "tab") => {
+            stays_in_window(next) && !writes(next)
+        }
+        (Kind::PressKey, Kind::PressKey) => (stays_in_window(last) || selects_all(last)) && stays_in_window(next),
+        (Kind::Move | Kind::Wait, Kind::Click | Kind::PressKey | Kind::TypeText) => true,
         (Kind::TypeText, Kind::PressKey) => stays_in_field(last) && (confirms_text(next) || is_main(next, "s")),
         (Kind::TypeText, Kind::Click) => stays_in_field(last),
         // The same place again would undo the first click, or do it twice.
@@ -119,6 +129,37 @@ pub(super) fn activates(action: &DesktopAction) -> bool {
         || chord(action).is_some_and(|chord| ["return", "space"].contains(&chord.key.as_str()))
 }
 
+fn is_return(press: &DesktopAction) -> bool {
+    chord(press).is_some_and(|chord| chord.key == "return" && chord.modifiers.is_empty())
+}
+
+/// Whether it only goes from one place to another, such as an arrow or Tab. With Shift it can also select.
+pub(super) fn navigates(chord: &KeyChord) -> bool {
+    const KEYS: &[&str] = &["up", "down", "left", "right", "tab", "pageup", "pagedown", "home", "end"];
+    KEYS.contains(&chord.key.as_str()) && is_plain(chord)
+}
+
+/// Whether it changes the text of a field, one character at a time.
+pub(super) fn writes(press: &DesktopAction) -> bool {
+    chord(press).is_some_and(|chord| {
+        let removes = ["backspace", "delete"].contains(&chord.key.as_str()) && chord.modifiers.is_empty();
+        removes || chord.key.chars().count() == 1 && is_plain(&chord)
+    })
+}
+
+fn is_tab(press: &DesktopAction) -> bool {
+    chord(press).is_some_and(|chord| chord.key == "tab" && chord.modifiers.is_empty())
+}
+
+fn is_plain(chord: &KeyChord) -> bool {
+    chord.modifiers.iter().all(|held| *held == Modifier::Shift)
+}
+
+/// Whether it is a key that is not meant to open, close or confirm anything.
+fn stays_in_window(press: &DesktopAction) -> bool {
+    writes(press) || chord(press).is_some_and(|chord| navigates(&chord))
+}
+
 pub(super) fn selects_all(press: &DesktopAction) -> bool {
     is_main(press, "a")
 }
@@ -177,6 +218,34 @@ pub(super) fn objection(
     }
     if let Some(reason) = lost_ground(last.on, now) {
         return because(reason);
+    }
+    match (last.action.kind, next.kind) {
+        (Kind::Move | Kind::Wait, Kind::PressKey | Kind::TypeText) => {
+            if has_opened(seen, now) {
+                return because("something opened or closed");
+            }
+            let field = |frame| focused(frame).map(|field| &field.id);
+            let moved = || (field(seen) != field(now)).then(|| "another field has the keyboard".to_owned());
+            return difference(seen, now, 0.0, false, config).or_else(moved).map(Objection::lasting);
+        }
+        (Kind::PressKey, Kind::PressKey) => {
+            let navigates = |press| chord(press).is_some_and(|chord| navigates(&chord));
+            let is_right = navigates(last.action) && navigates(next) || keeps_field(last.on, now);
+            return if has_opened(last.on, now) {
+                because("something opened or closed")
+            } else {
+                (!is_right).then(|| Objection::lasting("it is not certain which field has the keyboard"))
+            };
+        }
+        (Kind::PressKey, Kind::TypeText) if is_return(last.action) => {
+            return (!was_emptied(last.on, now)).then(|| Objection::lasting("nothing shows that Return took the text"));
+        }
+        (Kind::PressKey, Kind::TypeText) if is_tab(last.action) => {
+            let is_empty = focused(now).is_some_and(|field| field.text.as_deref() == Some(""));
+            let is_next = got_field(last.on, now) && is_empty;
+            return (!is_next).then(|| Objection::lasting("nothing shows that Tab went to an empty field"));
+        }
+        _ => {}
     }
     if (next.kind == Kind::Click || last.action.kind == Kind::TypeText) && is_unread(last.on, now) {
         return for_now(UNREAD);
@@ -304,6 +373,21 @@ pub(super) fn other_window(then: &ScreenFrame, now: &ScreenFrame) -> Option<&'st
 pub(super) fn keeps_field(then: &ScreenFrame, now: &ScreenFrame) -> bool {
     let (was, is) = (focused(then), focused(now));
     was.is_some() && was.map(|field| &field.id) == is.map(|field| &field.id)
+}
+
+/// What was and what is written in the field that has the keyboard on both.
+fn texts<'f>(then: &'f ScreenFrame, now: &'f ScreenFrame) -> Option<(&'f str, &'f str)> {
+    let text = |frame: &'f ScreenFrame| focused(frame)?.text.as_deref();
+    text(then).zip(text(now)).filter(|_| keeps_field(then, now))
+}
+
+/// Whether the key press `last` can be seen in the text of its field.
+pub(super) fn has_edited(last: Step<'_>, now: &ScreenFrame) -> bool {
+    last.action.kind == Kind::PressKey && texts(last.on, now).is_some_and(|(was, is)| was != is)
+}
+
+fn was_emptied(then: &ScreenFrame, now: &ScreenFrame) -> bool {
+    texts(then, now).is_some_and(|(was, is)| !was.is_empty() && is.is_empty())
 }
 
 pub(super) fn focused(frame: &ScreenFrame) -> Option<&Field> {

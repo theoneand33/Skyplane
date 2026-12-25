@@ -83,7 +83,11 @@ impl Next {
 /// Whether `next` needs no more than to see that `last` worked. Suggestions come after a text: Enter or Tab could take
 /// one, and one can cover what is clicked next.
 fn can_tell(last: Step<'_>, next: &DesktopAction) -> bool {
-    next.kind != Kind::PressKey && last.action.kind == Kind::Click
+    match last.action.kind {
+        Kind::Click => next.kind != Kind::PressKey,
+        Kind::PressKey => join::writes(next),
+        _ => false,
+    }
 }
 
 /// What came before an action.
@@ -126,8 +130,10 @@ impl Hand {
             Ok(last.on.clone())
         } else {
             self.approach(&mut approach, next, last.on);
-            let mut has_answered = |now: &ScreenFrame| proof::is_visible(last, now);
-            self.look_after(since_ms, config.settle, can_tell(last, next).then_some(&mut has_answered)).await?
+            let mut has_answered = |now: &ScreenFrame| proof::is_visible(last, now) || join::has_edited(last, now);
+            // Nothing answers a wait.
+            let limit = if last.action.kind == Kind::Wait { Duration::ZERO } else { config.settle };
+            self.look_after(since_ms, limit, can_tell(last, next).then_some(&mut has_answered)).await?
         };
         let found = match now {
             // A key can be for what the step before opened, but not after a text.

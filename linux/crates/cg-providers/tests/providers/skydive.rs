@@ -551,7 +551,7 @@ async fn a_word_in_between_does_not_end_the_task() {
         let said = json!({"type": "computer.ink", "tool": "text1", "points": ["9,9"], "text": "Opening it."});
         rig.service.order("a", &[said]).await;
         assert_eq!(rig.service.results().await, [told("a0", "succeeded")]);
-        tokio::time::sleep(Duration::from_millis(1_700)).await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
         rig.service.order("b", &[json!({"type": "computer.press", "key": "enter"})]).await;
     };
     let context = look(Vec::new());
@@ -1157,4 +1157,55 @@ async fn another_window_that_looks_the_same_does_not_count_as_seen() {
     };
     let (decision, ()) = tokio::join!(rig.decide(&context), play);
     assert_eq!(decision.unwrap().seen.unwrap().window_title, context.frame.window_title);
+}
+
+/// A service whose answer about the companion takes as long as the test wants from the second time on.
+struct SlowChoice {
+    service: Arc<Service>,
+    asked: Mutex<usize>,
+    may_answer: Arc<tokio::sync::Notify>,
+}
+
+#[async_trait]
+impl Transport for SlowChoice {
+    async fn send(&self, request: Request) -> Result<Response, Unreachable> {
+        let is_later = request.body.is_none() && {
+            let mut asked = self.asked.lock().unwrap();
+            *asked += 1;
+            *asked > 1
+        };
+        if is_later {
+            self.may_answer.notified().await;
+            let body = json!({"selection": {"available": true, "aeon_id": "new"}}).to_string().into();
+            return Ok(Response { status: 200, body, retry_after: None });
+        }
+        self.service.send(request).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_first_task_waits_for_the_companion() {
+    let service = Service { selection: (200, json!({"selection": {"available": true, "aeon_id": "old"}})), ..Service::new() };
+    let mut rig = Rig::new(service);
+    let may_answer = Arc::new(tokio::sync::Notify::new());
+    let slow = SlowChoice { service: rig.service.clone(), asked: Mutex::default(), may_answer: may_answer.clone() };
+    rig.skydive = Arc::new(Skydive::new(None, rig._home.path().join("auth.json"), Arc::new(slow)));
+    for (at, companion) in ["old", "old", "new"].into_iter().enumerate() {
+        // The line of the task before is no use any more.
+        *rig.service.line.lock().await = None;
+        let context = TurnContext { turn_id: at.to_string(), ..look(Vec::new()) };
+        let play = async {
+            rig.service.hear("input.text.append").await;
+            rig.service.order(&format!("{at}-"), &[json!({"type": "computer.stop"})]).await;
+        };
+        let (decision, ()) = tokio::join!(rig.decide(&context), play);
+        assert!(decision.unwrap().done);
+        let sent = rig.service.sent("/realtime/sd");
+        assert_eq!(sent[at].body.as_ref().unwrap()["session"]["dot_id"], companion);
+        if at == 1 {
+            // The choice that was made meanwhile counts for the next task.
+            may_answer.notify_one();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
 }

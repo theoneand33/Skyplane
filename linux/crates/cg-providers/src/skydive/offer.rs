@@ -10,7 +10,7 @@ use cg_core::ports::ProviderError;
 use cg_core::system;
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::time::{Instant, timeout};
 
@@ -39,6 +39,14 @@ pub struct Desk {
     transport: Arc<dyn Transport>,
     /// Until then the service wants to hear nothing.
     closed_until: Mutex<Option<Instant>>,
+    chosen: Arc<Mutex<Option<Chosen>>>,
+}
+
+/// The companion that an account had the last time it was asked for.
+#[derive(Clone)]
+struct Chosen {
+    account: String,
+    companion: Option<String>,
 }
 
 /// The service's side of the connection.
@@ -49,7 +57,7 @@ pub struct Opening {
 
 impl Desk {
     pub fn new(model: String, sign_in: PathBuf, transport: Arc<dyn Transport>) -> Self {
-        Self { model, sign_in, transport, closed_until: Mutex::default() }
+        Self { model, sign_in, transport, closed_until: Mutex::default(), chosen: Arc::default() }
     }
 
     pub fn account(&self) -> Result<Account, ProviderError> {
@@ -58,24 +66,34 @@ impl Desk {
 
     /// Fails while the service wants to be left alone.
     pub fn check_open(&self) -> Result<(), ProviderError> {
-        let until = *self.closed_until.lock().unwrap_or_else(PoisonError::into_inner);
+        let until = *lock(&self.closed_until);
         match until.and_then(|until| until.checked_duration_since(Instant::now())) {
             Some(left) if !left.is_zero() => Err(limit_reached(Some(left))),
             _ => Ok(()),
         }
     }
 
-    /// The companion the user has chosen in ChatGPT, if there is one. Skydive works without it too.
+    /// The companion the user has chosen in ChatGPT, if there is one. Skydive works without it too. No session waits for
+    /// it twice: once it is known, it is asked for again meanwhile, and another choice counts from the next session on.
     pub async fn companion(&self, account: &Account) -> Result<Option<String>, ProviderError> {
+        let known = lock(&self.chosen).clone().filter(|chosen| account.id.as_ref() == Some(&chosen.account));
         let request = Request { url: SELECTION.into(), headers: headers(account), body: None };
-        let Ok(Ok(response)) = timeout(SELECTION_LIMIT, self.transport.send(request)).await else { return Ok(None) };
-        if let 401 | 403 = response.status {
-            return Err(self.refusal(&response));
+        let (transport, chosen, id) = (self.transport.clone(), self.chosen.clone(), account.id.clone());
+        let asking = async move {
+            let response = timeout(SELECTION_LIMIT, transport.send(request)).await.ok().and_then(Result::ok);
+            // Without an answer nothing is known any more, and the next session waits for one.
+            let answered = response.as_ref().filter(|response| response.status == 200).zip(id);
+            *lock(&chosen) = answered.map(|(response, account)| Chosen { account, companion: selected(response) });
+            response
+        };
+        if let Some(known) = known {
+            tokio::spawn(asking);
+            return Ok(known.companion);
         }
-        let answer: Value = serde_json::from_slice(&response.body).unwrap_or_default();
-        let selection = &answer["selection"];
-        let id = selection["aeon_id"].as_str().or(selection["aeonId"].as_str());
-        Ok(id.filter(|_| response.status == 200 && selection["available"] == true).map(str::to_owned))
+        match asking.await {
+            Some(response) if matches!(response.status, 401 | 403) => Err(self.refusal(&response)),
+            response => Ok(response.as_ref().and_then(selected)),
+        }
     }
 
     /// Never asks twice: a session may be there although its answer got lost.
@@ -106,6 +124,8 @@ impl Desk {
         let sent = timeout(SESSION_LIMIT, self.transport.send(request)).await;
         let response = sent.map_err(|_| told("Skydive took too long to answer."))?.map_err(|_| unreachable())?;
         if !(200..300).contains(&response.status) {
+            // It can be the companion that is no longer there.
+            *lock(&self.chosen) = None;
             return Err(self.refusal(&response));
         }
         let mut answer: Value = serde_json::from_slice(&response.body).map_err(|_| changed())?;
@@ -122,13 +142,24 @@ impl Desk {
             403 => told("Skydive does not admit this ChatGPT account, or does not admit Skyplane."),
             429 => {
                 let until = response.retry_after.and_then(|wait| Instant::now().checked_add(wait));
-                *self.closed_until.lock().unwrap_or_else(PoisonError::into_inner) = until;
+                *lock(&self.closed_until) = until;
                 limit_reached(response.retry_after)
             }
             400..=499 => changed(),
             _ => told("Skydive is not available right now."),
         }
     }
+}
+
+fn selected(response: &Response) -> Option<String> {
+    let answer: Value = serde_json::from_slice(&response.body).unwrap_or_default();
+    let selection = &answer["selection"];
+    let id = selection["aeon_id"].as_str().or(selection["aeonId"].as_str());
+    id.filter(|_| response.status == 200 && selection["available"] == true).map(str::to_owned)
+}
+
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub fn unreachable() -> ProviderError {

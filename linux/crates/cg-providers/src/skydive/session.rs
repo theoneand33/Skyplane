@@ -24,8 +24,9 @@ const CREATE_LIMIT: Duration = Duration::from_secs(15);
 const ANSWER_LIMIT: Duration = Duration::from_secs(40);
 /// Skydive says nothing when its turn ends. This long without a command after the results of the last ones means that.
 const QUIET: Duration = Duration::from_secs(8);
-/// The same after it told the user something, which it does at the end.
-const QUIET_AFTER_REPLY: Duration = Duration::from_secs(2);
+/// The same after it told the user something, which it does at the end. In recorded sessions it either went on within
+/// 190 ms or not at all.
+const QUIET_AFTER_REPLY: Duration = Duration::from_secs(1);
 /// Its turn also ends when there is nothing to do for the moment, such as while a page loads, and only a message begins
 /// another one. So often in a row it is asked whether something is left to do.
 const MOST_REMINDERS: usize = 3;
