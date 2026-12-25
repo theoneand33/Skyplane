@@ -75,8 +75,12 @@ mod desktop {
         }
 
         async fn act(&self, action: DesktopAction, frame: &ScreenFrame) {
-            let outcome = self.desktop.execute(&action, frame, &CancellationToken::new()).await;
-            println!("-- {:?}", outcome.expect("the action works"));
+            let outcome = self.desktop.execute(&action, frame, &CancellationToken::new()).await.unwrap_or_else(|error| {
+                let reported = self.desktop.pointer();
+                let actual = CGEvent::location(CGEvent::new(None).as_deref());
+                panic!("{error:?}, last pointer report {reported:?}, macOS position ({}, {})", actual.x, actual.y);
+            });
+            println!("-- {outcome:?}");
             sleep(Duration::from_millis(400)).await;
         }
 
