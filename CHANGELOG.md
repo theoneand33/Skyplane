@@ -39,6 +39,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - Hyprland, Sway and niri: a scroll goes about as far as it was meant to. Before, browsers and Electron applications went twelve times as far. If a view goes too short a way, Skyplane scrolls it on, and a distance that it could not measure is no longer reported as if it had.
 - A scroll to the side no longer scrolls down as well.
 - Scrolls that the model asks for go as far as it sees them on its smaller picture of the screen.
+- Hyprland: Skyplane no longer pauses with “you took over” when the browser comes to the front by itself after Skyplane opened a web address. Hyprland moves the pointer to it, which looked like you moving the mouse.
 
 ## [0.1.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.1.0) · 2026-12-23
 
