@@ -62,6 +62,8 @@ pub struct Agent {
 pub enum AgentKind {
     /// A command-line tool with its own sign-in.
     Subscription,
+    /// A subscription over an interface that is not meant for Skyplane. Never chosen by itself.
+    Unofficial,
     /// An agent the user named by its command line.
     Custom,
     /// A service that takes an API key.

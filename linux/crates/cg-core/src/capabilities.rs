@@ -8,6 +8,9 @@ pub enum AuthMode {
     SubscriptionCli,
     ApiKey,
     LocalModel,
+    /// A subscription that Skyplane uses by itself, over an interface nobody promises to keep. Only ever used when it is
+    /// the preferred one, and never to look in the background.
+    Unofficial,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

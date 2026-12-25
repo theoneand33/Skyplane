@@ -15,6 +15,7 @@
 | `APIKeyKeychainStore` | `keys` | The Keychain on macOS, Secret Service (KWallet, GNOME Keyring) on Linux, Credential Manager on Windows |
 | Choosing a provider, in `AppViewModel` | `registry` | |
 | Signing in, in `AppViewModel` | `cli/subscription` | OpenCode asks in a terminal, the others open the browser |
+| None | `skydive` | OpenAI's Skydive over WebRTC. One session for each turn. Its commands become the engine's actions in `skydive/commands` |
 | `STTProviders`, `VoiceModelDownloader` | `cg-speech` | |
 
 ## Differences from Swift

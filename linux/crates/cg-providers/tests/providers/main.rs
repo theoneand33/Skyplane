@@ -6,4 +6,5 @@ mod decision;
 mod http;
 mod prompt;
 mod registry;
+mod skydive;
 mod support;

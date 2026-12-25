@@ -11,7 +11,7 @@ use cg_ui::setup::{
 };
 
 pub fn setup() -> SetupView {
-    use AgentKind::{Key, Subscription};
+    use AgentKind::{Key, Subscription, Unofficial};
     use AgentStatus::{NotInstalled, Ready, SignedOut};
     let agent = |id: &str, name: &str, kind, status, models: &[&str]| Agent {
         id: id.into(),
@@ -53,6 +53,7 @@ pub fn setup() -> SetupView {
             agent("claude-subscription", "Claude", Subscription, Ready, &["sonnet", "haiku", "opus"]),
             agent("acp-opencode", "OpenCode", Subscription, SignedOut, &["opencode/nemotron-3.5-super-vl-free"]),
             agent("acp-cursor", "Cursor", Subscription, NotInstalled, &["auto"]),
+            agent("skydive", "Skydive", Unofficial, Ready, &["sd-fast", "sd-ultrafast"]),
             agent("openrouter-api", "OpenRouter", Key, Ready, &["qwen/qwen3-vl-235b"]),
             agent("openai-api", "OpenAI API", Key, SignedOut, &["gpt-6.2-sol"]),
         ],

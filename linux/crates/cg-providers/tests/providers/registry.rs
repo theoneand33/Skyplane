@@ -92,7 +92,7 @@ async fn every_listed_provider_can_be_made() {
     let registry = registry(&[], LOCAL, reply(200, ""));
     *registry.custom_agent.lock().unwrap() = Some(("My agent".into(), "my-agent --acp".into()));
     let ids = registry.ids();
-    assert_eq!(ids.len(), 13);
+    assert_eq!(ids.len(), 14);
     for id in ids {
         let capabilities = registry.provider(id, Some("  ")).await.unwrap().capabilities();
         assert_eq!(capabilities.provider_id, id);
@@ -136,8 +136,8 @@ impl ModelProvider for Stub {
 }
 
 #[tokio::test]
-async fn a_paid_service_is_never_chosen_silently() {
-    use AuthMode::{ApiKey, LocalModel, SubscriptionCli};
+async fn a_paid_or_unofficial_service_is_never_chosen_silently() {
+    use AuthMode::{ApiKey, LocalModel, SubscriptionCli, Unofficial};
     let chosen = async |preferred: Option<&str>, stubs: &[(&'static str, AuthMode, bool)]| {
         let stubs = stubs.iter().map(|(id, mode, available)| Stub { id, mode: *mode, available: *available });
         let choice = choose(preferred, stubs.map(|stub| Arc::new(stub) as Arc<dyn ModelProvider>).collect()).await;
@@ -147,6 +147,10 @@ async fn a_paid_service_is_never_chosen_silently() {
     let (signed_in, local) = (("signed-in", SubscriptionCli, true), ("local", LocalModel, true));
     assert_eq!(chosen(None, &[]).await, None);
     assert_eq!(chosen(None, &[paid]).await, None);
+    let unofficial = ("unofficial", Unofficial, true);
+    assert_eq!(chosen(None, &[unofficial]).await, None);
+    assert_eq!(chosen(None, &[unofficial, signed_in]).await.as_deref(), Some("signed-in"));
+    assert_eq!(chosen(Some("unofficial"), &[signed_in, unofficial]).await.as_deref(), Some("unofficial"));
     assert_eq!(chosen(None, &[paid, signed_out]).await.as_deref(), Some("signed-out"));
     assert_eq!(chosen(None, &[signed_out, paid, signed_in]).await.as_deref(), Some("signed-in"));
     assert_eq!(chosen(None, &[signed_out, paid, local]).await.as_deref(), Some("local"));

@@ -35,6 +35,7 @@ pub fn kind(capabilities: &ProviderCapabilities) -> AgentKind {
     match capabilities.auth_mode {
         AuthMode::ApiKey => AgentKind::Key,
         AuthMode::LocalModel => AgentKind::Local,
+        AuthMode::Unofficial => AgentKind::Unofficial,
         AuthMode::SubscriptionCli if capabilities.provider_id == CUSTOM => AgentKind::Custom,
         AuthMode::SubscriptionCli => AgentKind::Subscription,
     }
@@ -58,7 +59,7 @@ impl Agents for Registry {
             checks.spawn(async move {
                 let health = registry.provider(id, None).await?.health_check().await;
                 let status = match registry.key_source(id).await {
-                    _ if Subscription::find(id).is_some_and(|known| !known.is_installed()) => AgentStatus::NotInstalled,
+                    _ if Self::sign_in(id).is_some_and(|known| !known.is_installed()) => AgentStatus::NotInstalled,
                     _ if health.readiness == Readiness::Unclear => AgentStatus::Unclear,
                     _ if health.readiness == Readiness::NeedsUser => AgentStatus::SignedOut,
                     Some(KeySource::Environment) => AgentStatus::FromEnvironment,
@@ -77,7 +78,7 @@ impl Agents for Registry {
     }
 
     async fn sign_in(&self, id: &str) -> Result<(), String> {
-        let subscription = Subscription::find(id).ok_or("This agent has no sign-in.")?;
+        let subscription = Self::sign_in(id).ok_or("This agent has no sign-in.")?;
         subscription.sign_in().await.map_err(message)?;
         let provider = Self::provider(self, id, None).await.ok_or("This agent is not known.")?;
         if provider.health_check().await.is_ready() { Ok(()) } else { Err("Account not verified. Try reconnecting.".into()) }

@@ -4,8 +4,9 @@ use crate::api::{ApiProvider, Service, Transport};
 use crate::cli::acp::{Acp, Profile};
 use crate::cli::claude::{self, Claude};
 use crate::cli::codex::{self, Codex};
-use crate::cli::{CliProvider, Program, SUBSCRIPTIONS};
+use crate::cli::{CliProvider, Program, SUBSCRIPTIONS, Subscription};
 use crate::keys::KeyStore;
+use crate::skydive::{self, Skydive};
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::ports::ModelProvider;
 use futures_util::future::join_all;
@@ -37,6 +38,7 @@ impl Registry {
     pub fn ids(&self) -> Vec<&'static str> {
         let local = self.local_server();
         let mut ids: Vec<_> = SUBSCRIPTIONS.iter().map(|subscription| subscription.id).collect();
+        ids.push(skydive::ID);
         ids.extend(self.custom_agent().is_some().then_some(CUSTOM));
         ids.extend(local.as_ref().map(Service::id));
         ids.extend(Service::HOSTED.iter().map(Service::id));
@@ -62,6 +64,11 @@ impl Registry {
         self.key(&self.service(id)?).await.ok().map(|(_, source)| source)
     }
 
+    /// The tool whose sign-in the provider uses.
+    pub fn sign_in(id: &str) -> Option<&'static Subscription> {
+        Subscription::find(if id == skydive::ID { codex::ID } else { id })
+    }
+
     /// `key` is only for a service.
     fn make(&self, id: &str, model: Option<&str>, key: Result<String, String>) -> Option<Arc<dyn ModelProvider>> {
         let model = model.map(str::trim).filter(|model| !model.is_empty());
@@ -73,6 +80,10 @@ impl Registry {
             "acp-antigravity" => agent(Profile::antigravity()),
             "acp-cursor" => agent(Profile::cursor()),
             "acp-devin" => agent(Profile::devin()),
+            skydive::ID => {
+                let sign_in = skydive::sign_in_file((self.environment)("CODEX_HOME"));
+                Some(Arc::new(Skydive::new(model, sign_in, self.transport.clone())))
+            }
             CUSTOM => {
                 let (name, command) = self.custom_agent()?;
                 agent(Profile::custom(&name, &command)?)
@@ -82,7 +93,7 @@ impl Registry {
     }
 
     /// The preferred provider if it is ready, or else the first one that is and costs nothing extra.
-    /// A service that bills each request is only ever used when it is the preferred one.
+    /// A service that bills each request, or that is unofficial, is only ever used when it is the preferred one.
     pub async fn choose(&self, preferred: Option<&str>, model: Option<&str>) -> Choice {
         let ids = self.ids();
         let model_for = |id: &str| if preferred == Some(id) { model } else { None };
@@ -127,17 +138,18 @@ impl Registry {
 }
 
 pub struct Choice {
-    /// `None` when there are only services that bill each request, and none of them is preferred.
+    /// `None` when there are only providers that the user has to pick, and none of them is preferred.
     pub provider: Option<Arc<dyn ModelProvider>>,
     pub healths: Vec<ProviderHealth>,
 }
 
 pub async fn choose(preferred: Option<&str>, providers: Vec<Arc<dyn ModelProvider>>) -> Choice {
     let healths = join_all(providers.iter().map(|provider| provider.health_check())).await;
-    let is_free = |health: &ProviderHealth| health.capabilities.auth_mode != AuthMode::ApiKey;
+    let needs_no_choice =
+        |health: &ProviderHealth| matches!(health.capabilities.auth_mode, AuthMode::SubscriptionCli | AuthMode::LocalModel);
     let position = |wanted: &dyn Fn(&ProviderHealth) -> bool| healths.iter().position(wanted);
     let chosen = position(&|health| health.is_ready() && Some(health.provider_id.as_str()) == preferred)
-        .or_else(|| position(&|health| health.is_ready() && is_free(health)))
-        .or_else(|| position(&is_free));
+        .or_else(|| position(&|health| health.is_ready() && needs_no_choice(health)))
+        .or_else(|| position(&needs_no_choice));
     Choice { provider: chosen.map(|at| providers[at].clone()), healths }
 }

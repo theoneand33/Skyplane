@@ -83,7 +83,7 @@ impl Dice {
             AgentStatus::NotInstalled,
             AgentStatus::Unclear,
         ];
-        let kinds = [AgentKind::Subscription, AgentKind::Custom, AgentKind::Key, AgentKind::Local];
+        let kinds = [AgentKind::Subscription, AgentKind::Unofficial, AgentKind::Custom, AgentKind::Key, AgentKind::Local];
         for agent in &mut setup.agents {
             agent.status = self.pick(&statuses);
             if self.roll(4) == 0 {

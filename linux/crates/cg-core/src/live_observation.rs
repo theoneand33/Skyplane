@@ -122,7 +122,7 @@ pub fn may_observe(capabilities: &ProviderCapabilities) -> bool {
 /// The request for one look, separate from any task and with nothing from memory.
 pub fn context(frame: &ScreenFrame, display_changed: bool) -> TurnContext {
     TurnContext {
-        turn_id: format!("live-obs-{}", new_id()),
+        turn_id: format!("{}{}", TurnContext::LOOK, new_id()),
         task_id: 0,
         task_title: "Background Screen Observation".into(),
         user_instruction: INSTRUCTION.into(),

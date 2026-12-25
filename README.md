@@ -94,6 +94,20 @@ Skyplane uses your signed-in CLI. Credentials stay with that tool.
 - **ChatGPT** via Codex
 - **OpenCode**, **Antigravity**, **Cursor** and **Devin** via ACP
 - **Custom ACP** for another signed-in local agent
+- **Skydive**, unofficially. See below
+
+#### Skydive
+
+Skyplane can hand a task to OpenAI's own Skydive model. Sign in to ChatGPT with Codex, then choose a Skydive model in **Settings → Agent**. Skyplane never chooses it by itself.
+
+> [!WARNING]
+> **This is unofficial, and there is a small chance that OpenAI bans your account for using it.** Check that OpenAI's terms allow it. OpenAI has no public interface for Skydive, so it can also change or stop working at any time.
+
+- Unlike the other subscriptions, Skyplane reads the ChatGPT sign-in that Codex keeps on your computer, and sends it to `chatgpt.com` only. It does not change or copy it.
+- Each task is one session, which uses the Skydive allowance of your account. The session ends with the task, or after 30 seconds without a step.
+- During a session, OpenAI receives a video of the pictures that Skyplane takes of your screen. It gets no sound.
+- Skyplane gives its own name and system. Skydive knows only the key names of macOS and Windows, so on Linux Skyplane asks for those of macOS and says that it is Linux.
+- Skyplane's safety rules and confirmations apply to each action. Skydive does not say what a click is for, so Skyplane goes by the name of what is clicked, and asks Skydive to announce clicks that delete, buy or send something. Where neither says so, there is no confirmation. Watching in the background needs another agent.
 
 ### API keys
 
