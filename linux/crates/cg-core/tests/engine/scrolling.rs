@@ -235,6 +235,29 @@ async fn a_window_that_goes_too_short_a_way_is_scrolled_on() {
 }
 
 #[tokio::test]
+async fn a_web_page_that_goes_a_short_way_is_not_scrolled_on() {
+    // It is at its end, and the rest would move what is around it.
+    let mut screen = document(200, 0);
+    let mut controls = Controls::clone(screen.controls.as_ref().unwrap());
+    let page = Control { place: Some(display().bounds), ..control("document web", "Issue 179", 0.0, 0.0) };
+    controls.named.push(page.clone());
+    screen.controls = Some(Arc::new(controls));
+    let model = Model::script(vec![check(vec![scroll_at(180.0, 100.0)]), done(vec![])]);
+    let setup = world(model).showing(screen).on_action(move |action, screen| {
+        if action.kind == Kind::Scroll {
+            let next = document(200, 12);
+            let mut controls = Controls::clone(next.controls.as_ref().unwrap());
+            controls.named.push(page.clone());
+            (screen.controls, screen.shades) = (Some(Arc::new(controls)), next.shades);
+        }
+    });
+    let (world, _) = setup.run("Read on").await;
+    assert_eq!(world.desktop.count(Kind::Scroll), 1);
+    let contexts = world.model.contexts.lock().unwrap();
+    assert_eq!(contexts[1].previous_outcomes[0].detail, "The view moved down by 12 px of the screenshot");
+}
+
+#[tokio::test]
 async fn a_window_that_went_all_the_way_before_is_not_scrolled_on_at_its_end() {
     let world = reading(silent(), 45, 1.0).start();
     for said in ["scroll down a page", "scroll down a page"] {

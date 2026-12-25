@@ -201,6 +201,13 @@ pub(super) fn is_short(action: &DesktopAction, movement: Movement) -> bool {
     matches!((movement, asked(action)), (Movement::Moved(by), Some(asked)) if by < asked * SHORT)
 }
 
+/// Whether the window is known to show no web page. A browser goes as far as it is asked, so a short way is the end of what
+/// scrolls there, and it would pass the rest on to the page around that.
+fn is_without_web(frame: &ScreenFrame) -> bool {
+    let is_web = |control: &Control| control.role == "document web";
+    frame.controls.as_ref().is_some_and(|controls| controls.page.is_none() && !controls.named.iter().any(is_web))
+}
+
 /// The scroll that brings a view, which went only `by` for `action`, the rest of the way.
 fn rest_of(action: &DesktopAction, by: f64) -> Option<DesktopAction> {
     let asked = asked(action)?;
@@ -270,7 +277,7 @@ impl Shared {
             self.state().keeps_up = Some(window(now).to_owned());
             return false;
         }
-        if self.state().keeps_up.as_deref() == Some(window(now)) {
+        if !is_without_web(now) || self.state().keeps_up.as_deref() == Some(window(now)) {
             return false;
         }
         let Some(rest) = rest_of(action, by) else { return false };
