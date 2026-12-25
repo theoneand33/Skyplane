@@ -25,6 +25,7 @@ use offer::Desk;
 use session::Session;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -39,13 +40,15 @@ const IDLE_LIMIT: Duration = Duration::from_secs(30);
 pub struct Skydive {
     desk: Desk,
     session: Arc<Mutex<Option<Session>>>,
+    /// How many questions there were.
+    asked: Arc<AtomicU64>,
 }
 
 impl Skydive {
     /// `sign_in` is the file in which Codex keeps the user's sign-in.
     pub fn new(model: Option<&str>, sign_in: PathBuf, transport: Arc<dyn Transport>) -> Self {
         let model = model.unwrap_or(MODELS[0]).to_owned();
-        Self { desk: Desk::new(model, sign_in, transport), session: Arc::default() }
+        Self { desk: Desk::new(model, sign_in, transport), session: Arc::default(), asked: Arc::default() }
     }
 
     async fn step(
@@ -63,12 +66,13 @@ impl Skydive {
         session.step(context, on_chunk).await
     }
 
-    fn end_when_idle(&self, steps: u64) {
-        let session = self.session.clone();
+    fn end_when_idle(&self) {
+        let (session, asked) = (self.session.clone(), self.asked.clone());
+        let last = asked.load(Ordering::Relaxed);
         tokio::spawn(async move {
             tokio::time::sleep(IDLE_LIMIT).await;
             let mut kept = session.lock().await;
-            if kept.as_ref().is_some_and(|session| session.steps() == steps) {
+            if asked.load(Ordering::Relaxed) == last {
                 *kept = None;
             }
         });
@@ -111,10 +115,11 @@ impl ModelProvider for Skydive {
             return Err(told("Skydive cannot watch in the background. Choose another agent for that."));
         }
         let mut kept = cancel.run_until_cancelled(self.session.lock()).await.ok_or(ProviderError::Cancelled)?;
+        self.asked.fetch_add(1, Ordering::Relaxed);
         let step = cancel.run_until_cancelled(self.step(&mut kept, context, on_chunk)).await;
         let result = step.unwrap_or(Err(ProviderError::Cancelled));
         match &result {
-            Ok(decision) if !decision.done => self.end_when_idle(kept.as_ref().map_or(0, Session::steps)),
+            Ok(decision) if !decision.done => self.end_when_idle(),
             _ => *kept = None,
         }
         trace::mark(Stage::AnswerComplete);

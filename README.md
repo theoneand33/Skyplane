@@ -107,7 +107,7 @@ Skyplane can hand a task to OpenAI's own Skydive model. Sign in to ChatGPT with 
 - Each task is one session, which uses the Skydive allowance of your account. The session ends with the task, or after 30 seconds without a step.
 - During a session, OpenAI receives a video of the pictures that Skyplane takes of your screen. It gets no sound.
 - Skyplane gives its own name and system. Skydive knows only the key names of macOS and Windows, so on Linux Skyplane asks for those of macOS and says that it is Linux.
-- Skyplane's safety rules and confirmations apply to each action, as with any other agent. Watching in the background needs another agent.
+- Skyplane's safety rules and confirmations apply to each action. Skydive does not say what a click is for, so Skyplane goes by the name of what is clicked, and asks Skydive to announce clicks that delete, buy or send something. Where neither says so, there is no confirmation. Watching in the background needs another agent.
 
 ### API keys
 

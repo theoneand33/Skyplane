@@ -11,6 +11,8 @@ use serde_json::Value;
 /// What opens an application, as a text of its own. Skydive has no command for it, only the launchers of macOS and
 /// Windows.
 pub const OPEN: &str = "@open ";
+/// What the next action does, as a text of its own. The safety rules go by that, and a click says nothing about itself.
+pub const ABOUT: &str = "@about ";
 /// How long the engine lets an action wait, in milliseconds.
 const WAITS: std::ops::RangeInclusive<f64> = 10.0..=5_000.0;
 const DEFAULT_WAIT_MS: f64 = 250.0;
@@ -64,6 +66,10 @@ pub struct Hands {
     drag: Option<Vec<Point2D>>,
     /// The pointer moved, and nothing was done there yet.
     has_moved: bool,
+    /// What Skydive said that its next click does.
+    about: Option<String>,
+    /// The same of the last click that it said so of, with the action's id.
+    announced: Option<(String, String)>,
 }
 
 impl Hands {
@@ -95,6 +101,7 @@ impl Hands {
         let is_known = match kind {
             "move" => self.go(command),
             "click" => self.click(command, batch),
+            "drag" if command["to"].is_object() => self.drag(command, batch),
             "drag" => self.grab(command),
             "scroll" => self.scroll(command, batch),
             "hold" if command["button"].is_string() => self.grab(command),
@@ -123,6 +130,27 @@ impl Hands {
         if is_known.is_some() { None } else { Some(Answer::Unknown) }
     }
 
+    /// Skydive tries a click again without saying anew what it does. `is_done` tells whether an action was carried out.
+    pub fn keep_announcement(&mut self, is_done: impl Fn(&str) -> bool) {
+        if let Some((_, about)) = self.announced.take_if(|(action, _)| !is_done(action)) {
+            self.about = Some(about);
+        }
+    }
+
+    /// Takes a command that was meant for a screen that is gone. It can end something, but does nothing.
+    pub fn take_late(&mut self, id: String, command: &Value, batch: &mut Batch) {
+        let kind = command["type"].as_str().unwrap_or_default();
+        if matches!(kind.strip_prefix("computer.").unwrap_or(kind), "release" | "ink" | "text1" | "stop" | "hangup") {
+            self.take(id, command, batch);
+            for action in batch.actions.drain(..) {
+                let missed = batch.commands.iter_mut().filter(|(_, fate)| *fate == Fate::Of(action.id.clone()));
+                missed.for_each(|(_, fate)| *fate = Fate::Known(Answer::Skipped));
+            }
+        } else {
+            batch.commands.push((id, Fate::Known(Answer::Skipped)));
+        }
+    }
+
     /// Nothing more is coming for now that an open command could belong to.
     pub fn settle(&mut self, batch: &mut Batch) {
         if self.drag.is_none() {
@@ -139,8 +167,14 @@ impl Hands {
         }
     }
 
-    fn act(&mut self, action: DesktopAction, batch: &mut Batch) {
+    fn act(&mut self, mut action: DesktopAction, batch: &mut Batch) {
         self.has_moved = false;
+        if matches!(action.kind, Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Drag)
+            && let Some(about) = self.about.take()
+        {
+            action.reason.clone_from(&about);
+            self.announced = Some((action.id.clone(), about));
+        }
         batch.plan(action);
     }
 
@@ -164,7 +198,10 @@ impl Hands {
             self.go(command)?;
         }
         self.pointer?;
-        let kind = match (command["button"].as_str().unwrap_or("left"), command["count"].as_u64().unwrap_or(1)) {
+        let kind = match (
+            command["button"].as_str().unwrap_or("left"),
+            command["count"].as_u64().or(command["clicks"].as_u64()).unwrap_or(1),
+        ) {
             ("left", 1) => Kind::Click,
             ("left", 2) => Kind::DoubleClick,
             ("right", 1) => Kind::RightClick,
@@ -196,6 +233,17 @@ impl Hands {
         Some(())
     }
 
+    /// A drag that says where it goes.
+    fn drag(&mut self, command: &Value, batch: &mut Batch) -> Option<()> {
+        if command["from"].is_object() && self.drag.is_none() {
+            self.go(&command["from"])?;
+        }
+        self.grab(command)?;
+        let way = self.go(&command["to"]).and(self.drag.take());
+        self.drag = None;
+        self.let_go(way?, batch)
+    }
+
     fn let_go(&mut self, way: Vec<Point2D>, batch: &mut Batch) -> Option<()> {
         let (from, to) = (*way.first()?, *way.last()?);
         if way.len() < 2 {
@@ -215,6 +263,9 @@ impl Hands {
         let (dx, dy) = (distance("dx"), distance("dy"));
         if dx == 0.0 && dy == 0.0 {
             return None;
+        }
+        if !command["x"].is_null() && !command["y"].is_null() {
+            self.go(command)?;
         }
         let mut action = at(Some(self.pointer.unwrap_or(self.middle())), Kind::Scroll);
         // Both count like a wheel: positive is left and up.
@@ -255,6 +306,10 @@ impl Hands {
 
     fn text(&mut self, command: &Value, batch: &mut Batch) -> Option<()> {
         let text = command["text"].as_str().filter(|text| !text.is_empty())?;
+        if let Some(about) = text.strip_prefix(ABOUT) {
+            self.about = Some(about.trim().to_owned());
+            return Some(());
+        }
         let action = match text.strip_prefix(OPEN).map(str::trim) {
             Some("") => return None,
             Some(name) => DesktopAction { app_name: Some(name.into()), ..DesktopAction::new(Kind::OpenApp) },

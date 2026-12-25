@@ -3,7 +3,8 @@
 use crate::api::header;
 use crate::support::{context, shown};
 use async_trait::async_trait;
-use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ModelDecision, TurnContext};
+use cg_core::controls::{Control, Controls};
+use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ModelDecision, Rect2D, TurnContext};
 use cg_core::ports::{ModelProvider, ProviderError};
 use cg_providers::api::{Request, Response, Transport, Unreachable};
 use cg_providers::skydive::Skydive;
@@ -290,7 +291,13 @@ async fn a_turn_is_one_session_from_the_instruction_to_the_reply() {
     let play = async {
         let results = rig.service.results().await;
         rig.service.see([40, 40, 200]).await;
-        rig.service.order("b", &[json!({"type": "computer.ink", "tool": "text1", "points": ["9,9"], "text": "Saved."})]).await;
+        // The last of the writing comes in one message with the whole.
+        let said = json!({"type": "computer.ink", "tool": "text1", "points": ["9,9"], "text": "Saved."});
+        let updates = json!([
+            {"op": "delta", "command_id": "b0", "field": "text", "append": "Saved."},
+            {"op": "ready", "command_id": "b0", "command": said},
+        ]);
+        rig.service.say(json!({"type": "computer.commands", "batch_seq": 2, "updates": updates})).await;
         results
     };
     let next = look_at([40, 40, 200], done(&first.actions));
@@ -354,7 +361,10 @@ async fn single_movements_become_whole_actions() {
     let hold = json!({"type": "computer.hold", "key": "ctrl"});
     let release = json!({"type": "computer.release"});
     let nudge = json!({"type": "computer.move", "x": {"relative": 5}, "y": {"relative": -5}});
-    let steps: [(&[Value], &[&str]); 10] = [
+    let from_to = json!({"type": "computer.drag", "from": {"x": 1, "y": 2}, "to": {"x": 3, "y": 4}});
+    let steps: [(&[Value], &[&str]); 12] = [
+        (&[from_to, click.clone()], &["drag 1,2 3,4", "click 3,4"]),
+        (&[json!({"type": "computer.scroll", "x": 50, "y": 60, "dy": 100})], &["scroll 50,60 0,100"]),
         (&[go(10, 20), click.clone(), click.clone()], &["doubleClick 10,20"]),
         (&[nudge.clone(), json!({"type": "computer.click", "button": "right"})], &["rightClick 15,15"]),
         (&[hold.clone(), json!({"type": "computer.press", "character": "s"}), release.clone()], &["pressKey ctrl s"]),
@@ -447,6 +457,90 @@ async fn stopping_ends_the_session() {
     let context = look(Vec::new());
     let (decision, ()) = tokio::join!(rig.decide(&context), play);
     assert!(matches!(decision, Err(ProviderError::Cancelled)), "{decision:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_click_says_what_it_is_for() {
+    let rig = Rig::new(Service::new());
+    let control = |label: &str, place| Control {
+        role: "push button".into(),
+        label: label.into(),
+        place: Some(place),
+        is_reachable: true,
+        is_on: None,
+    };
+    let mut context = look(Vec::new());
+    let screen = context.frame.display.bounds;
+    // The picture's left half is this button's.
+    let half = Rect2D::new(0.0, 0.0, screen.width / 2.0, screen.height);
+    context.frame.controls = Some(Arc::new(Controls { named: vec![control("Delete account", half)], ..Default::default() }));
+    let click = json!({"type": "computer.click", "button": "left"});
+    let about = json!({"type": "computer.text", "text": "@about pay the bill"});
+    let commands = [go(10, 10), click.clone(), about, go(300, 10), click.clone(), go(310, 20), click.clone()];
+    let decision = rig.step(&context, "input.text.append", "a", &commands).await;
+    let reasons: Vec<_> = decision.actions.iter().map(|action| action.reason.as_str()).collect();
+    assert_eq!(reasons, ["“Delete account”", "pay the bill", ""]);
+
+    // The payment was put off. Skydive tries again, and does not say again what it is.
+    let next = look(done(&decision.actions[..1]));
+    let again = rig.step(&next, "computer.command.results", "b", &[go(300, 10), click.clone()]).await;
+    assert_eq!(again.actions[0].reason, "pay the bill");
+    let next = look(done(&again.actions));
+    let other = rig.step(&next, "computer.command.results", "c", &[go(200, 10), click]).await;
+    assert_eq!(other.actions[0].reason, "");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_for_the_screen_before_is_not_carried_out() {
+    let rig = Rig::new(Service::new());
+    let click = json!({"type": "computer.click", "button": "left"});
+    let first = rig.step(&look(Vec::new()), "input.text.append", "a", &[go(10, 10), click.clone()]).await;
+    rig.service.order("b", &[go(20, 20), click.clone()]).await;
+    // Until it is there.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let play = async {
+        let results = rig.service.results().await;
+        rig.service.order("c", &[go(30, 30), click]).await;
+        results
+    };
+    let next = look(done(&first.actions));
+    let (decision, results) = tokio::join!(rig.decide(&next), play);
+    let expected = [("a0", "succeeded"), ("a1", "succeeded"), ("b0", "skipped"), ("b1", "skipped")];
+    assert_eq!(results, expected.map(|(id, status)| told(id, status)));
+    assert_eq!(plan(&decision.unwrap()), ["click 30,30"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_word_in_between_does_not_end_the_task() {
+    let rig = Rig::new(Service::new());
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        let said = json!({"type": "computer.ink", "tool": "text1", "points": ["9,9"], "text": "Opening it."});
+        rig.service.order("a", &[said]).await;
+        assert_eq!(rig.service.results().await, [told("a0", "succeeded")]);
+        tokio::time::sleep(Duration::from_millis(1_700)).await;
+        rig.service.order("b", &[json!({"type": "computer.press", "key": "enter"})]).await;
+    };
+    let context = look(Vec::new());
+    let (decision, ()) = tokio::join!(rig.decide(&context), play);
+    let decision = decision.unwrap();
+    assert_eq!((plan(&decision), decision.done), (vec!["pressKey enter".to_owned()], false));
+    assert_eq!(decision.spoken_reply, "Opening it.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_counts_although_the_service_hangs_up() {
+    let rig = Rig::new(Service::new());
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        let said = json!({"type": "computer.ink", "tool": "text1", "points": ["9,9"], "text": "Saved."});
+        rig.service.order("a", &[said]).await;
+        rig.service.say(json!({"type": "session.closed", "reason": "server_closed"})).await;
+    };
+    let context = look(Vec::new());
+    let (decision, ()) = tokio::join!(rig.decide(&context), play);
+    let decision = decision.unwrap();
+    assert_eq!((decision.done, decision.spoken_reply.as_str()), (true, "Saved."));
 }
 
 #[tokio::test(flavor = "multi_thread")]
