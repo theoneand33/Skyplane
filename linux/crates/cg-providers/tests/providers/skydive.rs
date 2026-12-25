@@ -4,8 +4,8 @@ use crate::api::header;
 use crate::support::{context, shown};
 use async_trait::async_trait;
 use cg_core::controls::{Control, Controls};
-use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ModelDecision, Rect2D, TurnContext};
-use cg_core::ports::{ModelProvider, ProviderError};
+use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ModelDecision, Rect2D, ScreenFrame, TurnContext};
+use cg_core::ports::{CaptureError, LiveScreen, ModelProvider, ProviderError, ScreenCapture};
 use cg_providers::api::{Request, Response, Transport, Unreachable};
 use cg_providers::skydive::Skydive;
 use openh264::decoder::Decoder;
@@ -1034,4 +1034,127 @@ async fn the_next_task_gets_a_session_of_its_own() {
     };
     let (decision, ()) = tokio::join!(rig.decide(&next), play);
     assert_eq!(plan(&decision.unwrap()), ["click 20,20"], "an id from the session before is no repetition");
+}
+
+/// A screen that the test changes. `None` while something private is on it.
+struct Changing(Mutex<Option<ScreenFrame>>);
+
+impl Changing {
+    fn show(&self, color: Option<[u8; 3]>) {
+        *self.0.lock().unwrap() = color.map(|color| look_at(color, Vec::new()).frame);
+    }
+}
+
+#[async_trait]
+impl ScreenCapture for Changing {
+    async fn latest_frame(&self) -> Result<ScreenFrame, CaptureError> {
+        self.0.lock().unwrap().clone().ok_or_else(|| CaptureError("blocked".into()))
+    }
+
+    async fn fresh_frame(&self) -> Result<ScreenFrame, CaptureError> {
+        self.latest_frame().await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_that_comes_late_is_seen_and_the_answer_rests_on_it() {
+    const BEFORE: [u8; 3] = [200, 40, 40];
+    const AFTER: [u8; 3] = [40, 40, 200];
+    let rig = Rig::new(Service::new());
+    let screen = Arc::new(Changing(Mutex::default()));
+    screen.show(Some(BEFORE));
+    let context = TurnContext { live: Some(LiveScreen(screen.clone())), ..look_at(BEFORE, Vec::new()) };
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        rig.service.see(BEFORE).await;
+        // Nothing was sent or answered in between.
+        screen.show(Some(AFTER));
+        rig.service.see(AFTER).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        rig.service.order("a", &[go(120, 40), json!({"type": "computer.click", "button": "left"})]).await;
+    };
+    let (decision, ()) = tokio::join!(rig.decide(&context), play);
+    let seen = decision.unwrap().seen.unwrap();
+    assert!(seen.jpeg == look_at(AFTER, Vec::new()).frame.jpeg, "the click is for the new screen");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_right_after_a_change_rests_on_the_screen_before() {
+    const BEFORE: [u8; 3] = [200, 40, 40];
+    const AFTER: [u8; 3] = [40, 40, 200];
+    let rig = Rig::new(Service::new());
+    let screen = Arc::new(Changing(Mutex::default()));
+    screen.show(Some(BEFORE));
+    let context = TurnContext { live: Some(LiveScreen(screen.clone())), ..look_at(BEFORE, Vec::new()) };
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        rig.service.see(BEFORE).await;
+        screen.show(Some(AFTER));
+        rig.service.see(AFTER).await;
+        rig.service.order("a", &[go(120, 40), json!({"type": "computer.click", "button": "left"})]).await;
+    };
+    let (decision, ()) = tokio::join!(rig.decide(&context), play);
+    let seen = decision.unwrap().seen.unwrap();
+    assert!(seen.jpeg == look_at(BEFORE, Vec::new()).frame.jpeg, "nobody answers a picture that fast");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_private_screen_does_not_get_into_the_video() {
+    const BEFORE: [u8; 3] = [200, 40, 40];
+    const AFTER: [u8; 3] = [40, 40, 200];
+    let rig = Rig::new(Service::new());
+    let screen = Arc::new(Changing(Mutex::default()));
+    let context = TurnContext { live: Some(LiveScreen(screen.clone())), ..look_at(BEFORE, Vec::new()) };
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        rig.service.see(BEFORE).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        rig.service.see(BEFORE).await;
+        // It goes on once the screen may be seen again.
+        screen.show(Some(AFTER));
+        rig.service.see(AFTER).await;
+        rig.service.order("a", &[json!({"type": "computer.stop"})]).await;
+    };
+    let (decision, ()) = tokio::join!(rig.decide(&context), play);
+    assert!(decision.unwrap().done);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drag_rests_on_the_screen_that_it_began_on() {
+    const BEFORE: [u8; 3] = [200, 40, 40];
+    const AFTER: [u8; 3] = [40, 40, 200];
+    let rig = Rig::new(Service::new());
+    let screen = Arc::new(Changing(Mutex::default()));
+    screen.show(Some(BEFORE));
+    let context = TurnContext { live: Some(LiveScreen(screen.clone())), ..look_at(BEFORE, Vec::new()) };
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        rig.service.see(BEFORE).await;
+        rig.service.order("a", &[go(30, 30), json!({"type": "computer.hold", "button": "left"})]).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        screen.show(Some(AFTER));
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        rig.service.order("b", &[go(60, 50), json!({"type": "computer.release", "button": "left"})]).await;
+    };
+    let (decision, ()) = tokio::join!(rig.decide(&context), play);
+    let decision = decision.unwrap();
+    assert_eq!(decision.actions[0].kind, Kind::Drag);
+    assert!(decision.seen.unwrap().jpeg == context.frame.jpeg, "its start is a place on the old screen");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_window_that_looks_the_same_does_not_count_as_seen() {
+    const COLOR: [u8; 3] = [200, 40, 40];
+    let rig = Rig::new(Service::new());
+    let context = look_at(COLOR, Vec::new());
+    let other = ScreenFrame { window_title: "Another window".into(), ..context.frame.clone() };
+    let screen = Arc::new(Changing(Mutex::new(Some(other))));
+    let context = TurnContext { live: Some(LiveScreen(screen)), ..context };
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        rig.service.order("a", &[json!({"type": "computer.text", "text": "hello"})]).await;
+    };
+    let (decision, ()) = tokio::join!(rig.decide(&context), play);
+    assert_eq!(decision.unwrap().seen.unwrap().window_title, context.frame.window_title);
 }

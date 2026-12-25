@@ -45,6 +45,7 @@ pub fn parse(answer: Answer) -> Result<ModelDecision, ProviderError> {
         shows: string(&fields, "shows"),
         needs_picture,
         is_cut,
+        seen: None,
         usage: answer.usage,
     })
 }

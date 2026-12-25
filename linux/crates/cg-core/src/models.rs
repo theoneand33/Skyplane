@@ -6,6 +6,7 @@
 use crate::controls::Controls;
 use crate::desktop_control::DesktopControl;
 use crate::movement::Shades;
+use crate::ports::LiveScreen;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -423,6 +424,9 @@ pub struct ModelDecision {
     pub needs_picture: bool,
     /// Set if an action could not be understood. It and everything after it is missing in `actions`.
     pub is_cut: bool,
+    /// The screen that the model decided on, if it goes on looking while it decides. It can be a later one than it was
+    /// asked about.
+    pub seen: Option<Box<ScreenFrame>>,
     pub usage: Option<TokenUsage>,
 }
 
@@ -440,6 +444,7 @@ impl Default for ModelDecision {
             shows: None,
             needs_picture: false,
             is_cut: false,
+            seen: None,
             usage: None,
         }
     }
@@ -570,6 +575,8 @@ pub struct TurnContext {
     pub ms_since_last_action: Option<f64>,
     /// The model gets no picture, since the summary describes the window. It can ask for one.
     pub leaves_out_picture: bool,
+    /// For a model that goes on looking while it decides. `None` if there is only the one frame.
+    pub live: Option<LiveScreen>,
 }
 
 impl TurnContext {

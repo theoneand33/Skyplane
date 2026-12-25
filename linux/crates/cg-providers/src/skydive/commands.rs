@@ -80,6 +80,11 @@ impl Hands {
         self.size = (width.into(), height.into());
     }
 
+    /// A drag has begun, and its start is a place on the screen as it was then.
+    pub fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
     pub fn held(&self) -> &[String] {
         &self.held
     }

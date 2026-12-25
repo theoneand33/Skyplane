@@ -141,6 +141,7 @@ pub fn context(frame: &ScreenFrame, display_changed: bool) -> TurnContext {
         display_changed_since_last_step: display_changed,
         ms_since_last_action: None,
         leaves_out_picture: false,
+        live: None,
     }
 }
 

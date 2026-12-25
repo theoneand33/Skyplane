@@ -6,6 +6,7 @@ use super::offer::{Desk, changed, limit_reached, unreachable};
 use super::peer::Peer;
 use super::told;
 use super::video::Video;
+use super::view::{View, look};
 use crate::prompt;
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ModelDecision, ScreenFrame, TurnContext};
@@ -163,7 +164,7 @@ impl Session {
                 self.pending.clear();
                 late.commands.clear();
                 late.is_over = true;
-                return self.decision(late, &context.frame).await;
+                return self.decision(late, context.frame.clone()).await;
             }
             // The picture first, so that Skydive does not go on from the old one.
             self.video.show(context.frame.jpeg.clone()).await.map_err(|error| told(error.to_string()))?;
@@ -180,18 +181,18 @@ impl Session {
                 self.said_late = std::mem::take(&mut late.said);
             }
         }
-        let batch = if late.is_over {
-            late
+        let (batch, seen) = if late.is_over {
+            (late, context.frame.clone())
         } else {
             let patience = if is_first { ANSWER_LIMIT } else { QUIET };
-            let mut batch = self.listen(late, patience, on_chunk).await?;
+            let (mut batch, seen) = self.listen(late, patience, context, on_chunk).await?;
             let said_late = std::mem::take(&mut self.said_late);
             if batch.actions.is_empty() && batch.said.is_empty() {
                 batch.said = said_late;
             }
-            batch
+            (batch, seen)
         };
-        self.decision(batch, &context.frame).await
+        self.decision(batch, seen).await
     }
 
     async fn handle_late(&mut self, event: Event) -> Result<(), ProviderError> {
@@ -212,11 +213,33 @@ impl Session {
         ready.filter(|(id, _)| self.seen.insert(id.clone())).collect()
     }
 
-    /// Takes commands until there is something to do, or nothing more to come.
-    async fn listen(&mut self, mut batch: Batch, patience: Duration, on_chunk: ChunkHandler<'_>) -> Result<Batch, ProviderError> {
+    /// Takes commands until there is something to do, or nothing more to come. Meanwhile Skydive sees the screen as it
+    /// goes on. Returns the commands with the screen that they are for.
+    async fn listen(
+        &mut self,
+        mut batch: Batch,
+        patience: Duration,
+        context: &TurnContext,
+        on_chunk: ChunkHandler<'_>,
+    ) -> Result<(Batch, ScreenFrame), ProviderError> {
         let mut deadline = Instant::now() + patience;
+        let mut view = View::new(context.frame.clone());
+        let mut seen = context.frame.clone();
+        // Skydive is in the middle of an answer or a drag. A new picture would be none that it rests on.
+        let mut is_answering = self.hands.is_dragging();
+        let mut next_look = Box::pin(look(context.live.as_ref()));
         loop {
-            let event = match timeout_at(deadline, self.inbox.recv()).await {
+            let event = tokio::select! {
+                biased;
+                event = timeout_at(deadline, self.inbox.recv()) => event,
+                frame = &mut next_look, if !is_answering => {
+                    next_look.set(look(context.live.as_ref()));
+                    self.hands.look(frame.image_width, frame.image_height);
+                    view.show(frame, &self.video).await.map_err(|error| told(error.to_string()))?;
+                    continue;
+                }
+            };
+            let event = match event {
                 Ok(event) => event.unwrap_or(Event::Closed),
                 Err(_) => {
                     self.hands.settle(&mut batch);
@@ -224,13 +247,22 @@ impl Session {
                         // Only keys were held. Skydive may wait to hear that before it goes on.
                         self.report(std::mem::take(&mut batch.commands), &[]).await?;
                         deadline = Instant::now() + QUIET;
+                        is_answering = self.hands.is_dragging();
                         continue;
                     }
-                    return Ok(batch);
+                    if !is_answering {
+                        seen = view.seen();
+                    }
+                    return Ok((batch, seen));
                 }
             };
             let patience = match event {
                 Event::Commands(updates) => {
+                    if !is_answering {
+                        seen = view.seen();
+                        // One that has begun is from before the answer.
+                        next_look.set(look(context.live.as_ref()));
+                    }
                     // The end of a command can come in one message with what was written of it before.
                     let is_writing = matches!(updates.last(), Some(Update::Writing));
                     for (id, command) in self.new_commands(updates) {
@@ -238,8 +270,9 @@ impl Session {
                     }
                     if batch.is_over {
                         self.hands.settle(&mut batch);
-                        return Ok(batch);
+                        return Ok((batch, seen));
                     }
+                    is_answering = is_writing || batch.is_waiting() || !batch.actions.is_empty() || self.hands.is_dragging();
                     if batch.actions.is_empty() && !batch.is_waiting() {
                         // Nothing has to be done for these, and Skydive may wait to hear that.
                         self.report(std::mem::take(&mut batch.commands), &[]).await?;
@@ -284,7 +317,7 @@ impl Session {
                 Event::Closed if !batch.said.is_empty() || batch.actions.is_empty() && !self.said_late.is_empty() => {
                     batch.commands.clear();
                     batch.is_over = true;
-                    return Ok(batch);
+                    return Ok((batch, seen));
                 }
                 Event::Closed => return Err(self.error.take().map_or_else(lost, |code| reported(&code))),
             };
@@ -292,8 +325,10 @@ impl Session {
         }
     }
 
-    async fn decision(&mut self, mut batch: Batch, frame: &ScreenFrame) -> Result<ModelDecision, ProviderError> {
-        batch.actions.iter_mut().for_each(|action| explain(action, frame));
+    /// `seen` is the screen that the commands are for.
+    async fn decision(&mut self, mut batch: Batch, seen: ScreenFrame) -> Result<ModelDecision, ProviderError> {
+        batch.actions.iter_mut().for_each(|action| explain(action, &seen));
+        let seen = Some(Box::new(seen));
         let status_label = if self.label.is_empty() { "Working".into() } else { self.label.clone() };
         let spoken_reply = batch.said.join("\n");
         self.has_said_something |= !spoken_reply.is_empty();
@@ -303,7 +338,7 @@ impl Session {
         if batch.is_over && !only_waits {
             // If the last actions fail, the engine asks again, and a new session hears of it.
             let actions = batch.actions;
-            return Ok(ModelDecision { spoken_reply: reply, status_label, actions, done: true, ..Default::default() });
+            return Ok(ModelDecision { spoken_reply: reply, status_label, actions, done: true, seen, ..Default::default() });
         }
         let is_silent = !batch.is_over && batch.actions.is_empty() && batch.said.is_empty();
         if is_silent && self.steps > 1 && self.error.is_none() && self.reminders < MOST_REMINDERS {
@@ -337,7 +372,7 @@ impl Session {
         self.typed = batch.actions.last().and_then(|last| Some((last.id.clone(), last.text.clone()?)));
         self.video.hold().await;
         let actions = batch.actions;
-        Ok(ModelDecision { spoken_reply, status_label, actions, needs_verification: true, ..Default::default() })
+        Ok(ModelDecision { spoken_reply, status_label, actions, needs_verification: true, seen, ..Default::default() })
     }
 
     /// Tells what became of the commands.
