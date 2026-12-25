@@ -20,6 +20,8 @@ const LOOK_INTERVAL: Duration = Duration::from_millis(400);
 const POINTER_INTERVAL: Duration = Duration::from_millis(16);
 /// Hyprland separates replies in a batch with three newlines.
 const BATCH_SEPARATOR: &str = "\n\n\n";
+/// How close to the middle of a window the pointer is just after Hyprland has put it there.
+const MIDDLE_REACH: f64 = 4.0;
 /// Events come in groups.
 const EVENT_PAUSE: Duration = Duration::from_millis(5);
 
@@ -73,9 +75,19 @@ struct Monitor {
     special_workspace: Workspace,
 }
 
+/// All of it is missing if no window has the focus.
 #[derive(Deserialize)]
 struct Active {
     address: Option<String>,
+    at: Option<(f64, f64)>,
+    size: Option<(f64, f64)>,
+}
+
+impl Active {
+    fn middle(&self) -> Option<Point2D> {
+        let ((x, y), (width, height)) = (self.at?, self.size?);
+        Some(Point2D::new(x + width / 2.0, y + height / 2.0))
+    }
 }
 
 /// The folder of the Hyprland that runs this session.
@@ -133,7 +145,12 @@ struct Cursor {
 
 impl Cursor {
     /// The screen capture protocol reports moves only with a new picture, which a still screen often lacks.
+    ///
+    /// A window can also take the focus by itself, as a browser does that is given an address. Hyprland then puts
+    /// the pointer in the middle of it. So a leap that ends there together with a change of focus is not the user's.
+    /// What the user moved since the last reading is lost with it. Their next move counts again.
     async fn poll(self: Arc<Self>) {
+        let mut front = None;
         loop {
             // The link keeps one receiver for later users.
             if self.reports.receiver_count() <= 1 {
@@ -142,10 +159,14 @@ impl Cursor {
             }
             sleep(POINTER_INTERVAL).await;
             let _order = self.order.lock().await;
-            let Ok(answer) = ask(&self.folder, "cursorpos").await else { continue };
-            if let Some(at) = Hyprland::place(&answer) {
-                self.report(at, at);
-            }
+            // Together, so that no change of focus comes between the answers.
+            let Ok(answer) = ask(&self.folder, "[[BATCH]]cursorpos;j/activewindow").await else { continue };
+            let Some((at, active)) = answer.split_once(BATCH_SEPARATOR) else { continue };
+            let (Some(at), Ok(active)) = (Hyprland::place(at), serde_json::from_str::<Active>(active)) else { continue };
+            let is_in_middle = active.middle().is_some_and(|middle| middle.distance(at) <= MIDDLE_REACH);
+            let took_focus = front.replace(active.address.clone()).is_some_and(|before| before != active.address);
+            let last = self.reports.borrow().map_or(at, |last| last.at);
+            self.report(if took_focus && is_in_middle { last } else { at }, at);
         }
     }
 

@@ -79,7 +79,7 @@ impl Executor {
 
     /// Returns when the user moves the pointer away from where Skyplane put it. Wayland does not
     /// let an application see the user's keys or tell real from synthetic events, so there this is the
-    /// one sign of a takeover. Exclude the displacement from our own focus commands.
+    /// one sign of a takeover. Exclude the displacement from changes of focus.
     pub async fn user_takes_over(&self) {
         let mut pointer = self.pointer.clone();
         while pointer.changed().await.is_ok() {
