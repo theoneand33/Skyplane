@@ -28,6 +28,7 @@ pub mod ports;
 pub mod private_files;
 pub mod routines;
 pub mod safety;
+pub mod speech_cleanup;
 pub mod stroke;
 pub mod system;
 pub mod text;

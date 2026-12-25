@@ -7,6 +7,7 @@ use super::{Actor, Instruction, Microphone, OFFER, Signal};
 use crate::desktop_request::is_unfinished;
 use crate::engine::{Ahead, CONTINUE};
 use crate::memory::LogKind;
+use crate::speech_cleanup::awaits_correction;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -35,7 +36,10 @@ impl Beginning {
 
     /// The whole sentence.
     pub(super) fn with(&self, rest: &str) -> String {
-        format!("{} {}", self.text, rest.trim()).trim_end().to_owned()
+        let rest = rest.trim();
+        // What comes after a "no wait" can be a new sentence, whose capital makes it no name.
+        let pause = if !rest.is_empty() && awaits_correction(&self.text) { "…" } else { "" };
+        format!("{}{pause} {rest}", self.text).trim_end().to_owned()
     }
 }
 
@@ -135,5 +139,6 @@ fn a_sentence_is_joined_without_what_marks_its_end() {
     assert_eq!(whole("Write an email to...", " Sam").as_deref(), Some("Write an email to Sam"));
     assert_eq!(whole("Write an email to.", "Sam").as_deref(), Some("Write an email to Sam"));
     assert_eq!(whole("Buy milk,", "eggs and bread").as_deref(), Some("Buy milk, eggs and bread"));
+    assert_eq!(whole("Call Sam, no wait.", "Nothing").as_deref(), Some("Call Sam, no wait… Nothing"));
     assert_eq!(whole("Open the draft.", "Sam"), None);
 }

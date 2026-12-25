@@ -199,6 +199,8 @@ The words stay in Skyplane's memory on your computer. Speech services do not get
 
 Turn on **Settings → Access → Edit before sending** to look over what was heard before Skyplane acts. What you say then goes into the text field and the microphone closes: fix a word, or talk again to add more, and press Return. Answers such as "yes" and commands such as "stop" still work at once.
 
+You can say “um” and change your mind: “Um, send it to Sam, I mean Alex” becomes “Send it to Alex”. Skyplane replaces only what is certain and leaves the rest to the model. The text field shows the cleaned-up sentence, and **Settings → History** what was heard. What you type stays as it is.
+
 Choose who turns your speech into text in **Settings → Access → Voice**. The setting always says where your speech goes. It never goes to another service or model than the one you chose, also when that one fails.
 
 ### On this computer

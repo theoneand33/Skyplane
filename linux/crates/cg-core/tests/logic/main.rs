@@ -10,5 +10,6 @@ mod pointer;
 mod requests;
 mod routines;
 mod safety;
+mod speech_cleanup;
 mod vocabulary;
 mod voice;
