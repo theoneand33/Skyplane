@@ -106,10 +106,16 @@ fn more_steps_are_allowed_in_both_languages() {
         ("continue", Approve),
         ("keep going", Approve),
         ("yes, more steps", Approve),
+        ("yes, 14 more steps", Approve),
+        ("14 more", Approve),
+        ("yes, 50 more steps", NewInstruction),
         ("sí, más pasos", Approve),
         ("no", Deny),
         ("no more steps", Deny),
         ("yes, open Spotify", NewInstruction),
+        ("send the email", NewInstruction),
+        ("go to the file", NewInstruction),
+        ("close the task", NewInstruction),
     ] {
         assert_eq!(classify(reply, Some(&pending)), expected, "{reply}");
     }

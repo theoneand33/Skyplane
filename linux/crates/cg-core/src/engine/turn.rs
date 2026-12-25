@@ -294,6 +294,10 @@ impl Turn {
             return failed(STEP_LIMIT_REPLY);
         }
         self.allowed_steps += count;
+        // As after a "continue", nothing from before counts against the new steps.
+        self.repeats = Repeats::default();
+        (self.duplicate_steps, self.empty_steps, self.last_empty_frame) = (0, 0, None);
+        (self.waited_ms, self.wait_spent) = (0.0, false);
         // The answer may have taken long, so the next round looks anew.
         self.result = None;
         Ok(())

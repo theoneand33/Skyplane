@@ -109,6 +109,21 @@ async fn more_steps_go_on_where_the_turn_stopped() {
     assert_eq!(contexts[3].frame.window_title, "After 3", "the screen is looked at again");
 }
 
+/// "Next" is at the same place on every page.
+#[tokio::test]
+async fn what_was_done_before_may_be_done_again_with_more_steps() {
+    let next = || check(vec![click(200.0, 200.0)]);
+    let world = world(Model::script(vec![next(), next(), done(vec![])])).max_steps(1).start();
+    let turn = world.submit("Go through the pages");
+    for calls in [1, 2] {
+        until(|| world.model.calls() == calls && matches!(world.engine.state(), AssistantState::AwaitingConfirmation(_))).await;
+        let pending = world.confirmation().await;
+        world.engine.respond_to_confirmation(&pending.id, true);
+    }
+    assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded);
+    assert_eq!(world.desktop.count(Kind::Click), 2);
+}
+
 #[tokio::test]
 async fn an_interruption_while_more_steps_are_asked_for_keeps_the_work() {
     let world = world(six_lines()).max_steps(3).start();
