@@ -6,6 +6,7 @@ use crate::look::{enabled, heading, line, link, primary, quiet, reachable, round
 use crate::setup::{Download, SetupOrder, VoiceKind};
 use crate::{icons, look, mark};
 use cg_core::assistant::Order;
+use cg_core::hotkey::Hotkey;
 use cg_core::onboarding::DetectedAgent;
 use rune::{El, canvas, col, el, icon, row, text};
 
@@ -141,9 +142,13 @@ fn access(bar: &Bar) -> Vec<El> {
             .child(col().grow(1.0).min_w(0.0).gap(2.0).child(strong(title, 13.0)).child(detail))
     };
     let plain = |content: String| quiet(content, 12.0).wrap();
-    let working = bar.setup.shortcuts.iter().filter(|shortcut| shortcut.works());
-    let shortcuts: Vec<_> = working.map(|shortcut| format!("{}: {}", shortcut.name, shortcut.keys)).collect();
-    let shortcuts = if shortcuts.is_empty() { crate::words::NO_SHORTCUTS.into() } else { shortcuts.join("   ") };
+    let hint = shortcuts::talk_hint(bar);
+    // The hint names the keys for the voice. Listed again, they would take a line that the page has no room for.
+    let others = bar.setup.shortcuts.iter().filter(|shortcut| shortcut.works() && shortcut.key != Hotkey::Voice);
+    let others: Vec<_> = others.map(|shortcut| format!("{}: {}", shortcut.name, shortcut.keys)).collect();
+    let none = (hint.is_none() && others.is_empty()).then(|| plain(crate::words::NO_SHORTCUTS.into()));
+    let others = (!others.is_empty()).then(|| plain(others.join("   ")));
+    let shortcuts = col().w_full().gap(2.0).children(hint).children(others).children(none);
     let is_sharing = bar.is_sharing();
     let allow = if is_sharing {
         quiet("Allowed", 12.5)
@@ -155,7 +160,7 @@ fn access(bar: &Bar) -> Vec<El> {
         heading("You decide what it sees", "Nothing is shared until you say so."),
         item(&icons::SCREEN, "Screen and input", screen),
         item(&icons::MIC, "Microphone", plain(format!("It is on only while you talk. {}", bar.setup.destination()))),
-        item(&icons::KEYBOARD, "Shortcuts", col().w_full().gap(2.0).child(plain(shortcuts)).children(shortcuts::talk_hint(bar))),
+        item(&icons::KEYBOARD, "Shortcuts", shortcuts),
     ];
     vec![
         scroll("permissions", col().w_full().gap(14.0).children(content)),

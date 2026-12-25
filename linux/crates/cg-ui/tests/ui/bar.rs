@@ -1027,6 +1027,15 @@ fn the_settings_and_the_setup_say_how_to_talk() {
     let mut screen = Screen::new(fixtures::on(Page::Welcome), fixtures::setup());
     screen.click("Access");
     assert!(screen.has_text(TALK_HINT));
+    let bottom = |text: &str| {
+        let elements = screen.runtime.elements();
+        let element =
+            elements.iter().find(|element| element.text.as_deref() == Some(text)).unwrap_or_else(|| panic!("no {text}"));
+        element.rect[1] + element.rect[3]
+    };
+    let last = bottom("Type: Ctrl+Shift+J   Stop: Ctrl+Alt+Space   Repeat: Ctrl+Alt+R");
+    let [_, top, _, height] = screen.element("permissions").rect;
+    assert!(last <= top + height, "all of it can be read without scrolling");
 }
 
 #[test]
