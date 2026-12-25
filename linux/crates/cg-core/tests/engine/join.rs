@@ -886,3 +886,11 @@ async fn no_key_follows_one_that_wrote_in_an_unknown_place() {
         assert_eq!(world.desktop.kinds().len(), 1, "{next}");
     }
 }
+
+#[tokio::test]
+async fn a_key_of_an_earlier_answer_is_not_pressed_again_after_a_wait() {
+    let paste = || check(vec![wait(10), press("v", &[Modifier::MAIN_NAME])]);
+    let model = Model::script(vec![paste(), paste(), done(vec![])]);
+    let (world, result) = world(model).showing(filled("old")).run("Paste it").await;
+    assert_eq!(world.desktop.count(Kind::PressKey), 1, "{:?}", result.outcomes);
+}
