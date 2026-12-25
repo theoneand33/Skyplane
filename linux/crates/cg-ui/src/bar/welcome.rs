@@ -1,7 +1,7 @@
 //! The first-run setup: an agent, then access to the desktop, then a voice.
 
 use super::settings::scroll;
-use super::{Bar, PAGE_PADDING, agents, handle, voice};
+use super::{Bar, PAGE_PADDING, agents, handle, shortcuts, voice};
 use crate::look::{enabled, heading, line, link, primary, quiet, reachable, round, secondary, space, strong, white};
 use crate::setup::{Download, SetupOrder, VoiceKind};
 use crate::{icons, look, mark};
@@ -155,7 +155,7 @@ fn access(bar: &Bar) -> Vec<El> {
         heading("You decide what it sees", "Nothing is shared until you say so."),
         item(&icons::SCREEN, "Screen and input", screen),
         item(&icons::MIC, "Microphone", plain(format!("It is on only while you talk. {}", bar.setup.destination()))),
-        item(&icons::KEYBOARD, "Shortcuts", plain(shortcuts)),
+        item(&icons::KEYBOARD, "Shortcuts", col().w_full().gap(2.0).child(plain(shortcuts)).children(shortcuts::talk_hint(bar))),
     ];
     vec![
         scroll("permissions", col().w_full().gap(14.0).children(content)),

@@ -319,9 +319,10 @@ impl User {
     /// The system gives all the keys it was asked for, but not `taken`.
     fn grant_all_but(&self, taken: &str) {
         let answer = |(key, keys): &(Hotkey, String)| Shortcut {
+            key: *key,
             name: key.id(),
             keys: keys.to_uppercase(),
-            choice: Some(KeyChoice { key: *key, keys: keys.clone(), is_granted: keys != taken }),
+            choice: Some(KeyChoice { keys: keys.clone(), is_granted: keys != taken }),
         };
         self.shortcuts.send(self.wanted.borrow().iter().map(answer).collect());
     }

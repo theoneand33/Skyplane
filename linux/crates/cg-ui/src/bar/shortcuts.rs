@@ -31,6 +31,23 @@ impl Recorders {
     }
 }
 
+/// The keys to talk with, if they work.
+fn talk_keys(bar: &Bar) -> Option<&str> {
+    let talk = bar.setup.shortcuts.iter().find(|shortcut| shortcut.key == Hotkey::Voice && shortcut.works())?;
+    Some(&talk.keys)
+}
+
+/// How to talk with the keys. Every desktop that grants shortcuts reports when they go up.
+pub(super) fn talk_hint(bar: &Bar) -> Option<El> {
+    let keys = talk_keys(bar)?;
+    Some(quiet(format!("Hold {keys} while you talk, then let go. Tap it to keep listening."), 12.0).wrap())
+}
+
+/// The tooltip of a button that starts listening.
+pub(super) fn talk_help(bar: &Bar) -> String {
+    talk_keys(bar).map_or_else(|| "Talk".into(), |keys| format!("Talk (or hold {keys})"))
+}
+
 pub(super) fn list(bar: &Bar) -> El {
     let shortcuts = &bar.setup.shortcuts;
     if shortcuts.is_empty() {
@@ -40,14 +57,15 @@ pub(super) fn list(bar: &Bar) -> El {
     if choices.is_empty() {
         let entry =
             |shortcut: &Shortcut| row().gap(7.0).child(quiet(shortcut.name, 12.0)).child(strong(shortcut.keys.clone(), 12.0));
-        return row().gap(18.0).children(shortcuts.iter().map(entry));
+        let entries = row().gap(18.0).children(shortcuts.iter().map(entry));
+        return col().w_full().gap(8.0).child(entries).children(talk_hint(bar));
     }
     let entry = |(shortcut, choice): (&Shortcut, &KeyChoice)| {
         row().items_center().gap(8.0).child(quiet(shortcut.name, 12.0)).child(recorder(bar, shortcut, choice))
     };
     // Long keys go to the next line.
     let entries = row().w_full().flex_wrap().gap(16.0).children(choices.into_iter().map(entry));
-    col().w_full().gap(8.0).child(entries).children(note(bar))
+    col().w_full().gap(8.0).child(entries).children(talk_hint(bar)).children(note(bar))
 }
 
 /// What to do now, or what is wrong.
@@ -68,7 +86,7 @@ fn note(bar: &Bar) -> Option<El> {
 
 /// Shows the keys, and takes others once it is pressed.
 fn recorder(bar: &Bar, shortcut: &Shortcut, choice: &KeyChoice) -> El {
-    let key = choice.key;
+    let key = shortcut.key;
     let state = bar.fields.recorders.of(key);
     let is_recording = state.is_recording();
     let label = if is_recording {

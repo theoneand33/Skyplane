@@ -19,6 +19,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - To find something further down, Skyplane scrolls by itself until the text is in view, instead of asking the model after every step.
 - Go on with a task that was cut off: say or type “continue”, or press **Continue** in the notice or the text field. It works after you took the mouse, pressed Stop, a noise, an error or a restart. Skyplane keeps each step on your computer and does only what is left. An action that you denied is not tried again.
 - A sentence that breaks off, such as “write an email to…”, waits three seconds for its end instead of running half. Tap the talk key to send it at once. If speech recognition fails, the words understood so far are in the text field.
+- The setup, **Settings → Access** and the tooltip of the microphone say how to talk with the keyboard: hold the Voice shortcut while you speak, or tap it to keep listening.
 
 ### Changed
 

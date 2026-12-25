@@ -1,6 +1,6 @@
 //! Typing an instruction.
 
-use super::{Bar, PAGE_PADDING, compact, handle, pinned};
+use super::{Bar, PAGE_PADDING, compact, handle, pinned, shortcuts};
 use crate::look::{MIC, Passage, SCREEN, primary, round, space, white};
 use crate::{icons, look, mark};
 use cg_core::assistant::{ActivityKind, Microphone, Order, Page};
@@ -164,7 +164,7 @@ fn controls(bar: &Bar) -> El {
         round("screen", &icons::SCREEN, "Screen", None)
     };
     let mic = match bar.assistant.microphone {
-        Microphone::Off => round("mic", &icons::MIC, "Talk", None),
+        Microphone::Off => round("mic", &icons::MIC, "Talk", None).help(shortcuts::talk_help(bar)),
         Microphone::Starting => round("mic", &icons::MIC, "Starting the microphone", Some(MIC)),
         Microphone::On => round("mic", &icons::MIC_OFF, "Microphone on. Stop", Some(MIC)),
     };

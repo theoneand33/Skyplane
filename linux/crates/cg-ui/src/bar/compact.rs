@@ -1,6 +1,6 @@
 //! The small forms of the bar.
 
-use super::{ALLOW, Bar, DENY, Face, PAGE_PADDING, grip};
+use super::{ALLOW, Bar, DENY, Face, PAGE_PADDING, grip, shortcuts};
 use crate::look::{BLACK, MIC, Passage, SCREEN, primary, quiet, reachable, round, secondary, space, strong, white};
 use crate::placement::{EDGE, Rect, opens_down};
 use crate::{icons, look, mark};
@@ -24,7 +24,7 @@ const MOST_PROBLEM: f32 = 60.0;
 pub(super) fn view(bar: &Bar, area: (f32, f32), is_still: bool) -> El {
     match bar.face() {
         Face::Launcher if bar.is_minimal() => minimal(area),
-        Face::Launcher => launcher(area),
+        Face::Launcher => launcher(bar, area),
         Face::Session => session(bar, area, is_still),
         Face::Confirmation => bar.assistant.confirmation.as_ref().map_or_else(el, |request| confirmation(bar, request)),
         Face::Consent(text) => notice(bar, CONSENT, text, "Opens the text field", area, |bar| {
@@ -44,7 +44,7 @@ fn body(element: El, area: (f32, f32), click: fn(&mut Bar)) -> El {
         .on_secondary_press(|bar: &mut Bar, _, tx| bar.toggle_menu(tx))
 }
 
-fn launcher(area: (f32, f32)) -> El {
+fn launcher(bar: &Bar, area: (f32, f32)) -> El {
     // The button at the other end is the one for the keyboard and for screen readers.
     let talk = talk_mark(el(), area).size(48.0, 40.0).a11y_hidden();
     let write = body(reachable(el().key("write")).radius(15.0), area, |bar| bar.order(Order::Open(Page::Composer)))
@@ -54,7 +54,9 @@ fn launcher(area: (f32, f32)) -> El {
         .h(30.0)
         .center()
         .child(text("Control your desktop").font(look::style(13.0, 500.0)).color(white(1.0)));
-    let mic = round("talk", &icons::MIC, "Talk", None).on_press(|bar: &mut Bar| bar.order(Order::ToggleVoice));
+    let mic = round("talk", &icons::MIC, "Talk", None)
+        .help(shortcuts::talk_help(bar))
+        .on_press(|bar: &mut Bar| bar.order(Order::ToggleVoice));
     row().w_full().h_full().items_center().child(talk).child(write).child(el().size(48.0, 40.0).center().child(mic))
 }
 

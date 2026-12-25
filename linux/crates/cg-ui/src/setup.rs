@@ -147,6 +147,7 @@ pub enum Download {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shortcut {
+    pub key: Hotkey,
     /// What it does, such as "Voice".
     pub name: &'static str,
     /// The keys, as the desktop writes them.
@@ -158,7 +159,6 @@ pub struct Shortcut {
 /// A shortcut whose keys the user can change here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyChoice {
-    pub key: Hotkey,
     /// As Rune writes them, such as "ctrl+space".
     pub keys: String,
     /// False if the desktop or another program has them.

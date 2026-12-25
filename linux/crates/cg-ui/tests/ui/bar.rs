@@ -132,6 +132,15 @@ impl Screen {
         self.runtime.elements().iter().any(|element| !element.exiting && element.text.as_deref() == Some(text))
     }
 
+    /// The tooltip of `key`.
+    fn help(&self, key: &str) -> String {
+        let (x, y) = self.runtime.find(key).unwrap_or_else(|| panic!("no {key}"));
+        let is_there = |[left, top, right, bottom]: [f32; 4]| x >= left && x <= right && y >= top && y <= bottom;
+        let regions = self.runtime.help_regions();
+        let (_, text) = regions.iter().rfind(|(area, _)| is_there(*area)).unwrap_or_else(|| panic!("no tooltip on {key}"));
+        text.clone()
+    }
+
     fn drag(&mut self, key: &str, by: (f32, f32)) {
         let (x, y) = self.runtime.find(key).unwrap_or_else(|| panic!("no {key}"));
         self.runtime.pointer_down(x, y);
@@ -970,6 +979,40 @@ fn keys_that_the_desktop_decides_are_only_shown() {
     setup.shortcuts.iter_mut().for_each(|shortcut| shortcut.choice = None);
     let screen = Screen::new(fixtures::on(Page::Access), setup);
     assert!(screen.has_text("Ctrl+Space") && !screen.has("shortcut-voice"));
+}
+
+const TALK_HINT: &str = "Hold Ctrl+Space while you talk, then let go. Tap it to keep listening.";
+
+#[test]
+fn the_settings_and_the_setup_say_how_to_talk() {
+    let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::setup());
+    assert!(screen.has_text(TALK_HINT));
+    let mut setup = fixtures::setup();
+    setup.shortcuts.iter_mut().for_each(|shortcut| shortcut.choice = None);
+    screen.set_up(setup);
+    assert!(screen.has_text(TALK_HINT), "the desktop's own keys can be held too");
+
+    let mut screen = Screen::new(fixtures::on(Page::Welcome), fixtures::setup());
+    screen.click("Access");
+    assert!(screen.has_text(TALK_HINT));
+}
+
+#[test]
+fn keys_that_do_not_work_are_not_explained() {
+    let mut setup = fixtures::setup();
+    setup.shortcuts[0].choice.as_mut().unwrap().is_granted = false;
+    let screen = Screen::new(fixtures::on(Page::Access), setup.clone());
+    assert!(!screen.has_text(TALK_HINT));
+    assert_eq!(Screen::new(View::default(), setup).help("talk"), "Talk");
+}
+
+#[test]
+fn the_microphone_names_the_keys_to_hold() {
+    let mut setup = fixtures::setup();
+    setup.shortcuts[0].keys = "Alt+K".into();
+    for (view, key) in [(View::default(), "talk"), (fixtures::on(Page::Composer), "mic")] {
+        assert_eq!(Screen::new(view, setup.clone()).help(key), "Talk (or hold Alt+K)");
+    }
 }
 
 #[test]

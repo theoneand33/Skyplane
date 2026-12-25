@@ -99,7 +99,8 @@ async fn follow_portal(mut keys: Keys, granted: impl Fn(Vec<Shortcut>)) {
         Ok(hotkeys) => hotkeys,
         Err(error) => return eprintln!("The desktop grants no global shortcuts: {error}"),
     };
-    let shown = hotkeys.triggers.iter().map(|(key, keys)| Shortcut { name: name(*key), keys: keys.clone(), choice: None });
+    let shown =
+        hotkeys.triggers.iter().map(|(key, keys)| Shortcut { key: *key, name: name(*key), keys: keys.clone(), choice: None });
     granted(shown.collect());
     hotkeys.follow(&mut keys).await;
     granted(Vec::new());

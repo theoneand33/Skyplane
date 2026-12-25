@@ -144,7 +144,7 @@ pub fn pinned() -> SetupView {
 }
 
 fn shortcut(key: Hotkey, name: &'static str, keys: &str) -> Shortcut {
-    Shortcut { name, keys: keys.into(), choice: Some(KeyChoice { key, keys: keys.to_lowercase(), is_granted: true }) }
+    Shortcut { key, name, keys: keys.into(), choice: Some(KeyChoice { keys: keys.to_lowercase(), is_granted: true }) }
 }
 
 /// The setup of someone who has chosen this voice.

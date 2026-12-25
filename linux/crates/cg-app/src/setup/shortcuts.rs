@@ -50,7 +50,7 @@ impl Setup {
     /// Tries other keys for a shortcut, or its default ones.
     pub(super) fn use_shortcut(&mut self, key: Hotkey, keys: Option<String>) {
         let keys = keys.unwrap_or_else(|| key.default_keys().into());
-        let has_them = |other: &&Shortcut| other.choice.as_ref().is_some_and(|choice| choice.key != key && choice.keys == keys);
+        let has_them = |other: &&Shortcut| other.key != key && other.choice.as_ref().is_some_and(|choice| choice.keys == keys);
         let other = self.view.shortcuts.iter().find(has_them);
         self.view.shortcut_problem = other.map(|other| format!("{} is already the shortcut for {}.", other.keys, other.name));
         self.shortcuts.trying = other.is_none().then_some((key, keys));
@@ -61,8 +61,9 @@ impl Setup {
     pub(super) fn shortcuts_answered(&mut self, shortcuts: Vec<Shortcut>) {
         let trying = self.shortcuts.trying.as_ref();
         let tried = trying.and_then(|(key, keys)| {
-            let is_it = |choice: &&KeyChoice| choice.key == *key && choice.keys == *keys;
-            let answer = shortcuts.iter().find(|shortcut| shortcut.choice.as_ref().filter(is_it).is_some())?;
+            let has_them = |choice: &KeyChoice| choice.keys == *keys;
+            let answer =
+                shortcuts.iter().find(|shortcut| shortcut.key == *key && shortcut.choice.as_ref().is_some_and(has_them))?;
             Some((*key, keys.clone(), answer))
         });
         if let Some((key, keys, answer)) = tried {

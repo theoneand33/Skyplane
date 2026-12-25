@@ -167,7 +167,7 @@ fn name(key: Hotkey) -> &'static str {
 
 /// A shortcut whose keys the user can change here. `shown` is how to show them.
 fn changeable(key: Hotkey, keys: String, shown: String, is_granted: bool) -> Shortcut {
-    Shortcut { name: name(key), keys: shown, choice: Some(KeyChoice { key, keys, is_granted }) }
+    Shortcut { key, name: name(key), keys: shown, choice: Some(KeyChoice { keys, is_granted }) }
 }
 
 fn order(key: Hotkey, edge: Edge, page: Option<Page>) -> Option<Order> {
