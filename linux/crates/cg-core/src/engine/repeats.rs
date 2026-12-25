@@ -30,7 +30,7 @@ impl Fingerprint {
         let (kind, app, detail) = match action.kind {
             Kind::OpenApp | Kind::FocusApp => (Kind::OpenApp, String::new(), app_name(action)),
             Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Move => {
-                (action.kind, app, format!("{:.0?}", action.start()))
+                (action.kind, app, format!("{:.0?} {:?}", action.start(), held(action)))
             }
             Kind::Drag | Kind::DrawPath => {
                 let files = file_drop::canonical_paths(&action.file_paths, home);
@@ -43,9 +43,7 @@ impl Fingerprint {
             }
             Kind::TypeText | Kind::RunScript => (action.kind, app, action.text.clone().unwrap_or_default()),
             Kind::PressKey => {
-                let mut modifiers: Vec<_> = action.modifiers.iter().map(|m| normal(m)).filter(|m| !m.is_empty()).collect();
-                modifiers.sort();
-                (action.kind, app, format!("{modifiers:?} {}", normal(action.key.as_deref().unwrap_or_default())))
+                (action.kind, app, format!("{:?} {}", held(action), normal(action.key.as_deref().unwrap_or_default())))
             }
             Kind::Wait => (action.kind, app, format!("{:?}", action.duration_ms)),
             Kind::Annotate => {
@@ -72,6 +70,13 @@ impl Fingerprint {
     fn is_return(&self) -> bool {
         self.kind == Kind::PressKey && ["[] return", "[] enter"].contains(&self.detail.as_str())
     }
+}
+
+/// The modifiers in one order and spelling.
+fn held(action: &DesktopAction) -> Vec<String> {
+    let mut modifiers: Vec<_> = action.modifiers.iter().map(|name| normal(name)).filter(|name| !name.is_empty()).collect();
+    modifiers.sort();
+    modifiers
 }
 
 #[derive(Default, Clone)]

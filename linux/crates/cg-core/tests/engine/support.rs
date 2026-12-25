@@ -361,6 +361,7 @@ pub struct Model {
     /// What it writes of its first answer, each part after a pause.
     parts: Mutex<Vec<(Duration, DecisionChunk)>>,
     auth_mode: AuthMode,
+    takes_small_steps: bool,
     pub contexts: Mutex<Vec<TurnContext>>,
     pub completed: Mutex<usize>,
 }
@@ -373,6 +374,7 @@ impl Model {
             streams: false,
             parts: Mutex::default(),
             auth_mode: AuthMode::SubscriptionCli,
+            takes_small_steps: false,
             contexts: Mutex::default(),
             completed: Mutex::default(),
         }
@@ -402,6 +404,10 @@ impl Model {
         Self { parts: Mutex::new(parts), ..self }
     }
 
+    pub fn with_small_steps(self) -> Self {
+        Self { takes_small_steps: true, ..self }
+    }
+
     pub fn with_api_key(self) -> Self {
         Self { auth_mode: AuthMode::ApiKey, ..self }
     }
@@ -422,6 +428,7 @@ impl ModelProvider for Model {
             supports_cancellation: true,
             default_model: "scripted".into(),
             available_models: vec!["scripted".into()],
+            takes_small_steps: self.takes_small_steps,
             notes: String::new(),
         }
     }

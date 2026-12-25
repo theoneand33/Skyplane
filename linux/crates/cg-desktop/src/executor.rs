@@ -150,13 +150,16 @@ impl Executor {
             }
             Kind::Click | Kind::DoubleClick | Kind::RightClick => {
                 let at = place(action.primary_point())?;
-                self.click(at, action.kind, &action.id, cancel).await?;
+                let held = self.modifier_keys(&action.modifiers)?;
+                self.click(at, action.kind, &held, &action.id, cancel).await?;
                 let verb = match action.kind {
                     Kind::DoubleClick => "Double-clicked",
                     Kind::RightClick => "Right-clicked",
                     _ => "Clicked",
                 };
-                done(format!("{verb} {}", show(at)))
+                let with =
+                    if action.modifiers.is_empty() { String::new() } else { format!(" with {}", action.modifiers.join("+")) };
+                done(format!("{verb} {}{with}", show(at)))
             }
             Kind::Drag if action.is_file_drop() => {
                 // A drag starts only from a press on a window of the application's own.

@@ -202,6 +202,26 @@ async fn a_completed_click_is_never_repeated() {
 }
 
 #[tokio::test]
+async fn a_model_of_small_steps_may_repeat_them_and_take_more() {
+    // More clicks than others may have steps.
+    let clicks = (0..5).map(|_| check(vec![click(300.0, 300.0)]));
+    let clear = (0..2).map(|_| check(vec![press("BackSpace", &[])]));
+    let model = Model::script(clicks.chain(clear).chain([done(vec![])]).collect()).with_small_steps();
+    let world = world(model).max_steps(2).start();
+    let result = world.submit("Add five and take two away").await.unwrap();
+    assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 8), "{:?}", result.outcomes);
+    assert_eq!((world.desktop.count(Kind::Click), world.desktop.count(Kind::PressKey)), (5, 2));
+}
+
+#[tokio::test]
+async fn a_model_of_small_steps_is_stopped_too() {
+    let model = Model::script(vec![check(vec![click(300.0, 300.0)])]).with_small_steps();
+    let world = world(model).max_steps(2).start();
+    let result = world.deny_more_steps(world.submit("Click it")).await;
+    assert_eq!((result.end, result.reply.as_str(), result.steps), (TurnEnd::Failed, STEP_LIMIT_REPLY, 8));
+}
+
+#[tokio::test]
 async fn completed_typing_is_not_repeated_even_when_the_screen_changes() {
     let model = Model::script(vec![check(vec![type_text("Hello")]), done(vec![type_text("Hello")])]);
     let (world, result) = world(model).on_action(|_, screen| screen.perceptual_hash = !0).run("Type Hello").await;

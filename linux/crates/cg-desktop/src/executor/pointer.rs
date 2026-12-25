@@ -17,10 +17,12 @@ const ARRIVAL_LIMIT: Duration = Duration::from_millis(60);
 const TAP_MS: f64 = 20.0;
 
 impl Executor {
+    /// `held` are the keys that are down meanwhile.
     pub(super) async fn click(
         &self,
         at: Point2D,
         kind: DesktopActionKind,
+        held: &[u32],
         action: &str,
         cancel: &CancellationToken,
     ) -> Result<(), DesktopError> {
@@ -30,6 +32,7 @@ impl Executor {
         // of that time.
         pause(22.0 - arrived.elapsed().as_secs_f64() * 1_000.0, cancel).await?;
         self.confirm_pointer(at, cancel).await?;
+        self.hold(held)?;
         self.press(button)?;
         pause(34.0, cancel).await?;
         self.release(button)?;
@@ -43,7 +46,20 @@ impl Executor {
             pause(34.0, cancel).await?;
             self.release(button)?;
         }
-        Ok(())
+        self.let_go(held)
+    }
+
+    fn hold(&self, keys: &[u32]) -> Result<(), DesktopError> {
+        keys.iter().try_for_each(|key| self.press(HeldInput::Key(*key)))
+    }
+
+    fn let_go(&self, keys: &[u32]) -> Result<(), DesktopError> {
+        keys.iter().rev().try_for_each(|key| self.release(HeldInput::Key(*key)))
+    }
+
+    pub(super) fn modifier_keys(&self, names: &[String]) -> Result<Vec<u32>, DesktopError> {
+        let unknown = |name: &String| DesktopError::Failed(format!("Unknown modifier: {name}"));
+        names.iter().map(|name| self.modifier_key(Modifier::parse(name).ok_or_else(|| unknown(name))?)).collect()
     }
 
     /// Moves the pointer for whoever has to be fast: without a path. Returns when the desktop reports it there.
@@ -143,14 +159,8 @@ impl Executor {
             let part = step as f64 / steps;
             if is_zoom { whole * part } else { (whole * part * part * (3.0 - 2.0 * part)).round() }
         };
-        let mut held = Vec::new();
-        for name in modifiers {
-            let modifier = Modifier::parse(name).ok_or_else(|| DesktopError::Failed(format!("Unknown modifier: {name}")))?;
-            held.push(self.modifier_key(modifier)?);
-        }
-        for key in &held {
-            self.press(HeldInput::Key(*key))?;
-        }
+        let held = self.modifier_keys(modifiers)?;
+        self.hold(&held)?;
         for step in 0..steps as usize {
             if step > 0 {
                 pause(16.0, cancel).await?;
@@ -159,10 +169,7 @@ impl Executor {
             let part = |whole: f64| after(step + 1, whole) - after(step, whole);
             self.input.scroll(part(x), part(y)).map_err(failed)?;
         }
-        for key in held.iter().rev() {
-            self.release(HeldInput::Key(*key))?;
-        }
-        Ok(())
+        self.let_go(&held)
     }
 
     fn modifier_key(&self, modifier: Modifier) -> Result<u32, DesktopError> {

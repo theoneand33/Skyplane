@@ -111,6 +111,7 @@ impl Agent for Codex {
             supports_cancellation: true,
             default_model: self.model.clone(),
             available_models: MODELS.map(str::to_owned).to_vec(),
+            takes_small_steps: false,
             notes: "Uses the codex command you are signed in to, read-only and without its tools.".into(),
         }
     }

@@ -83,6 +83,7 @@ impl Agent for Claude {
             supports_cancellation: true,
             default_model: self.model.clone(),
             available_models: MODELS.map(str::to_owned).to_vec(),
+            takes_small_steps: false,
             notes: "Uses the claude command you are signed in to, without its tools.".into(),
         }
     }

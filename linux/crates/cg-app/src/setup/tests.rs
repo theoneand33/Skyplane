@@ -79,6 +79,7 @@ impl FakeAgents {
             supports_cancellation: true,
             default_model: model.into(),
             available_models: vec![format!("{id}-model"), "other".into()],
+            takes_small_steps: false,
             notes: String::new(),
         };
         let state = match status {

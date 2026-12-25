@@ -22,13 +22,26 @@ const CREATE_LIMIT: Duration = Duration::from_secs(15);
 /// For the first command, and while Skydive is known to be at it.
 const ANSWER_LIMIT: Duration = Duration::from_secs(40);
 /// Skydive says nothing when its turn ends. This long without a command after the results of the last ones means that.
-const QUIET: Duration = Duration::from_secs(15);
+const QUIET: Duration = Duration::from_secs(8);
 /// The same after it told the user something, which it does at the end.
-const QUIET_AFTER_REPLY: Duration = Duration::from_secs(3);
+const QUIET_AFTER_REPLY: Duration = Duration::from_secs(2);
+/// Its turn also ends when there is nothing to do for the moment, such as while a page loads, and only a message begins
+/// another one. So often in a row it is asked whether something is left to do.
+const MOST_REMINDERS: usize = 3;
+const REMINDER: &str = "This is how the screen looks now. If something of the task is left, go on with it. If something still \
+                        has to load, send only a sleep command. If the task is finished, or cannot be, say so in one short text1.";
+/// The service refuses a message with 35 results.
+const MOST_RESULTS: usize = 16;
 /// A move of the pointer or a held key waits this long for the command it belongs to.
 const GATHER: Duration = Duration::from_millis(150);
+/// Skydive writes the steps of one plan in several messages, at most 90 ms apart. After 150 ms or more without an answer
+/// it begins to plan anew.
+const SAME_PLAN: Duration = Duration::from_millis(100);
+/// The same while a command is still being written.
+const WRITING: Duration = Duration::from_secs(2);
 /// The most UTF-16 units an instruction may have.
 const MAX_INSTRUCTION: usize = 8_192;
+const LOOK_AGAIN_MS: i64 = 100;
 const SILENT_END: &str = "Skydive ended the task without saying how it went.";
 const EARLY_END: &str = "Skydive ended the task before its last action was done.";
 const SILENT_STOP: &str = "Skydive went quiet before it said that the task is finished.";
@@ -42,10 +55,18 @@ pub struct Session {
     hands: Hands,
     /// Commands whose results the next step brings.
     pending: Vec<(String, Fate)>,
+    /// The text that the last step ended with, by the id of its action.
+    typed: Option<(String, String)>,
     /// Every command there was, so that none is carried out twice.
     seen: HashSet<String>,
     steps: u64,
     has_said_something: bool,
+    /// What it said of a screen that was out of date by then. It counts only if nothing more comes.
+    said_late: Vec<String>,
+    /// How often in a row it was asked to go on, without an action since.
+    reminders: usize,
+    /// The next picture comes with the question whether something is left to do.
+    is_to_remind: bool,
     /// What Skydive says it is doing.
     label: String,
     /// The service reported an error, which does not have to be the end.
@@ -80,9 +101,13 @@ impl Session {
             began,
             hands: Hands::default(),
             pending: Vec::new(),
+            typed: None,
             seen: HashSet::new(),
             steps: 0,
             has_said_something: false,
+            said_late: Vec::new(),
+            reminders: 0,
+            is_to_remind: false,
             label: String::new(),
             error: None,
         })
@@ -101,10 +126,13 @@ impl Session {
         if !is_first {
             let outcomes = &context.previous_outcomes;
             self.hands.keep_announcement(|action| outcomes.iter().any(|one| one.action_id == action && one.succeeded));
-            // What came since the last step was meant for the screen before it.
-            while let Ok(event) = self.inbox.try_recv() {
+            // What came since the last step was meant for the screen before it, and so is the rest of a plan that began then.
+            let mut deadline = Instant::now();
+            while let Ok(Some(event)) = timeout_at(deadline, self.inbox.recv()).await {
                 match event {
                     Event::Commands(updates) => {
+                        let is_writing = matches!(updates.last(), Some(Update::Writing));
+                        deadline = Instant::now() + if is_writing { WRITING } else { SAME_PLAN };
                         for (id, command) in self.new_commands(updates) {
                             self.hands.take_late(id, &command, &mut late);
                         }
@@ -115,6 +143,16 @@ impl Session {
                     Event::Closed if late.is_over || !late.said.is_empty() => is_closed = true,
                     event => self.handle_late(event).await?,
                 }
+                if late.is_over || is_closed {
+                    break;
+                }
+            }
+            let has_planned_again = late.commands.iter().any(|(_, fate)| *fate == Fate::Known(Answer::Skipped));
+            if let Some((action, text)) = self.typed.take()
+                && has_planned_again
+                && outcomes.iter().any(|one| one.action_id == action && one.succeeded)
+            {
+                self.hands.plans_again_after(text);
             }
             let is_done =
                 self.pending.iter().all(|(_, fate)| !matches!(answer(fate, outcomes), Answer::Skipped | Answer::Failed));
@@ -129,16 +167,29 @@ impl Session {
             }
             // The picture first, so that Skydive does not go on from the old one.
             self.video.show(context.frame.jpeg.clone()).await.map_err(|error| told(error.to_string()))?;
+            // A plan that came meanwhile shows that it is still at it.
+            let is_to_remind = std::mem::take(&mut self.is_to_remind) && late.commands.is_empty();
             let mut commands = std::mem::take(&mut self.pending);
             commands.append(&mut late.commands);
             self.report(commands, &context.previous_outcomes).await?;
+            if is_to_remind {
+                self.peer.send(&events::instruction(REMINDER)).await.map_err(|_| lost())?;
+            }
             trace::mark(Stage::RequestSent);
+            if !late.is_over {
+                self.said_late = std::mem::take(&mut late.said);
+            }
         }
         let batch = if late.is_over {
             late
         } else {
             let patience = if is_first { ANSWER_LIMIT } else { QUIET };
-            self.listen(late, patience, on_chunk).await?
+            let mut batch = self.listen(late, patience, on_chunk).await?;
+            let said_late = std::mem::take(&mut self.said_late);
+            if batch.actions.is_empty() && batch.said.is_empty() {
+                batch.said = said_late;
+            }
+            batch
         };
         self.decision(batch, &context.frame).await
     }
@@ -185,16 +236,20 @@ impl Session {
                     for (id, command) in self.new_commands(updates) {
                         self.hands.take(id, &command, &mut batch);
                     }
-                    if batch.is_over || !batch.actions.is_empty() && !batch.is_waiting() {
+                    if batch.is_over {
                         self.hands.settle(&mut batch);
                         return Ok(batch);
                     }
-                    if !batch.is_waiting() {
+                    if batch.actions.is_empty() && !batch.is_waiting() {
                         // Nothing has to be done for these, and Skydive may wait to hear that.
                         self.report(std::mem::take(&mut batch.commands), &[]).await?;
                     }
-                    if batch.is_waiting() {
+                    if is_writing && (batch.is_waiting() || !batch.actions.is_empty()) {
+                        WRITING
+                    } else if batch.is_waiting() {
                         GATHER
+                    } else if !batch.actions.is_empty() {
+                        SAME_PLAN
                     } else if is_writing {
                         ANSWER_LIMIT
                     } else if batch.said.is_empty() {
@@ -206,11 +261,13 @@ impl Session {
                 Event::Label(label) => {
                     self.label.clone_from(&label);
                     on_chunk(DecisionChunk::StatusLabel(label));
-                    if batch.is_waiting() || !batch.said.is_empty() {
+                    if batch.is_waiting() || !batch.said.is_empty() || !batch.actions.is_empty() {
                         continue;
                     }
                     QUIET
                 }
+                // It checks what it is about to write. What is there already has passed.
+                Event::SafetyStarted | Event::SafetyFinished { is_allowed: true, .. } if !batch.actions.is_empty() => continue,
                 Event::SafetyStarted => ANSWER_LIMIT,
                 Event::SafetyFinished { is_allowed: true, .. } => QUIET,
                 Event::SafetyFinished { why, .. } => return Err(blocked(&why)),
@@ -224,8 +281,9 @@ impl Session {
                 }
                 Event::Created { .. } => continue,
                 // It may close the session once it has said how the task went.
-                Event::Closed if !batch.said.is_empty() => {
+                Event::Closed if !batch.said.is_empty() || batch.actions.is_empty() && !self.said_late.is_empty() => {
                     batch.commands.clear();
+                    batch.is_over = true;
                     return Ok(batch);
                 }
                 Event::Closed => return Err(self.error.take().map_or_else(lost, |code| reported(&code))),
@@ -247,6 +305,15 @@ impl Session {
             let actions = batch.actions;
             return Ok(ModelDecision { spoken_reply: reply, status_label, actions, done: true, ..Default::default() });
         }
+        let is_silent = !batch.is_over && batch.actions.is_empty() && batch.said.is_empty();
+        if is_silent && self.steps > 1 && self.error.is_none() && self.reminders < MOST_REMINDERS {
+            // The engine has to look at the screen again first, which it does after any action.
+            self.reminders += 1;
+            self.is_to_remind = true;
+            batch.actions.push(DesktopAction { duration_ms: Some(LOOK_AGAIN_MS), ..DesktopAction::new(Kind::Wait) });
+        } else if !only_waits {
+            self.reminders = 0;
+        }
         if batch.is_over || only_waits && (batch.actions.is_empty() || !batch.said.is_empty()) {
             if let Some(code) = self.error.take().filter(|_| spoken_reply.is_empty()) {
                 return Err(reported(&code));
@@ -267,6 +334,8 @@ impl Session {
             return Ok(ModelDecision { spoken_reply: reply, status_label: "Done".into(), done: true, ..Default::default() });
         }
         self.pending = batch.commands;
+        self.typed = batch.actions.last().and_then(|last| Some((last.id.clone(), last.text.clone()?)));
+        self.video.hold().await;
         let actions = batch.actions;
         Ok(ModelDecision { spoken_reply, status_label, actions, needs_verification: true, ..Default::default() })
     }
@@ -277,8 +346,12 @@ impl Session {
             return Ok(());
         }
         let micros = self.began.elapsed().as_micros() as u64;
-        let results = commands.into_iter().map(|(id, fate)| events::result(&id, answer(&fate, outcomes), micros)).collect();
-        self.peer.send(&events::results(results, self.hands.held())).await.map_err(|_| lost())
+        let results: Vec<_> =
+            commands.into_iter().map(|(id, fate)| events::result(&id, answer(&fate, outcomes), micros)).collect();
+        for results in results.chunks(MOST_RESULTS) {
+            self.peer.send(&events::results(results, self.hands.held())).await.map_err(|_| lost())?;
+        }
+        Ok(())
     }
 }
 
@@ -339,6 +412,7 @@ fn lost() -> ProviderError {
 fn reported(code: &str) -> ProviderError {
     match code {
         "rate_limit_exceeded" => limit_reached(None),
+        "model_not_found" => told("This ChatGPT account cannot use this Skydive model. Choose another one in Settings, Agent."),
         "invalid_session" | "invalid_value" => changed(),
         _ => told(format!("Skydive reported an error ({code}).")),
     }

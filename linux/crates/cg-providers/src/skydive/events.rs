@@ -89,7 +89,7 @@ pub fn result(id: &str, answer: Answer, micros: u64) -> Value {
     }
 }
 
-pub fn results(results: Vec<Value>, held: &[String]) -> Value {
+pub fn results(results: &[Value], held: &[String]) -> Value {
     event("computer.command.results", json!({"results": results, "held_modifiers": held}))
 }
 

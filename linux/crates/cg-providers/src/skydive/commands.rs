@@ -68,8 +68,10 @@ pub struct Hands {
     has_moved: bool,
     /// What Skydive said that its next click does.
     about: Option<String>,
-    /// The same of the last click that it said so of, with the action's id.
-    announced: Option<(String, String)>,
+    /// The same of the clicks of the last step that it said so of, with the actions' ids.
+    announced: Vec<(String, String)>,
+    /// What was typed last, while Skydive already planned that again on the screen before it.
+    typed: Option<String>,
 }
 
 impl Hands {
@@ -85,9 +87,18 @@ impl Hands {
     pub fn take(&mut self, id: String, command: &Value, batch: &mut Batch) {
         let kind = command["type"].as_str().unwrap_or_default();
         let kind = kind.strip_prefix("computer.").unwrap_or(kind);
-        if matches!(kind, "press" | "text" | "sleep" | "wait") {
+        let is_label = kind == "text" && command["text"].as_str().is_some_and(|text| text.starts_with(ABOUT));
+        if matches!(kind, "press" | "text" | "sleep" | "wait") && !is_label {
             // These do not happen at the pointer, so it was moved for its own sake.
             self.hover(batch);
+        }
+        if let Some(typed) = self.typed.take_if(|_| !matches!(kind, "ink" | "text1" | "sleep" | "wait"))
+            && kind == "text"
+            && command["text"] == typed
+        {
+            // The rest of that plan. Its beginning came too late, so this did not come with it.
+            batch.commands.push((id, Fate::Known(Answer::Skipped)));
+            return;
         }
         let at = batch.commands.len();
         batch.commands.push((id, Fate::Open));
@@ -117,7 +128,10 @@ impl Hands {
             "ink" | "text1" => match command["text"].as_str().map(str::trim) {
                 None | Some("") => None,
                 Some(text) => {
-                    batch.said.push(text.to_owned());
+                    // It likes to say the same once more.
+                    if batch.said.last().is_none_or(|last| last != text) {
+                        batch.said.push(text.to_owned());
+                    }
                     return Some(Answer::Done);
                 }
             },
@@ -132,9 +146,15 @@ impl Hands {
 
     /// Skydive tries a click again without saying anew what it does. `is_done` tells whether an action was carried out.
     pub fn keep_announcement(&mut self, is_done: impl Fn(&str) -> bool) {
-        if let Some((_, about)) = self.announced.take_if(|(action, _)| !is_done(action)) {
+        let missed = std::mem::take(&mut self.announced).into_iter().find(|(action, _)| !is_done(action));
+        if let Some((_, about)) = missed {
             self.about = Some(about);
         }
+    }
+
+    /// `text` was typed, and meanwhile Skydive made another plan that did not know of it yet.
+    pub fn plans_again_after(&mut self, text: String) {
+        self.typed = Some(text);
     }
 
     /// Takes a command that was meant for a screen that is gone. It can end something, but does nothing.
@@ -173,7 +193,7 @@ impl Hands {
             && let Some(about) = self.about.take()
         {
             action.reason.clone_from(&about);
-            self.announced = Some((action.id.clone(), about));
+            self.announced.push((action.id.clone(), about));
         }
         batch.plan(action);
     }
@@ -190,14 +210,9 @@ impl Hands {
     }
 
     fn click(&mut self, command: &Value, batch: &mut Batch) -> Option<()> {
-        // The engine clicks without keys, and a click that lost its key means something else.
-        if !self.held.is_empty() || self.drag.is_some() {
+        if self.drag.is_some() {
             return None;
         }
-        if !command["x"].is_null() {
-            self.go(command)?;
-        }
-        self.pointer?;
         let kind = match (
             command["button"].as_str().unwrap_or("left"),
             command["count"].as_u64().or(command["clicks"].as_u64()).unwrap_or(1),
@@ -207,10 +222,15 @@ impl Hands {
             ("right", 1) => Kind::RightClick,
             _ => return None,
         };
-        let action = at(self.pointer, kind);
+        if !command["x"].is_null() {
+            self.go(command)?;
+        }
+        self.pointer?;
+        let action = DesktopAction { modifiers: self.held.clone(), ..at(self.pointer, kind) };
         let twice = (Kind::Click, Kind::Click);
         let before = batch.actions.last_mut().filter(|before| {
-            !self.has_moved && self.about.is_none() && before.start() == action.start() && (before.kind, kind) == twice
+            let is_same = before.start() == action.start() && before.modifiers == action.modifiers;
+            !self.has_moved && self.about.is_none() && is_same && (before.kind, kind) == twice
         });
         if let Some(before) = before {
             before.kind = Kind::DoubleClick;
