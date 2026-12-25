@@ -2,6 +2,7 @@ use crate::accessibility::AtSpi;
 use crate::apps::System;
 use crate::capture::{PipeWire, SharedScreen, holds_secrets};
 use crate::input::{Input, Libei, VirtualInput};
+use crate::media::SystemMedia;
 use crate::portal::{self, Consent, Stream, Wishes};
 use crate::session::{Access, Gate};
 use crate::wayland::redraw;
@@ -81,6 +82,7 @@ impl Gate for LocalDesktop {
         // First what needs no answer from the user.
         let link = self.link().await.map_err(|error| SharingError(error.to_string()))?;
         let inspector = AtSpi::connect().await.map_err(|error| failed("Accessibility is not available.", &error))?;
+        let bus = zbus::Connection::session().await.map_err(|error| failed("There is no message bus.", &error))?;
         let devices = VirtualInput::connect().map_err(|error| SharingError(error.0))?;
         let pointer = link.pointer.clone();
         let wishes = Wishes { input: devices.is_none(), pointer: pointer.is_none() };
@@ -96,6 +98,7 @@ impl Gate for LocalDesktop {
                 screen: Arc::new(screen),
                 inspector: Arc::new(inspector),
                 programs: Arc::new(System::default()),
+                media: Some(Arc::new(SystemMedia::new(bus))),
                 user_input: None,
                 grant: consent.grant,
             }),

@@ -1,5 +1,6 @@
 //! The links to sway and Hyprland, with a program that plays the compositor's part.
 
+use cg_core::desktop_control::WindowChange;
 use cg_core::models::{Point2D, Rect2D};
 use cg_core::pointer_glide::PointerGlide;
 use cg_desktop::windows::{Desktop, Hyprland, Sway, Windows};
@@ -160,7 +161,7 @@ async fn play_hyprland(folder: &Path, asked: Asked) -> Arc<Mutex<Played>> {
 
 /// Both windows are in the same place, with the middle at 160, 120.
 fn active(front: &str) -> String {
-    format!(r#"{{"address":"{front}","at":[10,20],"size":[300,200]}}"#)
+    format!(r#"{{"address":"{front}","at":[10,20],"size":[300,200],"fullscreen":0}}"#)
 }
 
 const MONITORS: &str = r#"[{"id":0,"name":"DP-1","x":0,"y":0,"width":2400,"height":1200,"scale":1.5,"transform":1,
@@ -205,7 +206,22 @@ async fn hyprland_reports_the_open_workspace_and_brings_a_window_to_the_front() 
             "[[BATCH]]cursorpos;dispatch hl.dsp.focus({ window = 'address:0xb' });cursorpos"
         ]
     );
-    assert_eq!(next(&mut reports).await.front.as_deref(), Some("0xb"));
+    let desktop = next(&mut reports).await;
+    assert_eq!(desktop.front.as_deref(), Some("0xb"));
+
+    asked.lock().unwrap().clear();
+    let front = desktop.front().unwrap();
+    hyprland.change(front, WindowChange::Restore).await;
+    assert!(asked.lock().unwrap().is_empty(), "the older command would maximize it");
+    hyprland.change(front, WindowChange::Maximize).await;
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [
+            "[[BATCH]]cursorpos;dispatch fullscreen 1;cursorpos",
+            "[[BATCH]]cursorpos;dispatch hl.dsp.window.fullscreen({ mode = 'maximized', action = 'set', window = 'address:0xb' });cursorpos"
+        ]
+    );
+    assert!(!hyprland.can(WindowChange::Minimize));
 }
 
 #[tokio::test]

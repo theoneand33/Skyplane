@@ -1,5 +1,6 @@
 use super::{Desktop, Pointer, PointerPosition, Screen, Window, Windows, publish};
 use async_trait::async_trait;
+use cg_core::desktop_control::WindowChange;
 use cg_core::models::{Point2D, Rect2D};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -79,6 +80,8 @@ struct Monitor {
 #[derive(Deserialize)]
 struct Active {
     address: Option<String>,
+    /// 1 is maximized, and 2 and 3 cover the whole screen. Before version 0.42 it was only yes or no.
+    fullscreen: Option<serde_json::Value>,
     at: Option<(f64, f64)>,
     size: Option<(f64, f64)>,
 }
@@ -136,7 +139,7 @@ impl Hyprland {
     }
 }
 
-/// Serialise polls with focus requests so an older reply cannot undo a newer position.
+/// Serialise polls with commands so an older reply cannot undo a newer position.
 struct Cursor {
     folder: PathBuf,
     reports: watch::Sender<Option<PointerPosition>>,
@@ -171,8 +174,8 @@ impl Cursor {
     }
 
     /// Hyprland runs these three commands together, without processing mouse events between them.
-    /// A move up to the first reading still counts, even if focus immediately moves the pointer again.
-    async fn focus(&self, command: &str) -> Result<bool, Error> {
+    /// A move up to the first reading still counts, even if the command immediately moves the pointer again.
+    async fn dispatch(&self, command: &str) -> Result<bool, Error> {
         let _order = self.order.lock().await;
         let answer = ask(&self.folder, &format!("[[BATCH]]cursorpos;dispatch {command};cursorpos")).await?;
         let Some((before, rest)) = answer.split_once(BATCH_SEPARATOR) else { return Ok(false) };
@@ -202,10 +205,42 @@ impl Windows for Hyprland {
 
     async fn activate(&self, window: &Window) {
         let id = &window.id;
-        // Which of its two languages for commands it takes depends on the user's configuration.
-        for command in [format!("focuswindow address:{id}"), format!("hl.dsp.focus({{ window = 'address:{id}' }})")] {
-            // A failure shows in the desktop reports, where the window does not come to the front.
-            if self.cursor.focus(&command).await.is_ok_and(|ok| ok) {
+        // A failure shows in the desktop reports, where the window does not come to the front.
+        self.dispatch([format!("focuswindow address:{id}"), format!("hl.dsp.focus({{ window = 'address:{id}' }})")]).await;
+    }
+
+    /// Hyprland has no place for minimized windows.
+    fn can(&self, change: WindowChange) -> bool {
+        change != WindowChange::Minimize
+    }
+
+    async fn change(&self, window: &Window, change: WindowChange) {
+        let id = &window.id;
+        let (is_wanted, action) = match change {
+            WindowChange::Maximize => (0, "set"),
+            WindowChange::Restore => (1, "unset"),
+            WindowChange::Close => {
+                let close = format!("hl.dsp.window.close({{ window = 'address:{id}' }})");
+                return self.dispatch([format!("closewindow address:{id}"), close]).await;
+            }
+            WindowChange::Minimize => return,
+        };
+        // The older command only switches between the two, and always the window in front.
+        let Ok(active) = answer::<Active>(&self.cursor.folder, "j/activewindow").await else { return };
+        if active.address.as_ref() != Some(id) || active.fullscreen != Some(is_wanted.into()) {
+            return;
+        }
+        let maximize =
+            format!("hl.dsp.window.fullscreen({{ mode = 'maximized', action = '{action}', window = 'address:{id}' }})");
+        self.dispatch(["fullscreen 1".into(), maximize]).await;
+    }
+}
+
+impl Hyprland {
+    /// Which of its two languages for commands it takes depends on the user's configuration.
+    async fn dispatch(&self, commands: [String; 2]) {
+        for command in commands {
+            if self.cursor.dispatch(&command).await.is_ok_and(|ok| ok) {
                 return;
             }
         }

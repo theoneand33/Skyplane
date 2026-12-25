@@ -2,6 +2,7 @@
 
 use super::Shared;
 use crate::coordinates::ImageMapping;
+use crate::desktop_control::DesktopControl;
 use crate::key_chord::{KeyChord, Modifier};
 use crate::live_observation::is_private;
 use crate::memory::LogKind;
@@ -11,7 +12,8 @@ impl Shared {
     /// Adds an action to the user's history. `problem` tells why it was not done, or perhaps not.
     pub(super) fn log(&self, action: &DesktopAction, frame: &ScreenFrame, problem: Option<&str>) {
         let Some(text) = describe(action, frame, problem.is_none()) else { return };
-        let is_elsewhere = matches!(action.kind, Kind::OpenApp | Kind::FocusApp | Kind::SystemNotify);
+        let is_elsewhere = matches!(action.kind, Kind::OpenApp | Kind::FocusApp | Kind::SystemNotify)
+            || matches!(action.control, Some(DesktopControl::Media(_)));
         let app = if is_elsewhere { "" } else { &frame.frontmost_app };
         self.remember(self.memory.log(LogKind::Action, &text, app, problem));
     }
@@ -72,6 +74,9 @@ fn describe(action: &DesktopAction, frame: &ScreenFrame, is_done: bool) -> Optio
         Kind::FocusApp => format!("{} {app}", tense("Switched to", "Switch to")),
         Kind::SystemNotify => format!("{} “{text}”", tense("Showed the notification", "Show the notification")),
         Kind::RunScript => to(tense("Ran a script", "Run a script")),
+        Kind::Control => {
+            format!("{}: {}", tense("Did", "Do"), action.control.map(DesktopControl::label).unwrap_or_default())
+        }
         // The steps of a routine are listed themselves.
         Kind::Move | Kind::Wait | Kind::Annotate | Kind::ClearAnnotations | Kind::RunRoutine | Kind::Watch | Kind::Finish => {
             return None;

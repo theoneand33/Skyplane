@@ -10,6 +10,7 @@ pub mod clock;
 pub mod confirmation;
 pub mod controls;
 pub mod coordinates;
+pub mod desktop_control;
 pub mod desktop_request;
 pub mod drag_gesture;
 pub mod engine;

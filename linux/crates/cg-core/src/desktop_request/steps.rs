@@ -51,16 +51,27 @@ pub fn steps(input: &str) -> Option<Vec<DesktopRequest>> {
         };
         steps = steps.into_iter().flat_map(parts).collect();
     }
+    // Which window is in front, and what plays, is known only once the steps before are done.
+    if steps.len() > 1 && steps.iter().any(|step| matches!(step, DesktopRequest::Control(_))) {
+        return None;
+    }
     // What is opened first and what comes then is for the model to join, unless all of it is here.
     let is_last = |at: usize| at + 1 == steps.len();
     let goes_on = |step: &DesktopRequest| matches!(step, DesktopRequest::Open(opening) if opening.goes_on);
     (!steps.iter().enumerate().any(|(at, step)| goes_on(step) && !is_last(at))).then_some(steps)
 }
 
-/// Whether the user has said all of an instruction that needs no model. A text to type or to search for can always go on.
+/// Whether the user has said all of an instruction that needs no model. A text to type or to search for can always go
+/// on, and so can "mute" with "my microphone" or "close the window" with "on the left".
 pub fn is_whole(input: &str) -> bool {
     let is_open = |last: &DesktopRequest| {
-        matches!(last, DesktopRequest::Type { .. } | DesktopRequest::FindInPage { .. } | DesktopRequest::SearchWebsite(_))
+        matches!(
+            last,
+            DesktopRequest::Type { .. }
+                | DesktopRequest::FindInPage { .. }
+                | DesktopRequest::SearchWebsite(_)
+                | DesktopRequest::Control(_)
+        )
     };
     !is_unfinished(input) && steps(input).is_some_and(|steps| steps.last().is_some_and(|last| !is_open(last)))
 }

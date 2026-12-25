@@ -1,6 +1,7 @@
 use super::reports::receive;
 use super::{Desktop, Pointer, Window, Windows};
 use async_trait::async_trait;
+use cg_core::desktop_control::WindowChange;
 use std::io::Write;
 use tokio::sync::watch;
 use zbus::Connection;
@@ -45,6 +46,24 @@ impl Windows for KWin {
         let script = include_str!("kwin/activate.js").replace("WINDOW_ID", &serde_json::json!(window.id).to_string());
         // A failure shows in the desktop reports, where the window does not come to the front.
         let _ = run_once(&self.bus, "skyplane-desktop-activate", &script).await;
+    }
+
+    fn can(&self, _: WindowChange) -> bool {
+        true
+    }
+
+    async fn change(&self, window: &Window, change: WindowChange) {
+        let change = match change {
+            WindowChange::Maximize => "maximize",
+            WindowChange::Restore => "restore",
+            WindowChange::Minimize => "minimize",
+            WindowChange::Close => "close",
+        };
+        let script = include_str!("kwin/change.js")
+            .replace("WINDOW_ID", &serde_json::json!(window.id).to_string())
+            .replace("CHANGE", &serde_json::json!(change).to_string());
+        // A failure shows in the desktop reports, where the window stays as it was.
+        let _ = run_once(&self.bus, "skyplane-desktop-change", &script).await;
     }
 
     /// Plasma's desktop and its panels.

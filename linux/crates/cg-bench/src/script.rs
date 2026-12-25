@@ -20,6 +20,10 @@ pub const MENU: &str = "lay the text out in columns";
 pub const TWO_NAMES: &str = "click Format, then click Two columns";
 pub const VERY_SLOW: &str = "import a file, browse for it, slowly";
 
+pub const PAUSE_MUSIC: &str = "pause the music";
+pub const VOLUME_UP: &str = "volume up";
+pub const MAXIMIZE: &str = "maximize this window";
+
 /// 120 words.
 pub const PARAGRAPH: &str = "The garden behind the old house had not been touched for years, and it was full of life. \
 Roses climbed over the broken fence, bees moved between the lavender and the thyme, and a small path of flat stones \
@@ -92,6 +96,10 @@ fn plan(instruction: &str) -> Vec<Step> {
             Step { joins: true, ..opened("Export now") },
         ],
         MENU | TWO_NAMES => vec![step(Click("Format")), opened("Two columns")],
+        // The model has no keys for these. The buttons on the screen are its shortest way.
+        PAUSE_MUSIC => vec![step(Click("Pause"))],
+        VOLUME_UP => vec![step(Click("Volume up"))],
+        MAXIMIZE => vec![step(Click("Maximize"))],
         _ => Vec::new(),
     }
 }
@@ -111,6 +119,7 @@ pub fn scene(instruction: &str) -> Scene {
     match instruction {
         SEARCH | FORM | LONG_TEXT => Scene::fields(),
         EXPORT | MENU | TWO_NAMES => Scene::export(),
+        PAUSE_MUSIC | VOLUME_UP | MAXIMIZE => Scene::player(),
         SLOW => Scene::slow(),
         VERY_SLOW => Scene { reaction: Duration::from_secs(4), ..Scene::slow() },
         _ => Scene::editor(),

@@ -4,6 +4,7 @@
 //! logical (scaled) units. Image pixels have their origin at the top left of the captured frame.
 
 use crate::controls::Controls;
+use crate::desktop_control::DesktopControl;
 use crate::movement::Shades;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -214,10 +215,14 @@ pub enum DesktopActionKind {
     RunRoutine,
     /// Watches in the background until `text` has happened, and then tells the user. The engine does it.
     Watch,
+    /// Asks the desktop itself for `control`. Only Skyplane chooses it, never the model.
+    #[serde(skip_deserializing)]
+    Control,
     Finish,
 }
 
 impl DesktopActionKind {
+    /// Those that the model can choose.
     pub const ALL: [Self; 20] = [
         Self::Click,
         Self::DoubleClick,
@@ -262,6 +267,7 @@ impl DesktopActionKind {
             Self::RunScript => "runScript",
             Self::RunRoutine => "runRoutine",
             Self::Watch => "watch",
+            Self::Control => "control",
             Self::Finish => "finish",
         }
     }
@@ -313,6 +319,7 @@ pub struct DesktopAction {
     pub app_name: Option<String>,
     pub duration_ms: Option<i64>,
     pub annotation: Option<ScreenAnnotation>,
+    pub control: Option<DesktopControl>,
     /// Absolute or `~/` paths to drop on `to_x`/`to_y`. When set, Skyplane itself is the drag
     /// source instead of pressing on an icon on screen.
     pub file_paths: Vec<String>,
@@ -339,6 +346,7 @@ impl DesktopAction {
             app_name: None,
             duration_ms: None,
             annotation: None,
+            control: None,
             file_paths: Vec::new(),
             reason: String::new(),
         }

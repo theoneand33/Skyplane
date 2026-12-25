@@ -6,6 +6,7 @@
 //! a held modifier).
 
 use crate::capabilities::{ProviderCapabilities, ProviderHealth};
+use crate::desktop_control::DesktopControl;
 use crate::models::{ActionOutcome, DesktopAction, ModelDecision, Point2D, ScreenAnnotation, ScreenFrame, TurnContext};
 use crate::vad::VadEvent;
 use async_trait::async_trait;
@@ -127,6 +128,11 @@ pub trait DesktopExecutor: Send + Sync {
     /// Which application the user means by `name`. An executor that does not know them is never certain.
     async fn installed(&self, _name: &str) -> Installed {
         Installed::Unclear
+    }
+
+    /// Whether it is certain what `control` would change now, and that this desktop can do it.
+    async fn can(&self, _control: DesktopControl) -> bool {
+        false
     }
 
     /// What is in the folder for downloads, because a download goes on while its window is covered.

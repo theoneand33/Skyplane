@@ -92,6 +92,7 @@ impl Gate for User {
             screen: shown.clone(),
             inspector: shown.clone(),
             programs: desk.clone(),
+            media: None,
             user_input: None,
             grant: Box::new(Always),
         })

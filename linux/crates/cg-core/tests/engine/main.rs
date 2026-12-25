@@ -2,6 +2,7 @@
 
 mod ahead;
 mod confirmation;
+mod controls;
 mod direct;
 mod early;
 mod fence;

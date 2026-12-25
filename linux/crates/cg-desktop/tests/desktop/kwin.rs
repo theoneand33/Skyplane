@@ -1,6 +1,7 @@
 //! The link to KWin, with a private message bus and a program that plays KWin's part.
 
 use crate::bus::Bus;
+use cg_core::desktop_control::WindowChange;
 use cg_core::models::Point2D;
 use cg_desktop::windows::{KWin, Window, Windows, return_focus};
 use std::sync::{Arc, Mutex};
@@ -108,8 +109,11 @@ async fn kwin_and_nobody_else_reports_the_desktop() {
     );
     windows.activate(front).await;
     assert!(scripts.sources.lock().unwrap()[1].contains("=== \"{a}\""));
-    return_focus(&own).await.unwrap();
+    windows.change(front, WindowChange::Close).await;
     let source = scripts.sources.lock().unwrap()[2].clone();
+    assert!(source.contains("=== \"{a}\"") && source.contains("const change = \"close\";"), "{source}");
+    return_focus(&own).await.unwrap();
+    let source = scripts.sources.lock().unwrap()[3].clone();
     assert!(source.contains(&format!("const ownProcess = {};", std::process::id())), "{source}");
     windows.disconnect().await;
     assert!(scripts.loaded.lock().unwrap().is_empty(), "nothing stays behind in KWin");

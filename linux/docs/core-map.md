@@ -6,7 +6,7 @@ The Swift files in `Sources/CloudglideCore`, which are in the history up to comm
 |---|---|---|
 | `Capabilities` | `capabilities` | |
 | `CoordinateMapper` | `coordinates`, `held_input` | Also holds the frame hash. Latency summary: `models` |
-| `DesktopRequest` | `desktop_request`, `desktop_request/{keys,opening,scrolling,searching,steps,websites}` | Single shortcuts, by their purpose or their keys, find-in-page, one scroll by an amount, to an end or on from the last one, the last step to take back, one click on a label, one search on a website, and one application or website to open. `steps` finds several of them in one sentence. A label counts only if exactly one control has it (`controls`), and a name only if the desktop knows exactly one application by it (`DesktopExecutor::installed`). The other click and type commands are part of the unused local path below |
+| `DesktopRequest` | `desktop_request`, `desktop_request/{controls,keys,opening,scrolling,searching,steps,websites}`, `desktop_control` | Single shortcuts, by their purpose or their keys, find-in-page, one scroll by an amount, to an end or on from the last one, the last step to take back, one click on a label, one search on a website, one application or website to open, and what plays, the volume or the window in front (`DesktopExecutor::can` tells whether it is certain what that would change). `steps` finds several of them in one sentence. A label counts only if exactly one control has it (`controls`), and a name only if the desktop knows exactly one application by it (`DesktopExecutor::installed`). The other click and type commands are part of the unused local path below |
 | `DragGesture` | `drag_gesture` | |
 | `FileDrop` | `file_drop` | Sensitive paths are the Linux ones |
 | `LiveObservation` | `live_observation` | |
@@ -27,7 +27,7 @@ Without a Swift file: `routines` holds saved routines and the phrases for teachi
 
 | Swift file | Why |
 |---|---|
-| `DirectedDesktopRequest`, `LocalIntent`, `MusicRequest`, `WindowRequest` | The older local-command path. The shipped Mac app sends these requests to the model instead |
+| `DirectedDesktopRequest`, `LocalIntent`, `MusicRequest`, `WindowRequest` | The older local-command path. The shipped Mac app sends these requests to the model instead. `desktop_request/controls` has some of them again |
 | `SpeculativeIntent` | Prepares likely apps while the user still speaks. `engine/ahead` opens them instead, once the second step of the sentence has begun |
 | `ReleaseUpdate`, `SemanticVersion` | The self-updater. On Linux the package manager updates the app |
 

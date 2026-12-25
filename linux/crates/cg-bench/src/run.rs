@@ -4,7 +4,8 @@ use crate::delays::{self, MODEL_START};
 use crate::desk::Desk;
 use crate::scene::progress;
 use crate::script::{
-    self, EXPORT, FORM, LONG_TEXT, MENU, ONE_CLICK, SCROLL, SEARCH, SLOW, TWO_CHANGES, TWO_CLICKS, TWO_NAMES, VERY_SLOW, WARM,
+    self, EXPORT, FORM, LONG_TEXT, MAXIMIZE, MENU, ONE_CLICK, PAUSE_MUSIC, SCROLL, SEARCH, SLOW, TWO_CHANGES, TWO_CLICKS,
+    TWO_NAMES, VERY_SLOW, VOLUME_UP, WARM,
 };
 use crate::voice::{Recorded, recognizer};
 use cg_core::assistant::{Assistant, Order, Setup, SharingState};
@@ -56,7 +57,7 @@ enum Before {
     LongTalk,
 }
 
-pub const SCENARIOS: [Scenario; 16] = [
+pub const SCENARIOS: [Scenario; 19] = [
     Scenario {
         name: "typed",
         about: "typed, two clicks in two steps",
@@ -160,6 +161,27 @@ pub const SCENARIOS: [Scenario; 16] = [
         about: "spoken: open a dialog, fill in a name and confirm",
         instruction: EXPORT,
         input: Input::Spoken,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "media",
+        about: "typed, \"pause the music\"",
+        instruction: PAUSE_MUSIC,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "volume",
+        about: "typed, \"volume up\"",
+        instruction: VOLUME_UP,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "window",
+        about: "typed, \"maximize this window\"",
+        instruction: MAXIMIZE,
+        input: Input::Typed,
         before: Before::Nothing,
     },
     Scenario {

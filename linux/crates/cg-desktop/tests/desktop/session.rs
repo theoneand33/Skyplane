@@ -67,6 +67,7 @@ impl Gate for User {
             screen: Arc::new(Dark),
             inspector: Arc::new(Dark),
             programs: self.desk.clone(),
+            media: None,
             user_input: Some(self.consent.typed.clone()),
             grant: Box::new(self.consent.clone()),
         })

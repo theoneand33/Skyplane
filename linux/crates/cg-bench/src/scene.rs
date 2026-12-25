@@ -276,6 +276,23 @@ impl Scene {
         }
     }
 
+    /// Something that plays, with all that can be asked of it on the screen.
+    pub fn player() -> Self {
+        Self {
+            app_id: "org.kde.elisa",
+            app: "Elisa",
+            title: "Weightless - Elisa",
+            parts: vec![
+                part("push button", "Maximize", 1700.0, 60.0, 40.0, 40.0),
+                part("push button", "Pause", 900.0, 880.0, 60.0, 60.0),
+                part("push button", "Volume up", 1600.0, 880.0, 60.0, 60.0),
+            ],
+            focused: None,
+            effects: Vec::new(),
+            reaction: REACTION,
+        }
+    }
+
     pub fn sign_in() -> Self {
         Self {
             app_id: "org.mozilla.firefox",
@@ -302,6 +319,8 @@ impl Scene {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Did {
     Click(Point2D),
+    /// Asked the desktop itself for what a button of this name does.
+    Control(&'static str),
     /// Down is positive.
     Scroll(f64),
     /// Keys that write, and the part that got them.
@@ -313,6 +332,7 @@ pub enum Did {
 /// What it should do.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Want {
+    /// A click on it, or the same without it.
     Click(&'static str),
     /// One scroll or more in a row.
     ScrollDown,
@@ -328,6 +348,7 @@ pub fn progress(scene: &Scene, wants: &[Want], did: &[Did]) -> Option<usize> {
         let Some(first) = did.next() else { return Some(count) };
         let fits = match (want, first) {
             (Want::Click(name), Did::Click(at)) => scene.part(name).place.contains(*at),
+            (Want::Click(name), Did::Control(button)) => name == button,
             (Want::Text(into, wanted), Did::Text(got, text)) => Some(*into) == *got && text == wanted,
             (Want::Key(wanted), Did::Key(key)) => key == wanted,
             (Want::Open(wanted), Did::Open(opened)) => opened == wanted,

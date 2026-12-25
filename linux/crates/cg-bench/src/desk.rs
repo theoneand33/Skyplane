@@ -1,13 +1,14 @@
 //! A desktop with one window. It answers like KWin: pictures come when something changes and no
 //! faster than asked for, and the pointer is reported a moment after it moved.
 
-use crate::delays::{self, ANIMATION, OUTLINE, PASSWORD_CHECK, POINTER_REPORT, REACTION};
+use crate::delays::{self, ANIMATION, OUTLINE, PASSWORD_CHECK, PLAYER, POINTER_REPORT, REACTION, VOLUME, WINDOW_CHANGE};
 use crate::picture::Canvas;
 use crate::scene::{Cause, Did, Part, Scene, WINDOW};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
 use cg_core::controls::Controls;
 use cg_core::coordinates::ImageMapping;
+use cg_core::desktop_control::{MediaControl, WindowChange};
 use cg_core::key_chord::KeyChord;
 use cg_core::models::{Field, Point2D, Rect2D};
 use cg_core::ports::{Installed, SharingError};
@@ -15,6 +16,7 @@ use cg_desktop::accessibility::{self, Element};
 use cg_desktop::apps::{Application, Programs, StartError};
 use cg_desktop::capture::{Inspector, Outline, PICTURES_PER_SECOND, Picture, Pictures, Screen};
 use cg_desktop::input::{Input, InputError, TextUse};
+use cg_desktop::media::{Media, MediaError};
 use cg_desktop::session::{Access, Gate, Grant};
 use cg_desktop::windows::{Desktop, PointerPosition, Screen as Monitor, Window, Windows};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -272,6 +274,7 @@ impl Gate for Desk {
             screen: Arc::new(self.clone()),
             inspector: Arc::new(self.clone()),
             programs: Arc::new(self.clone()),
+            media: Some(Arc::new(self.clone())),
             grant: Box::new(self.clone()),
         })
     }
@@ -358,6 +361,47 @@ impl Windows for Desk {
     async fn activate(&self, window: &Window) {
         self.0.desktop.send_modify(|desktop| desktop.front = Some(window.id.clone()));
         self.redraw();
+    }
+
+    fn can(&self, change: WindowChange) -> bool {
+        change == WindowChange::Maximize
+    }
+
+    async fn change(&self, _: &Window, _: WindowChange) {
+        self.note(Did::Control("Maximize"));
+        self.answer(None);
+        let inner = self.0.clone();
+        self.0.runtime.spawn(async move {
+            delays::take(WINDOW_CHANGE).await;
+            let everything = Rect2D::new(0.0, 0.0, f64::from(SIZE.0), f64::from(SIZE.1));
+            inner.desktop.send_modify(|desktop| desktop.windows[0].content = Some(everything));
+        });
+    }
+}
+
+/// The button that does the same, and how long it takes to ask for it without the button.
+fn button(control: MediaControl) -> Option<(&'static str, Duration)> {
+    match control {
+        MediaControl::Pause => Some(("Pause", PLAYER)),
+        MediaControl::VolumeUp => Some(("Volume up", VOLUME)),
+        _ => None,
+    }
+}
+
+#[async_trait]
+impl Media for Desk {
+    async fn can(&self, control: MediaControl) -> bool {
+        let Some((name, delay)) = button(control) else { return false };
+        delays::take(delay).await;
+        lock(&self.0.scene).parts.iter().any(|part| part.name == name)
+    }
+
+    async fn control(&self, control: MediaControl) -> Result<String, MediaError> {
+        let (name, delay) = button(control).ok_or_else(|| MediaError::Unchanged("Nothing here does that".into()))?;
+        delays::take(delay).await;
+        self.note(Did::Control(name));
+        self.answer(None);
+        Ok(name.into())
     }
 }
 
