@@ -1,4 +1,4 @@
-//! Downloads a voice model. An interrupted download keeps its `.part` file and goes on from there
+//! Downloads a large file, such as a voice model. An interrupted download keeps its `.part` file and goes on from there
 //! next time. Nothing is installed unless its checksum is right.
 
 use crate::models::Source;
@@ -23,9 +23,9 @@ pub enum DownloadError {
     WrongPart,
     #[error("Download failed. Check your connection and try again.")]
     Connection(#[from] reqwest::Error),
-    #[error("The model could not be saved: {0}")]
+    #[error("The download could not be saved: {0}")]
     Disk(#[from] io::Error),
-    #[error("Model checksum mismatch. Please retry.")]
+    #[error("The download has the wrong checksum. Try again.")]
     Checksum,
 }
 

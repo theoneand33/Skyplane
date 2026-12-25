@@ -7,7 +7,7 @@ use cg_core::models::{AssistantState, ConfirmationSubject, DesktopAction, Deskto
 use cg_core::onboarding::DetectedAgent;
 use cg_ui::placement::Position;
 use cg_ui::setup::{
-    Agent, AgentKind, AgentStatus, Download, KeyChoice, SetupView, Shortcut, VoiceChoice, VoiceKind, VoiceService,
+    Agent, AgentKind, AgentStatus, Download, KeyChoice, SetupView, Shortcut, Update, VoiceChoice, VoiceKind, VoiceService,
 };
 
 pub fn setup() -> SetupView {
@@ -81,6 +81,9 @@ pub fn setup() -> SetupView {
             service("elevenlabs", "ElevenLabs", Some("https://api.elevenlabs.io/v1"), "scribe_v3"),
             service("other", "Other", None, "whisper-1"),
         ],
+        automatic_updates: true,
+        installs_updates: true,
+        update: Update::Unknown,
         download: Download::None,
         voice_connecting: false,
         voice_problem: None,

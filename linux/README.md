@@ -25,6 +25,8 @@ Download a package for x86_64 from [the latest release](https://github.com/theon
 
 All need a [desktop with Wayland](#desktops) and PipeWire. A tag such as `linux-v0.1.0` also puts them in a GitHub release; its number must be the version in `Cargo.toml`.
 
+Skyplane [updates itself](../README.md#updates), so the names of the files in a release must stay as they are: `cg-app/src/updates/installation` looks for them.
+
 ## Desktops
 
 | Desktop | Also needs | Limits |
@@ -118,7 +120,7 @@ This shows the bar, and the setup the first time. A second start brings a hidden
 Skyplane writes:
 
 - `~/.config/skyplane-desktop/settings.json`: the settings, readable by you only
-- `~/.local/share/skyplane-desktop`: the memory and the voice models
+- `~/.local/share/skyplane-desktop`: the memory, the voice models and downloaded updates
 - `~/.local/share/applications/io.github.theoneand33.Skyplane.desktop`, and its icon in `~/.local/share/icons`: its menu entry, unless a package brought one. Desktops grant the global shortcuts only to a program that has one
 
 API keys are in the system keyring, such as KWallet or GNOME Keyring. Without the bar:

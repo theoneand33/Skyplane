@@ -29,7 +29,7 @@ Without a Swift file: `routines` holds saved routines and the phrases for teachi
 |---|---|
 | `DirectedDesktopRequest`, `LocalIntent`, `MusicRequest`, `WindowRequest` | The older local-command path. The shipped Mac app sends these requests to the model instead. `desktop_request/controls` has some of them again |
 | `SpeculativeIntent` | Prepares likely apps while the user still speaks. `engine/ahead` opens them instead, once the second step of the sentence has begun |
-| `ReleaseUpdate`, `SemanticVersion` | The self-updater. On Linux the package manager updates the app |
+| `ReleaseUpdate`, `SemanticVersion` | The self-updater. It is in `cg-app`: `updates` and `setup/updates` |
 
 ## Differences from Swift
 

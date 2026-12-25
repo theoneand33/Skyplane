@@ -36,6 +36,10 @@ pub struct Settings {
     pub reviews_speech: bool,
     /// Lets the desktop share the screen again without asking.
     pub restore_token: Option<String>,
+    /// Whether to look for new versions, and install them if that needs nobody.
+    pub automatic_updates: bool,
+    /// The version that the user got a notification about.
+    pub announced_update: Option<String>,
     /// Whether the user has been through the first-run setup.
     pub is_set_up: bool,
 }
@@ -64,6 +68,8 @@ impl Default for Settings {
             remembers_sharing: true,
             reviews_speech: false,
             restore_token: None,
+            automatic_updates: true,
+            announced_update: None,
             is_set_up: false,
         }
     }

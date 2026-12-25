@@ -6,7 +6,7 @@
 // It types on the real desktop, into a new file in Notepad, and removes the Skyplane that is installed for this user.
 
 import { $ } from "bun";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -81,6 +81,12 @@ async function start() {
   return running;
 }
 
+/** Whether any Skyplane shows its bar, also one that this script has not started. */
+async function isRunning() {
+  const { stdout } = await $`tasklist /fi ${"imagename eq Skyplane.exe"} /fo csv /nh`.quiet();
+  return stdout.toString().includes("Skyplane.exe");
+}
+
 /** Fails if the program is still running after a while. */
 async function ended(running: Bun.Subprocess, why: string) {
   await Promise.race([running.exited, Bun.sleep(10_000)]);
@@ -94,6 +100,9 @@ try {
   console.log((await $`${command} --version`.env(environment).text()).trim());
   await $`${command} providers`.env(environment);
 
+  // Another version in the place of this one would be checked instead of it.
+  mkdirSync(join(data, "Skyplane"));
+  await Bun.write(join(data, "Skyplane", "settings.json"), JSON.stringify({ automatic_updates: false }));
   const first = await start();
   await picture("first start");
   check(existsSync(join(data, "Skyplane", "memory.sqlite3")), "It does not keep its data where it should.");
@@ -103,7 +112,7 @@ try {
 
   const file = join(data, "keys.txt");
   await Bun.write(file, "start ");
-  await Bun.write(join(data, "Skyplane", "settings.json"), JSON.stringify({ is_set_up: true }));
+  await Bun.write(join(data, "Skyplane", "settings.json"), JSON.stringify({ is_set_up: true, automatic_updates: false }));
   const second = await start();
   const editor = Bun.spawn(["notepad.exe", file]);
   started.push(editor);
@@ -125,7 +134,7 @@ try {
 
   await install();
   await ended(second, "another update");
-  await Bun.write(join(data, "Skyplane", "settings.json"), JSON.stringify({ is_set_up: true, minimal: true }));
+  await Bun.write(join(data, "Skyplane", "settings.json"), JSON.stringify({ is_set_up: true, minimal: true, automatic_updates: false }));
   const third = await start();
   await picture("minimal");
   const opens = await opensUnderPointer();
@@ -133,8 +142,26 @@ try {
   check(opens, "The minimal bar does not open under the pointer.");
   console.log("The minimal bar opens under the pointer.");
 
+  // This setup program stands in for that of a newer version, which Skyplane has downloaded.
+  third.kill();
+  await third.exited;
+  const waiting = join(data, "Skyplane", "updates", "99.0.0");
+  mkdirSync(waiting, { recursive: true });
+  cpSync(setup, join(waiting, "skyplane-desktop-99.0.0-windows-x86_64-setup.exe"));
+  await Bun.write(join(data, "Skyplane", "settings.json"), JSON.stringify({ is_set_up: true, automatic_updates: true }));
+  const replaced = Bun.spawn([join(installed, "Skyplane.exe")], { env: environment, stdio: ["ignore", "ignore", "ignore"] });
+  started.push(replaced);
+  await Promise.race([replaced.exited, Bun.sleep(60_000)]);
+  check(replaced.exitCode !== null, "Skyplane still runs after its own update.");
+  // The setup program started it, so it is not among those that this script knows.
+  const limit = Date.now() + 60_000;
+  while (!(await isRunning()) && Date.now() < limit) await Bun.sleep(500);
+  // It starts right before the setup program ends, and has to stay.
+  await Bun.sleep(5_000);
+  check(await isRunning(), "The new version does not start after an update.");
+  console.log("The new version starts after an update.");
+
   await $`${join(installed, "unins000.exe")} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`;
-  await ended(third, "its removal");
   // The program that removes the others copies itself first and goes last.
   await Bun.sleep(3_000);
   check(!existsSync(installed), "Files are left after the removal.");
@@ -143,6 +170,12 @@ try {
 } finally {
   // After a failed check they still use the folder.
   for (const program of started) program.kill();
+  await $`taskkill /f /im Skyplane.exe`.quiet().nothrow();
   await Promise.all(started.map((program) => program.exited));
-  rmSync(data, { recursive: true, force: true, maxRetries: 5 });
+  try {
+    rmSync(data, { recursive: true, force: true, maxRetries: 5 });
+  } catch (error) {
+    // Thrown, it would hide why a check failed.
+    console.error(error);
+  }
 }

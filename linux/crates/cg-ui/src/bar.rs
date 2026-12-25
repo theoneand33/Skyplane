@@ -26,8 +26,9 @@ use tokio::sync::mpsc::UnboundedSender;
 /// How far the pointer may move in a click.
 const CLICK: f32 = 5.0;
 pub const PAGE_WIDTH: f32 = 544.0;
-/// The first run and the settings.
-const PAGE_HEIGHT: f32 = 348.0;
+const WELCOME_HEIGHT: f32 = 348.0;
+/// The same for all settings, so that the tabs stay where they are.
+const SETTINGS_HEIGHT: f32 = 364.0;
 /// The space between the edges of a page and what is on it.
 const PAGE_PADDING: f32 = 20.0;
 /// The most a large system text enlarges the bar. Beyond it a page would not fit a laptop's screen.
@@ -847,10 +848,10 @@ impl Bar {
             Face::Confirmation => compact::confirmation_size(self),
             Face::Consent(text) => compact::notice_size(self, compact::CONSENT, text),
             Face::Notice(text) => compact::notice_size(self, compact::NOTICE, text),
-            Face::Page(Page::Welcome) => (PAGE_WIDTH, PAGE_HEIGHT),
+            Face::Page(Page::Welcome) => (PAGE_WIDTH, WELCOME_HEIGHT),
             Face::Page(_) if self.assistant.confirmation.is_some() => (PAGE_WIDTH, compact::confirmation_page_height(self)),
             Face::Page(Page::Composer) => (PAGE_WIDTH, composer::height(self)),
-            Face::Page(_) => (PAGE_WIDTH, PAGE_HEIGHT),
+            Face::Page(_) => (PAGE_WIDTH, SETTINGS_HEIGHT),
         }
     }
 

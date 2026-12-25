@@ -14,6 +14,11 @@ pub fn memory() -> PathBuf {
     own_data().join("memory.sqlite3")
 }
 
+/// New versions that were downloaded.
+pub fn updates() -> PathBuf {
+    own_data().join("updates")
+}
+
 pub fn settings() -> PathBuf {
     own_settings().join("settings.json")
 }
