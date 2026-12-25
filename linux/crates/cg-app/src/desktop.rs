@@ -19,12 +19,14 @@ use macos as system;
 
 use crate::settings::SettingsFile;
 use crate::setup::voices::{AllVoices, Choice};
-use crate::setup::{Parts, Setup, shortcuts};
+use crate::setup::{End, Parts, Setup, shortcuts};
+use crate::updates::Updater;
 use crate::{Failure, folders, registry};
 use cg_core::assistant::{self, Assistant, Order, Page, View};
 use cg_core::engine::{EngineConfig, TurnEngine};
 use cg_core::memory::MemoryStore;
 use cg_core::safety::SafetyPolicy;
+use cg_desktop::apps::{Programs, System};
 use cg_desktop::hotkeys::{Edge, Hotkey};
 use cg_desktop::session::SharedDesktop;
 use cg_desktop::sounds::Sounds;
@@ -49,20 +51,27 @@ pub fn run(runtime: &Runtime) -> Result<(), Failure> {
         // The one that is running shows its bar.
         return Ok(());
     }
-    let (links, ended) = runtime.block_on(start())?;
+    let settings = Arc::new(SettingsFile::open(folders::settings()));
+    let updater = Arc::new(Updater::new()?);
+    if settings.get().automatic_updates && runtime.block_on(updater.install_waiting()) {
+        return Ok(updater.start()?);
+    }
+    let (links, ended) = runtime.block_on(start(settings, updater.clone()))?;
     let quit = links.setup_orders.clone();
     let shown = shell::run(system::APP_ID, links);
     // The desktop can end the interface too.
     let _ = quit.send(SetupOrder::Quit);
-    runtime.block_on(ended)?;
-    Ok(shown?)
+    let end = runtime.block_on(ended)?;
+    match end {
+        End::Quit => Ok(shown?),
+        End::Replaced => Ok(updater.start()?),
+    }
 }
 
 /// Starts everything but the interface. The task ends once nothing is held or shared any more.
-async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
+async fn start(settings: Arc<SettingsFile>, updater: Arc<Updater>) -> Result<(Links, JoinHandle<End>), Failure> {
     system::prepare().await;
 
-    let settings = Arc::new(SettingsFile::open(folders::settings()));
     let chosen = settings.get();
     let registry = Arc::new(registry(&chosen)?);
     let memory = Arc::new(MemoryStore::open(&folders::memory())?);
@@ -96,12 +105,14 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
         agents: registry,
         voices,
         memory,
+        updates: updater,
         wanted,
         current_task: Box::new(move || engine.current_task().map(|task| task.id)),
         assistant: assistant.view(),
         assistant_orders: assistant.orders(),
         return_focus: Box::new(system::return_focus),
         play: Box::new(move |cue| setup_sounds.play(cue)),
+        notify: Box::new(notify),
     });
     let (setup_orders, mut inbox) = mpsc::unbounded_channel();
     let (pressed, presses) = mpsc::unbounded_channel();
@@ -123,10 +134,10 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
     let hotkeys = tokio::spawn(async { tokio::join!(asked, hotkeys) });
     let asked_to_end = signals::asked_to_end()?;
     let ended = tokio::spawn(async move {
-        tokio::select! {
-            () = setup.run(&mut inbox) => {}
-            () = asked_to_end => {}
-        }
+        let end = tokio::select! {
+            end = setup.run(&mut inbox) => end,
+            () = asked_to_end => End::Quit,
+        };
         hotkeys.abort();
         let close = async {
             assistant.close().await;
@@ -137,8 +148,17 @@ async fn start() -> Result<(Links, JoinHandle<()>), Failure> {
         }
         // This ends the interface.
         drop(setup);
+        end
     });
     Ok((links, ended))
+}
+
+fn notify(message: String) {
+    tokio::spawn(async move {
+        if let Err(error) = System::default().notify("Skyplane", &message).await {
+            eprintln!("{error}");
+        }
+    });
 }
 
 async fn pass_on(

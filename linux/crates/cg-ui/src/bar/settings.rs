@@ -3,7 +3,7 @@
 use super::{Bar, Fields, PAGE_PADDING, agents, compact, handle, history, shortcuts, voice};
 use crate::look::{enabled, kit, link, primary, quiet, reachable, round, secondary, space, strong, style, white};
 use crate::placement::Position;
-use crate::setup::{NoteKind, SetupOrder};
+use crate::setup::{NoteKind, SetupOrder, Update};
 use crate::{icons, look};
 use cg_core::assistant::{Microphone, Order, Page};
 use cg_core::memory::Note;
@@ -144,9 +144,45 @@ fn general(bar: &Bar, menus: &mut Vec<El>) -> El {
             bar.setup.minimal,
             |bar, is_on| bar.set_up(SetupOrder::UseMinimal(is_on)),
         )))
-        .children(screen(bar, menus));
-    let version = quiet(format!("Skyplane {} for {}", env!("CARGO_PKG_VERSION"), cg_core::system::NAME), 12.0);
-    col().w_full().grow(1.0).min_h(0.0).gap(12.0).child(scroll("general", content)).child(version)
+        .children(screen(bar, menus))
+        .child(el().key("updates-row").w_full().child(toggle(
+            "Automatic updates",
+            if bar.setup.installs_updates {
+                "Download new versions, and install them the next time Skyplane starts."
+            } else {
+                "Look for new versions, and tell you when one is out."
+            },
+            bar.setup.automatic_updates,
+            |bar, is_on| bar.set_up(SetupOrder::UseAutomaticUpdates(is_on)),
+        )));
+    col().w_full().grow(1.0).min_h(0.0).gap(12.0).child(scroll("general", content)).child(version(bar))
+}
+
+/// Which version this is, and what is known about a newer one.
+fn version(bar: &Bar) -> El {
+    let this = env!("CARGO_PKG_VERSION");
+    let said = match &bar.setup.update {
+        Update::Unknown => format!("Skyplane {this} for {}", cg_core::system::NAME),
+        Update::Checking => "Checking for updates…".into(),
+        Update::Latest => format!("Skyplane {this} is the latest version."),
+        Update::Out(version) => format!("Skyplane {version} is out. Update it the way you installed it."),
+        Update::Arriving { version, share } => format!("Downloading Skyplane {version}… {}", voice::percent(*share)),
+        Update::Ready { version, note } => format!("Skyplane {version} is ready. {}", note.unwrap_or_default()),
+        Update::Installing(version) => format!("Installing Skyplane {version}…"),
+        Update::Failed(problem) => problem.clone(),
+    };
+    let button = match &bar.setup.update {
+        Update::Checking | Update::Arriving { .. } | Update::Installing(_) => None,
+        Update::Ready { .. } => {
+            Some(primary("install-update", "Restart to update").on_press(|bar: &mut Bar| bar.set_up(SetupOrder::InstallUpdate)))
+        }
+        Update::Unknown | Update::Latest | Update::Out(_) | Update::Failed(_) => {
+            Some(link("check-updates", "Check for updates").on_press(|bar: &mut Bar| bar.set_up(SetupOrder::CheckForUpdates)))
+        }
+    };
+    // As high as with the button, so that nothing moves when it comes.
+    let said = quiet(said.trim_end().to_owned(), 12.0).role("status").wrap().grow(1.0).min_w(0.0);
+    row().key("version").w_full().min_h(30.0).gap(12.0).items_center().child(said).children(button)
 }
 
 fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {

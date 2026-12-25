@@ -7,9 +7,11 @@ pub mod agents;
 pub mod shortcuts;
 #[cfg(test)]
 mod tests;
+mod updates;
 pub mod voices;
 
 use crate::settings::{Agent as Choice, SettingsFile};
+use crate::updates::{Updates, Way};
 use agents::{Agents, Checked};
 use cg_core::assistant::{Cue, Order, Page, View};
 use cg_core::memory::{MemoryError, MemoryScope, MemoryStore, Note};
@@ -25,12 +27,14 @@ use cg_ui::setup::{
     Agent, AgentKind, AgentStatus, Download, MOST_PINNED, NoteKind, SetupOrder, SetupView, Shortcut, VoiceChoice, VoiceKind,
     VoiceService,
 };
+use semver::Version;
 use shortcuts::Shortcuts;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
+use updates::News;
 use voices::{Choice as Voice, SUPERWHISPER, Voices};
 
 const CHECKING: &str = "Checking the agents…";
@@ -43,6 +47,7 @@ pub struct Parts {
     pub agents: Arc<dyn Agents>,
     pub voices: Arc<dyn Voices>,
     pub memory: Arc<MemoryStore>,
+    pub updates: Arc<dyn Updates>,
     /// The shortcuts to ask the system for, where Skyplane chooses the keys.
     pub wanted: watch::Sender<Wanted>,
     /// The task the assistant is at, whose notes are shown.
@@ -52,6 +57,16 @@ pub struct Parts {
     pub return_focus: Box<dyn Fn() + Send + Sync>,
     /// Plays a sound and returns at once.
     pub play: Box<dyn Fn(Cue) + Send + Sync>,
+    /// Shows a notification and returns at once.
+    pub notify: Box<dyn Fn(String) + Send + Sync>,
+}
+
+/// Why the setup ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    Quit,
+    /// Another version was installed, and has to start.
+    Replaced,
 }
 
 enum Message {
@@ -70,6 +85,7 @@ enum Message {
     VoiceDisconnected(&'static str, Result<(), String>),
     SuperwhisperMode(u64, Option<Mode>),
     Shortcuts(Vec<Shortcut>),
+    Update(u64, News),
 }
 
 /// Something that goes on until it is replaced.
@@ -112,6 +128,11 @@ pub struct Setup {
     service: Job,
     mode: Job,
     shortcuts: Shortcuts,
+    /// Looks for new versions.
+    updates: Job,
+    /// The version that waits to be installed.
+    downloaded: Option<Version>,
+    is_replaced: bool,
 }
 
 /// Tells the setup what the desktop has granted.
@@ -134,6 +155,8 @@ impl Setup {
             screen: settings.screen,
             minimal: settings.minimal,
             pinned: settings.pinned,
+            automatic_updates: settings.automatic_updates,
+            installs_updates: parts.updates.way() == Way::ByItself,
             ..SetupView::default()
         };
         let (shown, seen) = watch::channel(view.clone());
@@ -156,6 +179,9 @@ impl Setup {
             service: Job::default(),
             mode: Job::default(),
             shortcuts,
+            updates: Job::default(),
+            downloaded: None,
+            is_replaced: false,
         };
         setup.order(Order::UseProvider(None));
         if let Some(choice) = settings.agent {
@@ -166,6 +192,7 @@ impl Setup {
         setup.list_voices();
         setup.list_notes();
         setup.check();
+        setup.follow_updates();
         setup.publish();
         (setup, seen)
     }
@@ -174,12 +201,12 @@ impl Setup {
         ShortcutsSender(self.messages.clone())
     }
 
-    /// Carries out orders until the user quits.
-    pub async fn run(&mut self, orders: &mut mpsc::UnboundedReceiver<SetupOrder>) {
-        loop {
+    /// Carries out orders until the user quits or another version is in place.
+    pub async fn run(&mut self, orders: &mut mpsc::UnboundedReceiver<SetupOrder>) -> End {
+        while !self.is_replaced {
             tokio::select! {
                 order = orders.recv() => match order {
-                    Some(SetupOrder::Quit) | None => return,
+                    Some(SetupOrder::Quit) | None => return End::Quit,
                     Some(order) => self.obey(order),
                 },
                 Some(message) = self.mail.recv() => self.receive(message),
@@ -218,6 +245,7 @@ impl Setup {
             }
             self.publish();
         }
+        End::Replaced
     }
 
     /// Ends the provider's process.
@@ -339,6 +367,9 @@ impl Setup {
                     self.view.history_problem = Some(error.to_string());
                 }
             }
+            SetupOrder::UseAutomaticUpdates(is_on) => self.turn_updates(is_on),
+            SetupOrder::CheckForUpdates => self.look_for_updates(),
+            SetupOrder::InstallUpdate => self.install_update(),
             SetupOrder::Finish => {
                 self.parts.settings.change(|settings| settings.is_set_up = true);
                 (self.parts.play)(Cue::Done);
@@ -428,6 +459,7 @@ impl Setup {
                 self.list_voices();
             }
             Message::Shortcuts(shortcuts) => self.shortcuts_answered(shortcuts),
+            Message::Update(number, news) if number == self.updates.number => self.updated(news),
             // Replaced or cancelled.
             Message::Checked(..)
             | Message::Provider(..)
@@ -436,7 +468,8 @@ impl Setup {
             | Message::Downloaded(..)
             | Message::VoiceChecked(..)
             | Message::VoiceConnected(..)
-            | Message::SuperwhisperMode(..) => {}
+            | Message::SuperwhisperMode(..)
+            | Message::Update(..) => {}
         }
     }
 

@@ -4,7 +4,7 @@ use cg_core::hotkey::Hotkey;
 use cg_core::memory::{MemoryScope, Note};
 use cg_ui::bar::{self, Bar, Part, Window};
 use cg_ui::placement::Position;
-use cg_ui::setup::{AgentStatus, NoteKind, SetupOrder, SetupView, VoiceKind};
+use cg_ui::setup::{AgentStatus, NoteKind, SetupOrder, SetupView, Update, VoiceKind};
 use rune::{Chord, ChordKey, ElementInfo, Env, Key, KeyEvent, LiveRegion, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
@@ -1914,4 +1914,18 @@ fn every_voice_can_be_chosen_on_a_small_screen() {
     assert!(y >= 0.0 && y + height <= 320.0, "it has scrolled into sight: {y}");
     screen.press(Key::Enter);
     assert!(matches!(screen.setup_order(), SetupOrder::UseVoice("other")));
+}
+
+#[test]
+fn the_general_settings_offer_what_can_be_done_about_updates() {
+    let with = |update| Screen::new(fixtures::on(Page::General), SetupView { update, ..fixtures::setup() });
+    let mut screen = with(Update::Latest);
+    screen.click("check-updates");
+    assert!(matches!(screen.setup_order(), SetupOrder::CheckForUpdates));
+    let mut screen = with(Update::Ready { version: "9.0.0".into(), note: Some("Mind the gap.") });
+    assert!(screen.has_text("Skyplane 9.0.0 is ready. Mind the gap."));
+    screen.click("install-update");
+    assert!(matches!(screen.setup_order(), SetupOrder::InstallUpdate));
+    let screen = with(Update::Arriving { version: "9.0.0".into(), share: 0.4 });
+    assert!(!screen.has("check-updates") && !screen.has("install-update"));
 }

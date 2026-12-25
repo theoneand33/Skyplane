@@ -55,7 +55,7 @@ cargo run -p cg-ui --example scenes -- --scene composer --snap composer.png --sc
 
 ## Left out
 
-Dock icon, updates, "Open folder" for voice models, and permission buttons: the desktop asks by itself. The pearl gradient and the shimmer are flat white, as the project allows no coloured gradients.
+Dock icon, "Open folder" for voice models, and permission buttons: the desktop asks by itself. The pearl gradient and the shimmer are flat white, as the project allows no coloured gradients.
 
 ## Only on a real session
 

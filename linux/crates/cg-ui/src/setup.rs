@@ -44,6 +44,41 @@ pub struct SetupView {
     pub minimal: bool,
     /// Instructions that one click carries out, in the order the user pinned them.
     pub pinned: Vec<String>,
+    /// Whether to look for new versions without being asked.
+    pub automatic_updates: bool,
+    /// Whether Skyplane can install a new version at its start, without the user.
+    pub installs_updates: bool,
+    pub update: Update,
+}
+
+/// What is known about a new version.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Update {
+    #[default]
+    Unknown,
+    Checking,
+    /// There is none.
+    Latest,
+    /// The user has to install this version by hand.
+    Out(String),
+    Arriving {
+        version: String,
+        /// From 0 to 1.
+        share: f32,
+    },
+    /// It is downloaded. `note` is what the user should know before they install it.
+    Ready {
+        version: String,
+        note: Option<&'static str>,
+    },
+    Installing(String),
+    Failed(String),
+}
+
+impl Update {
+    pub fn is_installing(&self) -> bool {
+        matches!(self, Self::Installing(_))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,6 +268,10 @@ pub enum SetupOrder {
     RestoreNotes,
     /// Deletes all that is in the history.
     ClearHistory,
+    UseAutomaticUpdates(bool),
+    CheckForUpdates,
+    /// Installs the version that was downloaded, and starts it.
+    InstallUpdate,
     /// The user has finished the first-run setup.
     Finish,
     /// The keyboard should go back to the application the user was in.

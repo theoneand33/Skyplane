@@ -9,6 +9,7 @@ mod press;
 mod providers;
 mod settings;
 mod setup;
+mod updates;
 mod voice;
 
 use cg_core::system;

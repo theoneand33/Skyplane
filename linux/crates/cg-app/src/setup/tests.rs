@@ -1,7 +1,8 @@
 use super::agents::{Agents, Checked};
 use super::voices::{Choice as Voice, Progress, Voices};
-use super::{Parts, Setup, ShortcutsSender, shortcuts};
+use super::{End, Parts, Setup, ShortcutsSender, shortcuts};
 use crate::settings::{Agent as Choice, SettingsFile};
+use crate::updates::{self, Release, Updates, Way};
 use async_trait::async_trait;
 use cg_core::assistant::{Cue, Order, Page, View};
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
@@ -14,8 +15,9 @@ use cg_speech::services::Service;
 use cg_speech::superwhisper::Mode;
 use cg_ui::placement::Position;
 use cg_ui::setup::{
-    AgentStatus, Download, KeyChoice, MOST_PINNED, NoteKind, SetupOrder, SetupView, Shortcut, VoiceKind, VoiceService,
+    AgentStatus, Download, KeyChoice, MOST_PINNED, NoteKind, SetupOrder, SetupView, Shortcut, Update, VoiceKind, VoiceService,
 };
+use semver::Version;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -204,7 +206,36 @@ impl Voices for FakeVoices {
     }
 }
 
+struct FakeUpdates {
+    way: Way,
+    /// What is out, or why that cannot be found out.
+    found: Mutex<Result<Option<Release>, String>>,
+    /// Whether the user lets it be installed.
+    installs: Mutex<bool>,
+    looked: Notify,
+}
+
+#[async_trait]
+impl Updates for FakeUpdates {
+    fn way(&self) -> Way {
+        self.way
+    }
+    async fn find(&self) -> Result<Option<Release>, String> {
+        self.looked.notify_one();
+        self.found.lock().unwrap().clone()
+    }
+    async fn download(&self, _: &Release, progress: updates::Progress) -> Result<(), String> {
+        progress(0.5);
+        Ok(())
+    }
+    async fn install(&self, _: &Version) -> Result<(), String> {
+        if *self.installs.lock().unwrap() { Ok(()) } else { Err("Request dismissed".into()) }
+    }
+}
+
 struct User {
+    updates: Arc<FakeUpdates>,
+    notifications: Arc<Mutex<Vec<String>>>,
     agents: Arc<FakeAgents>,
     voices: Arc<FakeVoices>,
     memory: Arc<MemoryStore>,
@@ -216,12 +247,24 @@ struct User {
     wanted: watch::Receiver<Wanted>,
     shortcuts: ShortcutsSender,
     view: watch::Receiver<SetupView>,
-    task: JoinHandle<()>,
+    task: JoinHandle<End>,
     _folder: TempDir,
 }
 
 /// Starts the setup of a user who has this agent, or is new.
 fn user(agent: Option<&str>, prepare: impl FnOnce(&FakeAgents)) -> User {
+    user_with(agent, prepare, Way::ByItself, Ok(None))
+}
+
+/// Starts the setup of a user for whom these updates are out.
+fn updating(way: Way, found: Result<Option<Release>, String>) -> User {
+    user_with(None, |_| {}, way, found)
+}
+
+fn user_with(agent: Option<&str>, prepare: impl FnOnce(&FakeAgents), way: Way, found: Result<Option<Release>, String>) -> User {
+    let updates = Arc::new(FakeUpdates { way, found: Mutex::new(found), installs: Mutex::new(true), looked: Notify::new() });
+    let notifications = Arc::new(Mutex::new(Vec::new()));
+    let notified = notifications.clone();
     let folder = tempfile::tempdir().unwrap();
     let settings = Arc::new(SettingsFile::open(folder.path().join("settings.json")));
     if let Some(id) = agent {
@@ -243,20 +286,25 @@ fn user(agent: Option<&str>, prepare: impl FnOnce(&FakeAgents)) -> User {
         agents: agents.clone(),
         voices: voices.clone(),
         memory: memory.clone(),
+        updates: updates.clone(),
         wanted,
         current_task: Box::new(|| None),
         assistant: assistant.subscribe(),
         assistant_orders,
         return_focus: Box::new(|| {}),
         play: Box::new(move |cue| heard.lock().unwrap().push(cue)),
+        notify: Box::new(move |message| notified.lock().unwrap().push(message)),
     });
     let shortcuts = setup.shortcuts();
     let (orders, mut inbox) = mpsc::unbounded_channel();
     let task = tokio::spawn(async move {
-        setup.run(&mut inbox).await;
+        let end = setup.run(&mut inbox).await;
         setup.close().await;
+        end
     });
     User {
+        updates,
+        notifications,
         agents,
         voices,
         memory,
@@ -793,4 +841,71 @@ async fn keys_without_an_answer_are_given_up_when_the_user_presses_others() {
     assert!(user.wanted().await.is_empty());
     user.order(SetupOrder::KeepShortcuts);
     assert_eq!(user.wanted().await[0], Hotkey::Voice.default_keys());
+}
+
+#[tokio::test]
+async fn a_new_version_arrives_by_itself_and_starts_when_the_user_wants() {
+    let mut user = updating(Way::ByItself, Ok(Some(Release::of("9.0.0"))));
+    let ready = Update::Ready { version: "9.0.0".into(), note: None };
+    user.until(|view| view.update == ready).await;
+    assert!(user.notifications.lock().unwrap().is_empty(), "the next start installs it");
+    user.order(SetupOrder::InstallUpdate);
+    assert_eq!(user.task.await.unwrap(), End::Replaced);
+}
+
+#[tokio::test]
+async fn the_user_is_told_once_about_a_version_that_needs_them() {
+    let mut user = updating(Way::Asking("Password."), Ok(Some(Release::of("9.0.0"))));
+    let ready = Update::Ready { version: "9.0.0".into(), note: Some("Password.") };
+    user.until(|view| view.update == ready).await;
+    *user.updates.installs.lock().unwrap() = false;
+    user.order(SetupOrder::InstallUpdate);
+    user.until(|view| view.update == Update::Failed("Request dismissed".into())).await;
+    user.order(SetupOrder::CheckForUpdates);
+    user.until(|view| view.update == ready).await;
+    assert_eq!(*user.notifications.lock().unwrap(), ["Skyplane 9.0.0 is out. Install it in Settings → General."]);
+    user.order(SetupOrder::Quit);
+    assert_eq!(user.task.await.unwrap(), End::Quit);
+}
+
+#[tokio::test]
+async fn a_version_that_cannot_be_installed_here_is_only_announced() {
+    let mut user = updating(Way::ByHand, Ok(Some(Release::of("9.0.0"))));
+    user.until(|view| view.update == Update::Out("9.0.0".into())).await;
+    assert_eq!(user.notifications.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn without_automatic_updates_skyplane_looks_only_when_asked() {
+    let mut user = updating(Way::ByItself, Ok(None));
+    user.until(|view| view.update == Update::Latest).await;
+    user.order(SetupOrder::UseAutomaticUpdates(false));
+    user.until(|view| !view.automatic_updates).await;
+    assert!(!user.settings.get().automatic_updates);
+    *user.updates.found.lock().unwrap() = Err("GitHub is gone".into());
+    user.order(SetupOrder::CheckForUpdates);
+    user.until(|view| view.update == Update::Failed("GitHub is gone".into())).await;
+}
+
+#[tokio::test]
+async fn nobody_hears_of_a_search_that_failed_unless_they_asked() {
+    let mut user = updating(Way::ByItself, Err("GitHub is gone".into()));
+    user.checked().await;
+    user.updates.looked.notified().await;
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(user.view.borrow().update, Update::Unknown);
+}
+
+#[tokio::test]
+async fn a_release_that_was_taken_back_is_not_offered_any_more() {
+    let mut user = updating(Way::ByItself, Ok(Some(Release::of("9.0.0"))));
+    user.until(|view| matches!(view.update, Update::Ready { .. })).await;
+    *user.updates.found.lock().unwrap() = Ok(None);
+    user.order(SetupOrder::CheckForUpdates);
+    user.until(|view| view.update == Update::Latest).await;
+    user.order(SetupOrder::InstallUpdate);
+    user.order(SetupOrder::Quit);
+    assert_eq!(user.task.await.unwrap(), End::Quit);
 }

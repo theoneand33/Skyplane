@@ -62,7 +62,7 @@ For Windows 11, and Windows 10 from version 2004, on x86-64.
    - **Sharing:** Windows has no question of its own about the screen, the mouse and the keyboard. With **Live screen context** on, talking or sending an instruction shares them. Turn it off in **Settings → Access** to be asked each time.
    - **Microphone:** if Windows blocks it, allow desktop apps in Settings, Privacy & security, Microphone.
 
-To update, run the new setup program: it ends the running Skyplane first. Remove it in Windows Settings, Installed apps. Your settings, memory and voice models stay in `%LOCALAPPDATA%\Skyplane`, and API keys in Credential Manager.
+Skyplane [updates itself](#updates). You can also run a new setup program: it ends the running Skyplane first. Remove it in Windows Settings, Installed apps. Your settings, memory and voice models stay in `%LOCALAPPDATA%\Skyplane`, and API keys in Credential Manager.
 
 What Windows keeps from Skyplane:
 
@@ -80,7 +80,20 @@ If you pause in the middle of a sentence, as in "write an email to…", Skyplane
 
 ## Coming from Cloudglide
 
-Nothing is taken over from Cloudglide: settings, memory, voice models and API keys start over. There are no automatic updates.
+Nothing is taken over from Cloudglide: settings, memory, voice models and API keys start over.
+
+## Updates
+
+Skyplane asks GitHub for a new release when it starts and every six hours after that. Where it can install the release itself, it downloads the file for your system. It keeps the file only if it has the checksum that GitHub names for it.
+
+| Installed from | What happens |
+|---|---|
+| Windows setup program, `.AppImage`, `.tar.gz` | The new version is installed the next time Skyplane starts, or at once with **Settings → General → Restart to update** |
+| `.deb`, `.rpm` | A notification tells you. Download the new package from [the latest release](https://github.com/theoneand33/Skyplane/releases/latest) and install it like the first one |
+| macOS disk image | A notification tells you. After **Restart to update**, macOS asks for the permissions again, because the releases are not signed with a Developer ID. If Skyplane is still in the lists for Screen Recording and Accessibility but cannot use them, remove it there and allow it again |
+| Anything else, or a folder that you cannot write to | A notification tells you. Update it the way you installed it |
+
+If your Linux or macOS computer cannot run a new version, for example because its system is too old, the old one stays. Turn this off with **Settings → General → Automatic updates**. **Check for updates** still works then.
 
 ## Connect an agent
 

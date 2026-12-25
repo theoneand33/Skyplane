@@ -6,7 +6,7 @@ mod fixtures;
 
 use cg_core::assistant::{Page, View};
 use cg_ui::bar::{self, Bar, Part};
-use cg_ui::setup::{AgentStatus, SetupView};
+use cg_ui::setup::{AgentStatus, SetupView, Update};
 use rune::{AppSpec, Color, Cx, El, col, el};
 use tokio::sync::mpsc;
 
@@ -60,6 +60,16 @@ fn main() {
             ("confirming-long", |bar| *bar = scene(fixtures::asking_to(fixtures::long(40)), fixtures::setup())),
             ("agent", |bar| *bar = scene(fixtures::on(Page::Agent), fixtures::setup())),
             ("general", |bar| *bar = scene(fixtures::on(Page::General), fixtures::setup())),
+            ("update-ready", |bar| {
+                let update = Update::Ready { version: "0.2.0".into(), note: None };
+                *bar = scene(fixtures::on(Page::General), SetupView { update, ..fixtures::setup() });
+            }),
+            ("update-asking", |bar| {
+                let note = Some("After the restart, macOS asks for the permissions again.");
+                let update = Update::Ready { version: "0.2.0".into(), note };
+                let setup = SetupView { update, installs_updates: false, ..fixtures::setup() };
+                *bar = scene(fixtures::on(Page::General), setup);
+            }),
             ("screens", |bar| {
                 *bar = scene(fixtures::on(Page::General), fixtures::setup());
                 bar.show_screens(vec!["eDP-1".into(), "DP-2".into()]);

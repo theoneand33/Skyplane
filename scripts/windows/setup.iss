@@ -47,6 +47,14 @@ Name: "{autoprograms}\Skyplane"; Filename: "{app}\Skyplane.exe"; AppUserModelID:
 
 [Run]
 Filename: "{app}\Skyplane.exe"; Description: "Start Skyplane"; Flags: nowait postinstall skipifsilent
+; Skyplane runs the setup program with /start=1 to update itself.
+Filename: "{app}\Skyplane.exe"; Flags: nowait; Check: IsUpdate
+
+[Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:start|0}') = '1';
+end;
 
 [UninstallRun]
 ; Windows does not remove a program that is running.

@@ -3,7 +3,7 @@
 use super::*;
 use cg_core::memory::{LogEntry, LogKind};
 use cg_core::models::AssistantState;
-use cg_ui::setup::{AgentKind, Download};
+use cg_ui::setup::{AgentKind, Download, Update};
 
 const STEPS: usize = 30;
 
@@ -135,6 +135,19 @@ impl Dice {
         ]);
         setup.screen = self.coin().then(|| "DP-2".into());
         setup.minimal = self.roll(3) == 0;
+        let version = "0.2.0".to_owned();
+        setup.update = match self.roll(8) {
+            0 => Update::Unknown,
+            1 => Update::Checking,
+            2 => Update::Latest,
+            3 => Update::Out(version),
+            4 => Update::Arriving { version, share: 0.4 },
+            5 => {
+                Update::Ready { version, note: self.coin().then_some("After the restart, macOS asks for the permissions again.") }
+            }
+            6 => Update::Installing(version),
+            _ => Update::Failed(self.text()),
+        };
         setup
     }
 }
