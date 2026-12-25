@@ -11,7 +11,7 @@ use super::context::Asked;
 use super::early::Ran;
 use super::fence::{difference, millis};
 use super::hand::Hand;
-use super::perform::Lead;
+use super::perform::{Check, Lead};
 use super::{Shared, TurnEngine, direct};
 use crate::clock::monotonic_ms;
 use crate::desktop_request::{is_unfinished, opens_first};
@@ -241,7 +241,7 @@ async fn open(hand: &Hand, action: DesktopAction) -> Option<Opened> {
     }
     let way_back = shared.desktop.way_back(&action).await?;
     hand.live().ok()?;
-    let lead = Lead { approach: false, check_frame: false, target: None, keeps_field: false, approved: false };
+    let lead = Lead { approach: false, check: Check::Never, target: None, keeps_field: false, approved: false };
     let performed = shared.perform(&action, &on, lead, cancel).await;
     Some(Opened { ran: Ran { action, on, performed, part: None, ended_ms: monotonic_ms() }, way_back })
 }
@@ -290,6 +290,7 @@ impl Question {
             }
             let task = shared.expected_task(&instruction);
             let left = shared.to_go_on_with(&task, &instruction);
+            let acted_on = ran.as_ref().map(|ran| ran.on.clone());
             let context = Asked {
                 turn_id: new_id(),
                 task: &task,
@@ -302,6 +303,8 @@ impl Question {
                 outcomes: ran.into_iter().map(|ran| ran.performed.outcome).collect(),
                 max_steps: shared.config.max_steps,
                 display_changed: false,
+                needs_picture: false,
+                acted_on: acted_on.as_ref(),
             };
             let context = shared.context(context, &frame);
             let provider = {

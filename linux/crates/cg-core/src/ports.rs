@@ -213,6 +213,9 @@ pub trait Voice: Send + Sync {
     /// Ends the current utterance without waiting for silence. False if nothing was being said. The
     /// utterance itself is reported like any other, perhaps after this returns.
     async fn finish_utterance(&self) -> bool;
+    /// What was said until the current pause is all of an instruction, so less silence is enough to end the
+    /// utterance.
+    fn expect_end(&self);
     /// While the assistant is busy only clear speech counts, so noise does not interrupt it.
     fn set_assistant_busy(&self, busy: bool);
     async fn transcribe(&self, samples: Arc<[f32]>, cancel: &CancellationToken) -> Result<String, VoiceError>;

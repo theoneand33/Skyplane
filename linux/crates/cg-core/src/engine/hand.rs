@@ -12,6 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
+/// Pause between two looks. A look itself waits for the next picture.
+pub(super) const POLL: Duration = Duration::from_millis(25);
+
 /// The turn was cancelled.
 pub(super) struct Cancelled;
 
@@ -93,12 +96,28 @@ impl Hand {
         self.live()
     }
 
-    /// The screen after an action, for the next one of the same answer. The application gets as much time
-    /// to answer as before every look at a result.
-    pub async fn look_between(&self) -> Result<Result<ScreenFrame, String>, Cancelled> {
-        self.sleep(self.shared.config.settle).await?;
-        let now = self.shared.screen.fresh_frame().await;
-        self.live()?;
-        Ok(now.map_err(|error| error.to_string()))
+    /// The screen after an action that ended at `since_ms`. The application gets `limit` to answer, or less if
+    /// a look before that shows that it `has_answered`, where that can be seen at all.
+    pub async fn look_after(
+        &self,
+        since_ms: f64,
+        limit: Duration,
+        mut has_answered: Option<&mut (dyn FnMut(&ScreenFrame) -> bool + Send)>,
+    ) -> Result<Result<ScreenFrame, String>, Cancelled> {
+        let end_ms = since_ms + millis(limit);
+        let mut look_ms = 0.0;
+        loop {
+            let left_ms = (end_ms - monotonic_ms()).max(0.0);
+            // One that would last beyond the end would only hold up the last one.
+            let is_last = has_answered.is_none() || left_ms <= millis(POLL) + look_ms;
+            self.sleep(if is_last { Duration::from_secs_f64(left_ms / 1_000.0) } else { POLL }).await?;
+            let began_ms = monotonic_ms();
+            let now = self.shared.screen.fresh_frame().await;
+            self.live()?;
+            if is_last || now.as_ref().is_ok_and(|now| has_answered.as_mut().is_some_and(|has_answered| has_answered(now))) {
+                return Ok(now.map_err(|error| error.to_string()));
+            }
+            look_ms = monotonic_ms() - began_ms;
+        }
     }
 }

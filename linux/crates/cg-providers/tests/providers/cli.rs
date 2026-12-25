@@ -168,6 +168,7 @@ async fn agents_get_no_tools_and_an_empty_folder() {
     assert_eq!(after(&claude, "--system-prompt").as_deref(), Some(INSTRUCTIONS.as_str()));
     assert_eq!(after(&claude, "--model").as_deref(), Some("sonnet"));
     assert!(claude.contains(&"--strict-mcp-config"));
+    assert_eq!(starts[0]["readsNotes"], false, "the user's own CLAUDE.md stays out");
 
     let thread = &mock.requests("thread/start")[0];
     assert_eq!((&thread["sandbox"], &thread["approvalPolicy"]), (&json!("read-only"), &json!("never")));

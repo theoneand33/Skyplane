@@ -7,8 +7,9 @@
 //! A text is typed as it is written. What [`SafetyPolicy::typable`](crate::safety::SafetyPolicy::typable)
 //! holds back is typed once the whole action was judged.
 
+use super::follow::{Next, Trail};
 use super::hand::Hand;
-use super::perform::{Lead, Performed, needs_same_screen};
+use super::perform::{Check, Lead, Performed, needs_same_screen};
 use super::repeats::{Fingerprint, Repeats};
 use super::{join, log};
 use crate::clock::monotonic_ms;
@@ -160,7 +161,8 @@ impl Worker {
             if part.index > self.ran.len() {
                 break;
             }
-            let Some(on) = self.ground(&part.action).await else { break };
+            let Some((on, action)) = self.ground(&part.action).await else { break };
+            let part = Part { action, ..part };
             let ran = if part.is_open {
                 self.type_along(part, &mut written, on).await
             } else if self.may_run(&part.action, &on) {
@@ -192,15 +194,18 @@ impl Worker {
         }
     }
 
-    /// The screen that `action` rests on: the one the model saw, or what the action before it left.
-    async fn ground(&self, action: &DesktopAction) -> Option<ScreenFrame> {
-        let Some(last) = self.ran.last() else { return Some(self.seen.clone()) };
-        if !join::can_follow(&last.action, action) {
+    /// The screen that `action` rests on, and `action` as it is there.
+    async fn ground(&self, action: &DesktopAction) -> Option<(ScreenFrame, DesktopAction)> {
+        let last = self.ran.last();
+        if last.is_some_and(|last| !join::can_follow(&last.action, action)) {
             return None;
         }
-        let now = self.hand.look_between().await.ok()?.ok()?;
-        let last = join::Step { action: &last.action, on: &last.on };
-        join::objection(&self.seen, last, action, &now, &self.hand.shared.config).is_none().then_some(now)
+        let since_ms = last.map_or_else(monotonic_ms, |last| last.ended_ms);
+        let last = last.map(|last| join::Step { action: &last.action, on: &last.on });
+        match self.hand.follow(Trail { seen: &self.seen, last, since_ms, is_told: false }, action).await.ok()? {
+            Next::Ready(ready) => Some(*ready),
+            Next::Unclear(..) => None,
+        }
     }
 
     /// Only a harmless or reversible action may run before the whole decision is known.
@@ -226,9 +231,12 @@ impl Worker {
         let aims = action.kind.uses_coordinates();
         let lead = Lead {
             approach: aims && action.primary_point().is_some() && aimed.is_none(),
-            // One that follows another was checked just now, but the pointer's way takes time.
-            check_frame: needs_same_screen(action.kind) && (is_first || aims),
-            target: None,
+            check: match action.kind {
+                kind if is_first && needs_same_screen(kind) => Check::Always,
+                _ if aims => Check::IfOlder,
+                _ => Check::Never,
+            },
+            target: action.named.as_ref().and_then(|_| join::control_at(&on, &action)).cloned(),
             keeps_field: false,
             approved: false,
         };

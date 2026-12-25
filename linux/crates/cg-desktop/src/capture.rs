@@ -68,6 +68,8 @@ pub trait Inspector: Send + Sync {
 pub struct Outline {
     /// The controls, one per line, with their place in the picture.
     pub text: String,
+    /// The places of what it tells about, in global screen points. `None` if it is not complete.
+    pub told: Option<Vec<Rect2D>>,
     /// `None` if they may be those of another window.
     pub controls: Option<Controls>,
     /// Open dialogs and menus, as far as they could be read.
@@ -173,6 +175,12 @@ impl Capture {
             let controls = summary.controls.filter(|_| !after.front_is_covered());
             let areas =
                 controls.as_ref().map(|controls| scroll_areas(controls, mapping_of(&display, &picture))).unwrap_or_default();
+            let shown = window.as_ref().and_then(|window| mapping.rect_from_screen(window.content?));
+            let is_described = !after.front_is_covered()
+                && shown.zip(summary.told).is_some_and(|(shown, told)| {
+                    let told: Vec<_> = told.into_iter().filter_map(|place| mapping.rect_from_screen(place)).collect();
+                    !picture.shows_more(shown, &told)
+                });
             let (popups, lists, field) = (summary.popups, summary.lists, summary.field);
             let ground = window.as_ref().map(|window| Ground { window: window.id.clone(), popups, lists, field });
             let mut last = lock(&self.last);
@@ -196,6 +204,7 @@ impl Capture {
                     .cloned()
                     .collect::<Vec<_>>()
                     .join("\n"),
+                is_described,
                 ground,
                 shades: Some(Arc::new(shades)),
             };

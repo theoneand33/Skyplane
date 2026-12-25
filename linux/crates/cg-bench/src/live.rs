@@ -107,6 +107,7 @@ fn context(picture: &Picture, jpeg: Vec<u8>) -> TurnContext {
             frontmost_app_id: "org.kde.kwrite".into(),
             window_title: "Draft".into(),
             ax_summary,
+            is_described: false,
             controls: None,
             ground: None,
             shades: None,
@@ -118,5 +119,6 @@ fn context(picture: &Picture, jpeg: Vec<u8>) -> TurnContext {
         max_steps: 14,
         display_changed_since_last_step: false,
         ms_since_last_action: None,
+        leaves_out_picture: false,
     }
 }

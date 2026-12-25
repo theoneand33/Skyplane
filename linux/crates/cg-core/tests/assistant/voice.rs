@@ -68,6 +68,19 @@ async fn text_made_early_is_used_when_nothing_more_was_said() {
 }
 
 #[tokio::test]
+async fn less_silence_is_enough_after_a_whole_instruction() {
+    for (said, ends) in [("Click Save.", 1), ("Click Save and", 0), ("Type hello", 0), ("Write a poem.", 0)] {
+        let user = user(world(Model::script(vec![done(vec![])])));
+        user.starts_listening().await;
+        user.voice.starts_speaking();
+        user.voice.send(VoiceEvent::Speech(VadEvent::EndpointCandidate(user.voice.sound(said))));
+        until(|| user.voice.transcriptions() == 1).await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert_eq!(user.voice.expected_ends(), ends, "{said}");
+    }
+}
+
+#[tokio::test]
 async fn a_preview_does_not_hold_up_the_end_of_the_speech() {
     let user = user(world(Model::script(vec![done(vec![])])));
     user.starts_listening().await;

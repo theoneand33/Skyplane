@@ -3,7 +3,7 @@
 //! It only reads the words. Whether an application has the name is for the desktop to say.
 
 use super::websites::{self, Website};
-use super::{trim_outer, without_quotes};
+use super::{searching, trim_outer, without_quotes};
 use crate::text::{Pattern, contains_term, fold_words, pattern};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +35,9 @@ pub(super) fn parse(request: &str) -> Option<Opening> {
 /// The first of two steps, as soon as it is clear what kind of step the second one is.
 pub(super) fn first_step(request: &str) -> Option<Openable> {
     let (first, rest) = steps(request);
-    begins_alone(&fold_words(rest?)).then(|| openable(first)).flatten()
+    let rest = rest?;
+    // The page with the results is all that has to be opened then.
+    (begins_alone(&fold_words(rest)) && !searching::opens_for_search(first, rest)).then(|| openable(first)).flatten()
 }
 
 fn steps(request: &str) -> (&str, Option<&str>) {
@@ -85,9 +87,14 @@ fn stands_alone(rest: &str) -> bool {
 
 /// The same for the beginning of `rest`, which may end after its verb.
 fn begins_alone(rest: &str) -> bool {
-    step().is_match(rest)
-        && !names_part_of_window(rest)
-        && ![SECOND_THOUGHTS, POINTING, DEFERRING].iter().any(|words| contains_term(rest, words))
+    step().is_match(rest) && names_something_new(rest)
+}
+
+/// Whether `words`, which are folded, need neither the screen nor a second thought.
+pub(super) fn names_something_new(words: &str) -> bool {
+    !words.is_empty()
+        && !names_part_of_window(words)
+        && ![SECOND_THOUGHTS, POINTING, DEFERRING].iter().any(|terms| contains_term(words, terms))
 }
 
 /// "The title" and "the second link" are likely the ones on the screen, while "the weather" is not there.

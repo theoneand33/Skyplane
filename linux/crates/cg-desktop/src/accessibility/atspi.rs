@@ -1,4 +1,6 @@
-use super::{Element, Layout, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas, shows_web};
+use super::{
+    Element, Layout, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas, shows_web, told,
+};
 use crate::capture::{Inspector, Outline};
 use crate::windows::Window;
 use ::atspi::connection::set_session_accessibility;
@@ -27,6 +29,9 @@ use tokio::time::timeout;
 // AT-SPI's crate has its own version of the D-Bus library.
 use ::atspi::zbus::{fdo::DBusProxy, names::BusName};
 
+/// How many characters are read of what is in a field: for the model, and in the one that has the keyboard.
+const BEGINNING: i32 = 60;
+const WHOLE: i32 = 20_000;
 /// A slow application must not hold up the model.
 const OUTLINE_LIMIT: Duration = Duration::from_millis(400);
 const FOCUS_LIMIT: Duration = Duration::from_millis(100);
@@ -118,7 +123,7 @@ impl AtSpi {
         let ((described, page_field), field) = tokio::join!(on_page, self.within_limit(field));
         // Without its size and the focus nothing can be told about a click on the page.
         tree.unread += usize::from(page.is_some() && described.is_none());
-        let page_field = page_field.filter(|_| frames.is_certain && described.is_some()).map(|id| Field { id, place: None });
+        let page_field = page_field.filter(|_| frames.is_certain && described.is_some());
         // Only one of them can have it.
         let field = if field.is_some() && page_field.is_some() { None } else { field.or(page_field) };
         let page = page.zip(described).map(|((tree, _), page)| (tree, page));
@@ -193,13 +198,13 @@ impl AtSpi {
         if !belongs(&object) {
             return None;
         }
-        let (id, told) = tokio::join!(self.text_field(&object), self.told_place(&object));
-        let (id, told, layout) = (id?, told?, tree.layout.as_ref()?);
+        let (field, told) = tokio::join!(self.text_field(&object), self.told_place(&object));
+        let (field, told, layout) = (field?, told?, tree.layout.as_ref()?);
         // What was not read is somewhere inside something that was.
         let mut around = object;
         for _ in 0..MAX_DEPTH {
             if let Some(index) = tree.objects.iter().position(|read| *read == around) {
-                return Some(Field { id, place: Some(layout.place(index, told)) });
+                return Some(Field { place: Some(layout.place(index, told)), ..field });
             }
             around = around.as_accessible_proxy(self.connection.connection()).await.ok()?.parent().await.ok()?;
             if !belongs(&around) {
@@ -245,8 +250,9 @@ impl AtSpi {
         Some(Focused { id: id(object)?, role: role.name().into(), is_on: is_on(role, states), place })
     }
 
-    /// The id of an object if it is a text field with the keyboard, and nothing about it must stay private.
-    async fn text_field(&self, object: &ObjectRefOwned) -> Option<String> {
+    /// The object if it is a text field with the keyboard, and nothing about it must stay private. Its place is
+    /// left out.
+    async fn text_field(&self, object: &ObjectRefOwned) -> Option<Field> {
         let proxy = object.as_accessible_proxy(self.connection.connection()).await.ok()?;
         let (role, states) = tokio::try_join!(proxy.get_role(), proxy.get_state()).ok()?;
         if !states.contains(State::Focused) {
@@ -258,12 +264,12 @@ impl AtSpi {
         if !takes_text || role == Role::PasswordText {
             return None;
         }
-        let (name, description, text) = tokio::join!(proxy.name(), proxy.description(), self.text(object));
+        let (name, description, text) = tokio::join!(proxy.name(), proxy.description(), self.text(object, WHOLE));
         let labels = [name.ok()?, description.ok()?];
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let is_private =
-            is_credential(role.name(), &labels, &text.unwrap_or_default()) || is_embedded_terminal(role.name(), &labels);
-        if is_private { None } else { id(object) }
+        let is_private = is_credential(role.name(), &labels, text.as_deref().unwrap_or_default())
+            || is_embedded_terminal(role.name(), &labels);
+        if is_private { None } else { Some(Field { id: id(object)?, place: None, text }) }
     }
 
     /// The accessible object of `window`. Nothing connects the two for certain, so it is the one
@@ -358,15 +364,17 @@ impl AtSpi {
             return if is_on { "on".into() } else { "off".into() };
         }
         match role {
-            Role::Entry | Role::Text | Role::SpinButton | Role::ComboBox => self.text(object).await.unwrap_or_default(),
+            Role::Entry | Role::Text | Role::SpinButton | Role::ComboBox => {
+                self.text(object, BEGINNING).await.unwrap_or_default()
+            }
             _ => String::new(),
         }
     }
 
-    async fn text(&self, object: &ObjectRefOwned) -> Option<String> {
+    async fn text(&self, object: &ObjectRefOwned, limit: i32) -> Option<String> {
         let bus = self.connection.connection();
         let text = TextProxy::builder(bus).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
-        text.build().await.ok()?.get_text(0, 60).await.ok()
+        text.build().await.ok()?.get_text(0, limit).await.ok()
     }
 }
 
@@ -402,7 +410,9 @@ impl Inspector for AtSpi {
             shows_web: page.is_some() || shows_web(&tree.elements),
         });
         // The model gets no places on the page, since they would be wrong.
-        Outline { text: outline(&tree.elements, picture), controls, popups: count(popups), lists: count(lists), field }
+        let whole = controls.as_ref().filter(|controls| controls.is_whole() && controls.page.is_none());
+        let told = whole.and_then(|controls| told(&tree.elements, controls.window));
+        Outline { text: outline(&tree.elements, picture), told, controls, popups: count(popups), lists: count(lists), field }
     }
 }
 

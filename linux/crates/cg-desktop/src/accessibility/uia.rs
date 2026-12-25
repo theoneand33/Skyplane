@@ -2,7 +2,7 @@
 // The names of the system for its kinds of controls.
 #![allow(non_upper_case_globals)]
 
-use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas, shows_web};
+use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas, shows_web, told};
 use crate::capture::{Inspector, Outline};
 use crate::windows::{Window, handle_of, popups_over, rect};
 use async_trait::async_trait;
@@ -23,8 +23,9 @@ use windows::core::{BSTR, HRESULT, Interface, Result};
 const OUTLINE_LIMIT: Duration = Duration::from_millis(400);
 /// How long an application may take for one answer.
 const ANSWER_LIMIT_MS: u32 = 1_000;
-/// How much of a long text is read.
-const MAX_TEXT: i32 = 200;
+/// How much is read of a long text: for the model, and in the field that has the keyboard.
+const BEGINNING: i32 = 200;
+const WHOLE: i32 = 20_000;
 
 /// Reads windows through UI Automation.
 pub struct Uia(Arc<Automation>);
@@ -121,7 +122,14 @@ impl Inspector for Uia {
             scroll_areas: scroll_areas(&elements, content),
             shows_web: shows_web(&elements),
         });
-        Outline { text: outline(&elements, picture), controls, popups: popups(&elements), lists: lists(&elements), field }
+        Outline {
+            text: outline(&elements, picture),
+            told: told(&elements, content).filter(|_| unread == 0),
+            controls,
+            popups: popups(&elements),
+            lists: lists(&elements),
+            field,
+        }
     }
 }
 
@@ -223,7 +231,7 @@ impl Automation {
                 return None;
             }
             let own = element.place.filter(|own| own.overlaps(place))?;
-            Some(Field { id: self.id(&focused).ok()?, place: Some(own) })
+            Some(Field { id: self.id(&focused).ok()?, place: Some(own), text: Some(value(&focused, WHOLE)) })
         }
     }
 
@@ -280,7 +288,7 @@ fn describe(object: &IUIAutomationElement) -> Result<(UIA_CONTROLTYPE_ID, Elemen
         let value = match role {
             "check box" | "toggle button" => on_or_off(state == ToggleState_On.0),
             "radio button" => on_or_off(flag(object, UIA_SelectionItemIsSelectedPropertyId)),
-            "entry" | "text" | "combo box" | "spin button" => value(object),
+            "entry" | "text" | "combo box" | "spin button" => value(object, BEGINNING),
             _ => String::new(),
         };
         let label = object.CachedName().map(|name| name.to_string()).unwrap_or_default();
@@ -297,7 +305,7 @@ fn on_or_off(is_on: bool) -> String {
 }
 
 /// What a field has in it.
-fn value(object: &IUIAutomationElement) -> String {
+fn value(object: &IUIAutomationElement, limit: i32) -> String {
     // SAFETY: only a question, whose answer is here already.
     let value = unsafe { object.GetCachedPropertyValue(UIA_ValueValuePropertyId) };
     let value = value.and_then(|value| BSTR::try_from(&value)).map(|value| value.to_string()).unwrap_or_default();
@@ -308,7 +316,7 @@ fn value(object: &IUIAutomationElement) -> String {
     // SAFETY: only questions.
     let text = unsafe {
         let pattern = object.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId);
-        pattern.and_then(|pattern| pattern.DocumentRange()?.GetText(MAX_TEXT))
+        pattern.and_then(|pattern| pattern.DocumentRange()?.GetText(limit))
     };
     text.map(|text| text.to_string()).unwrap_or_default()
 }

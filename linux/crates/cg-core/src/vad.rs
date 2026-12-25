@@ -14,8 +14,10 @@ pub const FRAME_SAMPLES: usize = 160;
 const LEAD_IN_SAMPLES: usize = 4_800;
 /// Longest utterance, 25 s.
 pub const MAX_UTTERANCE_SAMPLES: usize = 400_000;
-/// Silence kept at the end of an utterance for the recogniser, 200 ms.
-const TAIL_SAMPLES: usize = 3_200;
+/// Silence kept at the end of an utterance for the recogniser, 100 ms, and at most 200 ms after the last
+/// voice if something faint such as the "t" of "next" follows it.
+const TAIL_FRAMES: usize = 10;
+const MAX_TAIL_FRAMES: usize = 20;
 
 const HIGH_PASS: f32 = 0.918;
 const LOW_PASS: f32 = 0.57;
@@ -41,12 +43,12 @@ const ABORT_FRAMES: usize = 80;
 const SHORT_SPEECH_FRAMES: usize = 220;
 const SHORT_ENDPOINT_FRAMES: usize = 42;
 const LONG_ENDPOINT_FRAMES: usize = 56;
+/// The same once the words are known to be all of an instruction.
+const WHOLE_ENDPOINT_FRAMES: usize = 30;
 /// Frames without clear speech that end an utterance even when noise fills them.
 const MAX_WEAK_FRAMES: usize = 75;
 /// Frames of speech that cancel a running end-of-speech countdown.
 const RESUME_FRAMES: usize = 5;
-/// Equal to the kept tail, so a candidate is exactly what the finished utterance will hold.
-const CANDIDATE_SILENCE_FRAMES: usize = TAIL_SAMPLES / FRAME_SAMPLES;
 
 const PREVIEW_INTERVAL_FRAMES: usize = 95;
 const MAX_PREVIEW_SILENCE_FRAMES: usize = 2;
@@ -63,8 +65,8 @@ pub enum VadEvent {
     SpeechStarted,
     /// The utterance so far, for a live transcript.
     Preview(Vec<f32>),
-    /// The speaker went quiet. If they stay quiet, `UtteranceCompleted` carries exactly these
-    /// samples, so work on them can start early.
+    /// The speaker went quiet. If they stay quiet, `UtteranceCompleted` carries exactly the samples of
+    /// the latest one, so work on them can start early.
     EndpointCandidate(Vec<f32>),
     /// Speech resumed; anything derived from the last candidate is obsolete.
     EndpointCandidateRevoked,
@@ -93,7 +95,12 @@ struct Utterance {
     last_preview_frame: usize,
     last_voice: Mark,
     last_strong_voice: Mark,
-    candidate_open: bool,
+    /// Frames since anything was louder than the room.
+    quiet_frames: usize,
+    /// Where the utterance ends if the silence goes on.
+    candidate_end: Option<usize>,
+    /// Whether what was said until the candidate is all of an instruction.
+    is_whole: bool,
     window_min_energy: f32,
     window_frames: usize,
 }
@@ -183,9 +190,11 @@ impl VoiceDetector {
 
         u.frames += 1;
         // The hold threshold uses the noise floor from before this frame, as the start one does.
-        let hold_threshold = MIN_HOLD_THRESHOLD.max(self.noise_floor * 1.9 + 0.0028).max((u.speaker_energy * 0.30).min(0.045));
+        let audible_threshold = MIN_HOLD_THRESHOLD.max(self.noise_floor * 1.9 + 0.0028);
+        let hold_threshold = audible_threshold.max((u.speaker_energy * 0.30).min(0.045));
         self.track_speech_noise(&mut u, f.energy, periodic);
 
+        u.quiet_frames = if f.energy < audible_threshold { u.quiet_frames + 1 } else { 0 };
         let here = Mark { samples: u.samples.len(), at_ms };
         let strong = f.energy >= start_threshold.max(u.speaker_energy * 0.36) && speech_like;
         if strong {
@@ -224,19 +233,19 @@ impl VoiceDetector {
             events.push(VadEvent::Preview(u.samples.clone()));
         }
 
-        if u.candidate_open && u.silence_frames == 0 {
-            u.candidate_open = false;
+        if u.candidate_end.is_some() && u.silence_frames == 0 {
+            u.candidate_end = None;
+            u.is_whole = false;
             events.push(VadEvent::EndpointCandidateRevoked);
         } else if u.becomes_candidate() {
-            u.candidate_open = true;
-            events.push(VadEvent::EndpointCandidate(u.trimmed(u.last_voice)));
+            u.candidate_end = Some(u.samples.len());
+            events.push(VadEvent::EndpointCandidate(u.samples.clone()));
         }
 
         let silent = u.triggered && u.silence_frames >= u.endpoint_frames();
         let only_noise = u.triggered && u.frames_since_strong >= MAX_WEAK_FRAMES;
         if silent || only_noise || u.is_full() {
-            let end = if only_noise && !silent { u.last_strong_voice } else { u.last_voice };
-            events.extend(u.complete(end));
+            events.extend(if only_noise && !silent { u.complete_after_noise() } else { u.complete() });
         } else {
             self.utterance = Some(u);
         }
@@ -249,8 +258,14 @@ impl VoiceDetector {
         let mut u = self.utterance.take()?;
         let room = MAX_UTTERANCE_SAMPLES - u.samples.len();
         u.samples.extend_from_slice(&extra[..extra.len().min(room)]);
-        let end = u.last_voice;
-        u.complete(end)
+        u.complete()
+    }
+
+    /// The words until the last candidate are all of an instruction, so less silence is enough to end it.
+    pub fn expect_end(&mut self) {
+        if let Some(u) = self.utterance.as_mut().filter(|u| u.candidate_end.is_some()) {
+            u.is_whole = true;
+        }
     }
 
     /// Whether an utterance has been confirmed and is still running.
@@ -320,17 +335,25 @@ impl Utterance {
     }
 
     /// Whether the silence is now long enough to expect the end, and the end will come from
-    /// silence: the time limit without clear speech trims elsewhere.
+    /// silence: the time limit without clear speech trims elsewhere. A sound after the expected end makes
+    /// it a later one.
     fn becomes_candidate(&self) -> bool {
+        let is_quiet = self.silence_frames >= TAIL_FRAMES && self.quiet_frames >= TAIL_FRAMES;
+        let has_new_end = self.candidate_end.is_none_or(|end| end + self.quiet_frames * FRAME_SAMPLES < self.samples.len());
         self.triggered
-            && !self.candidate_open
-            && self.silence_frames == CANDIDATE_SILENCE_FRAMES
+            && has_new_end
+            && self.silence_frames <= MAX_TAIL_FRAMES
+            && (is_quiet || self.silence_frames == MAX_TAIL_FRAMES)
             && self.frames_since_strong + self.frames_until_endpoint() <= MAX_WEAK_FRAMES
             && !self.is_full()
     }
 
     fn endpoint_frames(&self) -> usize {
-        if self.frames <= SHORT_SPEECH_FRAMES { SHORT_ENDPOINT_FRAMES } else { LONG_ENDPOINT_FRAMES }
+        match self.frames {
+            _ if self.is_whole => WHOLE_ENDPOINT_FRAMES,
+            ..=SHORT_SPEECH_FRAMES => SHORT_ENDPOINT_FRAMES,
+            _ => LONG_ENDPOINT_FRAMES,
+        }
     }
 
     /// Frames of further silence until the utterance ends. It can outgrow the short limit first.
@@ -343,12 +366,21 @@ impl Utterance {
         }
     }
 
-    fn trimmed(&self, end: Mark) -> Vec<f32> {
-        self.samples[..self.samples.len().min(end.samples + TAIL_SAMPLES)].to_vec()
+    fn complete(self) -> Option<VadEvent> {
+        let voice = self.last_voice;
+        let latest = voice.samples + MAX_TAIL_FRAMES * FRAME_SAMPLES;
+        let end = self.candidate_end.unwrap_or(latest);
+        self.ended(end, voice)
     }
 
-    fn complete(self, end: Mark) -> Option<VadEvent> {
-        self.triggered.then(|| VadEvent::UtteranceCompleted { samples: self.trimmed(end), voice_end_ms: end.at_ms })
+    fn complete_after_noise(self) -> Option<VadEvent> {
+        let voice = self.last_strong_voice;
+        self.ended(voice.samples + MAX_TAIL_FRAMES * FRAME_SAMPLES, voice)
+    }
+
+    fn ended(mut self, end: usize, voice: Mark) -> Option<VadEvent> {
+        self.samples.truncate(end);
+        self.triggered.then_some(VadEvent::UtteranceCompleted { samples: self.samples, voice_end_ms: voice.at_ms })
     }
 }
 

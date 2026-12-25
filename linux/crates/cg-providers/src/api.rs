@@ -87,7 +87,7 @@ impl ModelProvider for ApiProvider {
         cancel: &CancellationToken,
     ) -> Result<ModelDecision, ProviderError> {
         let key = self.ready()?;
-        let question = Question { text: prompt::for_step(context), jpeg: context.frame.jpeg.clone() };
+        let question = Question { text: prompt::for_step(context), jpeg: context.picture() };
         let conversation = format!("{}-{}", self.id, context.task_id);
         let request = self.service.question(key, &self.model, &question, &conversation);
         trace::mark(Stage::RequestSent);

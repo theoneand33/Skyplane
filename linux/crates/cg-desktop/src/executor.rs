@@ -350,7 +350,6 @@ impl DesktopExecutor for Executor {
         frame: &ScreenFrame,
         cancel: &CancellationToken,
     ) -> Result<bool, DesktopError> {
-        *self.prepared() = None;
         use DesktopActionKind as Kind;
         let target = match action.kind {
             Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Move | Kind::Scroll | Kind::ScrollTo => {
@@ -360,10 +359,13 @@ impl DesktopExecutor for Executor {
             Kind::Drag if !action.is_file_drop() && action.strokes.is_none() && action.points.is_none() => action.start(),
             _ => None,
         };
-        let Some(target) = target else { return Ok(false) };
+        let Some(target) = target else {
+            *self.prepared() = None;
+            return Ok(false);
+        };
         let target = place(Some(target), frame)?;
-        self.glide(target, cancel).await?;
-        *self.prepared() = Some((action.id.clone(), target, Instant::now()));
+        let arrived = self.bring_pointer(target, &action.id, cancel).await?;
+        *self.prepared() = Some((action.id.clone(), target, arrived));
         Ok(true)
     }
 

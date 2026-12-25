@@ -1,6 +1,7 @@
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::desktop_request::{
-    Amount, DesktopRequest, Openable, Opening, Scrolling, Shortcut, Way, Website, is_unfinished, opens_first, parse, website,
+    Amount, DesktopRequest, Openable, Opening, Scrolling, Shortcut, Way, Website, is_unfinished, is_whole, opens_first, parse,
+    steps, website,
 };
 use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::onboarding::{AgentStep, CatalogEntry, agent_step};
@@ -296,7 +297,68 @@ fn an_application_is_clear_once_the_second_step_begins() {
     ] {
         assert_eq!(opens_first(said), firefox(), "{said}");
     }
-    assert!(matches!(opens_first("go to YouTube and search for"), Some(Openable::Website(_))));
+    assert!(matches!(opens_first("go to Gmail and search for"), Some(Openable::Website(_))));
+    // The search opens its results.
+    assert_eq!(opens_first("go to YouTube and search for"), None);
+}
+
+#[test]
+fn a_search_on_a_website_is_one_address() {
+    let (youtube, google) = ("https://www.youtube.com/results?search_query=", "https://www.google.com/search?q=");
+    for (said, url) in [
+        ("search YouTube for funny cats", format!("{youtube}funny%20cats")),
+        ("Search for funny cats on YouTube.", format!("{youtube}funny%20cats")),
+        ("could you look up cats in the snow on YouTube please", format!("{youtube}cats%20in%20the%20snow")),
+        ("go to YouTube and search for funny cats", format!("{youtube}funny%20cats")),
+        ("open YouTube, then search for funny cats", format!("{youtube}funny%20cats")),
+        ("busca gatos en YouTube", format!("{youtube}gatos")),
+        ("busca en YouTube gatos", format!("{youtube}gatos")),
+        ("abre YouTube y busca canción triste", format!("{youtube}canci%C3%B3n%20triste")),
+        ("google R&D tax credit", format!("{google}R%26D%20tax%20credit")),
+        ("search for GitHub actions on Google", format!("{google}GitHub%20actions")),
+        ("search Google Maps for bakeries", "https://www.google.com/maps/search/?api=1&query=bakeries".into()),
+    ] {
+        let Some(DesktopRequest::SearchWebsite(found)) = parse(said) else { panic!("{said}") };
+        assert_eq!(found.url, url, "{said}");
+        assert_eq!(steps(said).map(|steps| steps.len()), Some(1), "{said}");
+        assert!(!is_whole(said), "more words can follow: {said}");
+    }
+}
+
+#[test]
+fn a_search_that_is_not_clear_goes_to_the_model() {
+    for said in [
+        "search for cats",
+        "search for GitHub actions",
+        "search GitHub actions",
+        "search the mails on Gmail for cats",
+        "search for this on YouTube",
+        "search YouTube for the title",
+        "search YouTube for cats and play the first one",
+        "search YouTube for cats, no, dogs",
+        "search YouTube for lofi music. Subscribe to Lofi Girl",
+        "search for cats on YouTube! Subscribe to the first",
+        "google the weather? Tell me about it",
+        "google cats! Show me one",
+        "search YouTube for cats in a new tab",
+        "google cats in Firefox",
+        "google cats in incognito",
+        "search YouTube for cats sorted by date",
+        "search YouTube for cats when I am back",
+        "don't search YouTube for cats",
+        "google it",
+        "Google Chrome",
+        "Google Earth",
+        "google",
+        "search for something on YouTube",
+        // Not finished
+        "search YouTube for",
+        "search YouTube for the",
+        "search for cats on",
+    ] {
+        assert!(!matches!(parse(said), Some(DesktopRequest::SearchWebsite(_))), "{said}");
+        assert_eq!(steps(said), None, "{said}");
+    }
 }
 
 #[test]
@@ -355,6 +417,94 @@ fn anything_unclear_goes_to_the_model() {
         "",
     ] {
         assert_eq!(parse(said), None, "{said}");
+    }
+}
+
+#[test]
+fn several_clear_steps_are_told_apart() {
+    let click = |label: &str| DesktopRequest::Click { label: label.into() };
+    let write = |text: &str| DesktopRequest::Type { text: text.into() };
+    let press = |key: &str| DesktopRequest::Press(KeyChord::parse(key, &[]).unwrap());
+    let open = |name: &str| DesktopRequest::Open(Opening { what: Openable::Named(name.into()), goes_on: false });
+    for (said, wanted) in [
+        ("click Save, then click Bold", vec![click("Save"), click("Bold")]),
+        ("Click Format. Then click two columns.", vec![click("Format"), click("two columns")]),
+        (
+            "click the search field, type quarterly report and press enter",
+            vec![click("the search field"), write("quarterly report"), press("return")],
+        ),
+        (
+            "click Name, type \"salt and pepper\", then press tab",
+            vec![click("Name"), write("salt and pepper"), DesktopRequest::Shortcut(Shortcut::Tab)],
+        ),
+        ("type \"the end\" and press enter", vec![write("the end"), press("return")]),
+        ("type \"wait and press enter\"", vec![write("wait and press enter")]),
+        ("click Message and type are you there?", vec![click("Message"), write("are you there?")]),
+        ("open Notes and type buy milk", vec![open("Notes"), write("buy milk")]),
+        ("select all and press backspace", vec![DesktopRequest::Shortcut(Shortcut::SelectAll), press("backspace")]),
+        (
+            "find total on this page, then press enter",
+            vec![DesktopRequest::Shortcut(Shortcut::Find), write("total"), press("return")],
+        ),
+        ("haz clic en Archivo y luego haz clic en Guardar", vec![click("Archivo"), click("Guardar")]),
+        ("click Save and Close", vec![]),
+        ("type hello", vec![write("hello")]),
+        ("could you type hello", vec![write("hello")]),
+        ("click Save", vec![click("Save")]),
+    ] {
+        assert_eq!(steps(said).unwrap_or_default(), wanted, "{said}");
+    }
+}
+
+#[test]
+fn an_address_after_an_application_is_not_for_the_default_browser() {
+    for said in
+        ["open Firefox and go to github.com", "open Firefox, then search YouTube for cats", "open Firefox and open YouTube"]
+    {
+        let steps = steps(said);
+        assert!(!steps.as_ref().is_some_and(|steps| steps.len() > 1), "{said}: {steps:?}");
+    }
+}
+
+#[test]
+fn a_step_that_is_not_clear_leaves_all_of_them_to_the_model() {
+    for said in [
+        "click Save, then write a poem",
+        "click Save, then click it",
+        "click Save, then don't click Bold",
+        "type a short poem",
+        "type today's date",
+        "type two sentences on climate change",
+        "type hello three times",
+        "type yes please",
+        "type out Hello World",
+        "type hello and send",
+        "could you type hello?",
+        "can you click Message and type hello world?",
+        "type hello! Send",
+        "type John's email",
+        "type hello question mark",
+        "type hello in capitals",
+        "type hello instead of goodbye",
+        "type everything I said",
+        "type hello, send",
+        "click Name, type hello and save",
+        "teclea hola y envía",
+        "type up notes",
+        "type in progress",
+        "click Message and type hello please",
+        "type my address and press enter",
+        "type hello in the search field",
+        "write hello",
+        "click Save, then",
+        "click Save, then click Bold if it is there",
+        "don't click Save, then click Bold",
+        "open Firefox and search for cats, then press enter",
+        "open Notes, then click Save, then go to github.com",
+        "press enter twice",
+        "click Cut and paste it here",
+    ] {
+        assert_eq!(steps(said), None, "{said}");
     }
 }
 

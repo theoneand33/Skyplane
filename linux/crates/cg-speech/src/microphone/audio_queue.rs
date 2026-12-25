@@ -99,6 +99,11 @@ impl Microphone {
         lock(&self.hearing.listener).set_assistant_busy(busy);
     }
 
+    /// What was said until the current pause is all of it, so less silence is enough.
+    pub fn expect_end(&self) {
+        lock(&self.hearing.listener).expect_end();
+    }
+
     /// Ends the current utterance without waiting for silence. False if nothing was being said.
     pub async fn finish(&self) -> bool {
         let last = lock(&self.hearing.listener).finish();

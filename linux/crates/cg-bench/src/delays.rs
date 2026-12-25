@@ -8,12 +8,14 @@ use std::time::Duration;
 /// How much longer the first answer of a new Claude Code process takes.
 pub const MODEL_START: Duration = Duration::from_millis(1_700);
 /// From the question to the first piece of the answer.
-pub const FIRST_TOKEN: Duration = Duration::from_millis(1_250);
+pub const FIRST_TOKEN: Duration = Duration::from_millis(660);
+/// The same for a question with a picture.
+pub const FIRST_TOKEN_SEEING: Duration = Duration::from_millis(1_250);
 /// For each [`TOKEN_CHARS`] characters of the answer.
 pub const TOKEN: Duration = Duration::from_millis(7);
 pub const TOKEN_CHARS: usize = 3;
 /// Speech recognition of a short sentence.
-pub const TRANSCRIPTION: Duration = Duration::from_millis(340);
+pub const TRANSCRIPTION: Duration = Duration::from_millis(240);
 /// Reading the controls of a window.
 pub const OUTLINE: Duration = Duration::from_millis(6);
 /// Asking a password field whether it has the keyboard.

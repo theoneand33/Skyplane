@@ -28,6 +28,7 @@ pub struct Microphone {
 
 enum Order {
     AssistantBusy(bool),
+    ExpectEnd,
     /// Answers whether something was being said.
     Finish(oneshot::Sender<bool>),
     Stop,
@@ -55,6 +56,11 @@ impl Microphone {
     /// While the assistant is busy only clear speech counts, so noise does not interrupt it.
     pub fn set_assistant_busy(&self, busy: bool) {
         let _ = self.orders.send(Order::AssistantBusy(busy));
+    }
+
+    /// What was said until the current pause is all of it, so less silence is enough.
+    pub fn expect_end(&self) {
+        let _ = self.orders.send(Order::ExpectEnd);
     }
 
     /// Ends the current utterance without waiting for silence. False if nothing was being said.
@@ -89,6 +95,7 @@ fn listen(
         let (listener, main_loop, events) = (listener.clone(), main_loop.clone(), events.clone());
         move |order| match order {
             Order::AssistantBusy(busy) => listener.borrow_mut().set_assistant_busy(busy),
+            Order::ExpectEnd => listener.borrow_mut().expect_end(),
             Order::Finish(answer) => {
                 let last = listener.borrow_mut().finish();
                 let _ = answer.send(last.is_some());

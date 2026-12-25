@@ -10,29 +10,39 @@ pub struct Canvas {
 
 impl Canvas {
     pub fn screen(width: u32, height: u32) -> Self {
+        let mut canvas = Self::window(width, height);
+        canvas.write([0.25, 0.14, 0.65, 0.72]);
+        canvas
+    }
+
+    /// The same without the text.
+    pub fn window(width: u32, height: u32) -> Self {
         let mut canvas = Self { width, height, pixels: vec![0; width as usize * height as usize * 4] };
-        let (w, h) = (f64::from(width), f64::from(height));
         canvas.fill([0.0, 0.0, 1.0, 1.0], 40);
         canvas.fill([0.05, 0.05, 0.9, 0.85], 235);
         canvas.fill([0.05, 0.05, 0.9, 0.06], 205);
         canvas.fill([0.05, 0.11, 0.18, 0.79], 218);
-        // Something like text: short dark strokes that a picture format has to work for.
+        canvas
+    }
+
+    /// Fills a part of the screen with something like text: short dark strokes that a picture format has to work for.
+    pub fn write(&mut self, [left, top, width, height]: [f64; 4]) {
+        let (w, h) = (f64::from(self.width), f64::from(self.height));
         let (glyph_w, glyph_h) = ((w / 240.0).max(4.0), (h / 90.0).max(6.0));
         let mut seed = 7_u32;
-        let mut y = h * 0.14;
-        while y < h * 0.86 {
-            let mut x = w * 0.25;
-            while x < w * 0.9 {
+        let mut y = h * top;
+        while y < h * (top + height) {
+            let mut x = w * left;
+            while x < w * (left + width) {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 if !(seed >> 16).is_multiple_of(6) {
                     let tall = f64::from((seed >> 20) % 5 + 3) / 8.0;
-                    canvas.fill([x / w, y / h, glyph_w * 0.45 / w, glyph_h * tall / h], 60 + (seed >> 24) as u8 % 50);
+                    self.fill([x / w, y / h, glyph_w * 0.45 / w, glyph_h * tall / h], 60 + (seed >> 24) as u8 % 50);
                 }
                 x += glyph_w;
             }
             y += glyph_h * 1.7;
         }
-        canvas
     }
 
     /// Fills a part of the screen, given as shares of its size, with a shade of grey.

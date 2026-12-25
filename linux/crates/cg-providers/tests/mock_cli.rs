@@ -15,7 +15,8 @@ fn main() {
     let scenario = fs::read(folder.join("scenario.json")).ok().and_then(|text| serde_json::from_slice(&text).ok());
     let log = OpenOptions::new().append(true).create(true).open(folder.join("log.jsonl")).expect("a writable folder");
     let mut mock = Mock { scenario: scenario.unwrap_or_default(), log, turn: 0, open: None };
-    mock.note(&json!({"args": args[1..], "cwd": std::env::current_dir().unwrap()}));
+    mock.note(&json!({"args": args[1..], "cwd": std::env::current_dir().unwrap(),
+        "readsNotes": std::env::var_os("CLAUDE_CODE_DISABLE_CLAUDE_MDS").is_none()}));
     match args[1].as_str() {
         "-p" => mock.serve(Mock::claude),
         "app-server" => mock.serve(Mock::codex),

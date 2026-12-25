@@ -38,10 +38,15 @@ impl Control {
     fn takes_clicks(&self) -> bool {
         takes_clicks(&self.role)
     }
+
+    /// Whether `name` means it.
+    fn is_called(&self, (name, roles): &Reading) -> bool {
+        roles.contains(&self.role.as_str()) && words(&self.label) == *name
+    }
 }
 
 fn takes_clicks(role: &str) -> bool {
-    CLICKABLE.contains(&role) || WRITABLE.contains(&role)
+    TARGETS.contains(&role)
 }
 
 /// The named parts of the front window: all of them, or those that were read of a large one.
@@ -91,10 +96,12 @@ impl Focused {
 }
 
 /// Roles that a click works on.
-const CLICKABLE: &[&str] = &[
+const TARGETS: &[&str] = &[
     "button",
     "check box",
     "check menu item",
+    "combo box",
+    "entry",
     "link",
     "list item",
     "menu",
@@ -104,6 +111,8 @@ const CLICKABLE: &[&str] = &[
     "push button menu",
     "radio button",
     "radio menu item",
+    "spin button",
+    "text",
     "toggle button",
 ];
 
@@ -117,9 +126,10 @@ const KINDS: &[(&[&str], &[&str])] = &[
     (&["tab", "pestana"], &["page tab"]),
     (&["checkbox", "casilla"], &["check box", "check menu item"]),
     (&["menu"], &["menu", "menu item", "push button menu"]),
+    (&["field", "box", "bar", "campo"], WRITABLE),
 ];
 
-/// Roles that take text after a click.
+/// Those of them that take text after a click.
 const WRITABLE: &[&str] = &["entry", "text", "combo box", "spin button"];
 
 const ARTICLES: &[&str] = &["the", "el", "la", "los", "las"];
@@ -137,7 +147,10 @@ impl Controls {
         there.sort_by(|a, b| area(a).total_cmp(&area(b)));
         let target = there.iter().position(|control| control.takes_clicks())?;
         let (smaller, target) = (&there[..target], there[target]);
-        let is_its_text = |other: &&Control| TEXTS.contains(&other.role.as_str()) && target.label.contains(other.label.trim());
+        // A text that no click reaches is behind it, such as one under an open menu.
+        let is_its_text = |other: &&Control| {
+            TEXTS.contains(&other.role.as_str()) && (!other.is_reachable || target.label.contains(other.label.trim()))
+        };
         (target.is_reachable && smaller.iter().all(is_its_text)).then_some(target)
     }
 
@@ -200,6 +213,35 @@ impl Controls {
         self.named.iter().chain(page).filter(|control| control.takes_clicks())
     }
 
+    /// Whether `control` is here as well, in the same place.
+    pub fn has(&self, control: &Control) -> bool {
+        self.named.iter().any(|other| other.is_same(control))
+    }
+
+    /// The one control called `name` that takes a click or a text, of those that `counts` lets count. A text
+    /// field may be called more than that, such as "File name" for "Name": a text in the wrong one can be undone,
+    /// while "Don't save" is not "Save". Unlike [`Self::only`] it can miss another one in a part that was not
+    /// read, so `counts` should leave only what is expected.
+    pub fn named(&self, name: &str, counts: impl Fn(&Control) -> bool) -> Option<&Control> {
+        let readings = readings(name);
+        let there = || self.named.iter().filter(|control| control.is_reachable && counts(control));
+        let is_called = |control: &&Control| readings.iter().any(|reading| control.is_called(reading));
+        only_one(there().filter(is_called)).unwrap_or_else(|| {
+            let holds = |label: &str, name: &str| name.split(' ').all(|word| label.split(' ').any(|other| other == word));
+            let is_field = |control: &&Control| {
+                WRITABLE.contains(&control.role.as_str()) && readings.iter().any(|(name, _)| holds(&words(&control.label), name))
+            };
+            only_one(there().filter(is_field)).flatten()
+        })
+    }
+
+    /// Whether the page has something of that name, whose place in the window nobody knows.
+    pub fn is_on_page(&self, name: &str) -> bool {
+        let readings = readings(name);
+        let is_it = |control: &Control| readings.iter().any(|reading| control.is_called(reading));
+        self.page.as_ref().is_some_and(|page| page.named.iter().any(is_it))
+    }
+
     /// The one control called `name`. `None` if there is none that a click reaches, or if another
     /// control fits any reading of the name: which one is meant is not for this function to guess.
     /// `None` as well if a part is missing, since that may be such a control, and
@@ -218,8 +260,8 @@ impl Controls {
                 Some((control, *roles))
             })
             .collect();
-        let mut clickable = alike.iter().filter(|(control, _)| CLICKABLE.contains(&control.role.as_str()));
-        let (Some((target, roles)), None) = (clickable.next(), clickable.next()) else { return None };
+        let mut targets = alike.iter().filter(|(control, _)| control.takes_clicks());
+        let (Some((target, roles)), None) = (targets.next(), targets.next()) else { return None };
         let place = target.place.filter(|place| self.window.contains(place.center()))?;
         // The text inside a button and the group around it belong to it. A heading does not.
         let belongs = |other: &Control| other.place.is_some_and(|other| encloses(place, other) || encloses(other, place));
@@ -228,13 +270,18 @@ impl Controls {
     }
 }
 
+/// `None` if there is none, and `Some(None)` if there are several.
+fn only_one<T>(mut all: impl Iterator<Item = T>) -> Option<Option<T>> {
+    all.next().map(|first| all.next().is_none().then_some(first))
+}
+
 /// "The Save button" can be called just that, or "Save button", or it is the button "Save".
 fn readings(name: &str) -> Vec<Reading> {
     let said = words(name);
     let without_article = said.split_once(' ').filter(|(first, _)| ARTICLES.contains(first)).map(|(_, rest)| rest);
     let mut readings = Vec::new();
     for said in [Some(said.as_str()), without_article].into_iter().flatten() {
-        readings.push((said.to_owned(), CLICKABLE));
+        readings.push((said.to_owned(), TARGETS));
         let before = said.split_once(' ').map(|(kind, rest)| (kind, rest.strip_prefix("de ").unwrap_or(rest)));
         let after = said.rsplit_once(' ').map(|(rest, kind)| (kind, rest));
         for (kind, rest) in [before, after].into_iter().flatten() {

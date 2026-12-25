@@ -34,6 +34,7 @@ pub fn frame(sequence: u64) -> ScreenFrame {
         frontmost_app_id: "org.kde.kwrite".into(),
         window_title: "Draft".into(),
         ax_summary: "[0] Button \"Save\"".into(),
+        is_described: false,
         controls: None,
         ground: None,
         shades: None,
@@ -68,7 +69,7 @@ pub fn partly_read(mut screen: ScreenFrame, unread: usize) -> ScreenFrame {
 
 /// A field at (x, y) that has the keyboard.
 pub fn field(name: &str, x: f64, y: f64) -> Option<Field> {
-    Some(Field { id: name.into(), place: Some(Rect2D::new(x, y, 80.0, 24.0)) })
+    Some(Field { id: name.into(), place: Some(Rect2D::new(x, y, 80.0, 24.0)), text: Some(String::new()) })
 }
 
 /// A window with a search field, a second field and a button, in which `focused` has the keyboard.
@@ -190,6 +191,8 @@ pub struct Desktop {
     outcome: Outcome,
     /// How long the pointer takes to its target; `None` when it does not move.
     glide: Option<Duration>,
+    /// The action whose target the pointer is on.
+    pointed_for: Mutex<Option<String>>,
     pub log: Mutex<Vec<String>>,
     pub executed: Mutex<Vec<(DesktopAction, ScreenFrame)>>,
     /// Every character that reached the desktop.
@@ -296,12 +299,17 @@ impl DesktopExecutor for Desktop {
         cancel: &CancellationToken,
     ) -> Result<bool, DesktopError> {
         let Some(glide) = self.glide else { return Ok(false) };
+        if self.pointed_for.lock().unwrap().as_ref() == Some(&action.id) {
+            return Ok(true);
+        }
+        *self.pointed_for.lock().unwrap() = None;
         self.note(format!("glide:{}", action.kind.as_str()));
         if cancel.run_until_cancelled(tokio::time::sleep(glide)).await.is_none() {
             self.note("glide-cancelled".into());
             return Err(DesktopError::Cancelled);
         }
         self.note("arrived".into());
+        *self.pointed_for.lock().unwrap() = Some(action.id.clone());
         Ok(true)
     }
 
@@ -560,6 +568,7 @@ impl Setup {
             effect: self.effect,
             outcome: self.outcome,
             glide: self.glide,
+            pointed_for: Mutex::default(),
             log: Mutex::default(),
             executed: Mutex::default(),
             typed: Mutex::default(),

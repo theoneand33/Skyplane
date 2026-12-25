@@ -10,9 +10,10 @@ mod route;
 use crate::models::{Point2D, Rect2D};
 use geometry::{Curve, EDGE_MARGIN, clearance, containing, curve_inside, interior_clearance, shares_index};
 
-const MAX_DURATION: f64 = 0.175;
-const MIN_MOVING_DURATION: f64 = 0.040;
-const DURATION_LOG_SCALE: f64 = 0.024;
+/// Each action waits for its move, so moves are only as long as it takes to see where the pointer goes.
+const MAX_DURATION: f64 = 0.090;
+const MIN_MOVING_DURATION: f64 = 0.020;
+const DURATION_LOG_SCALE: f64 = 0.0145;
 const DURATION_REFERENCE: f64 = 18.0;
 
 const ARC_MIN_DISTANCE: f64 = 12.0;

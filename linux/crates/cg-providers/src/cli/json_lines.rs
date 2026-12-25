@@ -23,13 +23,15 @@ pub(super) struct JsonLines {
 }
 
 impl JsonLines {
-    pub(super) fn start(program: &Program, args: &[String]) -> Result<Self, ProviderError> {
+    /// Starts it with these arguments, and with `settings` added to its environment.
+    pub(super) fn start(program: &Program, args: &[String], settings: &[(&str, &str)]) -> Result<Self, ProviderError> {
         let program = program.find()?;
         let folder = tempfile::Builder::new()
             .prefix("skyplane-desktop-")
             .tempdir()
             .map_err(|error| ProviderError::Other(format!("Could not create a temporary folder: {error}")))?;
         let mut command = command(&program, args);
+        command.envs(settings.iter().copied());
         command.current_dir(folder.path()).stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut process = Running::start(command)?;
         let child = process.child();

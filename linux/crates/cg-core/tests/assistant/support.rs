@@ -25,6 +25,7 @@ pub struct FakeVoice {
     texts: Mutex<Vec<String>>,
     transcriptions: AtomicUsize,
     cancelled: AtomicUsize,
+    expected_ends: AtomicUsize,
     /// Holds back transcriptions while it is set.
     slow: AtomicBool,
     go_on: Notify,
@@ -62,6 +63,10 @@ impl FakeVoice {
 
     pub fn cancelled(&self) -> usize {
         self.cancelled.load(SeqCst)
+    }
+
+    pub fn expected_ends(&self) -> usize {
+        self.expected_ends.load(SeqCst)
     }
 
     pub fn hold(&self) {
@@ -129,6 +134,10 @@ impl Voice for FakeVoice {
     async fn finish_utterance(&self) -> bool {
         let unfinished = self.unfinished.lock().unwrap().take();
         unfinished.map(|samples| self.finishes(samples)).is_some()
+    }
+
+    fn expect_end(&self) {
+        self.expected_ends.fetch_add(1, SeqCst);
     }
 
     fn set_assistant_busy(&self, _busy: bool) {}
@@ -248,6 +257,7 @@ pub fn start(scene: Scene, remembers_sharing: bool) -> User {
         texts: Mutex::default(),
         transcriptions: 0.into(),
         cancelled: 0.into(),
+        expected_ends: AtomicUsize::new(0),
         slow: false.into(),
         go_on: Notify::new(),
     });

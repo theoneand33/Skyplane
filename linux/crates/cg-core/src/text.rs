@@ -105,14 +105,13 @@ pub fn one_line(text: &str, limit: usize) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "'").chars().take(limit).collect()
 }
 
-const MAX_VALUE: usize = 50;
+/// The same, with a sign at the end if there is more.
+pub fn shortened(text: &str, limit: usize) -> String {
+    let cut = one_line(text, limit);
+    if one_line(text, limit + 1).len() > cut.len() { cut + "…" } else { cut }
+}
 
 /// How the outline of a window gives what a field has in it, or its beginning.
 pub fn shown_value(text: &str) -> String {
-    format!("val=\"{}\"", one_line(text, MAX_VALUE))
-}
-
-/// The same, unless there could be more in the field than is shown.
-pub fn whole_value(text: &str) -> Option<String> {
-    (one_line(text, MAX_VALUE).chars().count() < MAX_VALUE).then(|| shown_value(text))
+    format!("val=\"{}\"", shortened(text, 50))
 }

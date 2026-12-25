@@ -163,7 +163,7 @@ impl<A: Agent> ModelProvider for CliProvider<A> {
         on_chunk: ChunkHandler<'_>,
         cancel: &CancellationToken,
     ) -> Result<ModelDecision, ProviderError> {
-        let question = Question { text: prompt::for_step(context), jpeg: context.frame.jpeg.clone() };
+        let question = Question { text: prompt::for_step(context), jpeg: context.picture() };
         // A cancelled turn lets go of the session within moments.
         let mut warm = cancel.run_until_cancelled(self.0.warm.lock()).await.ok_or(ProviderError::Cancelled)?;
         loop {

@@ -99,13 +99,13 @@ pub(super) fn difference(
     (old && then.ax_summary != now.ax_summary).then(|| format!("Accessibility summary changed since frame #{}", then.sequence))
 }
 
-/// Whether `target` is no longer the only control of its name, in the same place.
+/// Whether `target` is no longer in the same place.
 fn moved(target: &Control, now: &ScreenFrame) -> Option<String> {
-    let found = now.controls.as_ref().and_then(|controls| controls.only(&target.label));
-    (found != Some(target)).then(|| format!("“{}” is no longer where it was", target.label))
+    let is_there = now.controls.as_ref().is_some_and(|controls| controls.has(target));
+    (!is_there).then(|| format!("“{}” is no longer where it was", target.label))
 }
 
-fn same_window(a: &ScreenFrame, b: &ScreenFrame) -> bool {
+pub(super) fn same_window(a: &ScreenFrame, b: &ScreenFrame) -> bool {
     a.frontmost_app == b.frontmost_app && a.frontmost_app_id == b.frontmost_app_id && a.window_title == b.window_title
 }
 

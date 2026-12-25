@@ -6,6 +6,11 @@ use cg_core::ports::{DesktopError, Pieces};
 use cg_core::trace::{self, Stage};
 use tokio_util::sync::CancellationToken;
 
+/// How long a key of a text is down, and the time until the next one, in milliseconds. On Linux neither Chromium
+/// nor a terminal lost anything at half of that. The other systems were not measured.
+const KEY_HOLD_MS: f64 = if cfg!(target_os = "linux") { 1.0 } else { 4.0 };
+const KEY_PAUSE_MS: f64 = if cfg!(target_os = "linux") { 1.0 } else { 6.0 };
+
 impl Executor {
     pub(super) async fn press_chord(
         &self,
@@ -105,14 +110,14 @@ impl Executor {
             }
             match stroke {
                 Stroke::Nothing => {}
-                Stroke::Keys(keys) => self.press_keys(&keys, 4.0, cancel).await?,
+                Stroke::Keys(keys) => self.press_keys(&keys, KEY_HOLD_MS, cancel).await?,
                 Stroke::Text(text) => {
                     trace::mark(Stage::InputDispatched);
                     self.input.text(&text).map_err(failed)?;
                 }
             }
             *typed += 1;
-            pause(6.0, cancel).await?;
+            pause(KEY_PAUSE_MS, cancel).await?;
         }
         Ok(())
     }

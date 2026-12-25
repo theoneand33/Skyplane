@@ -1,4 +1,5 @@
 use cg_core::coordinates::difference_hash;
+use cg_core::models::Rect2D;
 use cg_core::movement::Shades;
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
@@ -8,6 +9,8 @@ use std::borrow::Cow;
 /// Wide enough to read a screen and small enough to send at every step.
 const MAX_WIDTH: u32 = 1024;
 const JPEG_QUALITY: u8 = 60;
+/// Shades of brightness that are as good as the same.
+const TOLERANCE: usize = 6;
 
 /// The order of the colours in memory. The fourth byte of a pixel has no meaning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,9 +99,80 @@ impl Picture {
     pub fn shades(&self) -> Shades {
         Shades::new(self.width as usize, self.height as usize, |x, y| {
             let at = (y * self.width as usize + x) * 4;
-            let [red, green, blue] = self.rgb(&self.pixels[at..at + 4]).map(u32::from);
-            ((299 * red + 587 * green + 114 * blue) / 1_000) as u8
+            luma(self.rgb(&self.pixels[at..at + 4]))
         })
+    }
+
+    /// Whether there is anything in `window` that nobody told about: `told` are the places of the rest.
+    pub fn shows_more(&self, window: Rect2D, told: &[Rect2D]) -> bool {
+        const SIDE: usize = 3;
+        let (width, height) = (window.width / SIDE as f64, window.height / SIDE as f64);
+        let ninth =
+            |at: usize| Rect2D::new(window.x + (at % SIDE) as f64 * width, window.y + (at / SIDE) as f64 * height, width, height);
+        let is_untold = |ninth: &Rect2D| !told.iter().any(|place| place.overlaps(*ninth));
+        (0..SIDE * SIDE).map(ninth).filter(is_untold).any(|ninth| !self.is_plain(ninth)) || self.has_image(window, told)
+    }
+
+    /// Whether `part` of the picture shows nothing but one shade. A few pixels may differ, such as those of a border.
+    fn is_plain(&self, part: Rect2D) -> bool {
+        const MOST_OTHERS: usize = 500;
+        let (columns, rows) = self.pixels_in(part);
+        let mut counts = [0_usize; 256];
+        for row in rows {
+            columns.clone().for_each(|column| counts[usize::from(luma(self.color(column, row)))] += 1);
+        }
+        let all: usize = counts.iter().sum();
+        let main = counts.iter().enumerate().max_by_key(|(_, count)| **count).map_or(0, |(shade, _)| shade);
+        let alike: usize = counts[main.saturating_sub(TOLERANCE)..=(main + TOLERANCE).min(255)].iter().sum();
+        all > 0 && (all - alike) * MOST_OTHERS <= all
+    }
+
+    /// Whether something in `window` outside of `told` has a pattern in both directions, as an image or a text has.
+    /// Lines, borders and the edges between two backgrounds have none.
+    fn has_image(&self, window: Rect2D, told: &[Rect2D]) -> bool {
+        /// In pixels of the picture.
+        const BLOCK: f64 = 8.0;
+        /// An image covers so many blocks in both directions, and most of them have a pattern. Two lines next to each
+        /// other cross six.
+        const SIDE: usize = 3;
+        const MOST: usize = 7;
+        let (columns, rows) = ((window.width / BLOCK).ceil() as usize, (window.height / BLOCK).ceil() as usize);
+        let block = |column: usize, row: usize| {
+            Rect2D::new(window.x + column as f64 * BLOCK, window.y + row as f64 * BLOCK, BLOCK, BLOCK)
+        };
+        let mut is_told = vec![false; columns * rows];
+        for place in told {
+            let within = |from: f64, to: f64, count: usize| {
+                let blocks = |length: f64| (length / BLOCK).clamp(0.0, count as f64);
+                blocks(from).floor() as usize..blocks(to).ceil() as usize
+            };
+            for row in within(place.min_y() - window.y, place.max_y() - window.y, rows) {
+                let across = within(place.min_x() - window.x, place.max_x() - window.x, columns);
+                is_told[row * columns..][across].fill(true);
+            }
+        }
+        let has_pattern = |at: usize| !is_told[at] && self.has_shades(block(at % columns, at / columns));
+        let patterns: Vec<bool> = (0..columns * rows).map(has_pattern).collect();
+        let is_image = |column: usize, row: usize| {
+            let line = |row: usize| patterns[row * columns + column..][..SIDE].iter().filter(|has_pattern| **has_pattern).count();
+            (row..row + SIDE).map(line).sum::<usize>() >= MOST
+        };
+        (0..(rows + 1).saturating_sub(SIDE))
+            .any(|row| (0..(columns + 1).saturating_sub(SIDE)).any(|column| is_image(column, row)))
+    }
+
+    /// Whether `part` has pixels of clearly different brightness.
+    fn has_shades(&self, part: Rect2D) -> bool {
+        let (columns, rows) = self.pixels_in(part);
+        let shades = rows.flat_map(|row| columns.clone().map(move |column| luma(self.color(column, row))));
+        let (darkest, brightest) = shades.fold((u8::MAX, 0), |(low, high), shade| (low.min(shade), high.max(shade)));
+        usize::from(brightest.saturating_sub(darkest)) > 2 * TOLERANCE
+    }
+
+    /// The columns and rows of `part`, as far as they are in the picture.
+    fn pixels_in(&self, part: Rect2D) -> (std::ops::Range<u32>, std::ops::Range<u32>) {
+        let within = |from: f64, to: f64, length: u32| from.clamp(0.0, length.into()) as u32..to.clamp(0.0, length.into()) as u32;
+        (within(part.min_x(), part.max_x(), self.width), within(part.min_y(), part.max_y(), self.height))
     }
 
     /// The mean brightness of a part of the picture.
@@ -114,6 +188,11 @@ impl Picture {
         }
         (sum / count.max(1)) as u8
     }
+}
+
+fn luma(color: [u8; 3]) -> u8 {
+    let [red, green, blue] = color.map(u32::from);
+    ((299 * red + 587 * green + 114 * blue) / 1_000) as u8
 }
 
 /// The pixels in part `index` of `parts`, at least one.
