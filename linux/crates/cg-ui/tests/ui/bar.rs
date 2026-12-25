@@ -132,13 +132,13 @@ impl Screen {
         self.runtime.elements().iter().any(|element| !element.exiting && element.text.as_deref() == Some(text))
     }
 
-    /// The tooltip of `key`.
-    fn help(&self, key: &str) -> String {
+    /// The tooltip that shows once the pointer rests on `key`.
+    fn help(&mut self, key: &str) -> String {
         let (x, y) = self.runtime.find(key).unwrap_or_else(|| panic!("no {key}"));
-        let is_there = |[left, top, right, bottom]: [f32; 4]| x >= left && x <= right && y >= top && y <= bottom;
-        let regions = self.runtime.help_regions();
-        let (_, text) = regions.iter().rfind(|(area, _)| is_there(*area)).unwrap_or_else(|| panic!("no tooltip on {key}"));
-        text.clone()
+        self.runtime.pointer_move(x, y);
+        self.settle();
+        let (text, _) = self.runtime.help_tooltip().unwrap_or_else(|| panic!("no tooltip on {key}"));
+        text.to_owned()
     }
 
     fn drag(&mut self, key: &str, by: (f32, f32)) {
