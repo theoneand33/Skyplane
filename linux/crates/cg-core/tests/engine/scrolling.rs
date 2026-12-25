@@ -225,6 +225,36 @@ async fn the_model_may_go_on_for_as_long_as_the_view_moves_and_hears_how_far() {
 }
 
 #[tokio::test]
+async fn a_window_that_goes_too_short_a_way_is_scrolled_on() {
+    // GTK 4 goes about a fifth of the way.
+    let model = Model::script(vec![check(vec![scroll_at(180.0, 100.0)]), done(vec![])]);
+    let (world, _) = reading(model, 200, 0.2).run("Read on").await;
+    assert_eq!(world.desktop.count(Kind::Scroll), 2);
+    let contexts = world.model.contexts.lock().unwrap();
+    assert_eq!(contexts[1].previous_outcomes[0].detail, "The view moved down by 60 px of the screenshot");
+}
+
+#[tokio::test]
+async fn a_window_that_went_all_the_way_before_is_not_scrolled_on_at_its_end() {
+    let world = reading(silent(), 45, 1.0).start();
+    for said in ["scroll down a page", "scroll down a page"] {
+        assert_eq!(world.engine.submit(said, None).await.end, TurnEnd::Succeeded, "{said}");
+    }
+    assert_eq!(scrolled(&world), [-191.0, -191.0]);
+}
+
+#[tokio::test]
+async fn a_distance_that_cannot_be_measured_is_not_told_as_if_it_were() {
+    // So far that nothing of the view from before is left.
+    let model = Model::script(vec![check(vec![scroll_at(180.0, 100.0)]), done(vec![])]);
+    let (world, _) = reading(model, 400, 12.0).run("Read on").await;
+    assert_eq!(world.desktop.count(Kind::Scroll), 1);
+    let contexts = world.model.contexts.lock().unwrap();
+    let detail = &contexts[1].previous_outcomes[0].detail;
+    assert!(detail.starts_with("Asked for 60 px of the screenshot down. How far the view went is not known"), "{detail}");
+}
+
+#[tokio::test]
 async fn a_search_stops_where_the_text_is_even_if_the_window_scrolls_too_far() {
     for gain in [1.0, 1.8] {
         let model = Model::script(vec![check(vec![scroll_to("line 150")]), done(vec![])]);
