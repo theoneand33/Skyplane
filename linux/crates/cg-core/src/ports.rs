@@ -167,6 +167,11 @@ pub trait DesktopExecutor: Send + Sync {
         (0, Ok(()))
     }
 
+    /// Whether some applications go a shorter way for a scroll than it says, so that the rest has to follow.
+    fn scrolls_short(&self) -> bool {
+        false
+    }
+
     /// The emoji of a text that typing leaves out, because no key types them on this desktop.
     fn left_out(&self, _text: &str) -> String {
         String::new()

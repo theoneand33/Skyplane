@@ -1,6 +1,6 @@
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::{DisplayDescriptor, Rect2D};
-use cg_desktop::accessibility::{Element, lists, named, outline, popups, scroll_areas};
+use cg_desktop::accessibility::{Element, lists, named, outline, popups, scroll_areas, shows_web};
 
 /// The outline next to a picture half as large as the screen, which is to the right of another.
 fn seen(window: &[Element]) -> String {
@@ -82,6 +82,13 @@ fn a_control_with_unread_parts_is_not_sure_to_get_the_click() {
     let reached: Vec<_> =
         named(&window).into_iter().filter(|control| control.is_reachable).map(|control| control.label).collect();
     assert_eq!(reached, ["Save"]);
+}
+
+#[test]
+fn a_web_page_without_a_name_is_noticed() {
+    let window = |inside: &str| [element("frame", "Mail", &[1]), element(inside, "", &[])];
+    assert!(shows_web(&window("document web")));
+    assert!(!shows_web(&window("scroll pane")));
 }
 
 #[test]

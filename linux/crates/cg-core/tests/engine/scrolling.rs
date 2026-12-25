@@ -33,7 +33,14 @@ fn document(lines: usize, at: usize) -> ScreenFrame {
     let labels = shown.map(|line| control("label", &says(line), 0.0, ((line * LINE - at) * 4) as f64));
     let title = Control { place: Some(display().bounds), ..control("frame", "All about line 150", 0.0, 0.0) };
     let named = [title].into_iter().chain(labels).collect();
-    let controls = Controls { window: display().bounds, named, unread: 0, page: None, scroll_areas: vec![display().bounds] };
+    let controls = Controls {
+        window: display().bounds,
+        named,
+        unread: 0,
+        page: None,
+        scroll_areas: vec![display().bounds],
+        shows_web: false,
+    };
     ScreenFrame {
         image_width: WIDTH as u32,
         image_height: HEIGHT as u32,
@@ -223,6 +230,58 @@ async fn the_model_may_go_on_for_as_long_as_the_view_moves_and_hears_how_far() {
     assert_eq!(world.desktop.count(Kind::Scroll), 6);
     let contexts = world.model.contexts.lock().unwrap();
     assert_eq!(contexts[1].previous_outcomes[0].detail, "The view moved down by 60 px of the screenshot");
+}
+
+#[tokio::test]
+async fn a_window_that_goes_too_short_a_way_is_scrolled_on() {
+    // GTK 4 goes about a fifth of the way.
+    let model = Model::script(vec![check(vec![scroll_at(180.0, 100.0)]), done(vec![])]);
+    let (world, _) = reading(model, 200, 0.2).run("Read on").await;
+    assert_eq!(world.desktop.count(Kind::Scroll), 2);
+    let contexts = world.model.contexts.lock().unwrap();
+    assert_eq!(contexts[1].previous_outcomes[0].detail, "The view moved down by 60 px of the screenshot");
+}
+
+#[tokio::test]
+async fn a_web_page_that_goes_a_short_way_is_not_scrolled_on() {
+    // It is at its end, and the rest would move what is around it.
+    let mut screen = document(200, 0);
+    let mut controls = Controls::clone(screen.controls.as_ref().unwrap());
+    controls.shows_web = true;
+    screen.controls = Some(Arc::new(controls));
+    let model = Model::script(vec![check(vec![scroll_at(180.0, 100.0)]), done(vec![])]);
+    let setup = world(model).showing(screen).on_action(move |action, screen| {
+        if action.kind == Kind::Scroll {
+            let next = document(200, 12);
+            let mut controls = Controls::clone(next.controls.as_ref().unwrap());
+            controls.shows_web = true;
+            (screen.controls, screen.shades) = (Some(Arc::new(controls)), next.shades);
+        }
+    });
+    let (world, _) = setup.run("Read on").await;
+    assert_eq!(world.desktop.count(Kind::Scroll), 1);
+    let contexts = world.model.contexts.lock().unwrap();
+    assert_eq!(contexts[1].previous_outcomes[0].detail, "The view moved down by 12 px of the screenshot");
+}
+
+#[tokio::test]
+async fn a_window_that_went_all_the_way_before_is_not_scrolled_on_at_its_end() {
+    let world = reading(silent(), 45, 1.0).start();
+    for said in ["scroll down a page", "scroll down a page"] {
+        assert_eq!(world.engine.submit(said, None).await.end, TurnEnd::Succeeded, "{said}");
+    }
+    assert_eq!(scrolled(&world), [-191.0, -191.0]);
+}
+
+#[tokio::test]
+async fn a_distance_that_cannot_be_measured_is_not_told_as_if_it_were() {
+    // So far that nothing of the view from before is left.
+    let model = Model::script(vec![check(vec![scroll_at(180.0, 100.0)]), done(vec![])]);
+    let (world, _) = reading(model, 400, 12.0).run("Read on").await;
+    assert_eq!(world.desktop.count(Kind::Scroll), 1);
+    let contexts = world.model.contexts.lock().unwrap();
+    let detail = &contexts[1].previous_outcomes[0].detail;
+    assert!(detail.starts_with("Asked for 60 px of the screenshot down. How far the view went is not known"), "{detail}");
 }
 
 #[tokio::test]

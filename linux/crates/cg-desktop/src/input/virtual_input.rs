@@ -21,6 +21,11 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1:
 
 /// Places are whole numbers for the compositor, so they are sent in this fraction of a point.
 const PER_POINT: f64 = 256.0;
+/// How far a view goes for one unit of a scroll. The protocol means points, but applications take ten units for one step
+/// of a wheel, whatever the source: Chromium goes 12 points for each, GTK 3 about 10 and GTK 4 only 2.5. This is the
+/// most of them, so that no view goes too far. The engine adds what is missing. A zoom has no distance on the screen, so
+/// its units are sent as they are.
+const POINTS_PER_UNIT: f64 = 12.0;
 
 /// Input through a pointer and a keyboard that Skyplane adds to the desktop. wlroots, niri and
 /// Hyprland let any program do that.
@@ -147,14 +152,20 @@ impl Input for VirtualInput {
     }
 
     fn scroll(&self, x: f64, y: f64) -> Result<(), InputError> {
+        let is_zoom = self.shared().modifiers() != 0;
+        let points = if is_zoom { 1.0 } else { POINTS_PER_UNIT };
         self.pointer.axis_source(AxisSource::Continuous);
         for (axis, amount) in [(Axis::VerticalScroll, y), (Axis::HorizontalScroll, x)] {
             if amount != 0.0 {
-                self.pointer.axis(now(), axis, amount);
+                self.pointer.axis(now(), axis, amount / points);
             }
         }
         self.pointer.frame();
         self.flush()
+    }
+
+    fn scrolls_short(&self) -> bool {
+        true
     }
 
     fn key(&self, key: u32, pressed: bool) -> Result<(), InputError> {

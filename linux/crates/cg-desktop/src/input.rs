@@ -68,6 +68,10 @@ pub trait Input: Send + Sync {
     fn button(&self, button: u32, pressed: bool) -> Result<(), InputError>;
     /// Scrolls by this many points: `y` down and `x` right are positive.
     fn scroll(&self, x: f64, y: f64) -> Result<(), InputError>;
+    /// Whether some applications go a shorter way for a scroll than it says.
+    fn scrolls_short(&self) -> bool {
+        false
+    }
     fn key(&self, key: u32, pressed: bool) -> Result<(), InputError>;
     /// The keys to hold for a chord on the user's keyboard layout, modifiers first. `None` if the
     /// layout has no such key.

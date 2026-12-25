@@ -198,6 +198,8 @@ struct State {
     /// When a window had come back to the front, because what was opened over it was not wanted.
     went_back_ms: Option<f64>,
     last_scroll: Option<scrolling::LastScroll>,
+    /// The last window that went as far as a scroll asked.
+    keeps_up: Option<String>,
     /// What "undo that" takes back.
     steps: undo::Steps,
     samples: Samples,
@@ -286,6 +288,7 @@ impl TurnEngine {
             has_unused_answer: false,
             went_back_ms: None,
             last_scroll: None,
+            keeps_up: None,
             steps: undo::Steps::default(),
             samples: Samples::default(),
         };
