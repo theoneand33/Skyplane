@@ -18,7 +18,7 @@ fn endless() -> Setup {
     world(Model::script(vec![check(vec![wait(5_000)])]))
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_spoken_instruction_is_carried_out_and_listening_goes_on() {
     let mut user = user(world(Model::script(vec![say("It is noon.", done(vec![]))])));
     user.starts_listening().await;
@@ -30,7 +30,7 @@ async fn a_spoken_instruction_is_carried_out_and_listening_goes_on() {
     assert_eq!(user.world.engine.metrics().voice_to_intent.count, 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn new_speech_interrupts_the_turn() {
     let mut user = user(endless());
     user.starts_listening().await;
@@ -42,7 +42,7 @@ async fn new_speech_interrupts_the_turn() {
     until(|| *user.world.desktop.released.lock().unwrap() > 0).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_words_appear_while_they_are_spoken() {
     let user = user(world(Model::script(vec![done(vec![])])));
     user.starts_listening().await;
@@ -52,7 +52,7 @@ async fn the_words_appear_while_they_are_spoken() {
     user.view_until(|view| shows("Open the")(&view.state)).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn text_made_early_is_used_when_nothing_more_was_said() {
     for (changed, transcriptions) in [(false, 1), (true, 2)] {
         let mut user = user(world(Model::script(vec![done(vec![])])));
@@ -67,7 +67,7 @@ async fn text_made_early_is_used_when_nothing_more_was_said() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn less_silence_is_enough_after_a_whole_instruction() {
     for (said, ends) in [("Click Save.", 1), ("Click Save and", 0), ("Type hello", 0), ("Write a poem.", 0)] {
         let user = user(world(Model::script(vec![done(vec![])])));
@@ -80,7 +80,7 @@ async fn less_silence_is_enough_after_a_whole_instruction() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_preview_does_not_hold_up_the_end_of_the_speech() {
     let user = user(world(Model::script(vec![done(vec![])])));
     user.starts_listening().await;
@@ -92,7 +92,7 @@ async fn a_preview_does_not_hold_up_the_end_of_the_speech() {
     until(|| user.voice.cancelled() == 1).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_sentence_is_sent_once_to_those_who_charge_for_it() {
     let mut user = user(world(Model::script(vec![done(vec![])])));
     user.voice.take_only_finished();
@@ -106,7 +106,7 @@ async fn a_sentence_is_sent_once_to_those_who_charge_for_it() {
     assert_eq!(user.voice.transcriptions(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_user_learns_why_there_is_no_text() {
     let user = user(quitting_twice());
     user.starts_listening().await;
@@ -124,7 +124,7 @@ async fn the_user_learns_why_there_is_no_text() {
     assert!(is_listening(&user.view_until(is_told).await.state));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_history_has_everything_that_was_heard_or_written_once() {
     let mut user = careful_user(world(Model::script(vec![done(vec![click(10.0, 20.0)])])));
     let log = |user: &User| {
@@ -144,7 +144,7 @@ async fn the_history_has_everything_that_was_heard_or_written_once() {
     assert_eq!(log(&user), expected.map(|(kind, text)| (kind, text.to_owned())));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_history_has_pinned_and_repeated_instructions() {
     let user = user(world(Model::script(vec![done(vec![]), done(vec![])])));
     let count = || user.world.memory.action_log().unwrap().iter().filter(|entry| entry.text == "Open my calendar").count();
@@ -154,7 +154,7 @@ async fn the_history_has_pinned_and_repeated_instructions() {
     until(|| count() == 2).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_cough_is_no_instruction() {
     let user = user(world(Model::script(vec![done(vec![])])));
     user.starts_listening().await;
@@ -164,7 +164,7 @@ async fn a_cough_is_no_instruction() {
     assert_eq!(user.world.model.calls(), 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cancel_keeps_listening_and_stop_listening_does_not() {
     let user = user(endless());
     user.starts_listening().await;
@@ -178,7 +178,7 @@ async fn cancel_keeps_listening_and_stop_listening_does_not() {
     assert!(!user.voice.is_listening());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn one_can_go_on_by_typing() {
     let user = user(world(Model::script(vec![done(vec![])])));
     user.starts_listening().await;
@@ -187,7 +187,7 @@ async fn one_can_go_on_by_typing() {
     assert_eq!(view.microphone, Microphone::Off);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_shortcut_sends_off_a_sentence_and_stops_in_silence() {
     let user = user(world(Model::script(vec![done(vec![])])));
     user.starts_listening().await;
@@ -199,7 +199,7 @@ async fn the_shortcut_sends_off_a_sentence_and_stops_in_silence() {
     user.view_until(|view| view.microphone == Microphone::Off).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_microphone_that_fails_is_reported_and_nothing_stays_shared() {
     let user = user(world(Model::script(vec![done(vec![])])));
     user.voice.break_down();
@@ -210,7 +210,7 @@ async fn a_microphone_that_fails_is_reported_and_nothing_stays_shared() {
     until(|| user.desktop.stops() == 1).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn losing_the_microphone_ends_the_session() {
     let user = user(world(Model::script(vec![done(vec![])])));
     user.starts_listening().await;
@@ -219,7 +219,7 @@ async fn losing_the_microphone_ends_the_session() {
     assert_eq!(view.notice.unwrap(), "Microphone unavailable. Check your audio input.");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_subscription_model_looks_at_the_screen_only_while_listening() {
     let user = start(world(Model::script(vec![done(vec![])])), true);
     user.order(Order::ShareScreen(None));
@@ -240,7 +240,7 @@ fn quitting_twice() -> Setup {
     .on_action(|_, screen| screen.window_title = "Another window".into())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn yes_and_no_answer_the_question() {
     for (answer, pressed) in [("Yes, go ahead", 1), ("No", 0)] {
         let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
@@ -254,7 +254,7 @@ async fn yes_and_no_answer_the_question() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_unclear_answer_is_asked_again_in_the_language_of_the_user() {
     let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
     user.starts_listening().await;
@@ -267,7 +267,7 @@ async fn an_unclear_answer_is_asked_again_in_the_language_of_the_user() {
     assert_eq!(user.world.desktop.count(Kind::PressKey), 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn another_instruction_drops_the_question() {
     let model = Model::answering(|context| {
         let quit = context.user_instruction == "Quit";
@@ -283,7 +283,7 @@ async fn another_instruction_drops_the_question() {
     assert_eq!(user.world.desktop.count(Kind::PressKey), 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_yes_said_before_the_question_does_not_count() {
     let user = user(quitting_twice());
     user.starts_listening().await;
@@ -327,7 +327,7 @@ async fn what_was_heard_can_be_corrected_before_it_is_carried_out() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn answers_and_commands_are_not_looked_over() {
     let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
     user.order(Order::ReviewSpeech(true));

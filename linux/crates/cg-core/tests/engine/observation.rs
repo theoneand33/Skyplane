@@ -13,7 +13,7 @@ fn summary() -> ModelDecision {
     say("A text editor shows quarterly planning notes.", done(vec![]))
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_observation_becomes_untrusted_context_of_the_next_turn() {
     let world = world(Model::script(vec![summary()])).config(quick).start();
     world.engine.start_observing();
@@ -30,7 +30,7 @@ async fn an_observation_becomes_untrusted_context_of_the_next_turn() {
     assert!(context.contains("[Untrusted Prior Visible Context]") && context.contains("quarterly planning notes"), "{context}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_changed_screen_is_looked_at_again() {
     let world = world(Model::script(vec![summary()])).config(quick).start();
     world.engine.start_observing();
@@ -39,7 +39,7 @@ async fn a_changed_screen_is_looked_at_again() {
     until(|| world.model.calls() == 2).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn proposals_from_the_background_have_no_effect() {
     let hostile = ModelDecision {
         task_title: Some("Hijacked".into()),
@@ -63,7 +63,7 @@ async fn proposals_from_the_background_have_no_effect() {
     assert!(!world.model.contexts.lock().unwrap()[1].memory_context.contains("Running a command"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn stopping_or_speaking_cancels_the_look_in_progress() {
     for speech in [false, true] {
         let world = world(Model::script(vec![summary()]).delay(ms(5_000))).config(quick).start();
@@ -80,7 +80,7 @@ async fn stopping_or_speaking_cancels_the_look_in_progress() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_instruction_cancels_the_look_in_progress() {
     let model = Model::answering(|context| Ok(if context.task_id == 0 { summary() } else { done(vec![]) }));
     let world = world(model.delay(ms(100))).config(quick).start();
@@ -90,7 +90,7 @@ async fn an_instruction_cancels_the_look_in_progress() {
     assert_eq!(*world.model.completed.lock().unwrap(), 1, "only the turn's own decision");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn private_screens_and_paid_models_are_never_observed() {
     let vault = in_app("KeePassXC", "org.keepassxc.KeePassXC");
     let login = cg_core::models::ScreenFrame { window_title: "Sign in - Bank".into(), ..frame(1) };
@@ -103,7 +103,7 @@ async fn private_screens_and_paid_models_are_never_observed() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn failed_looks_are_followed_by_a_pause() {
     let world = world(Model::answering(|_| Err(ProviderError::Other("status 429".into())))).config(quick).start();
     world.engine.start_observing();

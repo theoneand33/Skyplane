@@ -88,7 +88,7 @@ fn sees(world: &World, label: &str) -> bool {
     found
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_amount_is_a_part_of_what_scrolls() {
     for (said, delta_y) in
         [("scroll down a tiny bit", -11.0), ("scroll down a bit", -34.0), ("scroll down", -113.0), ("scroll down a page", -191.0)]
@@ -98,7 +98,7 @@ async fn the_amount_is_a_part_of_what_scrolls() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_largest_part_scrolls_if_nothing_tells_which_one_is_meant() {
     let mut screen = document(200, 0);
     let mut controls = Controls::clone(screen.controls.as_ref().unwrap());
@@ -109,7 +109,7 @@ async fn the_largest_part_scrolls_if_nothing_tells_which_one_is_meant() {
     assert_eq!((scroll.x, scroll.y, scroll.delta_y), (Some(210.0), Some(50.0), Some(-50.0)));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_part_under_the_pointer_scrolls_and_not_what_is_inside_it() {
     let mut screen = document(200, 0);
     let mut controls = Controls::clone(screen.controls.as_ref().unwrap());
@@ -125,7 +125,7 @@ async fn the_part_under_the_pointer_scrolls_and_not_what_is_inside_it() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn keep_scrolling_goes_on_until_it_is_stopped() {
     let setup = reading(silent(), 100_000, 1.0).config(|config| config.settle = ms(5));
     let world = setup.start();
@@ -140,7 +140,7 @@ async fn keep_scrolling_goes_on_until_it_is_stopped() {
     assert_eq!(scrolled(&world)[count..], [34.0]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_scroll_leaves_a_task_that_was_cut_off_as_it_is() {
     let model = Model::answering(|context| {
         let is_new = context.user_instruction == "Fill in the form";
@@ -164,7 +164,7 @@ async fn a_scroll_leaves_a_task_that_was_cut_off_as_it_is() {
     assert_eq!(world.engine.unfinished(), None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn keep_going_after_a_scroll_of_the_model_is_for_the_model() {
     let world = reading(Model::script(vec![done(vec![scroll_at(180.0, 100.0)]), done(vec![])]), 200, 1.0).start();
     for said in ["Read this", "keep going"] {
@@ -173,13 +173,13 @@ async fn keep_going_after_a_scroll_of_the_model_is_for_the_model() {
     assert_eq!((world.model.calls(), scrolled(&world).len()), (2, 1));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn at_the_end_the_user_hears_that_nothing_moved() {
     let (_, result) = reading(silent(), 200, 1.0).run("scroll up").await;
     assert_eq!((result.end, result.reply.as_str()), (TurnEnd::Failed, "Nothing moved. This may be the end of it."));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_scroll_with_more_steps_is_a_task_like_any_other() {
     // The view is at its end, but the click works.
     let world = reading(Model::script(vec![done(vec![]), done(vec![])]), 200, 1.0).start();
@@ -189,7 +189,7 @@ async fn a_scroll_with_more_steps_is_a_task_like_any_other() {
     assert_eq!((scrolled(&world).len(), world.model.calls()), (1, 2), "the click came after the scroll");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn more_and_too_far_go_on_from_the_last_scroll() {
     let world = reading(silent(), 200, 1.0).start();
     for said in ["scroll down a page", "a bit more", "too far", "more"] {
@@ -198,7 +198,7 @@ async fn more_and_too_far_go_on_from_the_last_scroll() {
     assert_eq!(scrolled(&world), [-191.0, -34.0, 34.0, 34.0]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn more_follows_a_window_that_moves_and_stays_inside_one_that_shrinks() {
     let shown = |window: Rect2D| {
         let mut screen = document(200, 0);
@@ -219,20 +219,20 @@ async fn more_follows_a_window_that_moves_and_stays_inside_one_that_shrinks() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn more_of_something_else_is_for_the_model() {
     let (world, _) = reading(Model::script(vec![say("More of what?", done(vec![]))]), 200, 1.0).run("more").await;
     assert_eq!((world.model.calls(), scrolled(&world).len()), (1, 0));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn to_the_bottom_goes_on_until_nothing_moves() {
     let (world, result) = reading(silent(), 400, 1.0).run("scroll to the bottom").await;
     assert_eq!(result.end, TurnEnd::Succeeded);
     assert!(sees(&world, "Line 399"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_may_go_on_for_as_long_as_the_view_moves_and_hears_how_far() {
     let model = Model::script(vec![check(vec![scroll_at(180.0, 100.0)]); 6]);
     let world = reading(model, 200, 1.0).max_steps(6).start();
@@ -242,7 +242,7 @@ async fn the_model_may_go_on_for_as_long_as_the_view_moves_and_hears_how_far() {
     assert_eq!(contexts[1].previous_outcomes[0].detail, "The view moved down by 60 px of the screenshot");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_window_that_goes_too_short_a_way_is_scrolled_on() {
     // GTK 4 goes about a fifth of the way.
     let model = Model::script(vec![check(vec![scroll_at(180.0, 100.0)]), done(vec![])]);
@@ -252,7 +252,7 @@ async fn a_window_that_goes_too_short_a_way_is_scrolled_on() {
     assert_eq!(contexts[1].previous_outcomes[0].detail, "The view moved down by 60 px of the screenshot");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_web_page_that_goes_a_short_way_is_not_scrolled_on() {
     // It is at its end, and the rest would move what is around it.
     let mut screen = document(200, 0);
@@ -274,7 +274,7 @@ async fn a_web_page_that_goes_a_short_way_is_not_scrolled_on() {
     assert_eq!(contexts[1].previous_outcomes[0].detail, "The view moved down by 12 px of the screenshot");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_window_that_went_all_the_way_before_is_not_scrolled_on_at_its_end() {
     let world = reading(silent(), 45, 1.0).start();
     for said in ["scroll down a page", "scroll down a page"] {
@@ -283,7 +283,7 @@ async fn a_window_that_went_all_the_way_before_is_not_scrolled_on_at_its_end() {
     assert_eq!(scrolled(&world), [-191.0, -191.0]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_distance_that_cannot_be_measured_is_not_told_as_if_it_were() {
     // So far that nothing of the view from before is left.
     let model = Model::script(vec![check(vec![scroll_at(180.0, 100.0)]), done(vec![])]);
@@ -294,7 +294,7 @@ async fn a_distance_that_cannot_be_measured_is_not_told_as_if_it_were() {
     assert!(detail.starts_with("Asked for 60 px of the screenshot down. How far the view went is not known"), "{detail}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_search_stops_where_the_text_is_even_if_the_window_scrolls_too_far() {
     for gain in [1.0, 1.8] {
         let model = Model::script(vec![check(vec![scroll_to("line 150")]), done(vec![])]);
@@ -305,7 +305,7 @@ async fn a_search_stops_where_the_text_is_even_if_the_window_scrolls_too_far() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_search_goes_past_what_was_in_view_from_the_start() {
     for gain in [1.0, 1.8] {
         let model = Model::script(vec![check(vec![scroll_to("Reply")]), done(vec![])]);
@@ -315,7 +315,7 @@ async fn a_search_goes_past_what_was_in_view_from_the_start() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_search_to_the_side_stays_on_its_line() {
     let mut screen = document(200, 0);
     let mut controls = Controls::clone(screen.controls.as_ref().unwrap());
@@ -327,7 +327,7 @@ async fn a_search_to_the_side_stays_on_its_line() {
     assert_eq!((step.kind, step.delta_x, step.delta_y), (Kind::Scroll, Some(-75.0), None));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_search_without_result_is_told_to_the_model() {
     let model = Model::script(vec![check(vec![scroll_to("Appendix")]), done(vec![])]);
     let (world, _) = reading(model, 100, 1.0).run("Find the appendix").await;
@@ -335,7 +335,7 @@ async fn a_search_without_result_is_told_to_the_model() {
     assert_eq!(contexts[1].previous_outcomes[0].detail, "Reached the end without “Appendix” in any text that this window tells");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn undoing_a_scroll_goes_back_only_as_far_as_the_view_went() {
     let ground = form(None).ground;
     let world = reading(silent(), 45, 1.0).start();

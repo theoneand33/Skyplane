@@ -15,7 +15,7 @@ use rtc::rtp::codec::h264::H264Packet;
 use rtc::rtp::packetizer::Depacketizer;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 use tokio::time::timeout;
@@ -201,6 +201,35 @@ impl Transport for Service {
     }
 }
 
+/// Each connection encodes and decodes video. With many at once they are too slow for a service whose messages
+/// belong together only while they come soon after each other, so only a few tests run at the same time.
+struct Turn;
+
+static RUNNING: (std::sync::Mutex<usize>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+thread_local! {
+    /// A test has a thread of its own, and takes one turn for all of its rigs.
+    static TURN: Turn = Turn::take();
+}
+
+impl Turn {
+    const MOST: usize = 2;
+
+    fn take() -> Self {
+        let (running, ended) = &RUNNING;
+        let mut running = ended.wait_while(running.lock().unwrap(), |running| *running >= Self::MOST).unwrap();
+        *running += 1;
+        Self
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *RUNNING.0.lock().unwrap() -= 1;
+        RUNNING.1.notify_one();
+    }
+}
+
 struct Rig {
     service: Arc<Service>,
     skydive: Arc<Skydive>,
@@ -214,6 +243,7 @@ impl Rig {
     }
 
     fn signed_in(service: Service, sign_in: &Value) -> Self {
+        TURN.with(|_| {});
         let home = TempDir::new().unwrap();
         let file = home.path().join("auth.json");
         std::fs::write(&file, sign_in.to_string()).unwrap();
@@ -966,9 +996,11 @@ async fn a_safety_check_holds_nothing_up_that_was_there_before() {
         rig.service.hear("input.text.append").await;
         rig.service.order("a", &[go(72, 170), click_now()]).await;
         rig.service.say(json!({"type": "computer.safety.started", "check_id": "c"})).await;
+        Instant::now()
     };
     let context = look(Vec::new());
-    let (first, ()) = timeout(Duration::from_secs(5), async { tokio::join!(rig.decide(&context), play) }).await.unwrap();
+    let (first, said_at) = tokio::join!(rig.decide(&context), play);
+    assert!(said_at.elapsed() < Duration::from_secs(5), "it waited for the check");
     let first = first.unwrap();
     assert_eq!(plan(&first), ["click 72,170"]);
     // What it was about is stopped, also if that comes while the click is done.

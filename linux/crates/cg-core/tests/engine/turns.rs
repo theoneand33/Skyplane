@@ -11,7 +11,7 @@ use cg_core::ports::{DesktopError, ProviderError};
 const UNVERIFIED: &str = "Could not verify the task in this turn.";
 const ACTION_FAILED: &str = "Could not complete the action: Not clickable. Check window focus and permissions.";
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_without_actions_completes_the_task() {
     let (world, result) = world(Model::script(vec![say("It is a text editor.", done(vec![]))])).run("What is this?").await;
     assert_eq!((result.end, result.reply.as_str(), result.steps), (TurnEnd::Succeeded, "It is a text editor.", 1));
@@ -21,7 +21,7 @@ async fn an_answer_without_actions_completes_the_task() {
     assert_eq!(lines, [("user", "What is this?"), ("assistant", "It is a text editor.")]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_that_is_not_done_never_counts_as_success() {
     for (decision, reply) in [
         (say("Cannot locate the Save button.", ModelDecision::default()), "Cannot locate the Save button."),
@@ -35,7 +35,7 @@ async fn an_answer_that_is_not_done_never_counts_as_success() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_inconclusive_look_after_an_action_fails_and_keeps_the_outcome() {
     let model = Model::script(vec![check(vec![click(180.0, 200.0)]), say("The dialog did not open.", ModelDecision::default())]);
     let (_, result) = world(model).run("Open the dialog").await;
@@ -43,14 +43,14 @@ async fn an_inconclusive_look_after_an_action_fails_and_keeps_the_outcome() {
     assert!(matches!(result.outcomes.as_slice(), [click] if click.succeeded && click.kind == Kind::Click));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_click_with_finish_succeeds_in_one_step() {
     let (world, result) = world(Model::script(vec![done(vec![click(200.0, 200.0), finish()])])).run("Click Save").await;
     assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 1));
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn done_with_a_requested_check_is_not_success_yet() {
     let decision = ModelDecision { done: true, ..check(vec![click(200.0, 220.0), finish()]) };
     let world = world(Model::script(vec![decision])).max_steps(1).start();
@@ -59,7 +59,7 @@ async fn done_with_a_requested_check_is_not_success_yet() {
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_action_that_is_not_done_leads_to_another_step() {
     let not_done = |action| ModelDecision { actions: vec![action], ..Default::default() };
     let model = Model::script(vec![not_done(click(160.0, 160.0)), done(vec![type_text("done")])]);
@@ -68,7 +68,7 @@ async fn an_action_that_is_not_done_leads_to_another_step() {
     assert_eq!(world.desktop.kinds(), [Kind::Click, Kind::TypeText]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_task_without_more_steps_can_be_continued_later() {
     let world = world(six_lines()).max_steps(3).start();
     let result = world.deny_more_steps(world.submit("Type six lines")).await;
@@ -84,7 +84,7 @@ fn six_lines() -> Model {
     Model::script((0..6).map(line).chain([done(vec![])]).collect())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn more_steps_go_on_where_the_turn_stopped() {
     let world = world(six_lines()).max_steps(3).start();
     let turn = world.submit("Type six lines");
@@ -110,7 +110,7 @@ async fn more_steps_go_on_where_the_turn_stopped() {
 }
 
 /// "Next" is at the same place on every page.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_was_done_before_may_be_done_again_with_more_steps() {
     let next = || check(vec![click(200.0, 200.0)]);
     let world = world(Model::script(vec![next(), next(), done(vec![])])).max_steps(1).start();
@@ -124,7 +124,7 @@ async fn what_was_done_before_may_be_done_again_with_more_steps() {
     assert_eq!(world.desktop.count(Kind::Click), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_interruption_while_more_steps_are_asked_for_keeps_the_work() {
     let world = world(six_lines()).max_steps(3).start();
     let turn = world.submit("Type six lines");
@@ -150,7 +150,7 @@ fn dependent_pairs() -> Vec<(DesktopAction, DesktopAction)> {
     ]
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn input_that_depends_on_an_earlier_action_waits_for_a_new_look() {
     for (first, second) in dependent_pairs() {
         let pair = format!("{} then {}", first.kind.as_str(), second.kind.as_str());
@@ -177,7 +177,7 @@ async fn input_that_depends_on_an_earlier_action_waits_for_a_new_look() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_new_window_is_judged_by_its_own_safety_rules() {
     let model = Model::script(vec![done(vec![click(200.0, 200.0), type_text("hello")]), done(vec![type_text("hello")])]);
     let (world, result) = world(model)
@@ -191,7 +191,7 @@ async fn a_new_window_is_judged_by_its_own_safety_rules() {
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_completed_click_is_never_repeated() {
     let again = DesktopAction { reason: "Click Submit again".into(), ..click(300.2, 299.9) };
     let model = Model::script(vec![check(vec![click(300.0, 300.0)]), done(vec![again])]);
@@ -201,7 +201,7 @@ async fn a_completed_click_is_never_repeated() {
     assert_eq!(result.outcomes.iter().map(|o| o.succeeded).collect::<Vec<_>>(), [true, false, false]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_model_of_small_steps_may_repeat_them_and_take_more() {
     // More clicks than others may have steps.
     let clicks = (0..5).map(|_| check(vec![click(300.0, 300.0)]));
@@ -213,7 +213,7 @@ async fn a_model_of_small_steps_may_repeat_them_and_take_more() {
     assert_eq!((world.desktop.count(Kind::Click), world.desktop.count(Kind::PressKey)), (5, 2));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_model_of_small_steps_presses_a_button_once_with_the_keyboard() {
     let twice = [
         [press("enter", &[]), press("enter", &[])],
@@ -230,7 +230,7 @@ async fn a_model_of_small_steps_presses_a_button_once_with_the_keyboard() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_model_of_small_steps_presses_return_after_each_text() {
     // Spaces are no text that Return could be for.
     let steps =
@@ -242,7 +242,7 @@ async fn a_model_of_small_steps_presses_return_after_each_text() {
     assert_eq!(went, [true, true, true, true, true, false], "{:?}", result.outcomes);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_model_of_small_steps_is_stopped_too() {
     let model = Model::script(vec![check(vec![click(300.0, 300.0)])]).with_small_steps();
     let world = world(model).max_steps(2).start();
@@ -250,7 +250,7 @@ async fn a_model_of_small_steps_is_stopped_too() {
     assert_eq!((result.end, result.reply.as_str(), result.steps), (TurnEnd::Failed, STEP_LIMIT_REPLY, 8));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn completed_typing_is_not_repeated_even_when_the_screen_changes() {
     let model = Model::script(vec![check(vec![type_text("Hello")]), done(vec![type_text("Hello")])]);
     let (world, result) = world(model).on_action(|_, screen| screen.perceptual_hash = !0).run("Type Hello").await;
@@ -258,7 +258,7 @@ async fn completed_typing_is_not_repeated_even_when_the_screen_changes() {
     assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn enter_is_pressed_once_for_each_text() {
     let enter = || press("Return", &[]);
     let model = Model::script(vec![
@@ -274,7 +274,7 @@ async fn enter_is_pressed_once_for_each_text() {
     assert_eq!(result.outcomes.last().unwrap().detail, "Skipped already-completed action: pressKey");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_allows_only_return_again_and_only_in_its_own_application() {
     // The text goes to another application.
     let back_and_forth = vec![
@@ -295,7 +295,7 @@ async fn a_text_allows_only_return_again_and_only_in_its_own_application() {
     assert_eq!(world.desktop.count(Kind::PressKey), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_script_may_run_again_when_the_screen_changes() {
     let play = || script("while true do click(1, 2) end");
     let model = Model::script(vec![check(vec![play()]), check(vec![play()]), done(vec![])]);
@@ -311,7 +311,7 @@ fn switch_app(action: &DesktopAction, screen: &mut cg_core::models::ScreenFrame)
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_app_is_not_opened_again_but_the_turn_recovers() {
     let both = || done(vec![open_app("Notes"), type_text("Agenda")]);
     let model = Model::script(vec![both(), both(), done(vec![type_text("Agenda")])]);
@@ -320,7 +320,7 @@ async fn an_app_is_not_opened_again_but_the_turn_recovers() {
     assert_eq!(world.desktop.kinds(), [Kind::OpenApp, Kind::TypeText]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn switching_back_to_an_earlier_app_is_allowed() {
     let model =
         Model::script(vec![check(vec![open_app("Notes")]), check(vec![open_app("Firefox")]), done(vec![open_app("Notes")])]);
@@ -329,7 +329,7 @@ async fn switching_back_to_an_earlier_app_is_allowed() {
     assert_eq!(world.desktop.kinds().len(), 3);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn scrolling_repeats_only_while_the_screen_changes() {
     let model = Model::script(vec![check(vec![scroll()])]);
     let (world, result) = world(model).on_action(|_, screen| screen.ax_summary = "Row 2".into()).run("Scroll down").await;
@@ -337,14 +337,14 @@ async fn scrolling_repeats_only_while_the_screen_changes() {
     assert_eq!(world.desktop.count(Kind::Scroll), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn scrolling_stops_after_three_times_even_when_the_screen_changes() {
     let model = Model::script(vec![check(vec![scroll()])]);
     let (world, _) = world(model).on_action(|_, screen| screen.ax_summary.push('x')).run("Scroll down").await;
     assert_eq!(world.desktop.count(Kind::Scroll), 3);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn failed_input_ends_the_turn_without_a_second_try() {
     for error in [false, true] {
         let model = Model::script(vec![check(vec![click(150.0, 150.0), click(250.0, 250.0)])]);
@@ -361,7 +361,7 @@ async fn failed_input_ends_the_turn_without_a_second_try() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_may_replan_after_a_failure_that_changed_nothing() {
     let refused_drop = DesktopAction { to_x: Some(9.0), to_y: Some(9.0), kind: Kind::Drag, ..click(5.0, 5.0) };
     for first in [open_app("Notse"), DesktopAction { kind: Kind::Move, ..click(1.0, 1.0) }, refused_drop] {
@@ -380,7 +380,7 @@ async fn the_model_may_replan_after_a_failure_that_changed_nothing() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_unverifiable_result_is_a_failure() {
     let setup = world(Model::script(vec![done(vec![type_text("hi")])]));
     let world = setup.start();
@@ -391,7 +391,7 @@ async fn an_unverifiable_result_is_a_failure() {
     assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn model_errors_are_shown_and_do_not_stick() {
     for (error, shown) in [
         (ProviderError::UserFacing("Sign in to Codex first.".into()), "Sign in to Codex first."),
@@ -405,7 +405,7 @@ async fn model_errors_are_shown_and_do_not_stick() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_can_rename_the_task_and_leave_notes() {
     let note = |scope: &str, key: &str| MemoryUpdate { scope: scope.into(), key: key.into(), value: "v".into() };
     let decision = ModelDecision {
@@ -423,7 +423,7 @@ async fn the_model_can_rename_the_task_and_leave_notes() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn continue_goes_on_with_the_last_unfinished_task() {
     let setup = world(Model::script(vec![done(vec![])]));
     let world = setup.start();
@@ -456,7 +456,7 @@ fn drawn(events: &mut tokio::sync::mpsc::UnboundedReceiver<TurnEvent>) -> Vec<Ve
         .collect()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn drawings_complete_a_turn_and_add_up() {
     let decision = done(vec![annotate(ring("a")), annotate(ring("b")), click(200.0, 200.0)]);
     let world = world(Model::script(vec![decision])).start();
@@ -467,7 +467,7 @@ async fn drawings_complete_a_turn_and_add_up() {
     assert_eq!(drawn(&mut events), [vec!["a"], vec!["a", "b"]]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_streamed_drawing_is_not_shown_twice() {
     let decision = ModelDecision { annotations: vec![ring("a"), ring("b")], ..Default::default() };
     let world = world(Model::script(vec![decision]).streaming()).start();
@@ -482,7 +482,7 @@ fn stroke(y: f64) -> DesktopAction {
     DesktopAction { points: Some(points), ..DesktopAction::new(Kind::DrawPath) }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn strokes_of_one_drawing_run_in_one_step() {
     let model = Model::script(vec![done(vec![stroke(100.0), stroke(200.0), stroke(300.0)])]);
     let (world, result) = world(model).on_action(|_, screen| screen.perceptual_hash = !screen.perceptual_hash).run("Draw").await;
@@ -490,7 +490,7 @@ async fn strokes_of_one_drawing_run_in_one_step() {
     assert_eq!(world.desktop.count(Kind::DrawPath), 3);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn drawing_stops_when_another_app_comes_to_the_front() {
     let model = Model::script(vec![done(vec![stroke(100.0), stroke(200.0)]), say("Interrupted.", done(vec![]))]);
     let (world, result) = world(model).on_action(|_, screen| screen.frontmost_app_id = "org.kde.kate".into()).run("Draw").await;
@@ -500,7 +500,7 @@ async fn drawing_stops_when_another_app_comes_to_the_front() {
 
 // Streaming
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_streamed_action_starts_before_the_decision_is_complete_and_runs_once() {
     let (world, result) =
         world(Model::script(vec![done(vec![click(120.0, 200.0)])]).streaming().delay(ms(1_000))).run("Click once").await;
@@ -510,7 +510,7 @@ async fn a_streamed_action_starts_before_the_decision_is_complete_and_runs_once(
     assert!(first_action.count == 1 && first_action.max_ms < 1_000.0, "{first_action:?}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn risky_actions_do_not_start_while_the_decision_streams() {
     let world = world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]).streaming()).start();
     let turn = world.submit("Quit");
@@ -531,7 +531,7 @@ async fn input_follows_the_pointer_and_is_delayed_when_none_moves() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_hears_how_old_the_picture_is_and_waits_from_then_on() {
     for (thinking, waits) in [(0, true), (150, false)] {
         let model = Model::script(vec![check(vec![click(10.0, 10.0)]), check(vec![wait(100)]), done(vec![])]);

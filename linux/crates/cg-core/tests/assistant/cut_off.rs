@@ -162,7 +162,7 @@ async fn a_beginning_can_be_taken_back() {
     assert_eq!(user.world.model.calls(), 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn words_are_not_lost_with_the_microphone_or_the_speech_service() {
     for fails in [false, true] {
         let mut user = user(answering());
@@ -180,7 +180,7 @@ async fn words_are_not_lost_with_the_microphone_or_the_speech_service() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn words_that_were_only_previewed_are_not_lost_either() {
     let mut user = user(answering());
     user.starts_listening().await;
@@ -193,7 +193,7 @@ async fn words_that_were_only_previewed_are_not_lost_either() {
 }
 
 /// Otherwise a "do it" after it would allow what they were about to change.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_sentence_that_breaks_off_still_takes_back_a_question() {
     let user = user(world(Model::answering(|context| {
         Ok(done(if context.user_instruction == "Quit" { vec![press("q", &[Modifier::MAIN_NAME])] } else { vec![] }))
@@ -207,7 +207,7 @@ async fn a_sentence_that_breaks_off_still_takes_back_a_question() {
     assert!(user.world.desktop.kinds().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn taking_over_offers_to_go_on() {
     let user = user(endless());
     user.order(Order::Submit("Wait for the export".into()));
@@ -224,7 +224,7 @@ async fn taking_over_offers_to_go_on() {
     assert_eq!((view.notice, view.offers_to_continue, view.unfinished), (None, false, None));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_noise_that_stops_a_turn_offers_to_go_on() {
     let user = user(endless());
     user.starts_listening().await;
@@ -238,7 +238,7 @@ async fn a_noise_that_stops_a_turn_offers_to_go_on() {
     user.view_until(|view| view.unfinished.is_none() && view.notice.is_none()).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn stopping_does_not_nag_but_the_work_is_still_there() {
     let user = user(endless());
     user.order(Order::Submit("Wait for the export".into()));
@@ -264,7 +264,7 @@ async fn a_change_of_mind_counts_also_after_a_pause() {
 }
 
 /// Neither taking back a "no" nor a hesitation is enough to approve something.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_is_judged_by_every_word() {
     let model = Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]);
     let user = user(world(model));
@@ -279,7 +279,7 @@ async fn an_answer_is_judged_by_every_word() {
     assert!(user.world.desktop.kinds().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_hesitant_yes_approves_nothing() {
     for answer in ["Uh, yes", "Hmm, okay"] {
         let model = Model::answering(|context| {

@@ -53,7 +53,7 @@ fn report_model() -> Model {
     })
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_task_taught_once_is_done_again_by_its_name() {
     let mut user = user(world(report_model()));
     user.starts_listening().await;
@@ -91,7 +91,7 @@ async fn a_task_taught_once_is_done_again_by_its_name() {
     assert_eq!(first.recent_history.len(), 1, "nothing from before is mixed in");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_replay_ends_once_and_only_after_its_last_step() {
     let mut user = user(world(report_model()));
     save(&user, &["One", "Two", "Three"]);
@@ -102,7 +102,7 @@ async fn a_replay_ends_once_and_only_after_its_last_step() {
     assert_eq!(user.signals().iter().filter(|signal| **signal == Signal::Cue(Cue::Done)).count(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_step_that_does_not_fit_the_screen_stops_the_rest() {
     let mut user = user(world(report_model()));
     save(&user, &["One", "Broken", "Three"]);
@@ -113,7 +113,7 @@ async fn a_step_that_does_not_fit_the_screen_stops_the_rest() {
     assert_eq!((asked(&user), user.world.desktop.count(Kind::Click)), (vec!["One".into(), "Broken".into()], 1));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn input_is_not_sent_to_a_screen_that_changed_since_the_step_was_decided() {
     let model = Model::answering(|context| {
         Ok(if context.frame.frontmost_app == "KWrite" {
@@ -136,7 +136,7 @@ async fn input_is_not_sent_to_a_screen_that_changed_since_the_step_was_decided()
     assert_eq!(user.world.desktop.kinds(), []);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_judges_the_screen_for_steps_that_could_do_without_it() {
     let model = Model::answering(|_| Ok(say("This is not the document.", ModelDecision::default())));
     let user = user(world(model));
@@ -147,7 +147,7 @@ async fn the_model_judges_the_screen_for_steps_that_could_do_without_it() {
     assert_eq!((user.world.model.calls(), user.world.desktop.kinds().len()), (1, 0));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_replay_asks_again_before_a_risky_step() {
     let model = Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]);
     let mut user = user(world(model));
@@ -168,7 +168,7 @@ async fn a_replay_asks_again_before_a_risky_step() {
     assert_eq!(user.world.desktop.kinds(), [Kind::PressKey, Kind::PressKey]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_user_can_end_a_replay_at_any_time() {
     for ends in [Order::Stop, Order::Submit("Something else".into())] {
         let model = Model::answering(|context| {
@@ -185,7 +185,7 @@ async fn the_user_can_end_a_replay_at_any_time() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn taking_the_mouse_ends_the_whole_replay() {
     let user = user(world(report_model().delay(ms(150))));
     save(&user, &["One", "Two", "Three"]);
@@ -197,7 +197,7 @@ async fn taking_the_mouse_ends_the_whole_replay() {
     assert_eq!(user.world.desktop.count(Kind::Click), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_lesson_outlasts_the_microphone_and_can_be_given_up() {
     let user = user(world(report_model()));
     user.order(Order::Submit("Save the routine as Daily report".into()));
@@ -237,7 +237,7 @@ async fn a_replay_waits_for_consent_to_see_the_screen() {
     assert_eq!(asked(&user), ["One", "Two"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_step_finished_by_a_second_instruction_is_learned_whole() {
     let model = Model::answering(|context| {
         let ask = |text: &str| say(text, ModelDecision::default());
@@ -267,7 +267,7 @@ async fn a_step_finished_by_a_second_instruction_is_learned_whole() {
     assert!(contexts.iter().all(|context| context.task_id == contexts[0].task_id), "an answer needs its question");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_routine_cannot_be_saved_as_one_of_its_own_steps() {
     let user = user(world(report_model()));
     save(&user, &["One"]);
@@ -280,7 +280,7 @@ async fn a_routine_cannot_be_saved_as_one_of_its_own_steps() {
     assert_eq!(Routine::all(&user.world.memory).unwrap()[0].steps, [step("One")], "the first one is still there");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn saving_does_not_silently_drop_the_step_that_it_stops() {
     for goes_on in [true, false] {
         let model = Model::answering(|context| {
@@ -309,7 +309,7 @@ async fn saving_does_not_silently_drop_the_step_that_it_stops() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_lesson_begins_without_the_conversation_before_it() {
     let user = user(world(report_model()));
     user.order(Order::Submit("Before".into()));
@@ -321,7 +321,7 @@ async fn a_lesson_begins_without_the_conversation_before_it() {
     assert_ne!(user.world.engine.current_task().unwrap().id, user.world.model.contexts.lock().unwrap()[0].task_id);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_step_that_was_stopped_is_learned_once_it_is_finished() {
     let model = Model::answering(|context| {
         Ok(if context.user_instruction == "continue" { done(vec![click(1.0, 1.0)]) } else { check(vec![wait(5_000)]) })

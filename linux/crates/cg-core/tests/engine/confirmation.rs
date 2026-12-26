@@ -11,7 +11,7 @@ fn in_dolphin(model: Model) -> World {
     world(model).showing(in_app("Dolphin", "org.kde.dolphin")).start()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_denied_action_never_runs() {
     let world = in_dolphin(trash());
     let turn = world.submit("Delete this file");
@@ -24,7 +24,7 @@ async fn a_denied_action_never_runs() {
     assert!(world.desktop.kinds().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_given_as_soon_as_it_is_asked_for_counts() {
     let world = in_dolphin(trash());
     let mut events = world.engine.subscribe();
@@ -40,7 +40,7 @@ async fn an_answer_given_as_soon_as_it_is_asked_for_counts() {
     assert_eq!(world.desktop.kinds().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_after_the_interruption_is_ignored() {
     let world = in_dolphin(trash());
     let turn = world.submit("Delete this file");
@@ -51,7 +51,7 @@ async fn an_answer_after_the_interruption_is_ignored() {
     assert!(world.desktop.kinds().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_only_counts_for_the_action_it_was_given_for() {
     let world = in_dolphin(Model::script(vec![done(vec![press("delete", &[Modifier::MAIN_NAME])])]));
     world.engine.respond_to_confirmation("stray", true);
@@ -72,7 +72,7 @@ async fn an_answer_only_counts_for_the_action_it_was_given_for() {
     assert!(world.desktop.kinds().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_approval_that_took_long_counts_although_the_picture_differs_a_little() {
     for (hash, ax_summary, steps, done) in [(0b1111, "", 1, 1), (!0, "", 2, 0), (0, "[0] Button \"Cancel\"", 2, 0)] {
         let world = in_dolphin(trash());
@@ -93,7 +93,7 @@ async fn an_approval_that_took_long_counts_although_the_picture_differs_a_little
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_approval_does_not_carry_over_to_a_changed_screen() {
     let world = in_dolphin(trash());
     let turn = world.submit("Delete this file");

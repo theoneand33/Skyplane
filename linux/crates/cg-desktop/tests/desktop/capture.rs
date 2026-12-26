@@ -169,7 +169,7 @@ async fn an_old_picture_of_a_password_manager_is_not_used_after_it_closes() {
     desk.show("2", "org.keepassxc.KeePassXC");
     assert!(capture.latest_frame().await.is_err());
     shared.show(80);
-    std::thread::sleep(Duration::from_millis(2));
+    tokio::time::advance(Duration::from_millis(2)).await;
     desk.show("1", "org.kde.kate");
     let error = capture.latest_frame().await.unwrap_err();
     assert!(error.0.contains("can show a password manager"), "{error}");
@@ -297,7 +297,7 @@ async fn the_first_picture_may_come_late_and_be_older_than_the_question() {
     let (shared, _, capture) = capture(&desk, Reader::default());
     assert!(capture.fresh_frame().await.unwrap_err().0.contains("no picture"));
     let taken_at = monotonic_ms();
-    std::thread::sleep(Duration::from_millis(2));
+    tokio::time::advance(Duration::from_millis(2)).await;
     let (frame, ()) = tokio::join!(capture.fresh_frame(), async {
         tokio::time::sleep(Duration::from_millis(200)).await;
         shared.show_from(80, taken_at);

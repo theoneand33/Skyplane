@@ -16,8 +16,6 @@ const STAND_IN: &str = "org.mpris.MediaPlayer2.playerctld";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const APPLICATION: &str = "org.mpris.MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
-/// A player that hangs is as good as none.
-const LIMIT: Duration = Duration::from_millis(500);
 
 #[derive(Debug, PartialEq)]
 enum Status {
@@ -92,11 +90,12 @@ fn number(value: &OwnedVariant) -> Option<u32> {
     u32::try_from(value).ok().or_else(|| i32::try_from(value).ok()?.try_into().ok())
 }
 
-async fn players(bus: &Connection, paused: &PausedApps) -> zbus::Result<Vec<Player>> {
+/// The players that answer within `limit`. One that hangs is as good as none.
+async fn players(bus: &Connection, limit: Duration, paused: &PausedApps) -> zbus::Result<Vec<Player>> {
     let dbus = DBusProxy::new(bus).await?;
     let names = dbus.list_names().await?.into_iter().map(|name| name.to_string());
     let names = names.filter(|name| name.starts_with(PREFIX) && name != STAND_IN);
-    let read = names.map(async |name| tokio::time::timeout(LIMIT, Player::read(bus, &dbus, name)).await.ok().flatten());
+    let read = names.map(async |name| tokio::time::timeout(limit, Player::read(bus, &dbus, name)).await.ok().flatten());
     let mut players: Vec<Player> = join_all(read).await.into_iter().flatten().collect();
     // The one that speaks for a paused browser goes with it.
     let kept_out: Vec<u32> = players.iter().filter(|player| player.is_paused(paused)).filter_map(|player| player.pid).collect();
@@ -107,8 +106,8 @@ async fn players(bus: &Connection, paused: &PausedApps) -> zbus::Result<Vec<Play
 }
 
 /// The player that `control` can only be about: the one that plays, or if none does, the one that is paused.
-pub async fn meant(bus: &Connection, control: MediaControl, paused: &PausedApps) -> Option<String> {
-    let players = players(bus, paused).await.ok()?;
+pub async fn meant(bus: &Connection, limit: Duration, control: MediaControl, paused: &PausedApps) -> Option<String> {
+    let players = players(bus, limit, paused).await.ok()?;
     let only = |status: Status| {
         let mut found = players.iter().filter(|player| player.status == status);
         found.next().filter(|_| found.next().is_none())
@@ -125,18 +124,23 @@ pub async fn meant(bus: &Connection, control: MediaControl, paused: &PausedApps)
     player.filter(|player| player.allows(control)).map(|player| player.name.clone())
 }
 
-pub async fn control(bus: &Connection, control: MediaControl, paused: &PausedApps) -> Result<String, MediaError> {
+pub async fn control(
+    bus: &Connection,
+    limit: Duration,
+    control: MediaControl,
+    paused: &PausedApps,
+) -> Result<String, MediaError> {
     let (method, done) = match control {
         MediaControl::Pause => ("Pause", "Paused"),
         MediaControl::Resume => ("Play", "Resumed"),
         MediaControl::Next => ("Next", "Skipped to the next track in"),
         _ => ("Previous", "Went to the previous track in"),
     };
-    let player = meant(bus, control, paused).await;
+    let player = meant(bus, limit, control, paused).await;
     let player = player.ok_or_else(|| MediaError::Unchanged("It is not certain which player is meant".into()))?;
     let called = bus.call_method(Some(player.as_str()), PATH, Some(PLAYER), method, &());
     let short = player.trim_start_matches(PREFIX);
-    match tokio::time::timeout(LIMIT, called).await {
+    match tokio::time::timeout(limit, called).await {
         Ok(Ok(_)) => Ok(format!("{done} {short}")),
         Ok(Err(error)) => Err(MediaError::Unchanged(format!("{short} refused: {error}"))),
         Err(_) => Err(MediaError::Unclear(format!("{short} did not answer"))),

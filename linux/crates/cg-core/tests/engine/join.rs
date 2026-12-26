@@ -46,7 +46,7 @@ async fn run(actions: Vec<DesktopAction>, effect: fn(&DesktopAction, &mut Screen
     (world, deferred)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_search_and_a_form_need_one_answer() {
     let searching = vec![click_search(), type_text("report"), enter()];
     let replacing = vec![click_search(), press("a", &[Modifier::MAIN_NAME]), type_text("report"), press("tab", &[])];
@@ -60,7 +60,7 @@ async fn a_search_and_a_form_need_one_answer() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_goes_on_in_the_field_that_the_model_saw_with_the_keyboard() {
     for (now, runs) in [(search(), 2), (city(), 1), (None, 1)] {
         let model = Model::script(vec![check(vec![type_text("report"), enter()]), done(vec![])]);
@@ -71,7 +71,7 @@ async fn a_text_goes_on_in_the_field_that_the_model_saw_with_the_keyboard() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn whatever_cannot_be_shown_to_hold_leads_to_a_new_look() {
     type Change = fn(&DesktopAction, &mut ScreenFrame);
     let cases: [(&str, Change); 9] = [
@@ -112,7 +112,7 @@ async fn whatever_cannot_be_shown_to_hold_leads_to_a_new_look() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_password_field_or_dialog_that_blocks_the_look_blocks_the_input() {
     let model = Model::script(vec![check(vec![click_search(), type_text("secret"), enter()])]);
     let world = world(model).showing(form(None)).on_action(click_focuses).start();
@@ -124,7 +124,7 @@ async fn a_password_field_or_dialog_that_blocks_the_look_blocks_the_input() {
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn only_what_rests_on_the_same_field_follows() {
     let go = || click(540.0, 112.0);
     let double = DesktopAction { kind: Kind::DoubleClick, ..click_search() };
@@ -155,7 +155,7 @@ async fn only_what_rests_on_the_same_field_follows() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_click_after_a_text_needs_its_target_in_the_same_place() {
     type Change = fn(&mut ScreenFrame);
     let cases: [(&str, Change); 5] = [
@@ -191,7 +191,7 @@ fn change_controls(screen: &mut ScreenFrame, change: impl FnOnce(&mut Vec<Contro
     screen.controls = Some(controls.into());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn five_checkboxes_need_one_answer() {
     let count = |_: &DesktopAction, screen: &mut ScreenFrame| {
         change_controls(screen, |named| {
@@ -213,7 +213,7 @@ async fn five_checkboxes_need_one_answer() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn places_that_were_only_rounded_differently_have_not_moved() {
     for (by, runs) in [(0.8, 2), (4.0, 1)] {
         let model = Model::script(vec![check(vec![tick(0), tick(1)]), done(vec![])]);
@@ -225,7 +225,7 @@ async fn places_that_were_only_rounded_differently_have_not_moved() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_click_that_opens_closes_or_moves_something_ends_the_answer() {
     type Change = fn(&mut ScreenFrame);
     let cases: [(&str, Change); 13] = [
@@ -252,7 +252,7 @@ async fn a_click_that_opens_closes_or_moves_something_ends_the_answer() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_click_on_the_text_of_a_control_is_a_click_on_the_control() {
     let cases = [
         ("check box", "static", "Day 0", 2),
@@ -273,7 +273,7 @@ async fn a_click_on_the_text_of_a_control_is_a_click_on_the_control() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn nothing_follows_a_click_on_what_may_open_something_later() {
     let roles = [("push button", 2), ("radio button", 2), ("toggle button", 2), ("entry", 2)];
     let openers = ["combo box", "link", "list item", "menu", "menu item", "page tab", "push button menu", "label"];
@@ -286,7 +286,7 @@ async fn nothing_follows_a_click_on_what_may_open_something_later() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn each_action_is_judged_on_its_own() {
     // In a chat, Enter sends. The user only asked for a draft.
     let model = Model::script(vec![check(vec![type_text("On my way"), enter()])]);
@@ -300,7 +300,7 @@ async fn each_action_is_judged_on_its_own() {
     assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_to_a_joined_action_counts_only_for_the_same_field() {
     for moves in [false, true] {
         let model = Model::script(vec![check(vec![type_text("On my way"), enter()]), done(vec![])]);
@@ -317,7 +317,7 @@ async fn an_answer_to_a_joined_action_counts_only_for_the_same_field() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_click_that_pays_waits_for_the_user_also_after_a_text() {
     let pay = DesktopAction { reason: "Pay now".into(), ..click(540.0, 112.0) };
     let world = world(Model::script(vec![check(vec![type_text("London"), pay])])).showing(form(city())).start();
@@ -329,7 +329,7 @@ async fn a_click_that_pays_waits_for_the_user_also_after_a_text() {
     assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn stopping_between_two_actions_stops_the_second() {
     // Nothing shows that the click arrived.
     let model = Model::script(vec![check(vec![click_search(), type_text("report")])]);
@@ -342,7 +342,7 @@ async fn stopping_between_two_actions_stops_the_second() {
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_next_action_waits_unless_the_screen_shows_that_the_last_one_worked() {
     let cases = [
         ("the field has the keyboard", vec![click_search(), type_text("report")], 0),
@@ -351,7 +351,7 @@ async fn the_next_action_waits_unless_the_screen_shows_that_the_last_one_worked(
         ("the button may open something", vec![click(540.0, 112.0), click(340.0, 112.0)], 1),
     ];
     for (why, actions, waits) in cases {
-        let (started, count) = (std::time::Instant::now(), actions.len());
+        let (started, count) = (tokio::time::Instant::now(), actions.len());
         let model = Model::script(vec![done(actions)]);
         let settle = |config: &mut cg_core::engine::EngineConfig| config.settle = ms(400);
         let (world, _) = world(model).showing(form(None)).on_action(click_focuses).config(settle).run("Do it").await;
@@ -361,9 +361,9 @@ async fn the_next_action_waits_unless_the_screen_shows_that_the_last_one_worked(
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_pointer_sets_off_for_the_next_click_while_the_application_answers() {
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     let model = Model::script(vec![done(vec![click(540.0, 112.0), click(340.0, 112.0)])]);
     let world = world(model).showing(form(None)).glide(Some(ms(300))).config(|c| c.settle = ms(300));
     let (world, _) = world.run("Do it").await;
@@ -371,7 +371,7 @@ async fn the_pointer_sets_off_for_the_next_click_while_the_application_answers()
     assert!(started.elapsed() < ms(300) * 3, "{:?}", started.elapsed());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_broken_action_ends_the_answer_and_is_told_to_the_model() {
     let looks = AtomicUsize::new(0);
     let model = Model::answering(move |_| {
@@ -385,7 +385,7 @@ async fn a_broken_action_ends_the_answer_and_is_told_to_the_model() {
     assert!(!told.succeeded && told.detail.contains("could not be understood"), "{told:?}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn enter_does_not_take_a_suggestion_that_the_model_has_not_seen() {
     type Change = fn(&mut ScreenFrame);
     let cases: [(Change, usize); 6] = [
@@ -405,7 +405,7 @@ async fn enter_does_not_take_a_suggestion_that_the_model_has_not_seen() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn in_a_partly_read_window_enter_needs_a_field_that_was_read() {
     let unread = field("Unread", 700.0, 100.0);
     for (focused, unread, runs) in [(search(), 90, 2), (unread.clone(), 90, 1), (unread, 0, 2)] {
@@ -458,7 +458,7 @@ fn click_on_page(action: &DesktopAction, screen: &mut ScreenFrame) {
     change_page(screen, |page| page.as_mut().unwrap().focused = given);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn checkboxes_on_a_page_at_an_unknown_place_need_one_answer() {
     let ticks: Vec<_> = (0..5).map(tick).collect();
     for streams in [false, true] {
@@ -470,7 +470,7 @@ async fn checkboxes_on_a_page_at_an_unknown_place_need_one_answer() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn on_a_page_at_an_unknown_place_nothing_follows_what_is_not_certain() {
     type Change = fn(&DesktopAction, &mut ScreenFrame);
     let cases: [(&str, u8, Change); 9] = [
@@ -509,7 +509,7 @@ async fn on_a_page_at_an_unknown_place_nothing_follows_what_is_not_certain() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_checkbox_that_had_the_keyboard_is_known_by_its_tick() {
     for (is_ticked, runs) in [(true, 2), (false, 1)] {
         let mut screen = page();
@@ -526,7 +526,7 @@ async fn a_checkbox_that_had_the_keyboard_is_known_by_its_tick() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_goes_into_a_field_of_the_page_only_if_the_click_gave_it_the_keyboard() {
     for (had_it, runs) in [(false, 3), (true, 1)] {
         let mut screen = page();
@@ -541,7 +541,7 @@ async fn a_text_goes_into_a_field_of_the_page_only_if_the_click_gave_it_the_keyb
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_does_not_go_into_a_field_that_a_click_elsewhere_gave_the_keyboard() {
     let model = Model::script(vec![check(vec![tick(0), type_text("Anna")]), done(vec![])]);
     let effect = |_: &DesktopAction, screen: &mut ScreenFrame| click_on_page(&tick(6), screen);
@@ -549,7 +549,7 @@ async fn a_text_does_not_go_into_a_field_that_a_click_elsewhere_gave_the_keyboar
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn on_a_partly_read_page_at_an_unknown_place_no_click_follows() {
     let model = Model::script(vec![check(vec![tick(0), tick(1)]), done(vec![])]);
     let (world, _) = world(model).showing(partly_read(page(), 3)).on_action(click_on_page).run("Tick both").await;
@@ -591,7 +591,7 @@ fn dialog(action: &DesktopAction, screen: &mut ScreenFrame) {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_opens_is_used_by_its_name_in_the_same_answer() {
     let go = || click(540.0, 112.0);
     let filling = vec![go(), named("File name"), type_text("notes"), named("Save now")];
@@ -608,7 +608,7 @@ async fn what_opens_is_used_by_its_name_in_the_same_answer() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_error_right_after_the_dialog_closed_is_for_the_model() {
     let actions = vec![click(540.0, 112.0), named("Save now")];
     let model = Model::script(vec![ModelDecision { needs_verification: true, ..done(actions) }, done(vec![])]);
@@ -622,7 +622,7 @@ async fn an_error_right_after_the_dialog_closed_is_for_the_model() {
     assert_eq!(world.model.calls(), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_opens_late_is_waited_for() {
     let model =
         Model::script(vec![ModelDecision { needs_verification: true, ..done(vec![click(540.0, 112.0), named("Save now")]) }]);
@@ -638,7 +638,7 @@ async fn what_opens_late_is_waited_for() {
     assert_eq!(world.desktop.count(Kind::Click), 2, "{:?}", result.outcomes);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_does_not_come_or_is_not_the_only_one_goes_back_to_the_model() {
     let twice = |action: &DesktopAction, screen: &mut ScreenFrame| {
         if is_at(action, 540.0, 112.0) {
@@ -665,7 +665,7 @@ async fn what_does_not_come_or_is_not_the_only_one_goes_back_to_the_model() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_label_of_what_opens_decides_whether_the_user_is_asked() {
     let deletes = |action: &DesktopAction, screen: &mut ScreenFrame| {
         if is_at(action, 540.0, 112.0) {
@@ -684,7 +684,7 @@ async fn the_label_of_what_opens_decides_whether_the_user_is_asked() {
     assert_eq!(world.desktop.count(Kind::Click), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_shortcut_that_gives_a_field_the_keyboard_can_be_followed_by_a_text() {
     let address = |action: &DesktopAction, screen: &mut ScreenFrame| {
         if action.kind == Kind::PressKey {
@@ -719,7 +719,7 @@ async fn answered_late(before: ScreenFrame, actions: Vec<DesktopAction>, answers
     world.desktop.kinds()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_slow_application_gets_time_to_answer_a_click() {
     let typing = || vec![click_search(), type_text("report"), enter()];
     let has_search: fn(&mut ScreenFrame) = |screen| set_focus(screen, search());
@@ -743,7 +743,7 @@ async fn a_slow_application_gets_time_to_answer_a_click() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_opens_while_an_application_is_awaited_still_ends_the_answer() {
     let opens: fn(&mut ScreenFrame) = |screen| {
         set_focus(screen, search());
@@ -760,7 +760,7 @@ async fn what_opens_while_an_application_is_awaited_still_ends_the_answer() {
     assert_eq!(answered_late(checkboxes(), two, [|screen| screen.controls = None, is_read, then]).await, [Kind::Click]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn suggestions_that_come_after_a_late_text_are_not_taken() {
     let hide: fn(&mut ScreenFrame) = |screen| screen.controls = None;
     let is_there: fn(&mut ScreenFrame) = |screen| {
@@ -774,7 +774,7 @@ async fn suggestions_that_come_after_a_late_text_are_not_taken() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn enter_follows_a_text_on_a_page_that_is_too_large_to_be_read() {
     // The field itself was read, or not.
     for (is_read, runs) in [(true, 3), (false, 2)] {
@@ -815,7 +815,7 @@ fn hover() -> DesktopAction {
     DesktopAction { kind: Kind::Move, ..click(700.0, 500.0) }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_plan_that_the_screen_bears_out_needs_one_answer() {
     let (back, down) = (|| press("BackSpace", &[]), || press("Down", &[]));
     let plans = [
@@ -835,7 +835,7 @@ async fn a_plan_that_the_screen_bears_out_needs_one_answer() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_plan_stops_where_the_screen_does_not_bear_it_out() {
     type Change = fn(&DesktopAction, &mut ScreenFrame);
     let nothing: Change = |_, _| {};
@@ -878,7 +878,7 @@ async fn a_plan_stops_where_the_screen_does_not_bear_it_out() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn no_key_follows_one_that_wrote_in_an_unknown_place() {
     for next in ["BackSpace", "Down"] {
         let model = Model::script(vec![check(vec![press("BackSpace", &[]), press(next, &[])]), done(vec![])]);
@@ -887,7 +887,7 @@ async fn no_key_follows_one_that_wrote_in_an_unknown_place() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn no_way_around_leads_from_tab_to_a_key_that_writes() {
     let plan = vec![press("Tab", &[]), press("End", &[]), press("BackSpace", &[])];
     let model = Model::script(vec![check(plan), done(vec![])]);
@@ -895,7 +895,7 @@ async fn no_way_around_leads_from_tab_to_a_key_that_writes() {
     assert_eq!(world.desktop.kinds().len(), 1, "{:?}", result.outcomes);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_key_of_an_earlier_answer_is_not_pressed_again_after_a_wait() {
     let paste = || check(vec![wait(10), press("v", &[Modifier::MAIN_NAME])]);
     let model = Model::script(vec![paste(), paste(), done(vec![])]);

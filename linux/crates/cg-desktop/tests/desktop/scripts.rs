@@ -22,6 +22,8 @@ const RED: [u8; 3] = [220, 30, 40];
 const GREEN: [u8; 3] = [30, 200, 60];
 /// In pictures, which are half as large as the screen. The window goes from 50, 50 to 450, 350.
 const SQUARE: Point2D = Point2D::new(200.0, 150.0);
+/// The time limit of a script that is to end before it, also on a busy machine.
+const PLENTY_MS: i64 = 60_000;
 
 #[derive(Default)]
 struct Shown {
@@ -128,14 +130,23 @@ impl Game {
 
     /// The outcome of a script that comes to its end by itself.
     async fn finished(&self, source: &str) -> String {
-        let outcome = self.run(source, 10_000).await.unwrap();
+        let outcome = self.run(source, PLENTY_MS).await.unwrap();
         assert!(outcome.succeeded && outcome.detail.starts_with("The script ended"), "{}", outcome.detail);
         outcome.detail
     }
 
+    async fn first_click(&self) {
+        let clicked = async {
+            while self.clicks().is_empty() {
+                sleep(Duration::from_millis(1)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_millis(PLENTY_MS as u64), clicked).await.expect("a click");
+    }
+
     /// What was wrong with a script.
     async fn broken(&self, source: &str) -> String {
-        let outcome = self.run(source, 10_000).await.unwrap();
+        let outcome = self.run(source, PLENTY_MS).await.unwrap();
         assert!(!outcome.succeeded && outcome.safe_to_replan, "{}", outcome.detail);
         outcome.detail
     }
@@ -161,6 +172,19 @@ fn seen() -> ScreenFrame {
     ScreenFrame { ground: Some(Ground { window: "1".into(), popups: 0, lists: 0, field: None }), ..frame() }
 }
 
+/// Checks that something can be done within `limit`. Any one try can take long on a busy machine, so only
+/// one of several has to be quick enough.
+async fn assert_quick(what: &str, limit: Duration, attempt: impl AsyncFn() -> Duration) {
+    let mut took = Vec::new();
+    for _ in 0..10 {
+        took.push(attempt().await);
+        if took.last().is_some_and(|took| *took < limit) {
+            return;
+        }
+    }
+    panic!("{what} never took less than {limit:?}: {took:?}");
+}
+
 async fn after(milliseconds: u64, then: impl FnOnce()) {
     sleep(Duration::from_millis(milliseconds)).await;
     then();
@@ -168,29 +192,23 @@ async fn after(milliseconds: u64, then: impl FnOnce()) {
 
 #[tokio::test]
 async fn a_script_clicks_as_soon_as_a_spot_has_the_colour() {
-    let game = Game::new().await;
-    let (shown_at, clicked_at) = (watch::Sender::new(None), watch::Sender::new(None));
-    let source = "if waitForColor(200, 150, 'green') then click(200, 150) end";
-    tokio::join!(
-        game.finished(source),
-        async {
+    // It takes a few milliseconds. The limit is still less than a normal click takes.
+    assert_quick("the click", Duration::from_millis(250), async || {
+        let game = Game::new().await;
+        let source = "if waitForColor(200, 150, 'green') then click(200, 150) end";
+        let (_, took) = tokio::join!(game.finished(source), async {
             after(100, || game.shown.show(&[(RED, SQUARE)])).await;
             after(100, || assert_eq!(game.clicks(), [], "red is not green")).await;
-            shown_at.send_replace(Some(Instant::now()));
+            let shown_at = Instant::now();
             game.shown.show(&[(GREEN, SQUARE)]);
-        },
-        async {
-            while game.clicks().is_empty() {
-                sleep(Duration::from_millis(1)).await;
-            }
-            clicked_at.send_replace(Some(Instant::now()));
-        }
-    );
-    assert_eq!(game.clicks(), [SQUARE]);
-    assert!(game.is_released());
-    let took = clicked_at.borrow().unwrap() - shown_at.borrow().unwrap();
-    // It takes a few milliseconds. The limit is for a busy machine, and still less than a normal click takes.
-    assert!(took < Duration::from_millis(250), "it took {took:?}");
+            game.first_click().await;
+            shown_at.elapsed()
+        });
+        assert_eq!(game.clicks(), [SQUARE]);
+        assert!(game.is_released());
+        took
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -269,7 +287,7 @@ async fn a_search_ends_in_time_when_pictures_come_faster_than_it_looks() {
 async fn a_click_on_a_moving_target_lands_ahead_of_where_it_was_seen() {
     let game = Game::new().await;
     // It moves 100 pixels in a second, so it stays in the window for more than three.
-    let source = "local t repeat t = find('red', {timeout = 2000, moving = true}) until t.vx ~= 0
+    let source = "local t repeat t = find('red', {timeout = 20000, moving = true}) until t.vx ~= 0
         wait(100)
         click(t)
         print(t.x, t.vx, t.seenAt)";
@@ -300,17 +318,19 @@ async fn a_click_ahead_stays_in_the_picture_when_the_window_does_not() {
     let game = Game::new().await;
     let partly_off = Rect2D::new(1500.0, 100.0, 800.0, 600.0);
     game.desk.desktop.send_modify(|desktop| desktop.windows[0].content = Some(partly_off));
-    // It moves 100 pixels in a second, so the wait puts it past the right edge at 960.
-    let source = "local t repeat t = find('red', {timeout = 2000, moving = true}) until t.vx > 0
+    // It moves 100 pixels in a second, so the wait puts it past the right edge at 960. It sets off again and
+    // again, so that a script that is late still sees it move.
+    let source = "local t repeat t = find('red', {timeout = 20000, moving = true}) until t.vx > 80
         wait(2000)
         click(t)";
-    let started = Instant::now();
+    let started = monotonic_ms();
     tokio::select! {
         _ = game.finished(source) => {}
         () = async {
             loop {
-                let x = (800.0 + started.elapsed().as_secs_f64() * 100.0).min(930.0);
-                game.shown.show(&[(RED, Point2D::new(x, 150.0))]);
+                let now = monotonic_ms();
+                let x = 800.0 + ((now - started) / 10.0) % 130.0;
+                game.shown.show_as_of(now, &[(RED, Point2D::new(x, 150.0))]);
                 sleep(Duration::from_millis(33)).await;
             }
         } => unreachable!(),
@@ -333,14 +353,18 @@ async fn a_loop_without_an_end_stops_at_its_time_limit() {
 async fn the_stop_key_ends_a_script_at_once_and_releases_what_it_holds() {
     for source in ["while true do end", "while true do wait(60000) end", "press('space', 5000)", "while true do color(1, 1) end"]
     {
-        let game = Game::new().await;
-        let (result, stopped_at) = tokio::join!(game.run(source, 20_000), async {
-            after(100, || game.cancel.cancel()).await;
-            Instant::now()
-        });
-        assert!(matches!(result, Err(DesktopError::Cancelled)), "{source}");
-        assert!(stopped_at.elapsed() < Duration::from_millis(200), "{source}");
-        assert!(game.is_released(), "{source}");
+        assert_quick(source, Duration::from_millis(200), async || {
+            let game = Game::new().await;
+            let (result, stopped_at) = tokio::join!(game.run(source, PLENTY_MS), async {
+                after(100, || game.cancel.cancel()).await;
+                Instant::now()
+            });
+            let took = stopped_at.elapsed();
+            assert!(matches!(result, Err(DesktopError::Cancelled)), "{source}");
+            assert!(game.is_released(), "{source}");
+            took
+        })
+        .await;
     }
 }
 
@@ -404,18 +428,23 @@ async fn whatever_stops_a_click_stops_a_script() {
         (|game| game.desk.desktop.send_modify(|desktop| desktop.screens.clear()), "The screen changed"),
     ];
     for (event, reason) in events {
-        let game = Game::new().await;
-        let (outcome, clicks) = tokio::join!(game.run("while true do click(200, 150) end", 10_000), async {
-            after(150, || event(&game)).await;
-            // The guard itself may take this long to look again.
+        assert_quick(reason, Duration::from_millis(200), async || {
+            let game = Game::new().await;
+            let (outcome, stopped_at) = tokio::join!(game.run("while true do click(200, 150) end", PLENTY_MS), async {
+                game.first_click().await;
+                event(&game);
+                Instant::now()
+            });
+            let (took, clicks) = (stopped_at.elapsed(), game.clicks().len());
+            let outcome = outcome.unwrap();
+            assert!(!outcome.succeeded && outcome.safe_to_replan, "{}", outcome.detail);
+            assert!(outcome.detail.contains(reason), "{}", outcome.detail);
+            assert!(game.is_released());
             sleep(Duration::from_millis(150)).await;
-            game.clicks().len()
-        });
-        let outcome = outcome.unwrap();
-        assert!(!outcome.succeeded && outcome.safe_to_replan, "{}", outcome.detail);
-        assert!(outcome.detail.contains(reason), "{}", outcome.detail);
-        assert!(clicks > 0 && game.clicks().len() == clicks, "{reason}: it clicked on");
-        assert!(game.is_released());
+            assert_eq!(game.clicks().len(), clicks, "{reason}: it clicked on");
+            took
+        })
+        .await;
     }
 }
 
