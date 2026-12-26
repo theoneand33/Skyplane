@@ -1,8 +1,10 @@
 //! Players on a private message bus.
 
 use crate::bus::Bus;
+use crate::support::paused;
 use cg_core::desktop_control::MediaControl::{self, Next, Pause, Previous, Resume};
 use cg_desktop::media::{Media, SystemMedia};
+use cg_desktop::paused::PausedApps;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use zbus::{Connection, Variant};
@@ -81,7 +83,7 @@ async fn certain(players: &[(&str, &Player)]) -> Vec<MediaControl> {
     let (media, _running) = play(&bus, players).await;
     let mut certain = Vec::new();
     for control in [Pause, Resume, Next, Previous] {
-        if media.can(control).await {
+        if media.can(control, &PausedApps::default()).await {
             certain.push(control);
         }
     }
@@ -122,9 +124,22 @@ async fn the_player_is_told_and_may_refuse() {
     let (playing, paused) = (player("Playing"), player("Paused"));
     let bus = Bus::start();
     let (media, _running) = play(&bus, &[("a", &playing), ("b", &paused)]).await;
-    assert_eq!(media.control(Pause).await.unwrap(), "Paused a");
-    assert_eq!(media.control(Next).await.unwrap(), "Skipped to the next track in a");
-    assert!(media.control(Previous).await.is_err());
-    assert!(media.control(Resume).await.is_err(), "something plays already");
+    let none = PausedApps::default();
+    assert_eq!(media.control(Pause, &none).await.unwrap(), "Paused a");
+    assert_eq!(media.control(Next, &none).await.unwrap(), "Skipped to the next track in a");
+    assert!(media.control(Previous, &none).await.is_err());
+    assert!(media.control(Resume, &none).await.is_err(), "something plays already");
     assert_eq!((playing.called.lock().unwrap().clone(), paused.called.lock().unwrap().len()), (vec!["pause", "next"], 0));
+}
+
+#[tokio::test]
+#[ignore = "needs dbus-daemon"]
+async fn the_player_of_a_paused_app_is_left_alone() {
+    let (spotify, other) = (player("Playing"), player("Paused"));
+    let bus = Bus::start();
+    let (media, _running) = play(&bus, &[("spotify.instance_1", &spotify), ("b", &other)]).await;
+    let without: PausedApps = paused(&[("com.spotify.Client", "Spotify")]).subscribe().into();
+    assert!(!media.can(Pause, &without).await);
+    assert_eq!(media.control(Resume, &without).await.unwrap(), "Resumed b");
+    assert!(spotify.called.lock().unwrap().is_empty());
 }

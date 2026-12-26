@@ -24,6 +24,7 @@ pub mod hotkeys;
 pub mod input;
 pub mod local;
 pub mod media;
+pub mod paused;
 #[cfg(target_os = "linux")]
 pub mod portal;
 mod scripts;

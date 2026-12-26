@@ -10,7 +10,7 @@ impl Executor {
     pub(super) async fn can_control(&self, control: DesktopControl) -> bool {
         match control {
             DesktopControl::Media(control) => match &self.media {
-                Some(media) => media.can(control).await,
+                Some(media) => media.can(control, &self.paused).await,
                 None => false,
             },
             DesktopControl::Window(change) => {
@@ -31,7 +31,7 @@ impl Executor {
         let control = action.control.ok_or_else(|| DesktopError::Failed("control needs what to change".into()))?;
         trace::mark(Stage::InputDispatched);
         Ok(match (control, &self.media) {
-            (DesktopControl::Media(control), Some(media)) => match media.control(control).await {
+            (DesktopControl::Media(control), Some(media)) => match media.control(control, &self.paused).await {
                 Ok(detail) => ActionOutcome::success(action, detail),
                 Err(MediaError::Unchanged(detail)) => harmless(action, detail),
                 Err(MediaError::Unclear(detail)) => ActionOutcome::failure(action, detail),

@@ -17,6 +17,7 @@ pub use pipewire::{PipeWire, SharedScreen};
 pub use screen_capture_kit::ScreenCaptureKit;
 
 use crate::apps::Programs;
+use crate::paused::PausedApps;
 use crate::windows::{Desktop, Pointer, Window, Windows, still_reports};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
@@ -39,8 +40,10 @@ const REUSE_MS: f64 = 250.0;
 /// Pictures come only when something on the screen changes. When none comes in the time between two of
 /// them, and a little for its way here, the last one still shows the screen.
 pub(crate) const NEXT_PICTURE: Duration = Duration::from_millis(1_000 / PICTURES_PER_SECOND as u64 + 17);
-/// How long to wait for a picture without the secrets that were on the screen.
+/// How long to wait for a picture without what was private on the screen.
 const CLEAN_PICTURE: Duration = Duration::from_secs(1);
+/// How long a desktop may go on drawing a window that it no longer reports, to let it fade or shrink.
+const FAREWELL: Duration = Duration::from_millis(500);
 const FIRST_PICTURE: Duration = Duration::from_secs(3);
 /// How often to try again when another window comes to the front meanwhile.
 const TRIES: usize = 3;
@@ -85,6 +88,7 @@ pub struct Capture {
     programs: Arc<dyn Programs>,
     pub(crate) windows: Arc<dyn Windows>,
     pointer: Pointer,
+    paused: PausedApps,
     front: Arc<Mutex<Front>>,
     last: Mutex<Last>,
     follower: JoinHandle<()>,
@@ -95,8 +99,14 @@ pub struct Capture {
 struct Front {
     window: Option<Window>,
     since: f64,
-    /// The window before held secrets, which an old picture would show.
-    after_secrets: bool,
+    screens: Vec<Privacy>,
+}
+
+/// Whether a screen shows what no picture may, and until when it did, which an old picture would show.
+struct Privacy {
+    screen: Rect2D,
+    is_private: bool,
+    until: f64,
 }
 
 #[derive(Default)]
@@ -113,31 +123,34 @@ impl Capture {
         pointer: Pointer,
         inspector: Arc<dyn Inspector>,
         programs: Arc<dyn Programs>,
+        paused: PausedApps,
     ) -> Self {
         let front = Arc::new(Mutex::new(Front::default()));
         let follower = tokio::spawn({
-            let (front, mut desktop) = (front.clone(), windows.desktop());
+            let (front, mut desktop, mut paused) = (front.clone(), windows.desktop(), paused.clone());
             async move {
                 loop {
-                    lock(&front).notice(&desktop.borrow_and_update());
-                    if desktop.changed().await.is_err() {
-                        return;
+                    lock(&front).notice(&desktop.borrow_and_update(), &paused);
+                    tokio::select! {
+                        changed = desktop.changed() => if changed.is_err() { return },
+                        () = paused.changed() => {}
                     }
                 }
             }
         });
-        Self { screen, inspector, programs, windows, pointer, front, last: Mutex::default(), follower }
+        Self { screen, inspector, programs, windows, pointer, paused, front, last: Mutex::default(), follower }
     }
 
     async fn frame(&self, fresh: bool) -> Result<ScreenFrame, CaptureError> {
         for _ in 0..TRIES {
             let desktop = self.guarded().await?;
             let display = self.display(&desktop)?;
+            self.keep_out_of_paused(&desktop, display.bounds)?;
             let closed =
                 || CaptureError("This screen is not shared with Skyplane. Share it in the screen sharing request.".into());
             let mut pictures = self.screen.pictures(display.bounds).ok_or_else(closed)?;
             let asked_at = monotonic_ms();
-            let picture = self.current_picture(&mut pictures, if fresh { asked_at } else { 0.0 }).await?;
+            let picture = self.current_picture(&mut pictures, display.bounds, if fresh { asked_at } else { 0.0 }).await?;
             trace::mark_since(Stage::ScreenCaptured, asked_at);
             if !fresh && let Some(frame) = self.reusable(&picture, &desktop, &display) {
                 return Ok(frame);
@@ -163,6 +176,11 @@ impl Capture {
             let (encoded, summary, names) = tokio::join!(encoding, summary, self.surroundings(&desktop));
             let (jpeg, hash, shades) = encoded.map_err(|_| CaptureError("The picture could not be encoded.".into()))?;
             let after = self.guarded().await?;
+            self.keep_out_of_paused(&after, display.bounds)?;
+            // Something private came and went meanwhile.
+            if lock(&self.front).private_until(display.bounds).is_some_and(|until| until >= picture.taken_at) {
+                continue;
+            }
             if !is_same_window(desktop.front(), after.front()) {
                 continue;
             }
@@ -219,18 +237,30 @@ impl Capture {
         self.screen.pictures(bounds)
     }
 
-    /// The desktop, if it shows nothing that must stay private.
+    /// Fails if a paused application is in front or on this screen.
+    pub(crate) fn keep_out_of_paused(&self, desktop: &Desktop, screen: Rect2D) -> Result<(), CaptureError> {
+        self.paused.on_screen(desktop, screen).map_or(Ok(()), |reason| Err(self.blocked(reason)))
+    }
+
+    fn blocked(&self, reason: String) -> CaptureError {
+        lock(&self.last).frame = None;
+        CaptureError(reason)
+    }
+
+    /// The desktop, if what is in front does not have to stay private. For the rest of a screen see
+    /// [`Self::keep_out_of_paused`].
     pub(crate) async fn guarded(&self) -> Result<Desktop, CaptureError> {
         let reports = self.windows.desktop();
         if !still_reports(&reports) {
             return Err(CaptureError("The desktop no longer reports its windows. Start sharing again.".into()));
         }
         let desktop = reports.borrow().clone();
-        lock(&self.front).notice(&desktop);
-        let blocked = |reason: &str| {
-            lock(&self.last).frame = None;
-            Err(CaptureError(format!("Screen capture blocked: {reason}")))
-        };
+        lock(&self.front).notice(&desktop, &self.paused);
+        let blocked = |reason: &str| Err(self.blocked(format!("Screen capture blocked: {reason}")));
+        // Before anything asks the application about its fields.
+        if let Some(reason) = self.paused.in_front(&desktop) {
+            return Err(self.blocked(reason));
+        }
         if desktop.front().is_some_and(holds_secrets) {
             return blocked("a password manager or a system prompt is in front.");
         }
@@ -245,24 +275,36 @@ impl Capture {
         desktop.display_at(pointer).ok_or_else(|| CaptureError("The desktop reports no screen.".into()))
     }
 
-    /// The newest picture. If something changes on the screen, one that was taken after `from`.
-    pub(crate) async fn current_picture(&self, pictures: &mut Pictures, from: f64) -> Result<Arc<Picture>, CaptureError> {
-        let (since, after_secrets) = {
+    /// The newest picture of `screen`. If something changes there, one that was taken after `from`.
+    pub(crate) async fn current_picture(
+        &self,
+        pictures: &mut Pictures,
+        screen: Rect2D,
+        from: f64,
+    ) -> Result<Arc<Picture>, CaptureError> {
+        let gone_at = lock(&self.front).private_until(screen);
+        let left_ms = gone_at.map_or(0.0, |at| at + FAREWELL.as_secs_f64() * 1_000.0 - monotonic_ms());
+        if left_ms > 0.0 {
+            tokio::time::sleep(Duration::from_secs_f64(left_ms / 1_000.0)).await;
+        }
+        let (since, private_until) = {
             let front = lock(&self.front);
-            (front.since, front.after_secrets)
+            (front.since, front.private_until(screen))
         };
         let none = || CaptureError("The screen sent no picture.".into());
         let ended = |_| CaptureError("Screen sharing has ended.".into());
         // A still screen sends no other, and this one can be older than the question.
         let first = timeout(FIRST_PICTURE, pictures.wait_for(Option::is_some)).await.map_err(|_| none())?;
         let newest = first.map_err(ended)?.clone().ok_or_else(none)?;
-        let is_clean = newest.taken_at > since || !after_secrets;
-        let wanted_from = from.max(since);
+        let is_clean = private_until.is_none_or(|until| newest.taken_at > until);
+        let wanted_from = from.max(since).max(private_until.unwrap_or(0.0));
         let awaited = pictures.wait_for(|picture| picture.as_ref().is_some_and(|picture| picture.taken_at > wanted_from));
         match timeout(if is_clean { NEXT_PICTURE } else { CLEAN_PICTURE }, awaited).await {
             Ok(picture) => picture.map_err(ended)?.clone().ok_or_else(none),
             Err(_) if is_clean => Ok(newest),
-            Err(_) => Err(CaptureError("Screen capture blocked: the last picture can show a password manager.".into())),
+            Err(_) => {
+                Err(CaptureError("Screen capture blocked: the last picture can show a password manager or a paused app.".into()))
+            }
         }
     }
 
@@ -276,8 +318,9 @@ impl Capture {
     /// The name of the desktop, whose shortcuts differ, and those of the open applications, so that the
     /// model uses the exact ones.
     async fn surroundings(&self, desktop: &Desktop) -> String {
+        let is_open_to_model = |window: &&Window| !holds_secrets(window) && self.paused.owner(&window.app_id).is_none();
         let mut names: Vec<String> = Vec::new();
-        for window in desktop.windows.iter().filter(|window| !holds_secrets(window)) {
+        for window in desktop.windows.iter().filter(is_open_to_model) {
             let name = self.name(window).await;
             if !names.contains(&name) {
                 names.push(name);
@@ -314,13 +357,25 @@ impl Drop for Capture {
 }
 
 impl Front {
-    fn notice(&mut self, desktop: &Desktop) {
-        let now = desktop.front();
-        if !is_same_window(self.window.as_ref(), now) {
-            self.after_secrets = self.window.as_ref().is_some_and(holds_secrets);
-            self.since = monotonic_ms();
-            self.window = now.cloned();
+    fn notice(&mut self, desktop: &Desktop, paused: &PausedApps) {
+        let (front, now) = (desktop.front(), monotonic_ms());
+        if !is_same_window(self.window.as_ref(), front) {
+            self.since = now;
+            self.window = front.cloned();
         }
+        let has_secrets = |screen| front.is_some_and(|front| holds_secrets(front) && front.may_be_on(screen));
+        let before = std::mem::take(&mut self.screens);
+        let privacy = |screen: Rect2D| {
+            let before = before.iter().find(|before| before.screen == screen);
+            let until = before.map_or(0.0, |before| if before.is_private { now } else { before.until });
+            Privacy { screen, is_private: has_secrets(screen) || paused.seen_on(desktop, screen).is_some(), until }
+        };
+        self.screens = desktop.screens.iter().map(|screen| privacy(screen.bounds)).collect();
+    }
+
+    /// Until when `screen` showed something private, if it ever did.
+    fn private_until(&self, screen: Rect2D) -> Option<f64> {
+        self.screens.iter().find(|known| known.screen == screen).map(|known| known.until).filter(|until| *until > 0.0)
     }
 }
 

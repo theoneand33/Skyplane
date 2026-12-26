@@ -4,6 +4,7 @@
 //! messages; those that belong to something the user has replaced or cancelled since are dropped.
 
 pub mod agents;
+mod paused;
 pub mod shortcuts;
 #[cfg(test)]
 mod tests;
@@ -18,7 +19,9 @@ use cg_core::memory::{MemoryError, MemoryScope, MemoryStore, Note};
 use cg_core::onboarding::{AgentStep, CatalogEntry, agent_step};
 use cg_core::ports::ModelProvider;
 use cg_core::vocabulary::Word;
+use cg_desktop::apps::Application;
 use cg_desktop::hotkeys::Wanted;
+use cg_desktop::paused::PausedApp;
 use cg_providers::registry::CUSTOM;
 use cg_speech::models::CATALOG;
 use cg_speech::services::{OTHER, Service};
@@ -50,6 +53,10 @@ pub struct Parts {
     pub updates: Arc<dyn Updates>,
     /// The shortcuts to ask the system for, where Skyplane chooses the keys.
     pub wanted: watch::Sender<Wanted>,
+    /// Reads which applications there are, which can take a moment.
+    pub installed: Arc<dyn Fn() -> Vec<Application> + Send + Sync>,
+    /// The applications that Skyplane keeps out of.
+    pub paused: watch::Sender<Vec<PausedApp>>,
     /// The task the assistant is at, whose notes are shown.
     pub current_task: Box<dyn Fn() -> Option<i64> + Send + Sync>,
     pub assistant: watch::Receiver<View>,
@@ -85,6 +92,7 @@ enum Message {
     VoiceDisconnected(&'static str, Result<(), String>),
     SuperwhisperMode(u64, Option<Mode>),
     Shortcuts(Vec<Shortcut>),
+    Installed(Vec<Application>),
     Update(u64, News),
 }
 
@@ -128,6 +136,8 @@ pub struct Setup {
     service: Job,
     mode: Job,
     shortcuts: Shortcuts,
+    /// The applications that were there when the page for them was opened.
+    installed: Vec<Application>,
     /// Looks for new versions.
     updates: Job,
     /// The version that waits to be installed.
@@ -179,6 +189,7 @@ impl Setup {
             service: Job::default(),
             mode: Job::default(),
             shortcuts,
+            installed: Vec::new(),
             updates: Job::default(),
             downloaded: None,
             is_replaced: false,
@@ -191,6 +202,7 @@ impl Setup {
         setup.check_voice();
         setup.list_voices();
         setup.list_notes();
+        setup.list_apps();
         setup.check();
         setup.follow_updates();
         setup.publish();
@@ -240,6 +252,9 @@ impl Setup {
                         // The user may have installed Superwhisper since.
                         self.list_voices();
                         self.watch_superwhisper();
+                    }
+                    if before != page && page == Some(Page::Access) {
+                        self.find_apps();
                     }
                 }
             }
@@ -337,6 +352,8 @@ impl Setup {
                 self.view.pinned.retain(|pinned| *pinned != text);
                 self.save_pinned();
             }
+            SetupOrder::PauseApp(id) => self.pause_app(&id),
+            SetupOrder::ResumeApp(id) => self.resume_app(&id),
             SetupOrder::RecordShortcut => self.record_shortcut(),
             SetupOrder::KeepShortcuts => self.keep_shortcuts(),
             SetupOrder::UseShortcut { key, keys } => self.use_shortcut(key, keys),
@@ -459,6 +476,10 @@ impl Setup {
                 self.list_voices();
             }
             Message::Shortcuts(shortcuts) => self.shortcuts_answered(shortcuts),
+            Message::Installed(apps) => {
+                self.installed = apps;
+                self.list_apps();
+            }
             Message::Update(number, news) if number == self.updates.number => self.updated(news),
             // Replaced or cancelled.
             Message::Checked(..)

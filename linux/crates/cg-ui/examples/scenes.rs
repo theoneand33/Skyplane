@@ -81,6 +81,7 @@ fn main() {
                 *bar = scene(fixtures::on(Page::Agent), setup);
             }),
             ("access", |bar| *bar = scene(fixtures::on(Page::Access), fixtures::setup())),
+            ("paused-apps", |bar| *bar = scene(fixtures::on(Page::Access), fixtures::with_paused_apps())),
             ("access-taken", |bar| {
                 let problem = "Super+L is taken by the desktop or another program. Choose other keys.".to_owned();
                 *bar = scene(fixtures::on(Page::Access), SetupView { shortcut_problem: Some(problem), ..fixtures::setup() });

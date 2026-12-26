@@ -4,6 +4,7 @@ mod agents;
 mod compact;
 mod composer;
 mod history;
+mod paused;
 mod pinned;
 mod settings;
 mod shortcuts;
@@ -146,6 +147,8 @@ struct Fields {
     /// Whether the user has asked to save the note, and it is not known yet how that went.
     is_saving_note: bool,
     recorders: shortcuts::Recorders,
+    /// The name of an application to pause.
+    paused_app: TextEdit,
     /// The key of the open menu.
     open_select: Option<String>,
     /// The service whose key the user is about to remove.

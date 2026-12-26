@@ -6,6 +6,7 @@ use crate::downloads;
 use crate::executor::{Executor, LateReturn};
 use crate::input::Input;
 use crate::media::Media;
+use crate::paused::PausedApps;
 use crate::scripts;
 use crate::windows::{Pointer, Windows};
 use async_trait::async_trait;
@@ -52,6 +53,7 @@ pub trait Grant: Send + Sync {
 /// The hands and eyes of the engine. Without the user's consent every use of them fails.
 pub struct SharedDesktop {
     reduced_motion: tokio::sync::watch::Receiver<bool>,
+    paused: PausedApps,
     gate: Box<dyn Gate>,
     open: Mutex<Option<Arc<Open>>>,
     late: LateReturn,
@@ -70,9 +72,15 @@ impl SharedDesktop {
         self
     }
 
+    /// Keeps out of these applications.
+    pub fn with_paused(self, paused: PausedApps) -> Self {
+        Self { paused, ..self }
+    }
+
     pub fn new(gate: impl Gate + 'static) -> Self {
         Self {
             reduced_motion: tokio::sync::watch::channel(false).1,
+            paused: PausedApps::default(),
             gate: Box::new(gate),
             open: Mutex::default(),
             late: LateReturn::default(),
@@ -100,9 +108,10 @@ impl SharedDesktop {
 impl Sharing for SharedDesktop {
     async fn start(&self) -> Result<(), SharingError> {
         let Access { windows, pointer, input, screen, inspector, programs, media, user_input, grant } = self.gate.open().await?;
-        let capture = Capture::new(screen, windows.clone(), pointer.clone(), inspector, programs.clone());
+        let capture = Capture::new(screen, windows.clone(), pointer.clone(), inspector, programs.clone(), self.paused.clone());
         let executor = Executor::new(input, windows, pointer, programs)
             .with_media(media)
+            .with_paused(self.paused.clone())
             .with_reduced_motion(self.reduced_motion.clone())
             .with_late_return(self.late.clone());
         self.replace(Some(Open { capture, executor, user_input, grant }));

@@ -1958,3 +1958,37 @@ fn the_general_settings_offer_what_can_be_done_about_updates() {
     let screen = with(Update::Arriving { version: "9.0.0".into(), share: 0.4 });
     assert!(!screen.has("check-updates") && !screen.has("install-update"));
 }
+
+/// Goes to what a screen reader calls `name` with the keyboard, which also scrolls it into sight.
+fn tab_to(screen: &mut Screen, name: &str) {
+    for _ in 0..60 {
+        let focused = screen.runtime.elements().into_iter().find(|element| element.focused);
+        if focused.is_some_and(|element| element.accessible_name.as_deref() == Some(name)) {
+            return;
+        }
+        screen.press(Key::Tab);
+    }
+    panic!("the keyboard does not get to {name}");
+}
+
+#[test]
+fn an_app_is_found_by_a_part_of_its_name_and_paused() {
+    let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::setup());
+    tab_to(&mut screen, "App to pause");
+    screen.press(Key::Text("t".into()));
+    assert!(screen.has("pause-org.kde.kontact") && screen.has("pause-steam") && !screen.has("pause-firefox"));
+    screen.press(Key::Text("e".into()));
+    assert!(!screen.has("pause-org.kde.kontact"));
+    screen.press(Key::Enter);
+    assert!(matches!(screen.setup_order(), SetupOrder::PauseApp(id) if id == "steam"));
+    assert!(!screen.has("pause-steam"), "the field is empty again");
+}
+
+#[test]
+fn a_paused_app_is_listed_and_can_be_resumed() {
+    let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::with_paused_apps());
+    tab_to(&mut screen, "Resume Slack");
+    assert!(screen.is_in_sight("resume-com.slack.Slack"));
+    screen.press(Key::Enter);
+    assert!(matches!(screen.setup_order(), SetupOrder::ResumeApp(id) if id == "com.slack.Slack"));
+}

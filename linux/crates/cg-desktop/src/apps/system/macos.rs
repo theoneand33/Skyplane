@@ -1,6 +1,8 @@
 use super::{StartError, spawn};
 use crate::apps::AppIndex;
-use objc2_foundation::NSProcessInfo;
+use objc2::rc::autoreleasepool;
+use objc2_app_kit::NSWorkspace;
+use objc2_foundation::{NSBundle, NSProcessInfo, NSString, NSURL};
 use std::env::home_dir;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -25,9 +27,13 @@ pub fn installed() -> AppIndex {
     AppIndex::read(&own.into_iter().chain(FOLDERS.iter().map(PathBuf::from)).collect::<Vec<_>>())
 }
 
-/// `open` brings the browser to the front by itself.
+/// The identifier of the default browser.
 pub async fn browser() -> Option<String> {
-    None
+    autoreleasepool(|_| {
+        let address = NSURL::URLWithString(&NSString::from_str("https://example.com"))?;
+        let place = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&address)?;
+        Some(NSBundle::bundleWithURL(&place)?.bundleIdentifier()?.to_string())
+    })
 }
 
 pub fn desktop() -> Option<String> {

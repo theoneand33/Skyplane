@@ -14,6 +14,7 @@ pub use way_back::LateReturn;
 use crate::apps::{Application, Programs};
 use crate::input::{Input, InputError};
 use crate::media::Media;
+use crate::paused::PausedApps;
 use crate::windows::{Pointer, PointerPosition, Windows};
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
@@ -49,6 +50,7 @@ pub struct Executor {
     programs: Arc<dyn Programs>,
     /// `None` if this desktop does not let programs control what plays.
     media: Option<Arc<dyn Media>>,
+    paused: PausedApps,
     held: HeldInputs,
     /// Where `prepare_pointer` left the pointer, and for which action.
     prepared: Mutex<Option<(String, Point2D, Instant)>>,
@@ -67,6 +69,11 @@ impl Executor {
         Self { media, ..self }
     }
 
+    /// Sends nothing to these applications.
+    pub fn with_paused(self, paused: PausedApps) -> Self {
+        Self { paused, ..self }
+    }
+
     /// Goes on with what an executor before this one has begun.
     pub fn with_late_return(self, late: LateReturn) -> Self {
         Self { late, ..self }
@@ -80,6 +87,7 @@ impl Executor {
             pointer,
             programs,
             media: None,
+            paused: PausedApps::default(),
             held: HeldInputs::default(),
             prepared: Mutex::default(),
             resting: watch::Sender::default(),
@@ -120,6 +128,9 @@ impl Executor {
         use DesktopActionKind as Kind;
         let done = |detail: String| Ok(ActionOutcome::success(action, detail));
         let place = |point: Option<Point2D>| place(point, frame);
+        if reaches_window(action) {
+            self.keep_out_of_paused(frame)?;
+        }
         match action.kind {
             Kind::Wait => {
                 let wait = action.duration_ms.unwrap_or(250).clamp(10, 5_000);
@@ -231,11 +242,35 @@ impl Executor {
         }
     }
 
+    /// Fails if input for `frame` could reach a paused application.
+    fn keep_out_of_paused(&self, frame: &ScreenFrame) -> Result<(), DesktopError> {
+        let reason = self.paused.on_screen(&self.windows.desktop().borrow(), frame.display.bounds);
+        reason.map_or(Ok(()), |reason| Err(DesktopError::Failed(reason)))
+    }
+
+    /// Fails if `app` is paused, or another entry of the same program is.
+    fn may_open(&self, app: &Application) -> Result<(), DesktopError> {
+        let ids = [Some(&app.id), app.window_class.as_ref()];
+        let paused = ids.into_iter().flatten().find_map(|id| self.paused.owner(id));
+        paused
+            .map_or(Ok(()), |name| Err(DesktopError::Failed(format!("{name} is one of your paused apps, so it was not opened"))))
+    }
+
+    /// Fails if a web address could open in a paused browser.
+    async fn may_open_addresses(&self) -> Result<(), DesktopError> {
+        if self.paused.is_empty() {
+            return Ok(());
+        }
+        let unknown = "Skyplane cannot tell which browser is the default one, and it could be one of your paused apps";
+        self.may_open(&self.programs.browser().await.ok_or_else(|| DesktopError::Failed(unknown.into()))?)
+    }
+
     /// Brings an application's window to the front, starting it if it does not run.
     async fn open(&self, name: &str, cancel: &CancellationToken) -> Result<(), DesktopError> {
         let app = self.programs.find(name).await;
         let app =
             app.ok_or_else(|| DesktopError::Failed(format!("No installed application, or more than one, is called {name}")))?;
+        self.may_open(&app)?;
         let running = self.windows.desktop().borrow().windows.iter().rev().find(|window| app.owns(&window.app_id)).cloned();
         let limit = match running {
             Some(window) => {
@@ -254,6 +289,7 @@ impl Executor {
     /// The address is open even if the browser is not seen there: another program may have taken it, or its
     /// windows have a name that is not known. Opening it again would not help, so that is no failure.
     async fn open_url(&self, url: &str, cancel: &CancellationToken) -> Result<String, DesktopError> {
+        self.may_open_addresses().await?;
         self.programs.open_url(url).await.map_err(|error| DesktopError::Failed(error.0))?;
         let (browser, paused) = tokio::join!(self.programs.browser(), pause(350.0, cancel));
         paused?;
@@ -381,6 +417,7 @@ impl DesktopExecutor for Executor {
             *self.prepared() = None;
             return Ok(false);
         };
+        self.keep_out_of_paused(frame)?;
         let target = place(Some(target), frame)?;
         let arrived = self.bring_pointer(target, &action.id, cancel).await?;
         *self.prepared() = Some((action.id.clone(), target, arrived));
@@ -388,6 +425,9 @@ impl DesktopExecutor for Executor {
     }
 
     async fn type_pieces(&self, pieces: Pieces, cancel: &CancellationToken) -> (usize, Result<(), DesktopError>) {
+        if let Some(reason) = self.paused.in_front(&self.windows.desktop().borrow()) {
+            return (0, Err(DesktopError::Failed(reason)));
+        }
         let (typed, result) = self.type_as_it_comes(pieces, cancel).await;
         if result.is_err() {
             self.release_all();
@@ -407,6 +447,15 @@ impl DesktopExecutor for Executor {
 impl Executor {
     fn prepared(&self) -> std::sync::MutexGuard<'_, Option<(String, Point2D, Instant)>> {
         self.prepared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Whether `action` is for a window that is open now. What opens one is checked by its name.
+fn reaches_window(action: &DesktopAction) -> bool {
+    use DesktopActionKind as Kind;
+    match action.kind {
+        Kind::Control => matches!(action.control, Some(DesktopControl::Window(_))),
+        kind => kind.uses_coordinates() || matches!(kind, Kind::Scroll | Kind::TypeText | Kind::PressKey),
     }
 }
 

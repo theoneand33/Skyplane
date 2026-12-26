@@ -15,7 +15,7 @@ Status: **done, not yet tried on a real desktop.** `skyplane-desktop` runs in he
 | `SoundFeedback` | `cg-desktop`: `src/sounds.rs` | Tested with a private PipeWire |
 | `SpatialInk`, `AnnotationOverlayController` | `src/ink.rs`, `src/ink/{pen,place}.rs` | Tested |
 
-Without a Swift file: `src/bar/history.rs`, the list of what was heard and done, and `src/bar/pinned.rs`, the pinned instructions above
+Without a Swift file: `src/bar/paused.rs`, the applications that Skyplane keeps out of, with `setup/paused` in `cg-app`; `src/bar/history.rs`, the list of what was heard and done, and `src/bar/pinned.rs`, the pinned instructions above
 the text field.
 
 ## Seams

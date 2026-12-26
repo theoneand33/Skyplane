@@ -204,6 +204,15 @@ Teach a task of several steps once, then have it done by its name. All of this w
 - Stop, Escape, the mouse or a new instruction end a routine at once.
 - **Settings → Memory** lists the routines, and there you can delete them.
 
+### Paused apps
+
+**Settings → Access → Paused apps** is a list of the apps that Skyplane keeps out of. Type a part of an app's name and choose it. A change counts from the next action on, also in the middle of a task.
+
+- Skyplane does not click or type in a paused app, open it, bring it to the front or change what it plays. If it is your default browser, Skyplane opens no web addresses.
+- It takes no picture of a screen while a paused app is open there, also behind another window. Minimize the app to use Skyplane on that screen. Another screen without the app still works.
+- On niri, labwc, Wayfire and similar desktops, Skyplane is not told where windows are, so an open paused app keeps it from every screen.
+- Only the app's own windows count. A notification from it, its page in a browser, or its preview in a window overview can still be in a picture.
+
 ### History
 
 **Settings → History** lists what Skyplane heard and what you wrote to it, and every click, text, key press and opened application, the latest first. An action that you did not allow, that failed or that was stopped says so.

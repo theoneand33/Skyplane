@@ -80,7 +80,8 @@ async fn start(settings: Arc<SettingsFile>, updater: Arc<Updater>) -> Result<(Li
     let (local, close_desktop) = system::desktop(&settings, &wants);
     // Jump until the first window reports the system preference.
     let (reduced_motion, reduced) = watch::channel(true);
-    let desktop = Arc::new(SharedDesktop::new(local).with_reduced_motion(reduced));
+    let (paused, pauses) = watch::channel(chosen.paused_apps.clone());
+    let desktop = Arc::new(SharedDesktop::new(local).with_reduced_motion(reduced).with_paused(pauses.into()));
 
     // The setup puts the user's own in its place before anything is asked of it.
     let any_provider = registry.provider(SUBSCRIPTIONS[0].id, None).await.ok_or("There is no model provider.")?;
@@ -107,6 +108,8 @@ async fn start(settings: Arc<SettingsFile>, updater: Arc<Updater>) -> Result<(Li
         memory,
         updates: updater,
         wanted,
+        installed: Arc::new(|| System::default().applications()),
+        paused,
         current_task: Box::new(move || engine.current_task().map(|task| task.id)),
         assistant: assistant.view(),
         assistant_orders: assistant.orders(),

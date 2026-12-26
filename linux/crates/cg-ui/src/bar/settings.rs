@@ -1,6 +1,6 @@
 //! The settings.
 
-use super::{Bar, Fields, PAGE_PADDING, agents, compact, handle, history, shortcuts, voice};
+use super::{Bar, Fields, PAGE_PADDING, agents, compact, handle, history, paused, shortcuts, voice};
 use crate::look::{enabled, kit, link, primary, quiet, reachable, round, secondary, space, strong, style, white};
 use crate::placement::Position;
 use crate::setup::{NoteKind, SetupOrder, Update};
@@ -223,6 +223,8 @@ fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
         .child(look::line())
         .child(shortcuts::list(bar))
         .child(context)
+        .child(look::line())
+        .child(paused::list(bar))
         .child(look::line())
         .child(explanation)
         .child(sharing);

@@ -1,15 +1,17 @@
-use crate::support::{CTRL, Desk, Sent, app, frame, window};
+use crate::support::{CTRL, Desk, Sent, app, frame, paused, window};
 use cg_core::desktop_control::{DesktopControl, MediaControl, WindowChange};
 use cg_core::key_chord::Modifier;
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Ground, Point2D, ScreenFrame};
 use cg_core::ports::{DesktopError, DesktopExecutor};
+use cg_desktop::apps::Application;
 use cg_desktop::executor::Executor;
 use cg_desktop::input::{LEFT_BUTTON, RIGHT_BUTTON, TextUse};
 use cg_desktop::media::{Media, MediaError};
+use cg_desktop::paused::{PausedApp, PausedApps};
 use cg_desktop::windows::PointerPosition;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 fn on(desk: Desk) -> (Arc<Desk>, Arc<Executor>) {
@@ -571,10 +573,10 @@ struct Failing(MediaError);
 
 #[async_trait::async_trait]
 impl Media for Failing {
-    async fn can(&self, _: MediaControl) -> bool {
+    async fn can(&self, _: MediaControl, _: &PausedApps) -> bool {
         true
     }
-    async fn control(&self, _: MediaControl) -> Result<String, MediaError> {
+    async fn control(&self, _: MediaControl, _: &PausedApps) -> Result<String, MediaError> {
         Err(self.0.clone())
     }
 }
@@ -590,4 +592,59 @@ async fn a_player_that_may_have_done_it_is_not_asked_again() {
         let outcome = run(&executor.with_media(Some(Arc::new(Failing(error)))), &next).await.unwrap();
         assert_eq!((outcome.succeeded, outcome.safe_to_replan), (false, may_try_again));
     }
+}
+
+/// An executor that keeps out of the application with this id.
+fn without(id: &str, name: &str, desk: Desk) -> (Arc<Desk>, Executor) {
+    let desk = Arc::new(desk);
+    let executor = Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk.clone());
+    (desk, executor.with_paused(paused(&[(id, name)]).subscribe().into()))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_paused_app_gets_no_input() {
+    let (desk, executor) = without("org.kde.kate", "Kate", Desk::new());
+    let typing = DesktopAction { text: Some("a".into()), ..DesktopAction::new(Kind::TypeText) };
+    let key = DesktopAction { key: Some("a".into()), ..DesktopAction::new(Kind::PressKey) };
+    let close = DesktopAction { control: Some(DesktopControl::Window(WindowChange::Close)), ..DesktopAction::new(Kind::Control) };
+    for action in [at(Kind::Click, 200.0, 100.0), at(Kind::Scroll, 200.0, 100.0), typing, key, close] {
+        assert!(error(run(&executor, &action).await).starts_with("Kate is in front"), "{:?}", action.kind);
+    }
+    let click = at(Kind::Click, 200.0, 100.0);
+    assert!(executor.prepare_pointer(&click, &frame(), &CancellationToken::new()).await.is_err());
+    let (pieces, inbox) = mpsc::unbounded_channel();
+    pieces.send("abc".into()).unwrap();
+    drop(pieces);
+    assert!(matches!(executor.type_pieces(inbox, &CancellationToken::new()).await, (0, Err(_))));
+    assert_eq!((desk.sent().len(), desk.moves.lock().unwrap().len(), desk.desktop.borrow().windows.len()), (0, 0, 1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_paused_app_is_not_opened_but_others_are() {
+    let open = |name: &str| DesktopAction { app_name: Some(name.into()), ..DesktopAction::new(Kind::OpenApp) };
+    let browser = Some(app("firefox", "Firefox"));
+    let (desk, executor) = without("org.kde.dolphin", "Dolphin", Desk { browser: browser.clone(), ..Desk::new() });
+    assert!(error(run(&executor, &open("Dolphin")).await).contains("one of your paused apps"));
+    assert!(run(&executor, &open("Kate")).await.is_ok());
+    assert!(run(&executor, &open("https://example.com")).await.is_ok());
+    assert_eq!(*desk.opened.lock().unwrap(), ["https://example.com"]);
+    let (desk, executor) = without("firefox", "Firefox", Desk { browser, ..Desk::new() });
+    assert!(error(run(&executor, &open("https://example.com")).await).contains("Firefox"));
+    assert!(desk.opened.lock().unwrap().is_empty());
+    // Which one it is may not be known.
+    let (desk, executor) = without("firefox", "Firefox", Desk::new());
+    assert!(error(run(&executor, &open("https://example.com")).await).contains("cannot tell"));
+    assert!(desk.opened.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_entry_of_a_paused_program_does_not_open_it() {
+    let entry = |id: &str, name: &str| Application { window_class: Some("tool".into()), ..app(id, name) };
+    let desk = Arc::new(Desk { installed: vec![entry("tool-new-window", "Tool Window")], ..Desk::new() });
+    let list = watch::Sender::new(vec![PausedApp::from(&entry("tool-main", "Tool"))]);
+    let executor = Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk.clone());
+    let executor = executor.with_paused(list.subscribe().into());
+    let open = DesktopAction { app_name: Some("Tool Window".into()), ..DesktopAction::new(Kind::OpenApp) };
+    assert!(error(run(&executor, &open).await).contains("paused"));
+    assert!(desk.opened.lock().unwrap().is_empty());
 }
