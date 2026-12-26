@@ -19,7 +19,6 @@ path = "tests/speech/main.rs"
 [dependencies]
 async-trait.workspace = true
 cg-core.workspace = true
-cg-providers.workspace = true
 hound = "3"
 reqwest = { workspace = true, features = ["multipart"] }
 serde_json.workspace = true

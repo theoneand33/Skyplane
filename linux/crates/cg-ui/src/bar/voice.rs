@@ -4,12 +4,12 @@ mod progress;
 mod service;
 
 use super::Bar;
-use super::agents::select;
+use super::parts::{problem, select};
 use crate::look::{self, kit, primary, quiet, secondary, strong};
 use crate::setup::{Download, SetupOrder, VoiceKind};
 pub(super) use progress::{Progress, percent, track};
 use rune::{El, col, row};
-pub(super) use service::{REMOVING, form, key_id, service_model};
+pub(super) use service::{Form, form, is_connected};
 
 /// What is beside the menu in the settings: the name on one side, the progress and a button on the other.
 const OTHERS: f32 = 246.0;
@@ -39,10 +39,6 @@ pub(super) fn download() -> El {
 
 pub(super) fn cancel() -> El {
     secondary("cancel-download", "Cancel").on_press(|bar: &mut Bar| bar.set_up(SetupOrder::CancelDownload))
-}
-
-pub(super) fn problem(message: &str) -> El {
-    quiet(message, 12.0).key("problem").color(look::WARNING).wrap()
 }
 
 /// The voice in the settings.

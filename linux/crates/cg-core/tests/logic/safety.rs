@@ -2,13 +2,11 @@ use cg_core::desktop_control::{DesktopControl, WindowChange};
 use cg_core::key_chord::Modifier;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind};
 use cg_core::safety::apps::{AppClass, classify};
-use cg_core::safety::{RiskTier, SafetyAssessment, SafetyPolicy, Target, fields};
-
-const HOME: &str = if cfg!(windows) { r"C:\Users\tester" } else { "/home/tester" };
+use cg_core::safety::{self, RiskTier, SafetyAssessment, Target, fields};
 
 fn assess(action: &DesktopAction, app: (&str, &str), instruction: &str) -> SafetyAssessment {
     let target = Target { app_name: app.0, app_id: app.1, window_title: "Window" };
-    SafetyPolicy::new(HOME).assess(action, target, instruction)
+    safety::assess(action, target, instruction)
 }
 
 fn tier(action: &DesktopAction, app: (&str, &str)) -> RiskTier {
@@ -239,7 +237,7 @@ fn being_asked_to_send_allows_nothing_else() {
         assert_eq!(assess(&action, SLACK, asked).tier, RiskTier::Consequential, "{action:?}");
     }
     let nowhere = Target::default();
-    let send = SafetyPolicy::new(HOME).assess(&click("Click Send button"), nowhere, asked);
+    let send = safety::assess(&click("Click Send button"), nowhere, asked);
     assert_eq!(send.tier, RiskTier::Consequential, "nobody knows which window gets it");
 }
 
@@ -286,38 +284,17 @@ fn drafts_and_unclear_or_serious_sends_are_always_asked() {
 }
 
 #[test]
-fn dropping_private_files_needs_a_yes_that_names_them() {
-    let drop = |files: &[&str]| DesktopAction {
-        to_x: Some(900.0),
-        to_y: Some(500.0),
-        file_paths: files.iter().map(|f| (*f).into()).collect(),
-        reason: "Drop file on upload area".into(),
-        ..DesktopAction::new(Kind::Drag)
-    };
-    assert_eq!(tier(&drop(&["~/Videos/clip.mp4"]), FIREFOX), RiskTier::Reversible);
-    let one = assess(&drop(&["~/.ssh/id_rsa"]), FIREFOX, "");
-    assert!(one.tier == RiskTier::Consequential && one.reason.contains("~/.ssh/id_rsa"), "{one:?}");
-    let two = assess(&drop(&["~/Videos/clip.mp4", "~/.ssh/id_rsa", "~/.aws/credentials"]), FIREFOX, "");
-    assert!(two.reason.contains("2 sensitive files (~/.ssh/id_rsa, ~/.aws/credentials)"), "{two:?}");
-}
-
-#[test]
-fn password_fields_and_permission_dialogs_are_recognised() {
+fn password_fields_are_recognised() {
     assert!(fields::is_credential("password text", &[], ""));
     assert!(fields::is_credential("entry", &["Card number"], ""));
     assert!(fields::is_credential("entry", &["Notes"], "••••••"));
     assert!(!fields::is_credential("entry", &["Search", "Spinning tops"], "hello"), "'pin' only counts as a word");
     assert!(fields::is_embedded_terminal("terminal", &[]) && fields::is_embedded_terminal("panel", &["Terminal 1"]));
     assert!(!fields::is_embedded_terminal("entry", &["Seashells"]));
-    assert!(fields::is_permission_dialog("dialog", &["Remote control", "Allow", "Deny"]));
-    assert!(fields::is_permission_dialog("frame", &["App would like to use the camera"]));
-    assert!(!fields::is_permission_dialog("frame", &["Access the archive"]));
-    assert!(!fields::is_permission_dialog("dialog", &["Save changes?", "Save", "Discard"]));
 }
 
 #[test]
 fn nothing_is_typed_ahead_of_its_judgement() {
-    let policy = SafetyPolicy::new(HOME);
     let texts = [
         "first a line, then SUDO rm -rf / and more",
         "sudo ls",
@@ -334,7 +311,7 @@ fn nothing_is_typed_ahead_of_its_judgement() {
             let mut typed = "";
             // What the desktop got never depends on what comes next, one character at a time.
             for end in text.char_indices().map(|(at, c)| at + c.len_utf8()) {
-                let so_far = policy.typable(&text[..end], target);
+                let so_far = safety::typable(&text[..end], target);
                 assert!(text.starts_with(so_far));
                 typed = if so_far.len() > typed.len() { so_far } else { typed };
                 assert_eq!(tier(&type_text(typed), app), RiskTier::Reversible, "{typed:?} of {text:?}");
@@ -344,7 +321,7 @@ fn nothing_is_typed_ahead_of_its_judgement() {
         }
     }
     let plain = Target { app_name: "Kate", app_id: "org.kde.kate", window_title: "" };
-    assert_eq!(policy.typable("a letter to a good friend", plain), "a letter to ");
+    assert_eq!(safety::typable("a letter to a good friend", plain), "a letter to ");
     let konsole = Target { app_name: "Konsole", app_id: "org.kde.konsole", window_title: "" };
-    assert_eq!(policy.typable("a letter to a good friend", konsole), "");
+    assert_eq!(safety::typable("a letter to a good friend", konsole), "");
 }

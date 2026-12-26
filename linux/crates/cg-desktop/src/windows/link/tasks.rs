@@ -1,7 +1,7 @@
 //! The open windows as a task bar sees them, by the order of their use.
 
 use super::{Desktop, Screen, Window, publish};
-use crate::portal::APP_ID;
+use crate::identity::APP_ID;
 use cg_core::models::Rect2D;
 use tokio::sync::watch;
 
@@ -70,7 +70,6 @@ impl<H: Clone + PartialEq> Tasks<H> {
     }
 
     pub fn report(&mut self, screens: Vec<Screen>) {
-        // Stable, so the others keep their order.
         self.list.sort_by_key(|task| task.is_active);
         // Skyplane's own settings can be a window.
         let shown = || self.list.iter().filter(|task| task.is_known && task.app_id != APP_ID);
@@ -78,9 +77,8 @@ impl<H: Clone + PartialEq> Tasks<H> {
             id: task.id.clone(),
             app_id: task.app_id.clone(),
             title: task.title.clone(),
-            pid: None,
             content: task.content,
-            is_minimized: false,
+            ..Window::default()
         };
         let desktop = Desktop {
             screens,

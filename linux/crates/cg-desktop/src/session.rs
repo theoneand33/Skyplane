@@ -1,9 +1,11 @@
 //! The desktop, for as long as the user shares it with Skyplane.
 
+use crate::accessibility::Inspector;
 use crate::apps::Programs;
-use crate::capture::{Capture, Inspector, Screen};
+use crate::capture::{Capture, Screen};
 use crate::downloads;
 use crate::executor::{Executor, LateReturn};
+pub use crate::grant::Grant;
 use crate::input::Input;
 use crate::media::Media;
 use crate::paused::PausedApps;
@@ -42,14 +44,6 @@ pub struct Access {
     pub grant: Box<dyn Grant>,
 }
 
-/// The consent itself.
-#[async_trait]
-pub trait Grant: Send + Sync {
-    /// Returns when the user takes it back.
-    async fn ended(&self);
-    async fn close(&self);
-}
-
 /// The hands and eyes of the engine. Without the user's consent every use of them fails.
 pub struct SharedDesktop {
     reduced_motion: tokio::sync::watch::Receiver<bool>,
@@ -72,15 +66,11 @@ impl SharedDesktop {
         self
     }
 
-    /// Keeps out of these applications.
-    pub fn with_paused(self, paused: PausedApps) -> Self {
-        Self { paused, ..self }
-    }
-
-    pub fn new(gate: impl Gate + 'static) -> Self {
+    /// Keeps out of `paused` applications.
+    pub fn new(gate: impl Gate + 'static, paused: PausedApps) -> Self {
         Self {
             reduced_motion: tokio::sync::watch::channel(false).1,
-            paused: PausedApps::default(),
+            paused,
             gate: Box::new(gate),
             open: Mutex::default(),
             late: LateReturn::default(),
@@ -109,9 +99,8 @@ impl Sharing for SharedDesktop {
     async fn start(&self) -> Result<(), SharingError> {
         let Access { windows, pointer, input, screen, inspector, programs, media, user_input, grant } = self.gate.open().await?;
         let capture = Capture::new(screen, windows.clone(), pointer.clone(), inspector, programs.clone(), self.paused.clone());
-        let executor = Executor::new(input, windows, pointer, programs)
+        let executor = Executor::new(input, windows, pointer, programs, self.paused.clone())
             .with_media(media)
-            .with_paused(self.paused.clone())
             .with_reduced_motion(self.reduced_motion.clone())
             .with_late_return(self.late.clone());
         self.replace(Some(Open { capture, executor, user_input, grant }));
@@ -220,9 +209,14 @@ impl DesktopExecutor for SharedDesktop {
         self.executor()?.executor.prepare_pointer(action, frame, cancel).await
     }
 
-    async fn type_pieces(&self, pieces: Pieces, cancel: &CancellationToken) -> (usize, Result<(), DesktopError>) {
+    async fn type_pieces(
+        &self,
+        pieces: Pieces,
+        frame: &ScreenFrame,
+        cancel: &CancellationToken,
+    ) -> (usize, Result<(), DesktopError>) {
         match self.executor() {
-            Ok(open) => open.executor.type_pieces(pieces, cancel).await,
+            Ok(open) => open.executor.type_pieces(pieces, frame, cancel).await,
             Err(error) => (0, Err(error)),
         }
     }

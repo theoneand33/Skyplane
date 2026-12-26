@@ -4,8 +4,10 @@ mod element;
 
 pub(crate) use element::AxElement;
 
-use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas, shows_web, told};
-use crate::capture::{Inspector, Outline};
+use super::{
+    Element, Inspector, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, Outline, lists, named, outline, popups, scroll_areas, shows_web,
+    told,
+};
 use crate::windows::Window;
 use async_trait::async_trait;
 use cg_core::controls::Controls;

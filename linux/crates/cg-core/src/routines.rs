@@ -3,12 +3,10 @@
 //! A routine keeps what the user asked for in each step and what Skyplane then did, in words. It keeps no
 //! places on the screen and none of the user's permissions: every step is decided on the screen of that moment.
 
-use crate::confirmation::{ConfirmationReply, classify};
-use crate::desktop_request::{self, without_politeness};
 use crate::memory::{MemoryError, MemoryScope, MemoryStore, Note};
 use crate::models::{ActionOutcome, DesktopActionKind as Kind};
+use crate::phrases::{courtesy::without_politeness, means_something};
 use crate::text::{fold_words, patterns};
-use crate::voice_sleep::should_stop_voice;
 use serde::{Deserialize, Serialize};
 
 const MAX_NAME_LENGTH: usize = 60;
@@ -72,46 +70,6 @@ impl Routine {
     }
 }
 
-/// What the user can say to teach a routine, in English and Spanish.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Request {
-    /// The next instructions are the steps of a new one. It may have its name already.
-    Teach(Option<String>),
-    Save(Option<String>),
-    /// Gives up the one that is being taught.
-    Discard,
-}
-
-pub fn parse(text: &str) -> Option<Request> {
-    let text = without_politeness(text);
-    let teach = patterns![
-        r"(?i)^(?:(?:let\s+me\s+|i(?:['’]ll|\s+will|\s+want\s+to)\s+)?teach(?:\s+you)?|learn|record|create)\s+(?:a\s+)?(?:new\s+)?routine(?:\s+(?:called|named)\s+(.+))?$",
-        r"(?i)^(?:(?:te\s+)?(?:voy\s+a\s+|quiero\s+)?ense[ñn](?:o|ar|arte)|aprende|graba|crea)\s+(?:una\s+)?(?:nueva\s+)?rutina(?:\s+llamada\s+(.+))?$"
-    ];
-    let save = patterns![
-        r"(?i)^save\s+(?:(?:the|this|that|my)\s+)?routine(?:\s+(?:as|called|named)\s+(.+))?$",
-        r"(?i)^save\s+(?:(?:this|that|it)\s+)?as\s+(?:a\s+|the\s+)?routine(?:\s+(?:called|named))?(?:\s+(.+))?$",
-        r"(?i)^gu[aá]rda(?:r|l[ao])?\s+(?:(?:la|esta)\s+)?rutina(?:\s+como\s+(.+))?$",
-        r"(?i)^gu[aá]rda(?:r|l[ao])?\s+(?:(?:esto|eso)\s+)?como\s+(?:una\s+)?rutina(?:\s+llamada)?(?:\s+(.+))?$"
-    ];
-    let discard = patterns![
-        r"(?i)^(?:cancel|discard|forget)\s+(?:(?:the|this|that)\s+)?routine$",
-        r"(?i)^(?:cancela|descarta|olvida)r?\s+(?:(?:la|esta)\s+)?rutina$"
-    ];
-    let name = |form: &crate::text::Pattern| {
-        let name = form.capture(&text)?.trim_matches(|c: char| !c.is_alphanumeric());
-        (!name.is_empty()).then(|| name.to_owned())
-    };
-    let find = |forms: &'static [crate::text::Pattern]| forms.iter().find(|form| form.find(&text).is_some());
-    if let Some(form) = find(teach) {
-        return Some(Request::Teach(name(form)));
-    }
-    if let Some(form) = find(save) {
-        return Some(Request::Save(name(form)));
-    }
-    find(discard).map(|_| Request::Discard)
-}
-
 /// The routine that `text` names, alone or as in "run my morning routine".
 pub fn called<'r>(text: &str, routines: &'r [Routine]) -> Option<&'r Routine> {
     let text = without_politeness(text);
@@ -126,9 +84,5 @@ pub fn called<'r>(text: &str, routines: &'r [Routine]) -> Option<&'r Routine> {
 /// Whether a routine can have this name: one that already means something would never be heard as a name, or no
 /// longer do what it does now.
 pub fn is_free(name: &str) -> bool {
-    name.chars().count() <= MAX_NAME_LENGTH
-        && !should_stop_voice(name)
-        && classify(name, None) == ConfirmationReply::NewInstruction
-        && desktop_request::parse(name).is_none()
-        && parse(name).is_none()
+    name.chars().count() <= MAX_NAME_LENGTH && !means_something(name)
 }

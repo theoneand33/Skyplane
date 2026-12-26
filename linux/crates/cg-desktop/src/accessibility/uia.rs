@@ -2,8 +2,10 @@
 // The names of the system for its kinds of controls.
 #![allow(non_upper_case_globals)]
 
-use super::{Element, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas, shows_web, told};
-use crate::capture::{Inspector, Outline};
+use super::{
+    Element, Inspector, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, Outline, lists, named, outline, popups, scroll_areas, shows_web,
+    told,
+};
 use crate::windows::{Window, handle_of, popups_over, rect};
 use async_trait::async_trait;
 use cg_core::controls::Controls;

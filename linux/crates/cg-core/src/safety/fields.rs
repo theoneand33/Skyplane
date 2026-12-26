@@ -15,13 +15,6 @@ pub fn is_embedded_terminal(role: &str, labels: &[&str]) -> bool {
     role == "terminal" || contains_term(&fold_words(&labels.join(" ")), TERMINAL_TERMS)
 }
 
-/// A dialog in which the system asks for permission or authentication.
-pub fn is_permission_dialog(window_role: &str, texts: &[&str]) -> bool {
-    let text = fold_words(&texts.join(" "));
-    PERMISSION_PHRASES.iter().any(|phrase| text.contains(phrase))
-        || (matches!(window_role, "dialog" | "alert") && contains_term(&text, PERMISSION_TERMS))
-}
-
 const CREDENTIAL_TERMS: &[&str] = &[
     "password",
     "passwd",
@@ -72,67 +65,4 @@ const TERMINAL_TERMS: &[&str] = &[
     "command prompt",
     "linea de comandos",
     "command line",
-];
-const PERMISSION_PHRASES: &[&str] = &[
-    "would like to",
-    "quisiera",
-    "quiere controlar",
-    "wants to access",
-    "quiere acceder",
-    "solicita acceso",
-    "requesting access",
-    "grabacion de pantalla",
-    "screen recording",
-    "accesibilidad",
-    "accessibility",
-    "privacidad y seguridad",
-    "privacy security",
-    "permisos del sistema",
-    "system permissions",
-    "touch id",
-    "administrador",
-    "administrator password",
-    "make changes to your device",
-    "haga cambios en el dispositivo",
-    "llavero",
-    "keychain",
-    "controlar este ordenador",
-    "control this computer",
-    "keystrokes from any application",
-    "pulsar teclas",
-    "microphone access",
-    "acceso al microfono",
-    "acceso a la camara",
-    "camera access",
-    "ubicacion",
-    "location access",
-    "notificaciones",
-    "allow notifications",
-    "permitir notificaciones",
-    "permitir acceso",
-    "allow access",
-    "abrir ajustes del sistema",
-    "open system settings",
-];
-const PERMISSION_TERMS: &[&str] = &[
-    "permiso",
-    "permisos",
-    "permission",
-    "permissions",
-    "permitir",
-    "no permitir",
-    "allow",
-    "dont allow",
-    "deny",
-    "denegar",
-    "autorizar",
-    "authorize",
-    "confiar",
-    "trust",
-    "autenticar",
-    "authenticate",
-    "privacidad",
-    "privacy",
-    "acceso",
-    "access",
 ];

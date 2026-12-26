@@ -64,15 +64,14 @@ impl ModelProvider for ApiProvider {
             models.insert(0, self.model.clone());
         }
         ProviderCapabilities {
-            provider_id: self.service.id().into(),
-            display_name: self.service.name().into(),
-            auth_mode: if is_local { AuthMode::LocalModel } else { AuthMode::ApiKey },
             supports_images: self.service.accepts_model(&self.model),
-            supports_cancellation: true,
             default_model: self.model.clone(),
             available_models: models,
-            takes_small_steps: false,
-            notes: if is_local { "Runs on a server you chose." } else { "Billed by the service for each request." }.into(),
+            ..ProviderCapabilities::new(
+                self.service.id(),
+                self.service.name(),
+                if is_local { AuthMode::LocalModel } else { AuthMode::ApiKey },
+            )
         }
     }
 

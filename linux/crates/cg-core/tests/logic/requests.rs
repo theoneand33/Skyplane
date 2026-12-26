@@ -522,15 +522,9 @@ fn a_step_that_is_not_clear_leaves_all_of_them_to_the_model() {
 
 fn health(id: &str, available: bool, models: &[&str]) -> ProviderHealth {
     let capabilities = ProviderCapabilities {
-        provider_id: id.into(),
-        display_name: id.into(),
-        auth_mode: AuthMode::SubscriptionCli,
-        supports_images: true,
-        supports_cancellation: true,
         default_model: models.first().copied().unwrap_or_default().into(),
         available_models: models.iter().map(|m| (*m).into()).collect(),
-        takes_small_steps: false,
-        notes: String::new(),
+        ..ProviderCapabilities::new(id, id, AuthMode::SubscriptionCli)
     };
     let state = if available { Ok("Signed in".into()) } else { Err(ProviderError::UserFacing("Sign in first".into())) };
     ProviderHealth::new(capabilities, state)

@@ -1,10 +1,9 @@
 //! Sharing the screen, and instructions that wait for it.
 
 use super::{Actor, AssistantState, Instruction, Message, Microphone, Page, REQUEST, SharingState, Signal};
-use crate::engine::adds_nothing;
+use crate::phrases::adds_nothing;
 use crate::ports::{SharingError, SharingEvent};
 use tokio::task::JoinHandle;
-use tokio::time::Instant;
 
 /// An attempt to share, or the sharing it led to.
 pub(super) struct Session {
@@ -26,8 +25,7 @@ impl Actor {
         }
         self.view.sharing = SharingState::Asking;
         // The desktop's question may take the user longer than the notice lasts.
-        self.view.notice = None;
-        self.expiry = None;
+        self.notice = None;
         if self.request.is_some() {
             self.set_state(AssistantState::Thinking { label: "Waiting for permission".into() });
         }
@@ -83,7 +81,6 @@ impl Actor {
     }
 
     pub(super) fn stop_sharing(&mut self) {
-        self.hearing.beginning = None;
         let was_watching = self.is_watching();
         self.unshare("Screen sharing stopped");
         let listening = self.view.microphone == Microphone::On;
@@ -96,8 +93,10 @@ impl Actor {
 
     /// Ends sharing, and the turn, which cannot go on without it.
     pub(super) fn unshare(&mut self, reason: &'static str) {
-        self.dismiss_notice();
+        self.dismiss();
         let Some(session) = self.session.take() else { return };
+        // The rest of it would come without a screen.
+        self.hearing.beginning = None;
         self.engine.stop_watching(|_| true);
         self.shares_to_watch = false;
         self.hearing.ahead = None;
@@ -145,8 +144,7 @@ impl Actor {
     }
 
     pub(super) fn remind_of_request(&mut self) {
-        self.notify("Click to review screen sharing.");
-        self.expiry = Some(Instant::now() + REQUEST);
+        self.notify_for(REQUEST, "Click to review screen sharing.");
     }
 
     /// Starts what waited for the screen, unless the user is saying what may replace it.
@@ -158,8 +156,7 @@ impl Actor {
 
     fn resume_request(&mut self) {
         if self.request.is_some() && self.hearing.is_held() {
-            self.view.notice = None;
-            self.expiry = None;
+            self.notice = None;
             if self.view.microphone == Microphone::On {
                 self.rest();
                 self.show_words("");
@@ -167,10 +164,10 @@ impl Actor {
             return;
         }
         let request = self.request.take();
-        self.dismiss_notice();
+        self.notice = None;
         match request {
             Some(instruction) => {
-                if instruction.spoken_ms.is_none() {
+                if !instruction.origin.is_spoken() {
                     self.signal(Signal::Sent(instruction.text.clone()));
                 }
                 self.instruct(instruction);
@@ -188,7 +185,7 @@ impl Actor {
 
     pub(super) fn forget_request(&mut self) {
         if self.request.is_some() {
-            self.dismiss_notice();
+            self.dismiss();
             if self.turn.is_none() {
                 self.rest();
             }

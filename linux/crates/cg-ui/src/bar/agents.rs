@@ -1,12 +1,14 @@
 //! The list of model providers, in the first-run setup and in the settings.
 
-use super::{Bar, Fields};
+use super::Bar;
+use super::parts::{Question, answers, asks, select};
 use crate::look::{Passage, enabled, kit, line, quiet, secondary, strong, style, white};
-use crate::setup::{Agent, AgentKind, AgentStatus, SetupOrder};
+use crate::setup::{Agent, AgentKind, AgentStatus, SetupOrder, SetupView};
 use crate::{icons, look};
 use cg_core::system::KEYRING;
-use rune::{El, TextEdit, Tx, col, el, icon, row, text};
-use rune_kit::{Select, SelectAppearance, TextInput};
+use rune::{El, TextEdit, col, el, icon, row, text};
+use rune_kit::TextInput;
+use std::collections::HashMap;
 
 const ROW: f32 = 48.0;
 const NAME: f32 = 122.0;
@@ -37,32 +39,6 @@ pub(super) fn list(bar: &Bar, menus: &mut Vec<El>) -> El {
     }
     rows.pop();
     col().w_full().px(2.0).children(rows)
-}
-
-/// A menu that opens from a field. `choose` gets the text of the option.
-pub(super) fn select<T: AsRef<str>>(
-    bar: &Bar,
-    key: String,
-    label: &str,
-    options: &[T],
-    current: Option<&str>,
-    choose: impl Fn(&mut Bar, &str) + Clone + 'static,
-) -> Select {
-    let id = key.clone();
-    Select::new(key.clone(), options)
-        .label(label)
-        .current(current)
-        .appearance(SelectAppearance::Field)
-        .open(bar.fields.open_select.as_ref() == Some(&key))
-        .on_toggle(move |bar: &mut Bar| {
-            let open = &mut bar.fields.open_select;
-            *open = if open.as_ref() == Some(&id) { None } else { Some(id.clone()) };
-        })
-        .on_close(|bar: &mut Bar| bar.fields.open_select = None)
-        .on_choose(move |bar: &mut Bar, option, _| {
-            bar.fields.open_select = None;
-            choose(bar, option);
-        })
 }
 
 fn section(title: &str) -> El {
@@ -147,16 +123,11 @@ fn local(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
 /// Asks before a key goes away, as only its service can show it again.
 fn removal(entry: El, agent: &Agent) -> El {
     let id = agent.id.clone();
-    // It is where "Remove" was, so that a double click does not remove the key.
     let keep = secondary(&format!("{id}-keep"), "Keep").label(format!("Keep the {} key", agent.name)).w(ACTION).px(0.0);
     let remove = secondary(&format!("{id}-remove"), "Remove key").label(format!("Remove the {} key", agent.name));
     entry
         .child(quiet("Remove this key?", 12.0).wrap().grow(1.0).min_w(0.0))
-        .child(remove.on_press(move |bar: &mut Bar| {
-            bar.fields.removing = None;
-            bar.set_up(SetupOrder::RemoveKey(id.clone()));
-        }))
-        .child(keep.on_press(|bar: &mut Bar| bar.fields.removing = None))
+        .children(answers(keep, remove, move |bar| bar.set_up(SetupOrder::RemoveKey(id.clone()))))
 }
 
 fn key(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
@@ -170,24 +141,22 @@ fn key(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
     let entry = entry(agent, status);
     let id = agent.id.clone();
     if agent.status == AgentStatus::Ready {
-        if bar.fields.removing.as_ref() == Some(&agent.id) {
+        let question = Question::RemoveKey(id.clone());
+        if bar.fields.asking.as_ref() == Some(&question) {
             return removal(entry, agent);
         }
         let label = format!("Remove the {} key from the {KEYRING}", agent.name);
-        let remove = button(&agent.id, "Remove", label).on_press(move |bar: &mut Bar, tx: &mut Tx| {
-            bar.fields.removing = Some(id.clone());
-            tx.focus_when_shown(format!("{id}-keep"), tx.focus_visible());
-        });
+        let remove = asks(button(&agent.id, "Remove", label), question, format!("{id}-keep"));
         return entry.child(models(bar, agent, menus)).child(remove);
     }
     if agent.status == AgentStatus::FromEnvironment {
         return entry.child(models(bar, agent, menus));
     }
     let empty = TextEdit::default();
-    let typed = bar.fields.keys.get(&agent.id).unwrap_or(&empty);
+    let typed = bar.fields.agents.keys.get(&agent.id).unwrap_or(&empty);
     let can_connect = !typed.text.trim().is_empty() && bar.setup.connecting.is_none();
     let connect = move |bar: &mut Bar| {
-        let key = bar.fields.key(&id).text.trim().to_owned();
+        let key = bar.fields.agents.key(&id).text.trim().to_owned();
         if !key.is_empty() && bar.setup.connecting.is_none() {
             bar.set_up(SetupOrder::SaveKey { id: id.clone(), key });
         }
@@ -198,7 +167,7 @@ fn key(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
         .placeholder("Paste an API key")
         .secure()
         .width(None)
-        .on_edit(move |bar: &mut Bar| bar.fields.key(&id))
+        .on_edit(move |bar: &mut Bar| bar.fields.agents.key(&id))
         .on_submit(move |bar: &mut Bar, _| submit(bar))
         .build(&kit())
         .key(format!("{}-key", agent.id));
@@ -212,9 +181,9 @@ fn key(bar: &Bar, agent: &Agent, menus: &mut Vec<El>) -> El {
 
 fn custom(bar: &Bar, agent: Option<&Agent>) -> El {
     let active = agent.is_some_and(|agent| agent.active);
-    let typed = &bar.fields.custom_agent;
+    let typed = &bar.fields.agents.custom;
     let connect = |bar: &mut Bar| {
-        let command = bar.fields.custom_agent.text.trim().to_owned();
+        let command = bar.fields.agents.custom.text.trim().to_owned();
         if !command.is_empty() {
             bar.set_up(SetupOrder::UseCustomAgent(command));
         }
@@ -223,7 +192,7 @@ fn custom(bar: &Bar, agent: Option<&Agent>) -> El {
         .label("Command of a custom ACP agent")
         .placeholder("Command of a signed-in ACP agent")
         .width(None)
-        .on_edit(|bar: &mut Bar| &mut bar.fields.custom_agent)
+        .on_edit(|bar: &mut Bar| &mut bar.fields.agents.custom)
         .on_submit(move |bar: &mut Bar, _| connect(bar))
         .build(&kit())
         .key("custom-command");
@@ -237,10 +206,34 @@ fn custom(bar: &Bar, agent: Option<&Agent>) -> El {
         .child(action("custom", "Use", "Use the custom agent".into(), !typed.text.trim().is_empty(), connect))
 }
 
-impl Fields {
-    pub(super) fn key(&mut self, id: &str) -> &mut TextEdit {
+/// What the user is typing to connect an agent.
+#[derive(Default)]
+pub(super) struct Form {
+    /// API keys, by the id of their service.
+    keys: HashMap<String, TextEdit>,
+    /// The command line of an agent of their own.
+    custom: TextEdit,
+}
+
+impl Form {
+    fn key(&mut self, id: &str) -> &mut TextEdit {
         self.keys.entry(id.to_owned()).or_default()
     }
+
+    /// A key that was not saved does not stay behind.
+    pub(super) fn page_closed(&mut self) {
+        self.keys.clear();
+    }
+
+    /// Clears what is saved now. Until then the user can correct it.
+    pub(super) fn setup_changed(&mut self, now: &SetupView) {
+        self.keys.retain(|id, _| !has_key(now, id));
+    }
+}
+
+/// Whether the key of this agent is saved.
+pub(super) fn has_key(setup: &SetupView, id: &str) -> bool {
+    setup.agents.iter().any(|agent| agent.id == id && agent.status == AgentStatus::Ready)
 }
 
 /// How connecting goes, and a button that checks everything again.

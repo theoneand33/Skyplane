@@ -41,6 +41,14 @@ pub fn classify(app_id: &str, app_name: &str) -> AppClass {
     }
 }
 
+/// Whether what the application shows has to stay private. That is more than what [`classify`] keeps input out of.
+pub fn holds_secrets(app_id: &str, app_name: &str) -> bool {
+    let (id, name) = (app_id.to_lowercase(), app_name.to_lowercase());
+    classify(&id, &name) == AppClass::Credentials || PRIVATE_PARTS.iter().any(|part| id.contains(part) || name.contains(part))
+}
+
+/// Applications for codes and wallets, and the lock screen.
+const PRIVATE_PARTS: &[&str] = &["roboform", "authy", "ledger", "metamask", "trezor", "exodus", "screensaver"];
 const CREDENTIAL_PARTS: &[&str] = &[
     // KDE Wallet and the Secret Service prompts
     "kwallet",

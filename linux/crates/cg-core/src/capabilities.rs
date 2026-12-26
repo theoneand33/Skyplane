@@ -19,13 +19,26 @@ pub struct ProviderCapabilities {
     pub display_name: String,
     pub auth_mode: AuthMode,
     pub supports_images: bool,
-    pub supports_cancellation: bool,
     pub default_model: String,
     pub available_models: Vec<String>,
     /// It works like a hand: one small movement at a time, each a new wish made with the last one's result in view. So the same
     /// action again is meant, except for a key that can press a button, and a task takes many more steps.
     pub takes_small_steps: bool,
-    pub notes: String,
+}
+
+impl ProviderCapabilities {
+    /// A model that sees pictures and decides on whole steps.
+    pub fn new(id: impl Into<String>, name: impl Into<String>, auth_mode: AuthMode) -> Self {
+        Self {
+            provider_id: id.into(),
+            display_name: name.into(),
+            auth_mode,
+            supports_images: true,
+            default_model: String::new(),
+            available_models: Vec::new(),
+            takes_small_steps: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

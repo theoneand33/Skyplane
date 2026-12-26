@@ -31,7 +31,6 @@ async fn an_answer_that_is_not_done_never_counts_as_success() {
         let (world, result) = world(Model::script(vec![decision])).run("Click Save").await;
         assert_eq!((result.end, result.reply.as_str(), result.steps), (TurnEnd::Failed, reply, 1));
         assert_eq!(world.task_state(&result), TaskState::Active);
-        assert_eq!(world.engine.metrics().succeeded_turns, 0);
     }
 }
 
@@ -386,7 +385,7 @@ async fn an_unverifiable_result_is_a_failure() {
     let world = setup.start();
     let lost = || Err(cg_core::ports::CaptureError("Display disconnected".into()));
     world.screen.fresh.lock().unwrap().extend([Ok(frame(2)), lost()]);
-    let result = world.engine.submit("Type hi", None).await;
+    let result = world.engine.submit("Type hi").await;
     assert_eq!((result.end, result.reply.as_str()), (TurnEnd::Failed, "Could not verify the result."));
     assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
 }
@@ -401,7 +400,7 @@ async fn model_errors_are_shown_and_do_not_stick() {
         let (world, result) = setup.run("Hello").await;
         assert_eq!((result.end, result.reply.as_str()), (TurnEnd::Failed, shown));
         assert_eq!(world.engine.state().label(), format!("Error: {shown}"));
-        assert_eq!(world.engine.submit("Again", None).await.end, TurnEnd::Failed, "a new turn starts normally");
+        assert_eq!(world.engine.submit("Again").await.end, TurnEnd::Failed, "a new turn starts normally");
     }
 }
 
@@ -428,9 +427,9 @@ async fn continue_goes_on_with_the_last_unfinished_task() {
     let setup = world(Model::script(vec![done(vec![])]));
     let world = setup.start();
     let old = world.memory.create_task("Report", TaskState::Interrupted, "").unwrap();
-    assert_eq!(world.engine.submit("Continúa, please continue", None).await.task_id, old.id);
+    assert_eq!(world.engine.submit("Continúa, please continue").await.task_id, old.id);
     let new = world.engine.start_new_task("Another").unwrap();
-    assert_eq!(world.engine.submit("Something else", None).await.task_id, new.id);
+    assert_eq!(world.engine.submit("Something else").await.task_id, new.id);
 }
 
 // Drawing
@@ -461,7 +460,7 @@ async fn drawings_complete_a_turn_and_add_up() {
     let decision = done(vec![annotate(ring("a")), annotate(ring("b")), click(200.0, 200.0)]);
     let world = world(Model::script(vec![decision])).start();
     let mut events = world.engine.subscribe();
-    let result = world.engine.submit("Show me and click", None).await;
+    let result = world.engine.submit("Show me and click").await;
     assert_eq!((result.end, result.steps, result.outcomes.len()), (TurnEnd::Succeeded, 1, 3));
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
     assert_eq!(drawn(&mut events), [vec!["a"], vec!["a", "b"]]);
@@ -472,7 +471,7 @@ async fn a_streamed_drawing_is_not_shown_twice() {
     let decision = ModelDecision { annotations: vec![ring("a"), ring("b")], ..Default::default() };
     let world = world(Model::script(vec![decision]).streaming()).start();
     let mut events = world.engine.subscribe();
-    let result = world.engine.submit("Point at it", None).await;
+    let result = world.engine.submit("Point at it").await;
     assert_eq!(result.end, TurnEnd::Succeeded, "a drawing answers the question, done or not");
     assert_eq!(drawn(&mut events), [vec!["a"], vec!["a", "b"]]);
 }
@@ -502,12 +501,12 @@ async fn drawing_stops_when_another_app_comes_to_the_front() {
 
 #[tokio::test(start_paused = true)]
 async fn a_streamed_action_starts_before_the_decision_is_complete_and_runs_once() {
-    let (world, result) =
-        world(Model::script(vec![done(vec![click(120.0, 200.0)])]).streaming().delay(ms(1_000))).run("Click once").await;
-    assert_eq!(result.end, TurnEnd::Succeeded);
+    let world = world(Model::script(vec![done(vec![click(120.0, 200.0)])]).streaming().delay(ms(1_000))).start();
+    let turn = world.submit("Click once");
+    until(|| world.desktop.kinds() == [Kind::Click]).await;
+    assert_eq!(*world.model.completed.lock().unwrap(), 0, "the model is still writing");
+    assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded);
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
-    let first_action = world.engine.metrics().intent_to_first_action;
-    assert!(first_action.count == 1 && first_action.max_ms < 1_000.0, "{first_action:?}");
 }
 
 #[tokio::test(start_paused = true)]

@@ -1,17 +1,12 @@
 use cg_core::coordinates::{ImageMapping, difference_hash, hash_distance};
 use cg_core::held_input::{HeldInput::*, HeldInputs};
 use cg_core::key_chord::{KeyChord, Modifier};
-use cg_core::models::{DesktopAction, DesktopActionKind, DisplayDescriptor, LatencySummary, Point2D, Rect2D};
+use cg_core::models::{DesktopAction, DesktopActionKind, DisplayDescriptor, Point2D, Rect2D};
 use cg_core::stroke::resample;
 
 #[test]
 fn image_pixels_map_to_any_display() {
-    let display = |x, width, height| DisplayDescriptor {
-        id: 1,
-        bounds: Rect2D::new(x, 0.0, width, height),
-        scale_factor: 1.25,
-        is_primary: false,
-    };
+    let display = |x, width, height| DisplayDescriptor { id: 1, bounds: Rect2D::new(x, 0.0, width, height), scale_factor: 1.25 };
     let (main, left) = (display(0.0, 1512.0, 982.0), display(-1920.0, 1920.0, 1080.0));
     let on_main = ImageMapping { image_width: 1440, image_height: 900, display: &main };
     let on_left = ImageMapping { image_width: 1920, image_height: 1080, display: &left };
@@ -110,11 +105,4 @@ fn strokes_become_smooth_paths_through_their_ends() {
     assert!(resample(&[], bounds).is_empty());
     let long = points(&[(0.0, 0.0), (1400.0, 10.0), (0.0, 20.0), (1400.0, 30.0), (0.0, 40.0), (1400.0, 50.0)]);
     assert!(resample(&long, bounds).len() <= 260);
-}
-
-#[test]
-fn latencies_are_summarised() {
-    let summary = LatencySummary::compute(&(1..=10).map(|n| f64::from(n) * 10.0).collect::<Vec<_>>());
-    assert_eq!((summary.count, summary.p50_ms, summary.p95_ms, summary.mean_ms), (10, 50.0, 100.0, 55.0));
-    assert_eq!(LatencySummary::compute(&[]), LatencySummary::default());
 }

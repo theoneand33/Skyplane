@@ -48,7 +48,7 @@ fn the_instructions_describe_this_desktop() {
     }
     assert!(
         !INSTRUCTIONS.contains("\"filePaths\": [") && !INSTRUCTIONS.contains("`filePaths: ["),
-        "the executor refuses these drops"
+        "the parser refuses these drops"
     );
     for kind in Kind::ALL {
         assert!(INSTRUCTIONS.contains(kind.as_str()), "{}", kind.as_str());

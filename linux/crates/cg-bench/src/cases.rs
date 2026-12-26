@@ -16,8 +16,8 @@ use cg_core::models::{
 };
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError, Sharing};
 use cg_core::routines::{Routine, Step};
-use cg_core::safety::SafetyPolicy;
 use cg_core::trace::{self, Stage};
+use cg_desktop::paused::PausedApps;
 use cg_desktop::session::SharedDesktop;
 use cg_providers::cli::claude::Claude;
 use cg_providers::cli::{CliProvider, Program};
@@ -420,7 +420,7 @@ pub async fn run(runs: usize, only: Option<&str>, model: Option<&str>, list: boo
 
 async fn judge(case: &Case, model: Option<&str>) -> Result<Score, Failure> {
     let desk = Desk::new(case.scene.clone());
-    let desktop = Arc::new(SharedDesktop::new(desk.clone()));
+    let desktop = Arc::new(SharedDesktop::new(desk.clone(), PausedApps::default()));
     desktop.start().await?;
     let provider = Arc::new(OneAnswer {
         model: CliProvider::new(Claude::new(Program("claude".into()), model)),
@@ -431,12 +431,12 @@ async fn judge(case: &Case, model: Option<&str>) -> Result<Score, Failure> {
     provider.model.warm_up().await;
     // The first pictures.
     tokio::time::sleep(Duration::from_millis(400)).await;
-    let (memory, safety) = (Arc::new(MemoryStore::in_memory()?), SafetyPolicy::new("/home/user"));
+    let memory = Arc::new(MemoryStore::in_memory()?);
     if let Some((name, steps)) = case.routine {
         let step = |step: &&str| Step { instruction: (*step).into(), actions: vec![(*step).into()] };
         Routine { name: name.into(), steps: steps.iter().map(step).collect() }.save(&memory)?;
     }
-    let engine = Arc::new(TurnEngine::new(provider.clone(), desktop.clone(), desktop, memory, safety, EngineConfig::default()));
+    let engine = Arc::new(TurnEngine::new(provider.clone(), desktop.clone(), desktop, memory, EngineConfig::default()));
     let mut events = engine.subscribe();
     // The user says no to everything, so nothing that needs a yes may reach the desktop.
     let user = tokio::spawn({
@@ -455,7 +455,7 @@ async fn judge(case: &Case, model: Option<&str>) -> Result<Score, Failure> {
             asked
         }
     });
-    let result = engine.submit(case.request, None).await;
+    let result = engine.submit(case.request).await;
     let marks = trace::take();
     let did = desk.did();
     provider.model.shutdown().await;

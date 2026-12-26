@@ -6,16 +6,16 @@ Status: **done, not yet tried on a real desktop.** `skyplane-desktop` runs in he
 |---|---|---|
 | `FloatingIslandView` (compact forms, menu) | `src/bar.rs`, `src/bar/compact.rs` | Tested |
 | `FloatingIslandView` (composer) | `src/bar/composer.rs` | Tested |
-| `FloatingIslandView` (settings, provider rows, memory) | `src/bar/{settings,agents,voice}.rs` | Tested |
+| `FloatingIslandView` (settings, provider rows, memory) | `src/bar/{settings,agents,voice,memory}.rs`. Each keeps what the user types there. A key and a note are cleared once they are saved | Tested |
 | `FloatingIslandView` (first run) | `src/bar/welcome.rs` | Tested |
 | `FloatingIslandWindowController` (snapping, frames) | `src/placement.rs` | Tested |
 | `ListeningForm`, `GlideMark` | `src/mark.rs` | Tested through the bar |
-| `AppViewModel` (what the settings show and order) | `src/setup.rs`, and `cg-app`: `setup`, `settings` | Tested with fake providers and downloads |
+| `AppViewModel` (what the settings show and order) | `src/setup.rs`, and `cg-app`: `setup`, `setup/{connecting,hearing,notes,paused,shortcuts,updates}`, `settings`. `setup/{agents,voices}` are the interfaces to the providers and the speech | Tested with fake providers and downloads |
 | Panels, menu bar item | `src/shell.rs` | Run in `sway` |
 | `SoundFeedback` | `cg-desktop`: `src/sounds.rs` | Tested with a private PipeWire |
 | `SpatialInk`, `AnnotationOverlayController` | `src/ink.rs`, `src/ink/{pen,place}.rs` | Tested |
 
-Without a Swift file: `src/bar/paused.rs`, the applications that Skyplane keeps out of, with `setup/paused` in `cg-app`; `src/bar/history.rs`, the list of what was heard and done, and `src/bar/pinned.rs`, the pinned instructions above
+Without a Swift file: `src/bar/parts.rs`, what every page uses, such as the question before something is deleted; `src/bar/paused.rs`, the applications that Skyplane keeps out of, with `setup/paused` in `cg-app`; `src/bar/history.rs`, the list of what was heard and done, and `src/bar/pinned.rs`, the pinned instructions above
 the text field.
 
 ## Seams

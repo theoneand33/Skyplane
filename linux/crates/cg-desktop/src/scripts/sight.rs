@@ -184,7 +184,6 @@ fn describe(piece: &[usize], width: usize, area: Area) -> Target {
     let nearest = points.min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle))).unwrap_or(middle);
     let (left, top) = (f64::from(area.left), f64::from(area.top));
     Target {
-        // The middle of the pixel.
         at: Point2D::new(left + nearest.x + 0.5, top + nearest.y + 0.5),
         place: Rect2D::new(left + from.0, top + from.1, to.0 - from.0 + 1.0, to.1 - from.1 + 1.0),
     }

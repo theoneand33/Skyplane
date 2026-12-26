@@ -7,8 +7,10 @@ use cg_core::clock::monotonic_ms;
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Ground, Point2D, Rect2D, ScreenFrame};
 use cg_core::ports::{DesktopError, DesktopExecutor, Sharing, SharingError};
-use cg_desktop::capture::{Inspector, Outline, Picture, Pictures, PixelOrder, RawPicture, Screen};
+use cg_desktop::accessibility::{Inspector, Outline};
+use cg_desktop::capture::{Picture, Pictures, PixelOrder, RawPicture, Screen};
 use cg_desktop::input::LEFT_BUTTON;
+use cg_desktop::paused::PausedApps;
 use cg_desktop::session::{Access, Gate, Grant, SharedDesktop};
 use cg_desktop::windows::Window;
 use std::sync::Arc;
@@ -116,7 +118,7 @@ impl Game {
 
     async fn on(desk: Desk) -> Self {
         let (desk, shown) = (Arc::new(desk), Arc::new(Shown::default()));
-        let desktop = SharedDesktop::new(User(desk.clone(), shown.clone()));
+        let desktop = SharedDesktop::new(User(desk.clone(), shown.clone()), PausedApps::default());
         desktop.start().await.unwrap();
         shown.show(&[]);
         Self { desk, shown, desktop, cancel: CancellationToken::new() }

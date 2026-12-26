@@ -28,6 +28,7 @@ mod desktop {
     use cg_core::ports::{DesktopExecutor, ScreenCapture, Sharing, SharingEvent};
     use cg_core::text::fold;
     use cg_desktop::local::LocalDesktop;
+    use cg_desktop::paused::PausedApps;
     use cg_desktop::session::SharedDesktop;
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
@@ -96,7 +97,7 @@ mod desktop {
 
     pub async fn test(folder: PathBuf) {
         std::fs::create_dir_all(&folder).unwrap();
-        let test = Test { desktop: SharedDesktop::new(LocalDesktop), folder };
+        let test = Test { desktop: SharedDesktop::new(LocalDesktop, PausedApps::default()), folder };
         test.desktop.start().await.expect("the desktop is shared");
         let start = test.look("start").await;
         assert!(start.image_width > 100 && !start.jpeg.is_empty());

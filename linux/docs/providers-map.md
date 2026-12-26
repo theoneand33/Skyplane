@@ -12,9 +12,9 @@
 | `CodexAppServerProvider`, `CodexSubscriptionProvider` | `cli`, `cli/codex`, `cli/rpc` | |
 | `ACPProvider` | `cli`, `cli/acp`, `cli/rpc` | |
 | `DirectAPIProviders`, `OpenAICompatibleProvider`, `OpenCodeGoProvider` | `api`, `api/service`, `api/transport` | One provider with a `Service` for each company |
-| `APIKeyKeychainStore` | `keys` | The Keychain on macOS, Secret Service (KWallet, GNOME Keyring) on Linux, Credential Manager on Windows |
-| Choosing a provider, in `AppViewModel` | `registry` | |
-| Signing in, in `AppViewModel` | `cli/subscription` | OpenCode asks in a terminal, the others open the browser |
+| `APIKeyKeychainStore` | `keys`, and the interface in `cg-core`: `keys` | The Keychain on macOS, Secret Service (KWallet, GNOME Keyring) on Linux, Credential Manager on Windows |
+| Choosing a provider, in `AppViewModel` | `registry` | It also adds the user's own agent and stores keys, each only once it works |
+| Signing in, in `AppViewModel` | `cli/subscription`, which has the id, name and command of every agent | OpenCode asks in a terminal, the others open the browser |
 | None | `skydive` | OpenAI's Skydive over WebRTC. One session for each turn. Its commands become the engine's actions in `skydive/commands` |
 | `STTProviders`, `VoiceModelDownloader` | `cg-speech` | |
 

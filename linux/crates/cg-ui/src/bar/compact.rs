@@ -209,9 +209,7 @@ impl Offer {
 
 fn reason(confirmation: &Confirmation) -> &str {
     match &confirmation.request.subject {
-        ConfirmationSubject::Action { action, risk_reason, .. } if action.reason.is_empty() || action.is_file_drop() => {
-            risk_reason
-        }
+        ConfirmationSubject::Action { action, risk_reason, .. } if action.reason.is_empty() => risk_reason,
         ConfirmationSubject::Action { action, .. } => &action.reason,
         ConfirmationSubject::MoreSteps { reason, .. } => reason,
     }
@@ -251,7 +249,6 @@ fn answers(bar: &Bar, confirmation: &Confirmation) -> El {
     };
     let id = &confirmation.request.id;
     let (mut cancel, mut allow) = (secondary("cancel", "Cancel"), primary("allow", "Allow"));
-    // Shown only where the keys get here.
     if bar.needs_keys(&bar.assistant) {
         cancel = look::with_keys(cancel, DENY.label(), white(0.62));
         allow = look::with_keys(allow, ALLOW.label(), BLACK.alpha(0.62));

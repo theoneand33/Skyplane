@@ -20,6 +20,7 @@ use async_trait::async_trait;
 use cg_core::capabilities::{ProviderCapabilities, ProviderHealth};
 use cg_core::models::{ModelDecision, TurnContext};
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError};
+use cg_core::secrets;
 use cg_core::trace::{self, Stage};
 use std::sync::Arc;
 use std::time::Duration;
@@ -219,7 +220,10 @@ fn tidy(text: &str) -> String {
     for word in text.split_whitespace() {
         let lower = word.to_lowercase();
         let announced = matches!(previous.as_str(), "bearer" | "bearer:" | "token:" | "token=");
-        let secret = announced || lower.contains("sk-") || (lower.starts_with("token=") && lower != "token=");
+        let secret = announced
+            || lower.contains("sk-")
+            || secrets::find(word).is_some()
+            || (lower.starts_with("token=") && lower != "token=");
         words.push(if secret { "[redacted]" } else { word });
         previous = lower;
     }

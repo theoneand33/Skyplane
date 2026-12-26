@@ -154,7 +154,6 @@ impl Shared {
             state.observer.quiet_until_ms = monotonic_ms() + millis(backoff);
             return;
         };
-        state.count_usage(decision.usage);
         state.observer.failures = 0;
         state.observer.last_seen = Some(signature);
         if let Some(summary) = live_observation::safe_summary(&decision) {

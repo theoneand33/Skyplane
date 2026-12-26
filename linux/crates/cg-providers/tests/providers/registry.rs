@@ -2,10 +2,10 @@ use crate::api::{Reply, answer, header, reply};
 use crate::support::{context, decision_json};
 use async_trait::async_trait;
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
+use cg_core::keys::{KeyError, KeyStore};
 use cg_core::models::{ModelDecision, TurnContext};
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError};
 use cg_providers::api::Service;
-use cg_providers::keys::{KeyError, KeyStore};
 use cg_providers::registry::{KeySource, Registry, choose};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -31,12 +31,9 @@ impl KeyStore for Keys {
 
 fn registry(stored: &[(&str, &str)], environment: &'static [(&str, &str)], transport: Arc<Reply>) -> Registry {
     let stored = stored.iter().map(|(id, key)| ((*id).to_owned(), (*key).to_owned())).collect();
-    Registry {
-        keys: Arc::new(Keys(Mutex::new(stored))),
-        transport,
-        environment: Box::new(|name| environment.iter().find(|(known, _)| *known == name).map(|(_, value)| (*value).to_owned())),
-        custom_agent: Mutex::default(),
-    }
+    let environment: cg_providers::registry::Environment =
+        Box::new(|name| environment.iter().find(|(known, _)| *known == name).map(|(_, value)| (*value).to_owned()));
+    Registry::new(Arc::new(Keys(Mutex::new(stored))), transport, environment)
 }
 
 /// The key a service receives, `None` when it is not asked at all.
@@ -89,8 +86,7 @@ async fn it_is_known_where_a_key_comes_from() {
 #[tokio::test]
 async fn every_listed_provider_can_be_made() {
     const LOCAL: &[(&str, &str)] = &[("SKYPLANE_DESKTOP_OPENAI_BASE_URL", "http://localhost:1234/v1")];
-    let registry = registry(&[], LOCAL, reply(200, ""));
-    *registry.custom_agent.lock().unwrap() = Some(("My agent".into(), "my-agent --acp".into()));
+    let registry = registry(&[], LOCAL, reply(200, "")).with_custom_agent("My agent", "my-agent --acp");
     let ids = registry.ids();
     assert_eq!(ids.len(), 14);
     for id in ids {
@@ -116,15 +112,9 @@ struct Stub {
 impl ModelProvider for Stub {
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
-            provider_id: self.id.into(),
-            display_name: self.id.into(),
-            auth_mode: self.mode,
-            supports_images: true,
-            supports_cancellation: true,
             default_model: "m".into(),
             available_models: vec!["m".into()],
-            takes_small_steps: false,
-            notes: String::new(),
+            ..ProviderCapabilities::new(self.id, self.id, self.mode)
         }
     }
     async fn health_check(&self) -> ProviderHealth {
@@ -157,4 +147,21 @@ async fn a_paid_or_unofficial_service_is_never_chosen_silently() {
     assert_eq!(chosen(None, &[signed_out, paid, local]).await.as_deref(), Some("local"));
     assert_eq!(chosen(Some("paid"), &[signed_in, paid]).await.as_deref(), Some("paid"));
     assert_eq!(chosen(Some("signed-out"), &[signed_out, signed_in]).await.as_deref(), Some("signed-in"));
+}
+
+#[tokio::test]
+async fn an_agent_that_does_not_work_does_not_take_the_place_of_one_that_was_added() {
+    let registry = registry(&[], &[], reply(200, "")).with_custom_agent("My agent", "my-agent --acp");
+    for unusable in ["", "  ", "a-command-that-is-not-there"] {
+        assert!(registry.add_custom_agent(unusable).await.is_err(), "{unusable:?}");
+        assert_eq!(registry.capabilities("acp-custom").map(|kept| kept.display_name).as_deref(), Some("My agent"));
+    }
+}
+
+#[tokio::test]
+async fn a_key_is_kept_only_once_the_service_has_accepted_it() {
+    let refusing = registry(&[], &[], reply(401, ""));
+    assert!(refusing.save_key("openai-api", "sk-proj-1").await.is_err());
+    assert_eq!(refusing.key_source("openai-api").await, None);
+    assert!(refusing.save_key("codex-subscription", "x").await.is_err());
 }

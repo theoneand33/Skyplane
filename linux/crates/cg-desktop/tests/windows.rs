@@ -23,6 +23,7 @@ mod desktop {
     use cg_core::text::fold;
     use cg_desktop::hotkeys::Hotkey;
     use cg_desktop::local::LocalDesktop;
+    use cg_desktop::paused::PausedApps;
     use cg_desktop::session::SharedDesktop;
     use std::path::PathBuf;
     use std::time::Duration;
@@ -99,7 +100,7 @@ mod desktop {
     pub async fn test(folder: PathBuf) {
         std::fs::create_dir_all(&folder).unwrap();
         let (_, own) = watch::channel(vec![(Hotkey::Voice, "ctrl+f8".into())]);
-        let test = Test { desktop: SharedDesktop::new(LocalDesktop::new(own)), folder };
+        let test = Test { desktop: SharedDesktop::new(LocalDesktop::new(own), PausedApps::default()), folder };
         test.desktop.start().await.expect("the desktop is shared");
         let start = test.look("start").await;
         assert!(start.image_width > 100 && !start.jpeg.is_empty());

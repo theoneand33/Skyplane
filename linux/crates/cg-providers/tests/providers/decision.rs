@@ -174,15 +174,14 @@ fn drawings_are_read_in_every_notation() {
 #[test]
 fn a_malformed_list_never_becomes_a_different_action() {
     let drag = |files: serde_json::Value| json!([{"kind": "drag", "x": 1, "y": 2, "toX": 10, "toY": 10, "filePaths": files}]);
-    for good in [json!(null), json!("/tmp/a.png"), json!(["~/a.png", " ~/b.png "])] {
+    for good in [json!(null), json!([])] {
         assert_eq!(actions(drag(good.clone())), 1, "{good}");
     }
-    for bad in [json!(["/tmp/a.png", 7]), json!({"path": "/tmp/a.png"}), json!(["/tmp/a.png", " "])] {
+    for bad in [json!("/tmp/a.png"), json!(["~/a.png"]), json!({"path": "/tmp/a.png"}), json!([7])] {
         assert_eq!(actions(drag(bad.clone())), 0, "{bad}");
     }
+    assert_eq!(actions(json!([{"kind": "click", "x": 1, "y": 2, "filePaths": ["~/a.png"]}])), 1, "it means nothing there");
     assert_eq!(actions(json!([{"kind": "pressKey", "key": "delete", "modifiers": [1]}])), 0);
-    let files = parse(&json!({"actions": drag(json!(["~/a.png", " ~/b.png "]))}).to_string()).unwrap();
-    assert_eq!(files.actions[0].file_paths, ["~/a.png", "~/b.png"]);
 }
 
 #[test]

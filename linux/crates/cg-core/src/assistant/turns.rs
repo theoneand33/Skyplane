@@ -1,11 +1,11 @@
 //! Instructions, the turns that carry them out, and the user's answers to them.
 
-use super::{ActivityKind, Actor, AssistantState, Cue, Instruction, Message, Signal};
-use crate::clock::monotonic_ms;
+use super::{ActivityKind, Actor, AssistantState, Cue, Instruction, Message, Origin, Signal};
 use crate::confirmation::{ConfirmationReply, classify, looks_spanish};
-use crate::engine::{Ahead, CAPTURE_ERROR, HeadStart, MODEL_ERROR, TurnEnd, TurnResult, adds_nothing, goes_on, shorten};
+use crate::engine::{Ahead, Fault, HeadStart, Source, TurnEnd, TurnResult, shorten};
 use crate::memory::LogKind;
 use crate::models::{DesktopActionKind as Kind, TurnEvent};
+use crate::phrases::{adds_nothing, goes_on};
 use crate::trace::{self, Stage};
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -35,7 +35,7 @@ impl Actor {
         trace::mark(Stage::Submitted);
         self.write_history(LogKind::Asked, text);
         if !self.answered(text) {
-            self.instruct(Instruction { text: text.to_owned(), spoken_ms: None, is_typed: true });
+            self.instruct(Instruction { text: text.to_owned(), origin: Origin::Typed });
         }
     }
 
@@ -85,7 +85,7 @@ impl Actor {
                 // It may be in the text field since it failed.
                 self.signal(Signal::Sent(last.text.clone()));
                 self.write_history(LogKind::Asked, &last.text);
-                self.instruct(Instruction { spoken_ms: None, ..last });
+                self.instruct(Instruction { origin: last.origin.chosen_again(), ..last });
             }
             None => self.notify("There is nothing to repeat yet."),
         }
@@ -106,12 +106,8 @@ impl Actor {
             // Without what was said so far, the rest could mean something else.
             self.stop_listening();
         }
-        self.hearing.speech = None;
-        self.hearing.ahead = None;
-        self.hearing.beginning = None;
-        self.hearing.words.clear();
-        self.hearing.stopped_turn = false;
-        self.dismiss_notice();
+        self.hearing.forget();
+        self.dismiss();
         self.view.page = None;
         if self.is_about_teaching(&instruction.text) || self.is_about_words(&instruction.text) {
             return;
@@ -153,12 +149,11 @@ impl Actor {
                 let _ = messages.send(Message::Interrupted);
                 return;
             };
-            if work.spoken_ms.is_none() {
+            if !work.origin.is_spoken() {
                 tokio::time::sleep(FOCUS_RETURN).await;
             }
             let mut events = engine.subscribe();
-            let latency_ms = work.spoken_ms.map(|end| monotonic_ms() - end);
-            let turn = engine.submit_begun(&work.text, latency_ms, begun);
+            let turn = engine.submit_begun(&work.text, begun);
             tokio::pin!(turn);
             let result = loop {
                 tokio::select! {
@@ -200,7 +195,7 @@ impl Actor {
 
     /// Typed text that led nowhere is not lost.
     pub(super) fn put_back(&self, instruction: &Instruction) {
-        if instruction.spoken_ms.is_some() {
+        if instruction.origin.is_spoken() {
             return;
         }
         let text = match &self.view.unfinished {
@@ -223,12 +218,11 @@ impl Actor {
                 self.set_state(state);
             }
             TurnEvent::ConfirmationRequired(request) => {
-                self.set_state(AssistantState::AwaitingConfirmation(request.clone()));
                 self.set_confirmation(Some(request));
                 self.signal(Signal::Cue(Cue::Attention));
                 self.open_question();
             }
-            TurnEvent::ModelDecision { decision, .. } => {
+            TurnEvent::ModelDecision(decision) => {
                 let reply = decision.spoken_reply.trim();
                 if !reply.is_empty() {
                     self.log(ActivityKind::Reply, reply);
@@ -262,9 +256,21 @@ impl Actor {
                     self.signal(Signal::Say(text.to_owned()));
                 }
             }
-            TurnEvent::StaleFrameDetected { .. } | TurnEvent::Interrupted { .. } => self.signal(Signal::Clear),
-            TurnEvent::FinalTranscript { .. } => {}
+            TurnEvent::StaleFrameDetected | TurnEvent::Interrupted => self.signal(Signal::Clear),
         }
+    }
+
+    /// What went wrong and why, and the page of the settings to look at.
+    fn what_to_do(&self, fault: &Fault) -> String {
+        let (problem, page) = match fault.source {
+            Source::Model => {
+                (format!("Couldn't get an answer from {}", self.engine.provider_capabilities().display_name), "Agent")
+            }
+            Source::Screen => ("Screen unavailable".into(), "Access"),
+        };
+        let place = fault.place.as_ref().map(|place| format!("{place} ")).unwrap_or_default();
+        let reason = shorten(&fault.reason);
+        format!("{place}{problem}: {}. Check Settings → {page}.", reason.trim_end_matches('.'))
     }
 
     pub(super) fn turn_over(&mut self, id: u64, result: TurnResult) {
@@ -281,7 +287,7 @@ impl Actor {
         let reply = result.reply.trim();
         match result.end {
             TurnEnd::Succeeded => {
-                if turn.instruction.is_typed {
+                if turn.instruction.origin == Origin::Typed {
                     self.pick_up_addresses(&turn.instruction.text);
                 }
                 self.signal(Signal::Cue(Cue::Done));
@@ -298,13 +304,9 @@ impl Actor {
             TurnEnd::Failed if turn.said.as_deref() == Some(reply) => self.rest(),
             TurnEnd::Failed => {
                 self.put_back(&turn.instruction);
-                if let Some(reason) = reply.strip_prefix(MODEL_ERROR) {
-                    let model = self.engine.provider_capabilities().display_name;
-                    self.fail(&with_reason(&format!("Couldn't get an answer from {model}"), reason, "Agent"));
-                } else if let Some(reason) = reply.strip_prefix(CAPTURE_ERROR) {
-                    self.fail(&with_reason("Screen unavailable", reason, "Access"));
-                } else {
-                    self.fail(reply);
+                match &result.fault {
+                    Some(fault) => self.fail(&self.what_to_do(fault)),
+                    None => self.fail(reply),
                 }
                 if result.can_continue {
                     self.offer_to_continue();
@@ -316,10 +318,4 @@ impl Actor {
             }
         }
     }
-}
-
-/// What went wrong and why, and the page of the settings to look at.
-fn with_reason(problem: &str, reason: &str, page: &str) -> String {
-    let reason = shorten(reason);
-    format!("{problem}: {}. Check Settings → {page}.", reason.trim_end_matches('.'))
 }

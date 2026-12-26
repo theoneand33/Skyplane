@@ -11,12 +11,6 @@ use windows::core::{Error, HSTRING, PWSTR};
 /// The user's credentials in Windows, which only their account can read. Windows never asks about them.
 pub struct Keyring;
 
-impl From<Error> for KeyError {
-    fn from(_: Error) -> Self {
-        Self::Unavailable
-    }
-}
-
 /// Tells Skyplane's entries from those of other apps.
 fn target(id: &str) -> HSTRING {
     format!("Skyplane: {id}").into()
@@ -27,7 +21,7 @@ fn found<T>(answer: Result<T, Error>) -> Result<Option<T>, KeyError> {
     match answer {
         Ok(answer) => Ok(Some(answer)),
         Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => Ok(None),
-        Err(error) => Err(error.into()),
+        Err(_) => Err(KeyError::Unavailable),
     }
 }
 
@@ -61,7 +55,7 @@ impl KeyStore for Keyring {
             ..Default::default()
         };
         // SAFETY: everything that `entry` points to lives until the end of this function.
-        Ok(unsafe { CredWriteW(&entry, 0) }?)
+        unsafe { CredWriteW(&entry, 0) }.map_err(|_| KeyError::Unavailable)
     }
 
     async fn delete(&self, id: &str) -> Result<(), KeyError> {

@@ -119,7 +119,7 @@ async fn a_password_field_or_dialog_that_blocks_the_look_blocks_the_input() {
     let blocked = || Err(cg_core::ports::CaptureError("Screen capture blocked: a password field has the keyboard.".into()));
     // Before the click everything is right. Then one look comes between the actions, and one after them.
     world.screen.fresh.lock().unwrap().extend([Ok(form(None)), blocked(), blocked()]);
-    let result = world.engine.submit("Sign in", None).await;
+    let result = world.engine.submit("Sign in").await;
     assert_eq!((result.end, result.reply.as_str()), (TurnEnd::Failed, "Could not verify the result."));
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
 }
@@ -634,7 +634,7 @@ async fn what_opens_late_is_waited_for() {
         tokio::time::sleep(ms(700)).await;
         world.screen.change(with_dialog);
     };
-    let (result, ()) = tokio::join!(world.engine.submit("Save it", None), later);
+    let (result, ()) = tokio::join!(world.engine.submit("Save it"), later);
     assert_eq!(world.desktop.count(Kind::Click), 2, "{:?}", result.outcomes);
 }
 

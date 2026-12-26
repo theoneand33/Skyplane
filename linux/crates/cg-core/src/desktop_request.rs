@@ -23,8 +23,9 @@ pub use websites::{Website, called as website};
 
 use crate::desktop_control::DesktopControl;
 use crate::key_chord::KeyChord;
+use crate::phrases::courtesy::{trim_outer, without_politeness};
 use crate::speech_cleanup::awaits_correction;
-use crate::text::{collapse_spaces, fold_words, pattern, patterns};
+use crate::text::{fold_words, pattern, patterns};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
@@ -161,20 +162,6 @@ fn without_request(text: &str) -> String {
     )
     .strip(text);
     request.trim().to_owned()
-}
-
-pub(crate) fn without_politeness(input: &str) -> String {
-    let text = collapse_spaces(trim_outer(input));
-    let text = pattern!(
-        r#"(?i)^(?:(?:hey|ey|oye|eh|mira|hola|buenas|hi|hello|sky[\s-]?plane|please|por\s+favor|porfa|disculpa|perdona|excuse\s+me|sorry|a\s+ver|bueno|vale|ok|okay|alright)[,¿¡!?\s]+)+"#
-    )
-    .strip(&text);
-    let text = pattern!(r#"(?i)[,\s]+(?:por\s+favor|porfa|please)$"#).strip(&text);
-    trim_outer(&text).to_owned()
-}
-
-fn trim_outer(text: &str) -> &str {
-    text.trim_matches(|c: char| c.is_whitespace() || ".!?¿¡,".contains(c))
 }
 
 /// The text to look for, exactly as the user wrote it.

@@ -5,6 +5,7 @@ use crate::cli::Question;
 use crate::decision::Answer;
 use crate::prompt;
 use base64::prelude::{BASE64_STANDARD, Engine};
+use cg_core::keys;
 use cg_core::models::TokenUsage;
 use serde_json::{Value, json};
 
@@ -118,12 +119,8 @@ impl Service {
     /// The key without surrounding space, unless it cannot be one for this service. This catches a
     /// key pasted into the wrong field before it is sent to the wrong company.
     pub fn check_key<'k>(&self, key: &'k str) -> Result<&'k str, Failure> {
-        let key = key.trim();
-        let owner =
-            [("sk-or-", Self::OpenRouter), ("sk-ant-", Self::Anthropic), ("AIza", Self::Gemini), ("sk-proj-", Self::OpenAi)];
-        let foreign = owner.iter().any(|(prefix, owner)| key.starts_with(prefix) && owner != self);
-        let printable = !key.is_empty() && key.bytes().all(|byte| byte.is_ascii_graphic());
-        if printable && !foreign { Ok(key) } else { Err(Failure::InvalidKey) }
+        let company = self.id().trim_end_matches("-api");
+        keys::usable(key, company).ok_or(Failure::InvalidKey)
     }
 
     fn headers(&self, key: &str) -> Vec<(&'static str, String)> {

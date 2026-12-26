@@ -5,6 +5,7 @@
 //! nothing rests on it and no earlier step is done twice.
 
 use super::{Step, Stop, Turn};
+use crate::engine::Fault;
 use crate::engine::HeadStart;
 use crate::engine::hand::Hand;
 use crate::engine::undo;
@@ -36,10 +37,14 @@ impl Taught {
 
 impl Stop {
     fn at(self, step: &Taught) -> Self {
-        let tell = |why: String| format!("“{}” stopped at step {} of {}. {why}", step.routine, step.step, step.steps);
+        let place = format!("“{}” stopped at step {} of {}.", step.routine, step.step, step.steps);
+        let tell = |why: String| format!("{place} {why}");
         match self {
             Self::Cancelled => Self::Cancelled,
-            Self::Error(why) | Self::Unreadable(why) => Self::Error(tell(why)),
+            Self::Error(why) => Self::Error(tell(why)),
+            Self::Fault(fault) => {
+                Self::Fault(Fault { place: Some(tell(fault.place.unwrap_or_default()).trim_end().to_owned()), ..fault })
+            }
             Self::Failed(why) => Self::Failed(tell(why)),
             Self::Refused(why) => Self::Refused(tell(why)),
         }

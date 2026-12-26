@@ -3,16 +3,15 @@
 use super::cut_off::Beginning;
 use super::hold::Hold;
 use super::parts::Part;
-use super::spoken::{self, Command};
-use super::{Actor, AssistantState, Cue, Instruction, Message, Microphone, Page, Signal};
+use super::{Actor, AssistantState, Cue, Instruction, Message, Microphone, Origin, Page, Signal};
 use crate::confirmation::{ConfirmationReply, classify};
 use crate::engine::Ahead;
 use crate::memory::LogKind;
+use crate::phrases::{Command, command};
 use crate::ports::{Voice, VoiceError, VoiceEvent};
 use crate::speech_cleanup::{clean, without_fillers};
 use crate::trace::{self, Stage};
 use crate::vad::VadEvent;
-use crate::voice_sleep::should_stop_voice;
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -40,6 +39,17 @@ pub(super) struct Hearing {
     pub(super) beginning: Option<Beginning>,
     /// Whether a turn was ended because the user began to speak, and it is not known yet what they said.
     pub(super) stopped_turn: bool,
+}
+
+impl Hearing {
+    /// Gives up everything that was said and is not carried out yet.
+    pub(super) fn forget(&mut self) {
+        self.speech = None;
+        self.ahead = None;
+        self.beginning = None;
+        self.words.clear();
+        self.stopped_turn = false;
+    }
 }
 
 /// One thing the user says. Its work is cancelled when it is dropped.
@@ -162,7 +172,7 @@ impl Actor {
     pub(super) fn listen(&mut self, spares_question: bool) {
         if !spares_question {
             self.stop_turn("New instruction");
-            self.dismiss_notice();
+            self.dismiss();
         }
         if let Some(problem) = self.voice.problem() {
             return self.fail(&problem.0);
@@ -222,12 +232,8 @@ impl Actor {
     }
 
     pub(super) fn stop_listening(&mut self) {
-        self.hearing.speech = None;
+        self.hearing.forget();
         self.hearing.hold = None;
-        self.hearing.ahead = None;
-        self.hearing.beginning = None;
-        self.hearing.words.clear();
-        self.hearing.stopped_turn = false;
         self.hearing.events = None;
         self.close_microphone();
     }
@@ -280,9 +286,6 @@ impl Actor {
                 if let Some(speech) = &mut self.hearing.speech {
                     speech.candidate = None;
                 }
-                if let Some(ahead) = &self.hearing.ahead {
-                    ahead.go_on();
-                }
             }
             VoiceEvent::Speech(VadEvent::UtteranceCompleted { samples, voice_end_ms }) => {
                 trace::mark_at(Stage::SpeechEnded, voice_end_ms);
@@ -310,7 +313,7 @@ impl Actor {
         // One that has not reached the engine has nothing to go on with.
         self.hearing.stopped_turn |= self.has_begun_turn();
         self.stop_turn("New speech");
-        self.dismiss_notice();
+        self.dismiss();
         self.signal(Signal::Clear);
         self.rest();
         self.show_words("");
@@ -453,10 +456,10 @@ impl Actor {
         self.write_history(LogKind::Heard, said);
         // An answer is judged with everything the user said: after an "uh", a "yes" is not certain.
         let text = if asked { said.clone() } else { text };
-        if should_stop_voice(&text) {
+        let command = command(&text);
+        if command == Some(Command::StopListening) {
             return self.stop_talking();
         }
-        let command = spoken::command(&text);
         if let Some(confirmation) = &self.view.confirmation {
             // A "yes" to a question that came up while they were speaking is no answer to it.
             let answers_this = heard.question.as_deref() == Some(&confirmation.request.id);
@@ -478,7 +481,7 @@ impl Actor {
                 self.stop_turn("Canceled by voice");
                 self.rest();
                 if self.request.is_some() {
-                    self.dismiss_notice();
+                    self.dismiss();
                     let listening = self.view.microphone == Microphone::On;
                     self.notify(if listening { "Canceled. Still listening." } else { "Canceled." });
                 }
@@ -489,7 +492,7 @@ impl Actor {
                 self.view.page = Some(Page::Composer);
                 return;
             }
-            None => {}
+            Some(Command::StopListening) | None => {}
         }
         // Sharing the screen takes more than a "yes".
         if self.request.is_some() && classify(&text, None) == ConfirmationReply::Approve {
@@ -512,11 +515,11 @@ impl Actor {
     /// Carries out what the user said, or lets them correct it first.
     pub(super) fn take_spoken(&mut self, text: String, end_ms: f64, ahead: Option<Ahead>) {
         if !self.view.reviews_speech {
-            return self.instruct_begun(Instruction { text, spoken_ms: Some(end_ms), is_typed: false }, ahead);
+            return self.instruct_begun(Instruction { text, origin: Origin::Spoken { end_ms } }, ahead);
         }
         // It takes the place of whatever is going on, as it would when it is carried out.
         self.stop_turn("New instruction");
-        self.dismiss_notice();
+        self.dismiss();
         // Nothing may be added while they write.
         self.stop_listening();
         self.rest();

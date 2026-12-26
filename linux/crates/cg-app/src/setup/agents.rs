@@ -3,11 +3,10 @@
 use async_trait::async_trait;
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth, Readiness};
 use cg_core::ports::{ModelProvider, ProviderError};
-use cg_providers::api::{Service, verify_key};
 use cg_providers::cli::Subscription;
 use cg_providers::registry::{CUSTOM, KeySource, Registry};
 use cg_ui::setup::{AgentKind, AgentStatus};
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 use tokio::task::JoinSet;
 
 pub struct Checked {
@@ -85,27 +84,15 @@ impl Agents for Registry {
     }
 
     async fn add(&self, command: &str) -> Result<(), String> {
-        let custom = Some((String::new(), command.to_owned()));
-        let before = std::mem::replace(&mut *self.custom_agent.lock().unwrap_or_else(PoisonError::into_inner), custom);
-        let health = match Self::provider(self, CUSTOM, None).await {
-            Some(provider) => provider.health_check().await,
-            None => return Err("Enter the command that starts the agent.".into()),
-        };
-        if health.is_ready() {
-            return Ok(());
-        }
-        *self.custom_agent.lock().unwrap_or_else(PoisonError::into_inner) = before;
-        Err(health.reason)
+        self.add_custom_agent(command).await.map_err(message)
     }
 
     async fn save_key(&self, id: &str, key: &str) -> Result<(), String> {
-        let service = Service::HOSTED.into_iter().find(|service| service.id() == id).ok_or("This agent takes no API key.")?;
-        verify_key(&service, key, self.transport.as_ref()).await.map_err(message)?;
-        self.keys.save(id, key.trim()).await.map_err(|error| error.to_string())
+        Self::save_key(self, id, key).await.map_err(message)
     }
 
     async fn remove_key(&self, id: &str) -> Result<(), String> {
-        self.keys.delete(id).await.map_err(|error| error.to_string())
+        Self::remove_key(self, id).await.map_err(message)
     }
 }
 

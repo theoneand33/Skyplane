@@ -5,7 +5,7 @@ use cg_desktop::accessibility::{Element, lists, named, outline, popups, scroll_a
 /// The outline next to a picture half as large as the screen, which is to the right of another.
 fn seen(window: &[Element]) -> String {
     let bounds = Rect2D::new(1920.0, 0.0, 1920.0, 1080.0);
-    let display = DisplayDescriptor { id: 1, bounds, scale_factor: 1.0, is_primary: false };
+    let display = DisplayDescriptor { id: 1, bounds, scale_factor: 1.0 };
     outline(window, ImageMapping { image_width: 960, image_height: 540, display: &display })
 }
 

@@ -4,7 +4,7 @@ mod line;
 use super::{
     Element, Layout, MAX_CHILDREN, MAX_DEPTH, MAX_ELEMENTS, lists, named, outline, popups, scroll_areas, shows_web, told,
 };
-use crate::capture::{Inspector, Outline};
+use super::{Inspector, Outline};
 use crate::windows::Window;
 use ::atspi::connection::set_session_accessibility;
 use ::atspi::events::object::StateChangedEvent;

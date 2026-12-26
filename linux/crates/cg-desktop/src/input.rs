@@ -10,6 +10,8 @@ mod keymap;
 mod layout;
 #[cfg(target_os = "linux")]
 mod libei;
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) mod positions;
 #[cfg(target_os = "windows")]
 mod send_input;
 #[cfg(target_os = "linux")]

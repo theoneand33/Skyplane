@@ -1,14 +1,14 @@
 use crate::support::{CTRL, Desk, Sent, app, frame, paused, window};
 use cg_core::desktop_control::{DesktopControl, MediaControl, WindowChange};
 use cg_core::key_chord::Modifier;
-use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Ground, Point2D, ScreenFrame};
+use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Ground, Point2D, Rect2D, ScreenFrame};
 use cg_core::ports::{DesktopError, DesktopExecutor};
 use cg_desktop::apps::Application;
 use cg_desktop::executor::Executor;
 use cg_desktop::input::{LEFT_BUTTON, RIGHT_BUTTON, TextUse};
 use cg_desktop::media::{Media, MediaError};
 use cg_desktop::paused::{PausedApp, PausedApps};
-use cg_desktop::windows::PointerPosition;
+use cg_desktop::windows::{PointerPosition, Window};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 fn on(desk: Desk) -> (Arc<Desk>, Arc<Executor>) {
     let desk = Arc::new(desk);
-    (desk.clone(), Arc::new(Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk)))
+    (desk.clone(), Arc::new(Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk, PausedApps::default())))
 }
 
 fn at(kind: Kind, x: f64, y: f64) -> DesktopAction {
@@ -216,7 +216,7 @@ async fn type_pieces(executor: &Executor, pieces: &[&str]) -> (usize, Result<(),
     let (sender, receiver) = mpsc::unbounded_channel();
     pieces.iter().for_each(|piece| sender.send((*piece).to_owned()).unwrap());
     drop(sender);
-    executor.type_pieces(receiver, &CancellationToken::new()).await
+    executor.type_pieces(receiver, &frame(), &CancellationToken::new()).await
 }
 
 #[tokio::test(start_paused = true)]
@@ -242,7 +242,8 @@ async fn typing_that_waits_for_more_text_can_be_stopped() {
     let (desk, executor) = on(Desk { text_use: TextUse::Always, ..Desk::new() });
     let ((sender, receiver), cancel) = (mpsc::unbounded_channel(), CancellationToken::new());
     sender.send("a".to_owned()).unwrap();
-    let (stop, end) = (cancel.clone(), executor.type_pieces(receiver, &cancel));
+    let seen = frame();
+    let (stop, end) = (cancel.clone(), executor.type_pieces(receiver, &seen, &cancel));
     let (_, (typed, result)) = tokio::join!(
         async move {
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -457,16 +458,6 @@ async fn what_the_user_asks_for_next_stays_in_front() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn dropping_files_is_refused_without_touching_anything() {
-    let (desk, executor) = on(Desk::new());
-    let drop =
-        DesktopAction { file_paths: vec!["/tmp/a".into()], to_x: Some(1.0), to_y: Some(1.0), ..DesktopAction::new(Kind::Drag) };
-    let outcome = run(&executor, &drop).await.unwrap();
-    assert!(!outcome.succeeded && outcome.safe_to_replan);
-    assert!(desk.sent().is_empty() && desk.moves.lock().unwrap().is_empty());
-}
-
-#[tokio::test(start_paused = true)]
 async fn the_user_takes_over_by_moving_the_mouse_after_a_click() {
     let (desk, executor) = on(Desk::new());
     let takeover = tokio::spawn({
@@ -513,7 +504,8 @@ async fn focus_warps_do_not_mask_a_grab_after_repeated_clicks() {
 async fn cursor_travel_samples_the_preference_for_each_click() {
     let desk = Arc::new(Desk::new());
     let (motion, reduced) = tokio::sync::watch::channel(false);
-    let executor = Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk.clone()).with_reduced_motion(reduced);
+    let executor = Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk.clone(), PausedApps::default())
+        .with_reduced_motion(reduced);
     for (still, x) in [(false, 400.0), (true, 100.0), (false, 400.0)] {
         motion.send_replace(still);
         desk.moves.lock().unwrap().clear();
@@ -588,7 +580,7 @@ async fn a_player_that_may_have_done_it_is_not_asked_again() {
         [(MediaError::Unchanged("it refused".into()), true), (MediaError::Unclear("no answer".into()), false)]
     {
         let desk = Arc::new(Desk::default());
-        let executor = Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk);
+        let executor = Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk, PausedApps::default());
         let outcome = run(&executor.with_media(Some(Arc::new(Failing(error)))), &next).await.unwrap();
         assert_eq!((outcome.succeeded, outcome.safe_to_replan), (false, may_try_again));
     }
@@ -597,8 +589,14 @@ async fn a_player_that_may_have_done_it_is_not_asked_again() {
 /// An executor that keeps out of the application with this id.
 fn without(id: &str, name: &str, desk: Desk) -> (Arc<Desk>, Executor) {
     let desk = Arc::new(desk);
-    let executor = Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk.clone());
-    (desk, executor.with_paused(paused(&[(id, name)]).subscribe().into()))
+    let executor = Executor::new(
+        desk.clone(),
+        desk.clone(),
+        desk.pointer.subscribe(),
+        desk.clone(),
+        paused(&[(id, name)]).subscribe().into(),
+    );
+    (desk, executor)
 }
 
 #[tokio::test(start_paused = true)]
@@ -615,7 +613,7 @@ async fn a_paused_app_gets_no_input() {
     let (pieces, inbox) = mpsc::unbounded_channel();
     pieces.send("abc".into()).unwrap();
     drop(pieces);
-    assert!(matches!(executor.type_pieces(inbox, &CancellationToken::new()).await, (0, Err(_))));
+    assert!(matches!(executor.type_pieces(inbox, &frame(), &CancellationToken::new()).await, (0, Err(_))));
     assert_eq!((desk.sent().len(), desk.moves.lock().unwrap().len(), desk.desktop.borrow().windows.len()), (0, 0, 1));
 }
 
@@ -642,8 +640,7 @@ async fn another_entry_of_a_paused_program_does_not_open_it() {
     let entry = |id: &str, name: &str| Application { window_class: Some("tool".into()), ..app(id, name) };
     let desk = Arc::new(Desk { installed: vec![entry("tool-new-window", "Tool Window")], ..Desk::new() });
     let list = watch::Sender::new(vec![PausedApp::from(&entry("tool-main", "Tool"))]);
-    let executor = Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk.clone());
-    let executor = executor.with_paused(list.subscribe().into());
+    let executor = Executor::new(desk.clone(), desk.clone(), desk.pointer.subscribe(), desk.clone(), list.subscribe().into());
     let open = DesktopAction { app_name: Some("Tool Window".into()), ..DesktopAction::new(Kind::OpenApp) };
     assert!(error(run(&executor, &open).await).contains("paused"));
     assert!(desk.opened.lock().unwrap().is_empty());
@@ -657,4 +654,27 @@ async fn a_paused_app_is_not_brought_back_to_the_front() {
     run(&executor, &open).await.unwrap();
     executor.go_back(&way).await;
     assert_eq!(desk.desktop.borrow().front.as_deref(), Some("started"));
+}
+
+/// It may be in the way of the pointer, or take the keys at any moment.
+#[tokio::test(start_paused = true)]
+async fn a_paused_app_beside_the_front_window_stops_a_text_however_it_comes() {
+    let beside = Window { content: Some(Rect2D::new(950.0, 100.0, 400.0, 600.0)), ..window("2", "org.kde.dolphin") };
+    let (desk, executor) = without("org.kde.dolphin", "Dolphin", Desk::new());
+    desk.desktop.send_modify(|desktop| desktop.windows.insert(0, beside));
+    let typing = DesktopAction { text: Some("a".into()), ..DesktopAction::new(Kind::TypeText) };
+    assert!(error(run(&executor, &typing).await).starts_with("Dolphin is open on this screen"));
+    let (pieces, inbox) = mpsc::unbounded_channel();
+    pieces.send("abc".into()).unwrap();
+    drop(pieces);
+    assert!(matches!(executor.type_pieces(inbox, &frame(), &CancellationToken::new()).await, (0, Err(_))));
+    assert!(desk.sent().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_pointer_is_prepared_for_a_drag_whose_points_are_only_its_ends() {
+    let (_, executor) = on(Desk::new());
+    let ends = vec![Point2D::new(200.0, 100.0), Point2D::new(300.0, 100.0)];
+    let drag = DesktopAction { to_x: Some(300.0), to_y: Some(100.0), points: Some(ends), ..at(Kind::Drag, 200.0, 100.0) };
+    assert!(matches!(executor.prepare_pointer(&drag, &frame(), &CancellationToken::new()).await, Ok(true)));
 }

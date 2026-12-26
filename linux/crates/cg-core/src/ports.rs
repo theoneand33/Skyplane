@@ -179,7 +179,12 @@ pub trait DesktopExecutor: Send + Sync {
 
     /// Types a text that is still being written, piece by piece, until the sender is gone. Returns how
     /// many characters were typed, however it ended. An executor that cannot do this types nothing.
-    async fn type_pieces(&self, _pieces: Pieces, _cancel: &CancellationToken) -> (usize, Result<(), DesktopError>) {
+    async fn type_pieces(
+        &self,
+        _pieces: Pieces,
+        _frame: &ScreenFrame,
+        _cancel: &CancellationToken,
+    ) -> (usize, Result<(), DesktopError>) {
         (0, Ok(()))
     }
 

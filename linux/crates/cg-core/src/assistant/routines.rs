@@ -1,12 +1,12 @@
 //! Teaching a routine step by step. The engine does it again when the user says its name, or when the model
 //! needs it.
 
-use super::watching::is_ending;
-use super::{Actor, spoken};
-use crate::engine::{TurnEnd, TurnResult, adds_nothing, goes_on};
+use super::Actor;
+use crate::engine::{TurnEnd, TurnResult};
 use crate::memory::MemoryError;
 use crate::models::ActionOutcome;
-use crate::routines::{self, Request, Routine, Step};
+use crate::phrases::{Request, about_routine, adds_nothing, goes_on};
+use crate::routines::{self, Routine, Step};
 
 /// The routine that the user is teaching. It outlasts the turns, the microphone and the sharing.
 #[derive(Default)]
@@ -21,7 +21,7 @@ pub(super) struct Lesson {
 impl Actor {
     /// Does what `text` asks about a lesson. False if it is something else.
     pub(super) fn is_about_teaching(&mut self, text: &str) -> bool {
-        let Some(request) = routines::parse(text) else { return false };
+        let Some(request) = about_routine(text) else { return false };
         let answer = match request {
             Request::Teach(name) => self.teach(name),
             Request::Save(name) => self.save_routine(name),
@@ -116,8 +116,7 @@ impl Lesson {
 }
 
 fn objection(name: &str) -> Option<String> {
-    let is_free = routines::is_free(name) && !goes_on(name) && spoken::command(name).is_none() && !is_ending(name);
-    (!is_free).then(|| format!("A routine cannot be called “{name}”. Choose another name."))
+    (!routines::is_free(name)).then(|| format!("A routine cannot be called “{name}”. Choose another name."))
 }
 
 fn count(steps: usize) -> String {

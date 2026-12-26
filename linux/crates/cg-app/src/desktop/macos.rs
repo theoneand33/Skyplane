@@ -1,3 +1,5 @@
+pub use cg_desktop::identity::APP_ID;
+
 use super::window_keys;
 use crate::settings::SettingsFile;
 use crate::setup::ShortcutsSender;
@@ -7,9 +9,6 @@ use cg_ui::shell::GlobalKeys;
 use std::future::ready;
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
-
-/// As in the application's Info.plist. The user's permissions belong to it.
-pub const APP_ID: &str = "io.github.theoneand33.skyplane-desktop";
 
 /// The application bundle has said everything already.
 pub fn prepare() -> impl Future<Output = ()> {

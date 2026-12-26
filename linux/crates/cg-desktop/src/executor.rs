@@ -69,17 +69,19 @@ impl Executor {
         Self { media, ..self }
     }
 
-    /// Sends nothing to these applications.
-    pub fn with_paused(self, paused: PausedApps) -> Self {
-        Self { paused, ..self }
-    }
-
     /// Goes on with what an executor before this one has begun.
     pub fn with_late_return(self, late: LateReturn) -> Self {
         Self { late, ..self }
     }
 
-    pub fn new(input: Arc<dyn Input>, windows: Arc<dyn Windows>, pointer: Pointer, programs: Arc<dyn Programs>) -> Self {
+    /// Sends nothing to `paused` applications.
+    pub fn new(
+        input: Arc<dyn Input>,
+        windows: Arc<dyn Windows>,
+        pointer: Pointer,
+        programs: Arc<dyn Programs>,
+        paused: PausedApps,
+    ) -> Self {
         Self {
             reduced_motion: tokio::sync::watch::channel(false).1,
             input,
@@ -87,7 +89,7 @@ impl Executor {
             pointer,
             programs,
             media: None,
-            paused: PausedApps::default(),
+            paused,
             held: HeldInputs::default(),
             prepared: Mutex::default(),
             resting: watch::Sender::default(),
@@ -109,7 +111,6 @@ impl Executor {
                 return;
             }
         }
-        // Without reports there is nothing to notice.
         std::future::pending().await
     }
 
@@ -133,7 +134,7 @@ impl Executor {
         }
         match action.kind {
             Kind::Wait => {
-                let wait = action.duration_ms.unwrap_or(250).clamp(10, 5_000);
+                let wait = action.wait_ms();
                 pause(wait as f64, cancel).await?;
                 done(format!("Waited {wait} ms"))
             }
@@ -172,15 +173,7 @@ impl Executor {
                     if action.modifiers.is_empty() { String::new() } else { format!(" with {}", action.modifiers.join("+")) };
                 done(format!("{verb} {}{with}", show(at)))
             }
-            Kind::Drag if action.is_file_drop() => {
-                // A drag starts only from a press on a window of the application's own.
-                let detail = "Skyplane cannot drop files itself yet. Nothing was changed. \
-                              Use the application's file picker, or drag the file from a file manager window.";
-                Ok(ActionOutcome { safe_to_replan: true, ..ActionOutcome::failure(action, detail) })
-            }
-            Kind::Drag
-                if action.strokes.as_ref().is_none_or(Vec::is_empty) && action.points.as_ref().is_none_or(|p| p.len() < 3) =>
-            {
+            Kind::Drag if action.is_straight() => {
                 let (from, to) = (place(action.start())?, place(action.end())?);
                 self.drag(from, to, frame.display.bounds, &action.id, cancel).await?;
                 done(format!("Dragged {} -> {}", show(from), show(to)))
@@ -244,8 +237,7 @@ impl Executor {
 
     /// Fails if input for `frame` could reach a paused application.
     fn keep_out_of_paused(&self, frame: &ScreenFrame) -> Result<(), DesktopError> {
-        let reason = self.paused.on_screen(&self.windows.desktop().borrow(), frame.display.bounds);
-        reason.map_or(Ok(()), |reason| Err(DesktopError::Failed(reason)))
+        self.paused.keep_out(&self.windows.desktop().borrow(), frame.display.bounds).map_err(DesktopError::Failed)
     }
 
     /// Fails if `app` is paused, or another entry of the same program is.
@@ -409,8 +401,8 @@ impl DesktopExecutor for Executor {
             Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Move | Kind::Scroll | Kind::ScrollTo => {
                 action.primary_point()
             }
-            // Curved drags and file drops place the pointer themselves.
-            Kind::Drag if !action.is_file_drop() && action.strokes.is_none() && action.points.is_none() => action.start(),
+            // Curved drags place the pointer themselves.
+            Kind::Drag if action.is_straight() => action.start(),
             _ => None,
         };
         let Some(target) = target else {
@@ -424,9 +416,14 @@ impl DesktopExecutor for Executor {
         Ok(true)
     }
 
-    async fn type_pieces(&self, pieces: Pieces, cancel: &CancellationToken) -> (usize, Result<(), DesktopError>) {
-        if let Some(reason) = self.paused.in_front(&self.windows.desktop().borrow()) {
-            return (0, Err(DesktopError::Failed(reason)));
+    async fn type_pieces(
+        &self,
+        pieces: Pieces,
+        frame: &ScreenFrame,
+        cancel: &CancellationToken,
+    ) -> (usize, Result<(), DesktopError>) {
+        if let Err(error) = self.keep_out_of_paused(frame) {
+            return (0, Err(error));
         }
         let (typed, result) = self.type_as_it_comes(pieces, cancel).await;
         if result.is_err() {
@@ -455,11 +452,10 @@ fn reaches_window(action: &DesktopAction) -> bool {
     use DesktopActionKind as Kind;
     match action.kind {
         Kind::Control => matches!(action.control, Some(DesktopControl::Window(_))),
-        kind => kind.uses_coordinates() || matches!(kind, Kind::Scroll | Kind::TypeText | Kind::PressKey),
+        kind => kind.is_input(),
     }
 }
 
-/// The screen point of a point on the frame.
 fn place(point: Option<Point2D>, frame: &ScreenFrame) -> Result<Point2D, DesktopError> {
     let point = point.ok_or_else(|| DesktopError::Failed("The action has no x/y coordinates".into()))?;
     if !point.x.is_finite() || !point.y.is_finite() {

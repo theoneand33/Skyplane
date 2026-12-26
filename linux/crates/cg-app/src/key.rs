@@ -1,7 +1,6 @@
 //! `skyplane-desktop key`: API keys in the system keyring.
 
 use crate::Failure;
-use cg_providers::api::{Service, verify_key};
 use cg_providers::registry::Registry;
 use std::io::{IsTerminal, Read};
 
@@ -25,7 +24,7 @@ pub enum Command {
 pub async fn run(registry: &Registry, command: Command) -> Result<(), Failure> {
     match command {
         Command::Set { provider } => {
-            let service = service(&provider)?;
+            let service = Registry::hosted(&provider)?;
             if std::io::stdin().is_terminal() {
                 // A key typed here would stay visible, and as an argument it would be in the shell's history.
                 return Err(
@@ -34,22 +33,14 @@ pub async fn run(registry: &Registry, command: Command) -> Result<(), Failure> {
             }
             let mut key = String::new();
             std::io::stdin().read_to_string(&mut key)?;
-            verify_key(&service, &key, registry.transport.as_ref()).await?;
-            registry.keys.save(service.id(), key.trim()).await?;
+            registry.save_key(service.id(), &key).await?;
             println!("Stored the {} API key.", service.name());
         }
         Command::Delete { provider } => {
-            let service = service(&provider)?;
-            registry.keys.delete(service.id()).await?;
+            let service = Registry::hosted(&provider)?;
+            registry.remove_key(service.id()).await?;
             println!("Removed the {} API key.", service.name());
         }
     }
     Ok(())
-}
-
-fn service(id: &str) -> Result<Service, String> {
-    Service::HOSTED.into_iter().find(|service| service.id() == id).ok_or_else(|| {
-        let ids: Vec<_> = Service::HOSTED.iter().map(Service::id).collect();
-        format!("There is no provider called {id} that uses an API key. Known: {}.", ids.join(", "))
-    })
 }

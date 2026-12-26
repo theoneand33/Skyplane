@@ -14,7 +14,8 @@ pub use unfinished::Unfinished;
 use crate::clock::unix_seconds;
 use crate::models::{ConversationMessage, new_id};
 use crate::private_files;
-use crate::text::{collapse_spaces, pattern};
+use crate::secrets;
+use crate::text::collapse_spaces;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -276,7 +277,7 @@ impl MemoryStore {
 
     /// Adds a line to a task's conversation. A line that looks like a secret is stored redacted.
     pub fn append_history(&self, task_id: i64, role: &str, text: &str) -> Result<()> {
-        let text = if likely_secret(text).is_some() { "[redacted sensitive content]" } else { text };
+        let text = if secrets::find(text).is_some() { "[redacted sensitive content]" } else { text };
         self.db().execute(
             "INSERT INTO history_entries(task_id, role, text, created_at) VALUES(?1, ?2, ?3, ?4)",
             params![task_id, role, text, unix_seconds()],
@@ -351,24 +352,13 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<TaskRecord> {
 }
 
 fn secret_free(text: &str) -> Result<()> {
-    likely_secret(text).map_or(Ok(()), |kind| Err(MemoryError::SecretRejected(kind)))
+    secrets::find(text).map_or(Ok(()), |kind| Err(MemoryError::SecretRejected(kind)))
 }
 
 /// `text` on one line, as it may be written down. If there is a secret in it, something still tells that it was there.
 fn without_secret(text: &str) -> String {
-    match likely_secret(text) {
+    match secrets::find(text) {
         Some(kind) => format!("not shown, because it has {kind} in it"),
         None => collapse_spaces(text),
     }
-}
-
-/// What kind of key or token `text` seems to hold.
-pub fn likely_secret(text: &str) -> Option<&'static str> {
-    let kinds = [
-        (pattern!("sk-[A-Za-z0-9_-]{20,}"), "an API key"),
-        (pattern!("ghp_[A-Za-z0-9]{20,}"), "a GitHub token"),
-        (pattern!("AIza[0-9A-Za-z_-]{30,}"), "a Google API key"),
-        (pattern!("-----BEGIN [A-Z ]*PRIVATE KEY-----"), "a private key"),
-    ];
-    kinds.into_iter().find(|(pattern, _)| pattern.is_match(text)).map(|(_, kind)| kind)
 }

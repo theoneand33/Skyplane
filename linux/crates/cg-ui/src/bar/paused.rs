@@ -1,11 +1,12 @@
 //! The applications that Skyplane keeps out of, and a field that finds more of them.
 
 use super::Bar;
+use super::parts::{list_row, small_button};
 use crate::icons;
 use crate::look::{kit, quiet, reachable, strong, white};
 use crate::setup::{App, SetupOrder};
 use cg_core::text::fold;
-use rune::{El, TextEdit, col, el, icon, row};
+use rune::{El, TextEdit, col, row};
 use rune_kit::TextInput;
 
 /// More are found by typing more of the name.
@@ -86,25 +87,7 @@ fn suggestion(app: &App) -> El {
 
 fn paused(app: &App) -> El {
     let id = app.id.clone();
-    let resume = reachable(el())
-        .key(format!("resume-{id}"))
-        .role("button")
-        .label(format!("Resume {}", app.name))
-        .help("Resume")
-        .size(24.0, 24.0)
-        .radius(12.0)
-        .center()
-        .hover_fill(white(0.12))
-        .child(icon(&icons::CLOSE, 13.0).color(white(0.6)))
+    let resume = small_button(format!("resume-{id}"), &icons::CLOSE, format!("Resume {}", app.name), "Resume")
         .on_press(move |bar: &mut Bar| bar.set_up(SetupOrder::ResumeApp(id.clone())));
-    row()
-        .w_full()
-        .px(10.0)
-        .py(2.0)
-        .gap(9.0)
-        .radius(9.0)
-        .items_center()
-        .fill(white(0.06))
-        .child(strong(app.name.clone(), 12.0).truncate().grow(1.0).min_w(0.0))
-        .child(resume)
+    list_row().py(2.0).child(strong(app.name.clone(), 12.0).truncate().grow(1.0).min_w(0.0)).child(resume)
 }

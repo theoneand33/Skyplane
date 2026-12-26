@@ -237,7 +237,6 @@ impl Shared {
                     continue;
                 }
                 state.observer.end_request();
-                state.count_usage(answer.as_ref().ok().and_then(|decision| decision.usage));
             }
             match answer {
                 Ok(decision) => match verdict(&decision, watch, config) {

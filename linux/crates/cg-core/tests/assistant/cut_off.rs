@@ -2,7 +2,7 @@
 
 use crate::support::*;
 use crate::world::*;
-use cg_core::assistant::{Microphone, Order, Signal};
+use cg_core::assistant::{Microphone, Order, SharingState, Signal};
 use cg_core::engine::CONTINUE;
 use cg_core::key_chord::Modifier;
 use cg_core::models::{AssistantState, DesktopActionKind as Kind};
@@ -294,4 +294,17 @@ async fn a_hesitant_yes_approves_nothing() {
         user.view_until(|view| matches!(view.state, AssistantState::Listening { .. })).await;
         assert!(user.world.desktop.kinds().is_empty(), "{answer}");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn half_a_sentence_is_given_up_with_the_screen() {
+    let user = user(answering());
+    user.starts_listening().await;
+    user.view_until(|view| view.sharing == SharingState::On).await;
+    user.says("Write an email to...");
+    hears(&user, "Write an email to").await;
+    user.order(Order::RememberSharing(false));
+    user.view_until(|view| view.sharing == SharingState::Off).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!((user.view().request, user.world.model.calls()), (None, 0));
 }

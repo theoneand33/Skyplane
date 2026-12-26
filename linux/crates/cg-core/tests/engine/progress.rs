@@ -46,7 +46,7 @@ async fn the_model_hears_what_was_asked_and_what_was_done() {
     assert_eq!((first.end, first.can_continue), (TurnEnd::Cancelled, true));
     assert_eq!(world.engine.unfinished().as_deref(), Some("Fill in the form"));
 
-    let second = world.engine.submit(CONTINUE, None).await;
+    let second = world.engine.submit(CONTINUE).await;
     let told = told(&world);
     for part in ["cut off (Manual control)", "It was: Fill in the form", "(Tick the terms): ok", "(Choose a country): ok"] {
         assert!(told.contains(part), "{part} is missing from:\n{told}");
@@ -63,7 +63,7 @@ async fn an_action_in_the_middle_of_which_it_was_stopped_is_uncertain() {
     until(|| world.desktop.count(Kind::OpenApp) == 1).await;
     world.engine.interrupt("Stop").await;
     turn.await.unwrap();
-    world.engine.submit(CONTINUE, None).await;
+    world.engine.submit(CONTINUE).await;
     assert!(told(&world).contains("(Open Notes): was cut off, so it may or may not have happened"), "{}", told(&world));
 }
 
@@ -102,7 +102,7 @@ async fn steps_that_are_not_listed_are_mentioned() {
     until(|| world.desktop.count(Kind::Wait) == 1).await;
     world.engine.interrupt("Stop").await;
     turn.await.unwrap();
-    world.engine.submit(CONTINUE, None).await;
+    world.engine.submit(CONTINUE).await;
     let told = told(&world);
     assert!(told.contains("- 5 earlier steps") && !told.contains("(Row 4)") && told.contains("(Row 5)"), "{told}");
 }
@@ -113,8 +113,8 @@ async fn a_step_with_a_secret_in_it_is_still_known_to_be_done() {
     let world = world(Model::script(vec![done(vec![named(click(10.0, 10.0), secret)]), done(vec![])]))
         .outcome(|action| Ok(ActionOutcome::failure(action, "No answer")))
         .start();
-    world.engine.submit("Send the form", None).await;
-    world.engine.submit(CONTINUE, None).await;
+    world.engine.submit("Send the form").await;
+    world.engine.submit(CONTINUE).await;
     let told = told(&world);
     assert!(told.contains("click (not shown): failed, but it may have happened") && !told.contains("sk-"), "{told}");
 }
@@ -128,9 +128,9 @@ async fn a_question_from_the_model_keeps_what_was_done() {
         done(vec![]),
     ]);
     let world = world(model).start();
-    let asked = world.engine.submit("Send it to Sam and Robin", None).await;
+    let asked = world.engine.submit("Send it to Sam and Robin").await;
     assert_eq!((asked.reply.as_str(), asked.can_continue), ("Was the message to Robin sent?", true));
-    world.engine.submit(CONTINUE, None).await;
+    world.engine.submit(CONTINUE).await;
     let told = told(&world);
     assert!(told.contains("(Send to Sam): ok") && told.contains("with no actions and done: false"), "{told}");
 }
@@ -141,11 +141,11 @@ async fn why_it_ended_is_told_without_secrets_and_in_short() {
         [("Bad key sk-abcdefghijklmnopqrstuvwx".to_owned(), "cut off (not shown)"), ("no route ".repeat(100), "cut off (")]
     {
         let world = world(Model::answering(move |_| Err(ProviderError::Other(error.clone())))).start();
-        world.engine.submit("Open the draft", None).await;
+        world.engine.submit("Open the draft").await;
         let task = world.engine.current_task().unwrap();
         let reason = world.memory.unfinished(task.id).unwrap().unwrap().reason.unwrap();
         assert!(!reason.contains("sk-") && reason.chars().count() <= 120, "{reason}");
-        world.engine.submit(CONTINUE, None).await;
+        world.engine.submit(CONTINUE).await;
         assert!(told(&world).contains(expected), "{}", told(&world));
     }
 }
@@ -155,7 +155,7 @@ async fn what_the_user_changes_on_the_way_is_kept() {
     let model = Model::answering(|_| Err(ProviderError::Other("no route".into())));
     let world = world(model).start();
     for instruction in ["Draw a house", "Go on, but use blue", "Please continue where you left off", CONTINUE] {
-        world.engine.submit(instruction, None).await;
+        world.engine.submit(instruction).await;
     }
     assert!(told(&world).contains("It was: Draw a house. Later: Go on, but use blue\n"), "{}", told(&world));
 }
@@ -163,9 +163,9 @@ async fn what_the_user_changes_on_the_way_is_kept() {
 #[tokio::test(start_paused = true)]
 async fn a_request_to_go_on_with_something_new_can_be_continued_itself() {
     let world = unreachable_model();
-    let bare = world.engine.submit(CONTINUE, None).await;
+    let bare = world.engine.submit(CONTINUE).await;
     assert_eq!((bare.can_continue, world.engine.unfinished()), (false, None));
-    let next = world.engine.submit("Continue with the next email", None).await;
+    let next = world.engine.submit("Continue with the next email").await;
     assert!(next.can_continue);
     assert_eq!(world.engine.unfinished().as_deref(), Some("Continue with the next email"));
 }
@@ -174,10 +174,10 @@ async fn a_request_to_go_on_with_something_new_can_be_continued_itself() {
 async fn another_instruction_in_between_does_not_lose_it() {
     let world = world(form()).start();
     cut_off(&world).await;
-    let between = world.engine.submit("What time is it?", None).await;
+    let between = world.engine.submit("What time is it?").await;
     assert!(!told(&world).contains("[Unfinished Work]"), "it was not asked for");
     assert_eq!((between.end, world.task_state(&between)), (TurnEnd::Succeeded, TaskState::Interrupted));
-    world.engine.submit("Please continue where you left off", None).await;
+    world.engine.submit("Please continue where you left off").await;
     assert!(told(&world).contains("It was: Fill in the form"));
 }
 
@@ -192,7 +192,7 @@ async fn it_goes_on_after_a_crash() {
 
     world.engine.resume_last_task();
     assert_eq!(world.engine.unfinished().as_deref(), Some("Fill in the form"));
-    assert_eq!(world.engine.submit(CONTINUE, None).await.task_id, task.id);
+    assert_eq!(world.engine.submit(CONTINUE).await.task_id, task.id);
     let told = told(&world);
     assert!(told.contains("cut off (Skyplane was closed)") && told.contains("(Tick the terms): ok"), "{told}");
 }
@@ -212,7 +212,7 @@ async fn steps_are_written_down_before_the_turn_ends() {
 #[tokio::test(start_paused = true)]
 async fn a_failure_can_be_continued_and_a_refusal_cannot() {
     let failing = unreachable_model();
-    let result = failing.engine.submit("Open the draft", None).await;
+    let result = failing.engine.submit("Open the draft").await;
     assert_eq!((result.end, result.can_continue), (TurnEnd::Failed, true));
     assert_eq!(failing.engine.unfinished().as_deref(), Some("Open the draft"));
 
@@ -228,8 +228,8 @@ async fn a_failure_can_be_continued_and_a_refusal_cannot() {
 async fn a_click_that_failed_may_have_arrived() {
     let model = Model::script(vec![done(vec![named(click(10.0, 10.0), "Send the message")]), done(vec![])]);
     let world = world(model).outcome(|action| Ok(ActionOutcome::failure(action, "No answer"))).start();
-    assert_eq!(world.engine.submit("Send it to Sam", None).await.end, TurnEnd::Failed);
-    world.engine.submit(CONTINUE, None).await;
+    assert_eq!(world.engine.submit("Send it to Sam").await.end, TurnEnd::Failed);
+    world.engine.submit(CONTINUE).await;
     assert!(told(&world).contains("(Send the message): failed, but it may have happened. No answer"), "{}", told(&world));
 }
 
@@ -241,18 +241,18 @@ async fn doing_it_again_from_the_start_leaves_nothing_to_go_on_with() {
         _ => Ok(done(vec![])),
     }))
     .start();
-    world.engine.submit("Open the draft", None).await;
+    world.engine.submit("Open the draft").await;
     assert!(world.engine.unfinished().is_some());
-    world.engine.submit("Open the draft", None).await;
+    world.engine.submit("Open the draft").await;
     assert_eq!(world.engine.unfinished(), None);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_secret_is_not_written_down() {
     let world = world(form()).start();
-    let turn = world.engine.submit("Log in with sk-abcdefghijklmnopqrstuvwx", None).await;
+    let turn = world.engine.submit("Log in with sk-abcdefghijklmnopqrstuvwx").await;
     assert_eq!(turn.end, TurnEnd::Succeeded);
     let failing = unreachable_model();
-    failing.engine.submit("Log in with sk-abcdefghijklmnopqrstuvwx", None).await;
+    failing.engine.submit("Log in with sk-abcdefghijklmnopqrstuvwx").await;
     assert_eq!(failing.engine.unfinished(), None);
 }

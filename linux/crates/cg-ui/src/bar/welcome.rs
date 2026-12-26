@@ -1,9 +1,9 @@
 //! The first-run setup: an agent, then access to the desktop, then a voice.
 
-use super::settings::scroll;
+use super::parts::{problem, scroll};
 use super::{Bar, PAGE_PADDING, agents, handle, shortcuts, voice};
 use crate::look::{enabled, heading, line, link, primary, quiet, reachable, round, secondary, space, strong, white};
-use crate::setup::{Download, SetupOrder, VoiceKind};
+use crate::setup::{Download, SetupOrder, SetupView, VoiceKind};
 use crate::{icons, look, mark};
 use cg_core::assistant::Order;
 use cg_core::hotkey::Hotkey;
@@ -20,6 +20,35 @@ pub(super) enum Step {
 
 const STEPS: [(Step, &str); 3] = [(Step::Agent, "Agent"), (Step::Access, "Access"), (Step::Voice, "Voice")];
 
+/// How far the user has got with it.
+#[derive(Default)]
+pub(super) struct FirstRun {
+    pub step: Step,
+    /// They prefer to set up an agent rather than use one that was found.
+    manual: bool,
+    /// The voice was downloaded while they watched, and the picture has not told them so yet.
+    voice_ready: bool,
+    ready_pending: bool,
+}
+
+impl FirstRun {
+    /// `is_shown` if the page is open and has the size `area`.
+    pub(super) fn setup_changed(&mut self, before: &SetupView, now: &SetupView, is_shown: bool, area: (f32, f32)) {
+        let was_loading = matches!(before.download, Download::Running(_)) && before.is_same_voice(now);
+        let has_arrived = !before.has_voice() && now.has_voice() && matches!(now.download, Download::None);
+        let is_seen = is_shown && self.step == Step::Voice && has_picture(area) && now.active().is_some();
+        if !self.voice_ready && was_loading && has_arrived && is_seen {
+            (self.voice_ready, self.ready_pending) = (true, true);
+        }
+        // A provider that has just been connected answers the first step.
+        let id = |setup: &SetupView| setup.active().map(|agent| agent.id.clone());
+        let is_connected = before.connecting.is_some() && now.connecting.is_none() && id(now).is_some() && id(now) != id(before);
+        if is_connected && self.step == Step::Agent {
+            self.step = Step::Access;
+        }
+    }
+}
+
 impl Bar {
     /// Whether everything is there that Skyplane needs.
     fn is_set_up(&self) -> bool {
@@ -34,8 +63,7 @@ impl Bar {
 
 pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) -> El {
     let steps = STEPS.map(|(step, name)| {
-        let is_shown = bar.welcome == step;
-        // The steps after the first need an agent.
+        let is_shown = bar.first_run.step == step;
         let is_open = step == Step::Agent || bar.setup.active().is_some();
         let tab = reachable(row())
             .key(name)
@@ -53,7 +81,7 @@ pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: b
                 (false, true) => 0.6,
                 (false, false) => 0.35,
             })));
-        if is_open { tab.on_press(move |bar: &mut Bar| bar.welcome = step) } else { tab.disabled(true) }
+        if is_open { tab.on_press(move |bar: &mut Bar| bar.first_run.step = step) } else { tab.disabled(true) }
     });
     let leave =
         bar.is_set_up().then(|| round("collapse", &icons::CHEVRON_DOWN, "Start using Skyplane", None).on_press(Bar::finish));
@@ -68,8 +96,8 @@ pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: b
         .child(row().gap(2.0).role("tablist").label("Steps").focus_group().children(steps))
         .children(leave);
     // Each step is a page of its own, so nothing of one lives on in another.
-    let page = col().key(format!("{:?}", bar.welcome)).w_full().h_full().padding(PAGE_PADDING).gap(14.0).child(header);
-    match bar.welcome {
+    let page = col().key(format!("{:?}", bar.first_run.step)).w_full().h_full().padding(PAGE_PADDING).gap(14.0).child(header);
+    match bar.first_run.step {
         Step::Agent => page.children(agent(bar, menus)),
         Step::Access => page.children(access(bar)),
         Step::Voice => page.child(voice_step(bar, area, menus, is_still)),
@@ -78,19 +106,19 @@ pub(super) fn view(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: b
 
 fn agent(bar: &Bar, menus: &mut Vec<El>) -> Vec<El> {
     let found = match &bar.setup.detected {
-        None if !bar.manual => {
+        None if !bar.first_run.manual => {
             return vec![
                 heading("Looking for your agent", "Checking the agents on this computer."),
                 space(),
                 row().w_full().child(configure()),
             ];
         }
-        Some(found) if !found.is_empty() && !bar.manual => found,
+        Some(found) if !found.is_empty() && !bar.first_run.manual => found,
         detected => {
             let back = detected
                 .as_ref()
                 .is_some_and(|found| !found.is_empty())
-                .then(|| link("detected", "Back to the detected agents").on_press(|bar: &mut Bar| bar.manual = false));
+                .then(|| link("detected", "Back to the detected agents").on_press(|bar: &mut Bar| bar.first_run.manual = false));
             return vec![
                 row().w_full().items_center().child(strong("Set up your agent", 16.0)).child(space()).children(back),
                 scroll("agents", agents::list(bar, menus)),
@@ -108,7 +136,7 @@ fn agent(bar: &Bar, menus: &mut Vec<El>) -> Vec<El> {
 }
 
 fn configure() -> El {
-    link("manual", "Configure manually").on_press(|bar: &mut Bar| bar.manual = true)
+    link("manual", "Configure manually").on_press(|bar: &mut Bar| bar.first_run.manual = true)
 }
 
 fn detected(agent: &DetectedAgent) -> El {
@@ -128,7 +156,7 @@ fn detected(agent: &DetectedAgent) -> El {
         )
         .child(primary(&format!("use-{}", agent.id), &format!("Use {}", agent.title)).on_press(move |bar: &mut Bar| {
             bar.set_up(SetupOrder::UseAgent { id: id.clone(), model: model.clone() });
-            bar.welcome = Step::Access;
+            bar.first_run.step = Step::Access;
         }))
 }
 
@@ -155,7 +183,7 @@ fn access(bar: &Bar) -> Vec<El> {
     } else {
         secondary("allow-screen", "Try it now").on_press(|bar: &mut Bar| bar.order(Order::ShareScreen(None)))
     };
-    let screen = bar.problem().map_or_else(|| plain(crate::words::who_asks(bar.setup.model())), voice::problem);
+    let screen = bar.problem().map_or_else(|| plain(crate::words::who_asks(bar.setup.model())), problem);
     let content = [
         heading("You decide what it sees", "Nothing is shared until you say so."),
         item(&icons::SCREEN, "Screen and input", screen),
@@ -170,18 +198,21 @@ fn access(bar: &Bar) -> Vec<El> {
             .items_center()
             .child(allow)
             .child(space())
-            .child(primary("continue", "Continue").on_press(|bar: &mut Bar| bar.welcome = Step::Voice)),
+            .child(primary("continue", "Continue").on_press(|bar: &mut Bar| bar.first_run.step = Step::Voice)),
     ]
 }
 
-pub(super) fn has_picture(area: (f32, f32)) -> bool {
+fn has_picture(area: (f32, f32)) -> bool {
     area.1 > 330.0
 }
 
 fn picture(bar: &Bar, is_still: bool) -> El {
-    let picture =
-        canvas(mark::still(74.0, white(1.0))).size(74.0, 74.0).key(if bar.voice_ready { "voice-ready" } else { "voice-picture" });
-    if !bar.ready_pending {
+    let picture = canvas(mark::still(74.0, white(1.0))).size(74.0, 74.0).key(if bar.first_run.voice_ready {
+        "voice-ready"
+    } else {
+        "voice-picture"
+    });
+    if !bar.first_run.ready_pending {
         return picture.transition(rune::Transition::none());
     }
     let fade = rune::Effect::opacity(0.8);
@@ -191,7 +222,7 @@ fn picture(bar: &Bar, is_still: bool) -> El {
         .transition(rune::Transition { insertion, ..rune::Transition::identity() })
         .transition_motion(look::entrance(0.2), rune::Spring::NONE)
         .on_mount(|bar: &mut Bar, tx| {
-            bar.ready_pending = false;
+            bar.first_run.ready_pending = false;
             tx.live_only();
         })
 }
@@ -213,7 +244,7 @@ fn voice_step(bar: &Bar, area: (f32, f32), menus: &mut Vec<El>, is_still: bool) 
             .child(quiet(format!("Downloading {} · {}", short_name, voice::percent(*share)), 13.0))
             .child(voice::track(bar, 160.0, is_still)),
         _ if is_ready => col().items_center().gap(2.0).child(quiet(format!("{short_name} is ready."), 13.0)).child(destination()),
-        Download::Failed(message) => voice::problem(message),
+        Download::Failed(message) => problem(message),
         Download::None => col().items_center().gap(2.0).child(quiet(format!("{badge} ({size})"), 13.0)).child(destination()),
     };
     let action = match bar.setup.download {

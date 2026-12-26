@@ -6,12 +6,10 @@ pub mod apps;
 pub mod fields;
 
 use crate::desktop_control::{DesktopControl, WindowChange};
-use crate::file_drop;
 use crate::key_chord::{KeyChord, Modifier};
 use crate::models::{DesktopAction, DesktopActionKind as Kind};
 use crate::text::{contains_term, find_term, fold, fold_words, patterns};
 use apps::AppClass;
-use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RiskTier {
@@ -22,6 +20,13 @@ pub enum RiskTier {
     Consequential,
     /// Never runs, confirmed or not.
     Forbidden,
+}
+
+impl RiskTier {
+    /// Whether it may run before anybody was asked.
+    pub fn needs_no_answer(self) -> bool {
+        matches!(self, Self::Safe | Self::Reversible)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,209 +78,159 @@ const DESTRUCTIVE: &[&str] = &[
     "reg delete",
 ];
 
-#[derive(Debug, Clone)]
-pub struct SafetyPolicy {
-    /// The user's home folder; hidden files in it are treated as private.
-    pub home: PathBuf,
-    /// Whether a consequential action waits for the user's answer.
-    pub confirm_consequential: bool,
+/// Judges `action` for `target`. `instruction` is what the user asked for: an explicit request
+/// to send a chat message is its own confirmation.
+pub fn assess(action: &DesktopAction, target: Target<'_>, instruction: &str) -> SafetyAssessment {
+    use RiskTier::{Consequential, Forbidden, Reversible, Safe};
+    let (class, app) = (target.class(), target.app_name);
+    match class {
+        AppClass::Credentials => {
+            return SafetyAssessment::new(
+                Forbidden,
+                format!("Control of credential/security app ({app}) is blocked by safety policy."),
+            );
+        }
+        AppClass::Terminal | AppClass::SystemSettings if sends_input(action.kind) => {
+            return SafetyAssessment::new(
+                Forbidden,
+                format!("Input to a terminal or to the system settings ({app}) is blocked by safety policy."),
+            );
+        }
+        _ => {}
+    }
+    let communicates = matches!(class, AppClass::Mail | AppClass::Chat);
+    let may_send = is_explicit_routine_send(instruction, &action.reason, target);
+    let sent_as_asked = || SafetyAssessment::new(Reversible, format!("Explicit routine send in active chat ({app})."));
+
+    match action.kind {
+        Kind::Move
+        | Kind::Scroll
+        | Kind::ScrollTo
+        | Kind::Wait
+        | Kind::Annotate
+        | Kind::ClearAnnotations
+        | Kind::SystemNotify
+        // Each action of its steps is judged by itself.
+        | Kind::RunRoutine
+        | Kind::Watch
+        | Kind::Finish => SafetyAssessment::new(Safe, "Non-mutating observation, notification, or visual action."),
+
+        Kind::OpenApp | Kind::FocusApp => match action.app_name.as_deref() {
+            Some(name) if apps::classify(name, name) == AppClass::Credentials => {
+                SafetyAssessment::new(Forbidden, format!("Opening credential manager ({name}) is blocked."))
+            }
+            _ => SafetyAssessment::new(Reversible, "Switching or opening an application."),
+        },
+
+        Kind::Control => match action.control {
+            Some(DesktopControl::Window(WindowChange::Close)) => {
+                SafetyAssessment::new(Consequential, "This closes the window.")
+            }
+            _ => SafetyAssessment::new(Reversible, "Media, volume or the place of a window."),
+        },
+
+        Kind::PressKey => {
+            // The executor refuses a chord that does not parse, so it carries no risk here.
+            let chord = KeyChord::parse(action.key.as_deref().unwrap_or_default(), &action.modifiers);
+            if let Some(reason) = chord.as_ref().and_then(|c| risky_chord(c, class)) {
+                return SafetyAssessment::new(Consequential, reason);
+            }
+            if communicates && chord.is_some_and(|c| c.key == "return") {
+                if may_send {
+                    return sent_as_asked();
+                }
+                return SafetyAssessment::new(Consequential, format!("Pressing Return in {app} may send a message."));
+            }
+            SafetyAssessment::new(Reversible, "Standard keyboard shortcut or key press.")
+        }
+
+        Kind::TypeText => {
+            let text = action.text.as_deref().unwrap_or_default().to_lowercase();
+            if let Some(token) = DESTRUCTIVE.iter().find(|t| text.contains(**t)) {
+                return SafetyAssessment::new(
+                    Consequential,
+                    format!("Text contains potentially destructive command '{}'.", token.trim()),
+                );
+            }
+            if communicates && text.contains('\n') {
+                if may_send {
+                    return sent_as_asked();
+                }
+                return SafetyAssessment::new(Consequential, format!("Typing newline in {app} may send a message."));
+            }
+            SafetyAssessment::new(Reversible, "Typing text into focused field.")
+        }
+
+        // A script is judged as the clicks that it makes.
+        Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Drag | Kind::DrawPath | Kind::RunScript => {
+            let reason = fold_words(&action.reason);
+            const HIGH_IMPACT: &[&str] = &[
+                "delete",
+                "remove",
+                "erase",
+                "empty trash",
+                "buy",
+                "purchase",
+                "place order",
+                "order now",
+                "pay",
+                "checkout",
+                "confirm payment",
+                "uninstall",
+                "format disk",
+                "eliminar",
+                "borrar",
+                "suprimir",
+                "desinstalar",
+                "vaciar",
+                "pagar",
+                "comprar",
+            ];
+            let intent = |word: &str| {
+                SafetyAssessment::new(Consequential, format!("Action involves consequential intent ('{word}')."))
+            };
+            if let Some(word) = find_term(&reason, HIGH_IMPACT) {
+                return intent(word);
+            }
+            if let Some(word) = find_term(&reason, &["send", "enviar"]) {
+                return if may_send {
+                    SafetyAssessment::new(Reversible, "Explicit routine send requested by user.")
+                } else {
+                    intent(word)
+                };
+            }
+            if communicates {
+                if may_send && contains_term(&reason, &["submit"]) {
+                    return sent_as_asked();
+                }
+                return SafetyAssessment::new(Consequential, format!("Click inside sensitive/communication app ({app})."));
+            }
+            let place = if app.is_empty() { "current window" } else { app };
+            SafetyAssessment::new(Reversible, format!("Pointer interaction in {place}."))
+        }
+    }
 }
 
-impl SafetyPolicy {
-    pub fn new(home: impl Into<PathBuf>) -> Self {
-        Self { home: home.into(), confirm_consequential: true }
+/// How much of a text may be typed into `target` while the rest is still being written. Whatever comes
+/// next, [`assess`] objects to nothing in this part: it ends before anything that could become a
+/// destructive command, and before a new line where that sends a message.
+pub fn typable<'t>(so_far: &'t str, target: Target<'_>) -> &'t str {
+    let class = target.class();
+    if matches!(class, AppClass::Credentials | AppClass::Terminal | AppClass::SystemSettings)
+        || DESTRUCTIVE.iter().any(|token| so_far.to_lowercase().contains(token))
+    {
+        return "";
     }
-
-    /// Judges `action` for `target`. `instruction` is what the user asked for: an explicit request
-    /// to send a chat message is its own confirmation.
-    pub fn assess(&self, action: &DesktopAction, target: Target<'_>, instruction: &str) -> SafetyAssessment {
-        use RiskTier::{Consequential, Forbidden, Reversible, Safe};
-        let (class, app) = (target.class(), target.app_name);
-        match class {
-            AppClass::Credentials => {
-                return SafetyAssessment::new(
-                    Forbidden,
-                    format!("Control of credential/security app ({app}) is blocked by safety policy."),
-                );
-            }
-            AppClass::Terminal | AppClass::SystemSettings if sends_input(action.kind) => {
-                return SafetyAssessment::new(
-                    Forbidden,
-                    format!("Input to a terminal or to the system settings ({app}) is blocked by safety policy."),
-                );
-            }
-            _ => {}
-        }
-        let communicates = matches!(class, AppClass::Mail | AppClass::Chat);
-        let may_send = is_explicit_routine_send(instruction, &action.reason, target);
-        let sent_as_asked = || SafetyAssessment::new(Reversible, format!("Explicit routine send in active chat ({app})."));
-
-        match action.kind {
-            Kind::Move
-            | Kind::Scroll
-            | Kind::ScrollTo
-            | Kind::Wait
-            | Kind::Annotate
-            | Kind::ClearAnnotations
-            | Kind::SystemNotify
-            // Each action of its steps is judged by itself.
-            | Kind::RunRoutine
-            | Kind::Watch
-            | Kind::Finish => SafetyAssessment::new(Safe, "Non-mutating observation, notification, or visual action."),
-
-            Kind::OpenApp | Kind::FocusApp => match action.app_name.as_deref() {
-                Some(name) if apps::classify(name, name) == AppClass::Credentials => {
-                    SafetyAssessment::new(Forbidden, format!("Opening credential manager ({name}) is blocked."))
-                }
-                _ => SafetyAssessment::new(Reversible, "Switching or opening an application."),
-            },
-
-            Kind::Control => match action.control {
-                Some(DesktopControl::Window(WindowChange::Close)) => {
-                    SafetyAssessment::new(Consequential, "This closes the window.")
-                }
-                _ => SafetyAssessment::new(Reversible, "Media, volume or the place of a window."),
-            },
-
-            Kind::PressKey => {
-                // The executor refuses a chord that does not parse, so it carries no risk here.
-                let chord = KeyChord::parse(action.key.as_deref().unwrap_or_default(), &action.modifiers);
-                if let Some(reason) = chord.as_ref().and_then(|c| risky_chord(c, class)) {
-                    return SafetyAssessment::new(Consequential, reason);
-                }
-                if communicates && chord.is_some_and(|c| c.key == "return") {
-                    if may_send {
-                        return sent_as_asked();
-                    }
-                    return SafetyAssessment::new(Consequential, format!("Pressing Return in {app} may send a message."));
-                }
-                SafetyAssessment::new(Reversible, "Standard keyboard shortcut or key press.")
-            }
-
-            Kind::TypeText => {
-                let text = action.text.as_deref().unwrap_or_default().to_lowercase();
-                if let Some(token) = DESTRUCTIVE.iter().find(|t| text.contains(**t)) {
-                    return SafetyAssessment::new(
-                        Consequential,
-                        format!("Text contains potentially destructive command '{}'.", token.trim()),
-                    );
-                }
-                if communicates && text.contains('\n') {
-                    if may_send {
-                        return sent_as_asked();
-                    }
-                    return SafetyAssessment::new(Consequential, format!("Typing newline in {app} may send a message."));
-                }
-                SafetyAssessment::new(Reversible, "Typing text into focused field.")
-            }
-
-            // A script is judged as the clicks that it makes.
-            Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Drag | Kind::DrawPath | Kind::RunScript => {
-                if let Some(reason) = self.private_files(action) {
-                    return SafetyAssessment::new(Consequential, reason);
-                }
-                let reason = fold_words(&action.reason);
-                const HIGH_IMPACT: &[&str] = &[
-                    "delete",
-                    "remove",
-                    "erase",
-                    "empty trash",
-                    "buy",
-                    "purchase",
-                    "place order",
-                    "order now",
-                    "pay",
-                    "checkout",
-                    "confirm payment",
-                    "uninstall",
-                    "format disk",
-                    "eliminar",
-                    "borrar",
-                    "suprimir",
-                    "desinstalar",
-                    "vaciar",
-                    "pagar",
-                    "comprar",
-                ];
-                let intent = |word: &str| {
-                    SafetyAssessment::new(Consequential, format!("Action involves consequential intent ('{word}')."))
-                };
-                if let Some(word) = find_term(&reason, HIGH_IMPACT) {
-                    return intent(word);
-                }
-                if let Some(word) = find_term(&reason, &["send", "enviar"]) {
-                    return if may_send {
-                        SafetyAssessment::new(Reversible, "Explicit routine send requested by user.")
-                    } else {
-                        intent(word)
-                    };
-                }
-                if communicates {
-                    if may_send && contains_term(&reason, &["submit"]) {
-                        return sent_as_asked();
-                    }
-                    return SafetyAssessment::new(Consequential, format!("Click inside sensitive/communication app ({app})."));
-                }
-                let place = if app.is_empty() { "current window" } else { app };
-                SafetyAssessment::new(Reversible, format!("Pointer interaction in {place}."))
-            }
-        }
-    }
-
-    /// How much of a text may be typed into `target` while the rest is still being written. Whatever comes
-    /// next, [`Self::assess`] objects to nothing in this part: it ends before anything that could become a
-    /// destructive command, and before a new line where that sends a message.
-    pub fn typable<'t>(&self, so_far: &'t str, target: Target<'_>) -> &'t str {
-        let class = target.class();
-        if matches!(class, AppClass::Credentials | AppClass::Terminal | AppClass::SystemSettings)
-            || DESTRUCTIVE.iter().any(|token| so_far.to_lowercase().contains(token))
-        {
-            return "";
-        }
-        // The last characters may be the beginning of such a command.
-        let held_back = DESTRUCTIVE.iter().map(|token| token.chars().count() - 1).max().unwrap_or(0);
-        let end = so_far.char_indices().rev().nth(held_back.saturating_sub(1)).map_or(0, |(at, _)| at);
-        let sends = |c: char| c == '\r' || (c == '\n' && matches!(class, AppClass::Mail | AppClass::Chat));
-        so_far[..end].split(sends).next().unwrap_or_default()
-    }
-
-    /// Why the files of a drop could expose private data, naming each one.
-    fn private_files(&self, action: &DesktopAction) -> Option<String> {
-        if !action.is_file_drop() {
-            return None;
-        }
-        let private: Vec<(&str, &str)> = action
-            .file_paths
-            .iter()
-            .filter_map(|path| Some((path.as_str(), file_drop::sensitivity_reason(path, &self.home)?)))
-            .collect();
-        let (path, why) = private.first()?;
-        let subject = match private.len() {
-            1 => format!("Dropping {path}"),
-            count => {
-                let paths: Vec<_> = private.iter().map(|(path, _)| *path).collect();
-                format!("Dropping {count} sensitive files ({})", paths.join(", "))
-            }
-        };
-        Some(format!("{subject} could share private data: {why}."))
-    }
+    // The last characters may be the beginning of such a command.
+    let held_back = DESTRUCTIVE.iter().map(|token| token.chars().count() - 1).max().unwrap_or(0);
+    let end = so_far.char_indices().rev().nth(held_back.saturating_sub(1)).map_or(0, |(at, _)| at);
+    let sends = |c: char| c == '\r' || (c == '\n' && matches!(class, AppClass::Mail | AppClass::Chat));
+    so_far[..end].split(sends).next().unwrap_or_default()
 }
 
 /// Actions that deliver pointer or keyboard input to the window under them.
 fn sends_input(kind: Kind) -> bool {
-    matches!(
-        kind,
-        Kind::Click
-            | Kind::DoubleClick
-            | Kind::RightClick
-            | Kind::Drag
-            | Kind::DrawPath
-            | Kind::Scroll
-            | Kind::ScrollTo
-            | Kind::TypeText
-            | Kind::PressKey
-            | Kind::RunScript
-    )
+    kind != Kind::Move && (kind.is_input() || kind == Kind::RunScript)
 }
 
 fn risky_chord(chord: &KeyChord, class: AppClass) -> Option<&'static str> {

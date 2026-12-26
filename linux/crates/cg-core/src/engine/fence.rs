@@ -34,30 +34,23 @@ impl Shared {
         };
         let age_ms = monotonic_ms() - decided_on.monotonic_ms;
         let limit_ms = millis(self.config.max_frame_age.max(self.config.max_revalidated_frame_age));
-        let (seen, stale) = if age_ms > limit_ms {
+        let stale = if age_ms > limit_ms {
             let reason = format!("Frame #{} expired ({age_ms:.0} ms > {limit_ms:.0} ms limit)", decided_on.sequence);
-            (decided_on.sequence, Stale::Expired(reason))
+            Stale::Expired(reason)
         } else {
             match self.screen.fresh_frame().await {
-                Err(_) => (decided_on.sequence, Stale::Changed("No recent screen capture available".into())),
+                Err(_) => Stale::Changed("No recent screen capture available".into()),
                 Ok(now) => match difference(decided_on, &now, age_ms, approved, &self.config)
                     .or_else(|| lost_field(&now))
                     .or_else(|| moved(target?, &now))
                 {
                     None => return Ok(()),
-                    Some(reason) => (now.sequence, Stale::Changed(reason)),
+                    Some(reason) => Stale::Changed(reason),
                 },
             }
         };
-        let (Stale::Changed(reason) | Stale::Expired(reason)) = &stale;
-        self.count_stale(decided_on.sequence, seen, reason);
+        self.state().emit(TurnEvent::StaleFrameDetected);
         Err(stale)
-    }
-
-    pub(super) fn count_stale(&self, expected_seq: u64, actual_seq: u64, reason: &str) {
-        let mut state = self.state();
-        state.samples.stale_frames += 1;
-        state.emit(TurnEvent::StaleFrameDetected { expected_seq, actual_seq, reason: reason.to_owned() });
     }
 }
 

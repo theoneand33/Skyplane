@@ -10,7 +10,7 @@ async fn click_with_frames(decided_on: ScreenFrame, before_input: Result<ScreenF
     let then = decided_on.sequence;
     world.screen.fresh.lock().unwrap().extend([Ok(decided_on), before_input]);
     world.screen.change(|now| now.sequence = then + 1);
-    let result = world.engine.submit("Click Save", None).await;
+    let result = world.engine.submit("Click Save").await;
     (world, result)
 }
 
@@ -23,9 +23,9 @@ async fn a_changed_screen_is_looked_at_again_before_any_click() {
     changed.perceptual_hash = !0;
     world.screen.latest.lock().unwrap().push_back(Ok(frame(1)));
     world.screen.fresh.lock().unwrap().push_back(Ok(changed));
-    let result = world.engine.submit("Click Save", None).await;
+    let result = world.engine.submit("Click Save").await;
     assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 2));
-    assert_eq!(world.engine.metrics().stale_frame_rejections, 1);
+    assert!(result.outcomes[0].skipped_due_to_stale_frame);
     let executed = world.desktop.executed.lock().unwrap();
     assert_eq!(executed.iter().map(|(action, _)| action.x).collect::<Vec<_>>(), [Some(500.0)]);
 }
@@ -75,7 +75,6 @@ async fn any_changed_or_missing_detail_makes_an_old_frame_useless() {
         assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 2), "{case}: the model must look again");
         assert!(world.desktop.kinds().is_empty(), "{case}");
         assert!(result.outcomes[0].skipped_due_to_stale_frame, "{case}");
-        assert_eq!(world.engine.metrics().stale_frame_rejections, 1, "{case}");
     }
 }
 
@@ -96,7 +95,7 @@ async fn only_the_first_look_may_use_a_streamed_frame_and_only_a_recent_one() {
         if age > 250.0 {
             world.screen.fresh.lock().unwrap().push_back(Ok(frame(6)));
         }
-        let result = world.engine.submit("Type hi", None).await;
+        let result = world.engine.submit("Type hi").await;
         assert_eq!(result.end, TurnEnd::Succeeded);
         assert_eq!(world.model.contexts.lock().unwrap()[0].frame.sequence, seen_first);
         assert_eq!(*world.screen.fresh_calls.lock().unwrap(), captures, "before input, and after it for the next look");
@@ -109,7 +108,7 @@ async fn a_capture_failure_is_shown_as_an_error() {
     let lost = || Err(CaptureError("no permission".into()));
     world.screen.latest.lock().unwrap().push_back(lost());
     world.screen.fresh.lock().unwrap().push_back(lost());
-    let result = world.engine.submit("Hello", None).await;
+    let result = world.engine.submit("Hello").await;
     assert_eq!((result.end, result.reply.as_str()), (TurnEnd::Failed, "Screen capture failed: no permission"));
     assert_eq!(world.model.calls(), 0);
 }
@@ -123,7 +122,7 @@ async fn an_action_is_checked_against_the_screen_that_a_watching_model_saw_last(
         let world = world(Model::script(vec![decision, done(vec![])])).start();
         world.screen.latest.lock().unwrap().push_back(Ok(frame(1)));
         world.screen.change(|now| now.perceptual_hash = u64::MAX);
-        world.engine.submit("Click it", None).await;
+        world.engine.submit("Click it").await;
         assert_eq!(world.desktop.count(DesktopActionKind::Click), clicks);
     }
 }

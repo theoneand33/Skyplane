@@ -2,7 +2,7 @@
 
 A Rust desktop assistant for Linux, macOS and Windows. `linux/` holds the code for all three systems; the name is historical. "Cloudglide" and the `cg-` prefix are the old name.
 
-Before working in a crate, find it in the table in [`linux/README.md`](linux/README.md) and read its map in `linux/docs/`. When you move or add a module, update the map.
+Before working in a crate, find it in the table in [`linux/README.md`](linux/README.md) and read its map in `linux/docs/`. When you move or add a module, update the map. [`GLOSSARY.md`](GLOSSARY.md) says what the names of the concepts mean.
 
 ## Check
 

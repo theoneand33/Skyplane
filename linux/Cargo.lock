@@ -1044,7 +1044,6 @@ dependencies = [
  "async-trait",
  "block2 0.6.2",
  "cg-core",
- "cg-providers",
  "hound",
  "objc2 0.6.5",
  "objc2-audio-toolbox",

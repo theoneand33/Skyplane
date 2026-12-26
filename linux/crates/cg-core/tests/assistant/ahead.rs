@@ -14,9 +14,7 @@ const OPENING: &str = "Open Firefox and search for";
 
 /// Types which application it sees.
 fn witness() -> Setup {
-    world(Model::answering(|context| Ok(done(vec![type_text(&context.frame.frontmost_app)]))))
-        .with_apps()
-        .config(|config| config.max_questions_ahead = 2)
+    world(Model::answering(|context| Ok(done(vec![type_text(&context.frame.frontmost_app)])))).with_apps()
 }
 
 async fn holds_the_key(user: &User) {
@@ -143,67 +141,6 @@ async fn a_hold_with_a_part_that_nobody_could_hear_undoes_it() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_model_answers_while_the_key_is_still_held() {
-    let mut user = user(witness());
-    holds_the_key(&user).await;
-    user.says("Summarise the page");
-    until(|| *user.world.model.completed.lock().unwrap() == 1).await;
-    a_while().await;
-    let view = user.view();
-    assert_eq!((view.state.label().as_str(), view.activity.len()), ("Summarise the page", 0), "nobody sees the answer yet");
-    assert!(user.world.desktop.kinds().is_empty());
-    user.order(RELEASE);
-    user.signal(|signal| *signal == Signal::Cue(Cue::Done)).await;
-    assert_eq!((user.world.model.calls(), user.world.desktop.typed()), (1, "KWrite".into()));
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_model_is_asked_again_when_more_is_said_in_a_hold() {
-    let mut user = user(witness());
-    holds_the_key(&user).await;
-    user.says("Summarise the page");
-    until(|| user.world.model.calls() == 1).await;
-    user.voice.is_saying("in Spanish");
-    user.order(RELEASE);
-    user.signal(|signal| *signal == Signal::Cue(Cue::Done)).await;
-    assert_eq!(instructions(&user), ["Summarise the page", "Summarise the page in Spanish"]);
-    assert_eq!(user.world.desktop.typed(), "KWrite");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_short_silence_asks_the_model_and_speech_takes_that_back() {
-    for goes_on in [false, true] {
-        let mut user = user(witness());
-        user.starts_listening().await;
-        user.view_until(|view| view.sharing == SharingState::On).await;
-        user.voice.starts_speaking();
-        let mut sound = user.voice.sound("Summarise the page");
-        falls_silent(&user, &sound);
-        until(|| *user.world.model.completed.lock().unwrap() == 1).await;
-        assert!(user.world.desktop.kinds().is_empty());
-        if goes_on {
-            user.voice.send(VoiceEvent::Speech(VadEvent::EndpointCandidateRevoked));
-            sound = user.voice.sound("Summarise the page in Spanish");
-        }
-        user.voice.finishes(sound);
-        user.signal(|signal| *signal == Signal::Cue(Cue::Done)).await;
-        assert_eq!((user.world.model.calls(), user.world.desktop.typed()), (1 + usize::from(goes_on), "KWrite".into()));
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_model_does_not_hear_of_what_is_said_to_skyplane() {
-    for said in ["Stop listening", "Cancel", "Share my screen", "..."] {
-        let user = user(witness());
-        holds_the_key(&user).await;
-        user.says(said);
-        until(|| user.voice.transcriptions() == 1).await;
-        a_while().await;
-        assert_eq!(user.world.model.calls(), 0, "{said}");
-    }
-}
-
-#[tokio::test(start_paused = true)]
 async fn a_speech_service_that_charges_for_each_text_gets_none_more() {
     let user = user(witness());
     user.voice.take_only_finished();
@@ -222,11 +159,7 @@ async fn a_speech_service_that_charges_for_each_text_gets_none_more() {
 
 #[tokio::test(start_paused = true)]
 async fn an_answer_to_a_question_starts_nothing() {
-    let user = user(
-        world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]))
-            .with_apps()
-            .config(|config| config.max_questions_ahead = 2),
-    );
+    let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])).with_apps());
     user.order(Order::Submit("Quit".into()));
     user.view_until(|view| view.confirmation.is_some()).await;
     holds_the_key(&user).await;

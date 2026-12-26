@@ -77,7 +77,6 @@ pub fn told(elements: &[Element], window: Rect2D) -> Option<Vec<Rect2D>> {
                 && element.place.is_some_and(|place| place.width * place.height <= most)
     };
     let is_complete = elements.iter().filter(|element| is_shown(element)).count() <= MAX_LINES
-        // A password field is left out of the outline.
         && !elements.iter().any(|element| element.is_cut || element.role == "password text");
     is_complete.then(|| elements.iter().skip(1).filter(tells).filter_map(|element| element.place).collect())
 }
@@ -193,7 +192,6 @@ fn is_empty_panel(element: &Element) -> bool {
 
 fn describe(elements: &[Element], picture: ImageMapping<'_>, index: usize, depth: usize, lines: &mut Vec<String>) {
     let element = &elements[index];
-    // A password field is not even mentioned.
     if lines.len() >= MAX_LINES || element.role == "password text" {
         return;
     }

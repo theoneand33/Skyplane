@@ -13,7 +13,6 @@ use crate::clock::monotonic_ms;
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, Point2D, ScreenFrame};
-use crate::safety::RiskTier;
 use crate::text::{contains_term, fold_words};
 use std::time::Duration;
 use tokio::task::JoinHandle;
@@ -121,7 +120,7 @@ impl Hand {
             return self.expect(&Expected { trail, next, config }).await;
         }
         let Some(last) = last else { return Ok(Next::ready(seen.clone(), next.clone())) };
-        if is_told && next.kind == Kind::PressKey && matches!(last.action.kind, Kind::Click | Kind::OpenApp | Kind::FocusApp) {
+        if is_told && next.kind == Kind::PressKey && (last.action.kind == Kind::Click || last.action.kind.opens()) {
             return self.press_after(last, since_ms, next).await;
         }
         let mut approach = None;
@@ -199,7 +198,7 @@ impl Hand {
     /// Sends the pointer ahead to a click that needs no question, if it is not on its way there.
     fn approach(&self, approach: &mut Option<Approach>, click: &DesktopAction, on: &ScreenFrame) {
         let Some(to) = click.primary_point().filter(|_| click.kind == Kind::Click) else { return };
-        let is_harmless = || matches!(self.judge(click, on).tier, RiskTier::Safe | RiskTier::Reversible);
+        let is_harmless = || self.judge(click, on).tier.needs_no_answer();
         if approach.as_ref().is_some_and(|under_way| under_way.to == to) || !is_harmless() || !self.user_quiet_left().is_zero() {
             return;
         }
@@ -315,7 +314,7 @@ impl Expected<'_> {
     /// Whether what the user had opened just before is still to come, so that a name on the screen `now` is not meant.
     fn awaits_opening(&self, now: &ScreenFrame) -> bool {
         let Trail { last, since_ms, is_told, .. } = self.trail;
-        let opening = last.filter(|last| is_told && matches!(last.action.kind, Kind::OpenApp | Kind::FocusApp));
+        let opening = last.filter(|last| is_told && last.action.kind.opens());
         opening.is_some_and(|last| {
             // Then nothing has to change, but a new window can still come.
             let was_in_front = last.action.app_name.as_ref() == Some(&last.on.frontmost_app);

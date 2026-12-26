@@ -4,16 +4,12 @@
 //! letters and its sound. That only touches what can hardly mean anything else. The rest is left to the model,
 //! which is told the words and sees the screen.
 
-use crate::assistant::is_command;
-use crate::desktop_request::without_politeness;
-use crate::engine::goes_on;
 use crate::memory::{MemoryError, MemoryScope, MemoryStore, Note};
-use crate::routines::is_free;
-use crate::text::{fold, fold_words, pattern, patterns};
+use crate::phrases::{as_word, means_something, taught_word};
+use crate::text::{fold, fold_words};
 use std::ops::Range;
 
 const MAX_LENGTH: usize = 60;
-const MAX_WORDS: usize = 5;
 /// A shorter mishearing would be a part of too much else.
 const MIN_HEARD: usize = 3;
 /// Letters from which "github" is certainly GitHub, but "it" is not IT.
@@ -45,18 +41,10 @@ pub enum VocabularyError {
 impl Word {
     /// `heard` holds what it is misheard as, separated by commas.
     pub fn new(text: &str, heard: &str) -> Result<Self, VocabularyError> {
-        let text = trimmed(text);
-        // Anything else could be a control token of a voice model, which would refuse every sentence.
-        let is_word = text.chars().any(char::is_alphabetic)
-            && text.chars().all(|c| c.is_alphanumeric() || " .-'’&+#_".contains(c))
-            && text.chars().count() <= MAX_LENGTH
-            && text.split_whitespace().count() <= MAX_WORDS;
-        if !is_word {
-            return Err(VocabularyError::NoWord(text.to_owned()));
-        }
+        let text = as_word(text).ok_or_else(|| VocabularyError::NoWord(text.trim().to_owned()))?;
         let mut mishearings = Vec::new();
         for phrase in heard.split(',').map(fold_words).filter(|phrase| !phrase.is_empty()) {
-            if letters(&phrase) < MIN_HEARD || !is_free(&phrase) || goes_on(&phrase) || is_command(&phrase) {
+            if letters(&phrase) < MIN_HEARD || phrase.chars().count() > MAX_LENGTH || means_something(&phrase) {
                 return Err(VocabularyError::NoMishearing(phrase));
             }
             if !mishearings.contains(&phrase) {
@@ -125,26 +113,8 @@ fn known(memory: &MemoryStore, word: &Word) -> Result<Option<Word>, MemoryError>
 
 /// The word that the user wants to teach with `text`, in English or Spanish. `None` if it asks for something else.
 pub fn parse(text: &str) -> Option<Word> {
-    let text = without_politeness(text);
-    let new = patterns![
-        r"(?i)^learn\s+the\s+(?:word|name|term|domain)\s+(?!(?:of|for|from|in|on|and|that)\s)(.+)$",
-        r"(?i)^add\s+(.+?)\s+to\s+(?:my|the|your)\s+vocabulary$",
-        r"(?i)^aprende(?:te)?\s+(?:la\s+palabra|el\s+nombre|el\s+t[eé]rmino|el\s+dominio)\s+(?!(?:del?|en|para|que|y)\s)(.+)$",
-        r"(?i)^(?:a[ñn]ade|agrega)\s+(.+?)\s+a\s+(?:mi|tu|el)\s+vocabulario$"
-    ];
-    if let Some(word) = new.iter().find_map(|form| form.capture(&text)) {
-        return Word::new(word, "").ok();
-    }
-    let misheard =
-        pattern!(r"(?i)^(?:when(?:ever)?\s+(?:i\s+say|you\s+hear)|cuando\s+(?:yo\s+)?(?:digo|diga|oigas|escuches))\s+(.+)$");
-    let meaning = pattern!(r"(?i),?\s+(?:i\s+mean|quiero\s+decir|me\s+refiero\s+a)\s+");
-    let rest = misheard.capture(&text)?;
-    let at = meaning.find(rest)?;
-    Word::new(&rest[at.end..], &rest[..at.start].replace(',', " ")).ok()
-}
-
-fn trimmed(text: &str) -> &str {
-    text.trim_matches(|c: char| c.is_whitespace() || ".,;:!?¿¡\"'“”‘’«»".contains(c))
+    let (word, heard) = taught_word(text)?;
+    Word::new(&word, &heard).ok()
 }
 
 /// Whether speech recognition can have written `said` for `name`, which is all that `said` can be here. So this is

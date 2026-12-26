@@ -119,7 +119,7 @@ async fn the_part_under_the_pointer_scrolls_and_not_what_is_inside_it() {
     let world = world(silent()).showing(screen).start();
     for (pointer, x, y, delta_y) in [((100.0, 100.0), 50.0, 100.0, -100.0), ((400.0, 400.0), 100.0, 100.0, -25.0)] {
         *world.desktop.pointer.lock().unwrap() = Some(Point2D::new(pointer.0, pointer.1));
-        world.engine.submit("scroll down", None).await;
+        world.engine.submit("scroll down").await;
         let scroll = world.desktop.executed.lock().unwrap().last().unwrap().0.clone();
         assert_eq!((scroll.x, scroll.y, scroll.delta_y), (Some(x), Some(y), Some(delta_y)));
     }
@@ -136,7 +136,7 @@ async fn keep_scrolling_goes_on_until_it_is_stopped() {
     assert_eq!((result.end, result.can_continue), (TurnEnd::Cancelled, false));
     // It knows what was scrolled.
     let count = scrolled(&world).len();
-    assert_eq!(world.engine.submit("too far", None).await.end, TurnEnd::Succeeded);
+    assert_eq!(world.engine.submit("too far").await.end, TurnEnd::Succeeded);
     assert_eq!(scrolled(&world)[count..], [34.0]);
 }
 
@@ -154,11 +154,11 @@ async fn a_scroll_leaves_a_task_that_was_cut_off_as_it_is() {
     let asked = world.model.calls();
     // The first finds nothing to scroll, and the second goes on with the first.
     for (said, end) in [("scroll up", TurnEnd::Failed), ("keep going", TurnEnd::Succeeded)] {
-        let result = world.engine.submit(said, None).await;
+        let result = world.engine.submit(said).await;
         assert_eq!((result.end, result.can_continue, world.model.calls()), (end, false, asked), "{said}");
         assert_eq!(world.engine.unfinished().as_deref(), Some("Fill in the form"), "{said}");
     }
-    world.engine.submit("continue", None).await;
+    world.engine.submit("continue").await;
     let told = world.model.contexts.lock().unwrap().last().unwrap().memory_context.clone();
     assert!(told.contains("cut off (Stop). It was: Fill in the form"), "{told}");
     assert_eq!(world.engine.unfinished(), None);
@@ -168,7 +168,7 @@ async fn a_scroll_leaves_a_task_that_was_cut_off_as_it_is() {
 async fn keep_going_after_a_scroll_of_the_model_is_for_the_model() {
     let world = reading(Model::script(vec![done(vec![scroll_at(180.0, 100.0)]), done(vec![])]), 200, 1.0).start();
     for said in ["Read this", "keep going"] {
-        world.engine.submit(said, None).await;
+        world.engine.submit(said).await;
     }
     assert_eq!((world.model.calls(), scrolled(&world).len()), (2, 1));
 }
@@ -183,9 +183,9 @@ async fn at_the_end_the_user_hears_that_nothing_moved() {
 async fn a_scroll_with_more_steps_is_a_task_like_any_other() {
     // The view is at its end, but the click works.
     let world = reading(Model::script(vec![done(vec![]), done(vec![])]), 200, 1.0).start();
-    let result = world.engine.submit("scroll up, then click Line 5", None).await;
+    let result = world.engine.submit("scroll up, then click Line 5").await;
     assert_eq!((result.end, world.model.calls()), (TurnEnd::Succeeded, 1), "{}", result.reply);
-    world.engine.submit("more", None).await;
+    world.engine.submit("more").await;
     assert_eq!((scrolled(&world).len(), world.model.calls()), (1, 2), "the click came after the scroll");
 }
 
@@ -193,7 +193,7 @@ async fn a_scroll_with_more_steps_is_a_task_like_any_other() {
 async fn more_and_too_far_go_on_from_the_last_scroll() {
     let world = reading(silent(), 200, 1.0).start();
     for said in ["scroll down a page", "a bit more", "too far", "more"] {
-        assert_eq!(world.engine.submit(said, None).await.end, TurnEnd::Succeeded, "{said}");
+        assert_eq!(world.engine.submit(said).await.end, TurnEnd::Succeeded, "{said}");
     }
     assert_eq!(scrolled(&world), [-191.0, -34.0, 34.0, 34.0]);
 }
@@ -208,12 +208,12 @@ async fn more_follows_a_window_that_moves_and_stays_inside_one_that_shrinks() {
         screen
     };
     let world = world(silent()).showing(shown(Rect2D::new(0.0, 0.0, 800.0, 800.0))).start();
-    world.engine.submit("scroll down", None).await;
+    world.engine.submit("scroll down").await;
     let moved = Rect2D::new(400.0, 80.0, 800.0, 800.0);
     let shrunk = Rect2D::new(400.0, 80.0, 200.0, 200.0);
     for (window, x, y) in [(moved, 200.0, 120.0), (shrunk, 125.0, 45.0)] {
         world.screen.change(|now| now.controls = shown(window).controls);
-        world.engine.submit("more", None).await;
+        world.engine.submit("more").await;
         let scroll = world.desktop.executed.lock().unwrap().last().unwrap().0.clone();
         assert_eq!((scroll.x, scroll.y), (Some(x), Some(y)));
     }
@@ -278,7 +278,7 @@ async fn a_web_page_that_goes_a_short_way_is_not_scrolled_on() {
 async fn a_window_that_went_all_the_way_before_is_not_scrolled_on_at_its_end() {
     let world = reading(silent(), 45, 1.0).start();
     for said in ["scroll down a page", "scroll down a page"] {
-        assert_eq!(world.engine.submit(said, None).await.end, TurnEnd::Succeeded, "{said}");
+        assert_eq!(world.engine.submit(said).await.end, TurnEnd::Succeeded, "{said}");
     }
     assert_eq!(scrolled(&world), [-191.0, -191.0]);
 }
@@ -341,13 +341,13 @@ async fn undoing_a_scroll_goes_back_only_as_far_as_the_view_went() {
     let world = reading(silent(), 45, 1.0).start();
     world.screen.change(|now| now.ground = ground);
     for said in ["scroll down a page", "scroll down a page", "undo that", "undo that"] {
-        assert_eq!(world.engine.submit(said, None).await.end, TurnEnd::Succeeded, "{said}");
+        assert_eq!(world.engine.submit(said).await.end, TurnEnd::Succeeded, "{said}");
     }
     assert_eq!(scrolled(&world), [-191.0, -191.0, 34.0, 191.0]);
     assert!(sees(&world, "Line 0"));
 
     // A scroll at the end moves nothing, so there is nothing of it to undo.
-    world.engine.submit("scroll up", None).await;
-    let result = world.engine.submit("undo that", None).await;
+    world.engine.submit("scroll up").await;
+    let result = world.engine.submit("undo that").await;
     assert!(result.reply.contains("no step of mine"), "{}", result.reply);
 }

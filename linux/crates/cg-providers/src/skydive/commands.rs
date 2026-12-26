@@ -5,7 +5,7 @@
 
 use super::events::Answer;
 use cg_core::key_chord::{KeyChord, Modifier};
-use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Point2D};
+use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Point2D, WAIT_MS};
 use serde_json::Value;
 
 /// What opens an application, as a text of its own. Skydive has no command for it, only the launchers of macOS and
@@ -13,9 +13,6 @@ use serde_json::Value;
 pub const OPEN: &str = "@open ";
 /// What the next action does, as a text of its own. The safety rules go by that, and a click says nothing about itself.
 pub const ABOUT: &str = "@about ";
-/// How long the engine lets an action wait, in milliseconds.
-const WAITS: std::ops::RangeInclusive<f64> = 10.0..=5_000.0;
-const DEFAULT_WAIT_MS: f64 = 250.0;
 
 /// What a command came to.
 #[derive(Debug, PartialEq)]
@@ -345,9 +342,14 @@ impl Hands {
 
     fn wait(&mut self, command: &Value, batch: &mut Batch) -> Option<()> {
         let seconds = command["seconds"].as_f64().or(command["duration"].as_f64());
-        let ms = command["ms"].as_f64().or(seconds.map(|seconds| seconds * 1_000.0)).unwrap_or(DEFAULT_WAIT_MS);
-        let duration_ms = Some(ms.clamp(*WAITS.start(), *WAITS.end()) as i64);
-        self.act(DesktopAction { duration_ms, ..DesktopAction::new(Kind::Wait) }, batch);
+        let ms = command["ms"].as_f64().or(seconds.map(|seconds| seconds * 1_000.0));
+        self.act(
+            DesktopAction {
+                duration_ms: ms.map(|ms| (ms as i64).clamp(*WAIT_MS.start(), *WAIT_MS.end())),
+                ..DesktopAction::new(Kind::Wait)
+            },
+            batch,
+        );
         Some(())
     }
 

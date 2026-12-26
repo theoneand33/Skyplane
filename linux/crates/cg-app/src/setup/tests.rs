@@ -75,15 +75,9 @@ impl FakeAgents {
     fn health(&self, id: &str, model: &str) -> Checked {
         let status = *self.ready.lock().unwrap().get(id).unwrap_or(&AgentStatus::SignedOut);
         let capabilities = ProviderCapabilities {
-            provider_id: id.into(),
-            display_name: id.into(),
-            auth_mode: if id == KEY { AuthMode::ApiKey } else { AuthMode::SubscriptionCli },
-            supports_images: true,
-            supports_cancellation: true,
             default_model: model.into(),
             available_models: vec![format!("{id}-model"), "other".into()],
-            takes_small_steps: false,
-            notes: String::new(),
+            ..ProviderCapabilities::new(id, id, if id == KEY { AuthMode::ApiKey } else { AuthMode::SubscriptionCli })
         };
         let state = match status {
             AgentStatus::Ready | AgentStatus::FromEnvironment => Ok(String::new()),

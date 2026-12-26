@@ -13,8 +13,9 @@ use cg_core::key_chord::KeyChord;
 use cg_core::models::{Field, Point2D, Rect2D};
 use cg_core::ports::{Installed, SharingError};
 use cg_desktop::accessibility::{self, Element};
+use cg_desktop::accessibility::{Inspector, Outline};
 use cg_desktop::apps::{Application, Programs, StartError};
-use cg_desktop::capture::{Inspector, Outline, PICTURES_PER_SECOND, Picture, Pictures, Screen};
+use cg_desktop::capture::{PICTURES_PER_SECOND, Picture, Pictures, Screen};
 use cg_desktop::input::{Input, InputError, TextUse};
 use cg_desktop::media::{Media, MediaError};
 use cg_desktop::paused::PausedApps;
@@ -58,7 +59,7 @@ impl Desk {
         let bounds = Rect2D::new(0.0, 0.0, f64::from(SIZE.0), f64::from(SIZE.1));
         let content = Some(WINDOW);
         let (app_id, title) = (scene.app_id.into(), scene.title.into());
-        let window = Window { id: "editor".into(), app_id, title, pid: Some(1), content, is_minimized: false };
+        let window = Window { id: "editor".into(), app_id, title, pid: Some(1), content, ..Window::default() };
         let desktop = Desktop {
             screens: vec![Monitor { bounds, scale: 1.0, name: None }],
             windows: vec![window],

@@ -61,3 +61,20 @@ async fn words_are_picked_up_from_the_model_and_addresses_only_from_what_is_type
     user.view_until(|view| matches!(view.state, AssistantState::Idle | AssistantState::Listening { .. })).await;
     assert_eq!(words(&user), ["skyplane.dev", "Siobhan"]);
 }
+
+#[tokio::test]
+async fn a_pinned_instruction_that_waited_for_the_screen_was_not_typed() {
+    let user = careful_user(world(model()));
+    let pinned = "Compare exampel.com";
+    user.order(Order::Run(pinned.into()));
+    user.view_until(|view| view.request.is_some()).await;
+    user.order(Order::ShareScreen(Some(pinned.into())));
+    until(|| user.world.model.contexts.lock().unwrap().len() == 1).await;
+    user.view_until(|view| view.state == AssistantState::Idle).await;
+    assert!(words(&user).is_empty(), "{:?}", words(&user));
+
+    user.order(Order::Submit("Compare example.com".into()));
+    until(|| user.world.model.contexts.lock().unwrap().len() == 2).await;
+    user.view_until(|view| view.state == AssistantState::Idle).await;
+    assert_eq!(words(&user), ["example.com"]);
+}

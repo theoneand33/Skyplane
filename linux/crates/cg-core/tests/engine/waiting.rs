@@ -74,12 +74,12 @@ async fn an_export_that_outlasts_the_turn_can_be_continued() {
         .config(|c| c.max_wait = ms(200))
         .on_action(|_, screen| screen.ax_summary = "Exporting".into())
         .start();
-    let first = world.engine.submit("Export the video", None).await;
+    let first = world.engine.submit("Export the video").await;
     assert_eq!((first.end, first.reply.as_str()), (TurnEnd::Failed, STILL_WAITING_REPLY));
     assert_eq!(world.task_state(&first), TaskState::Active);
 
     world.screen.change(|now| now.ax_summary = "Export complete".into());
-    let second = world.engine.submit("continue", None).await;
+    let second = world.engine.submit("continue").await;
     assert_eq!((second.end, second.task_id), (TurnEnd::Succeeded, first.task_id));
     assert_eq!(world.desktop.count(Kind::Click), 1);
 }

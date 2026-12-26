@@ -36,7 +36,7 @@ async fn an_answer_given_as_soon_as_it_is_asked_for_counts() {
             }
         }
     });
-    assert_eq!(world.engine.submit("Delete this file", None).await.end, TurnEnd::Succeeded);
+    assert_eq!(world.engine.submit("Delete this file").await.end, TurnEnd::Succeeded);
     assert_eq!(world.desktop.kinds().len(), 1);
 }
 
@@ -103,5 +103,5 @@ async fn an_approval_does_not_carry_over_to_a_changed_screen() {
     let result = turn.await.unwrap();
     assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 2));
     assert!(world.desktop.kinds().is_empty());
-    assert_eq!(world.engine.metrics().stale_frame_rejections, 1);
+    assert!(result.outcomes[0].skipped_due_to_stale_frame);
 }

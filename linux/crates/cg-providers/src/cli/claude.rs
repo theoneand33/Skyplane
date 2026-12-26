@@ -76,15 +76,9 @@ impl Agent for Claude {
 
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
-            provider_id: ID.into(),
-            display_name: "Claude Code (claude.ai subscription)".into(),
-            auth_mode: AuthMode::SubscriptionCli,
-            supports_images: true,
-            supports_cancellation: true,
             default_model: self.model.clone(),
             available_models: MODELS.map(str::to_owned).to_vec(),
-            takes_small_steps: false,
-            notes: "Uses the claude command you are signed in to, without its tools.".into(),
+            ..ProviderCapabilities::new(ID, "Claude Code (claude.ai subscription)", AuthMode::SubscriptionCli)
         }
     }
 

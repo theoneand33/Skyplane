@@ -42,7 +42,7 @@ impl Overlay {
     /// The model saw a picture at twice the size of the screen.
     fn draw(&mut self, items: &[ScreenAnnotation]) {
         let bounds = Rect2D::new(1920.0, 0.0, 1200.0, 800.0);
-        let display = DisplayDescriptor { id: 1, bounds, scale_factor: 2.0, is_primary: false };
+        let display = DisplayDescriptor { id: 1, bounds, scale_factor: 2.0 };
         self.change(|ink, now| ink.draw(items, &ImageMapping { image_width: 2400, image_height: 1600, display: &display }, now));
     }
 

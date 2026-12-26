@@ -125,3 +125,10 @@ fn a_word_has_one_spelling_and_keeps_its_mishearings() {
     word("GitHub", "").save(&memory).unwrap();
     assert!(memory.notes(Some(MemoryScope::Vocabulary)).unwrap().iter().all(|note| note.content.is_empty()));
 }
+
+#[test]
+fn what_steers_skyplane_is_no_mishearing() {
+    for heard in ["stop watching", "stop listening", "share my screen", "continue"] {
+        assert!(Word::new("Siobhan", heard).is_err(), "{heard}");
+    }
+}

@@ -1,15 +1,15 @@
 //! The settings.
 
-use super::{Bar, Fields, PAGE_PADDING, agents, compact, handle, history, paused, shortcuts, voice};
+use super::memory;
+use super::parts::{problem, scroll, select};
+use super::{Bar, PAGE_PADDING, agents, compact, handle, history, paused, shortcuts, voice};
 use crate::look::{enabled, kit, link, primary, quiet, reachable, round, secondary, space, strong, style, white};
 use crate::placement::Position;
-use crate::setup::{NoteKind, SetupOrder, Update};
+use crate::setup::{SetupOrder, Update};
 use crate::{icons, look};
 use cg_core::assistant::{Microphone, Order, Page};
-use cg_core::memory::Note;
-use cg_core::routines::Routine;
-use rune::{El, ScrollSpec, col, el, icon, row, text};
-use rune_kit::{ScrollBar, ScrollBarStyle, SegmentedControl, Switch, TextInput};
+use rune::{El, col, el, row, text};
+use rune_kit::{SegmentedControl, Switch};
 
 const PAGES: [(Page, &str); 5] = [
     (Page::Agent, "Agent"),
@@ -23,7 +23,7 @@ pub(super) fn view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>,
     let content = match page {
         Page::General => general(bar, menus),
         Page::Access => access(bar, menus, is_still),
-        Page::Memory => memory(bar, menus),
+        Page::Memory => memory::view(bar, menus),
         Page::History => history::view(bar),
         _ => with_footer("agents", agents::list(bar, menus), agents::footer(bar)),
     };
@@ -56,18 +56,6 @@ fn frame(bar: &Bar, page: Page, area: (f32, f32)) -> El {
     col().w_full().h_full().padding(PAGE_PADDING).gap(13.0).child(header)
 }
 
-pub(super) fn scroll(key: &str, content: El) -> El {
-    const FADE: f32 = 20.0;
-    let thumb = ScrollBarStyle::native(white(0.36), white(0.6)).always_visible();
-    // It cuts off what is outside of it, so it leaves room for the focus ring.
-    let area = col().key(key.to_owned()).mx(-look::RING).my(-look::RING).padding(look::RING).grow(1.0).min_h(0.0);
-    area.scroll(ScrollSpec { stick_bottom: false })
-        .scroll_edge_fade(FADE)
-        .scroll_margin(FADE)
-        .child(content)
-        .scroll_bar_styled(thumb)
-}
-
 fn with_footer(key: &str, content: El, footer: El) -> El {
     col().w_full().grow(1.0).min_h(0.0).gap(12.0).child(scroll(key, content)).child(look::line()).child(footer)
 }
@@ -83,7 +71,7 @@ fn screen(bar: &Bar, menus: &mut Vec<El>) -> Option<El> {
     let names: Vec<&str> = [ANY_SCREEN].into_iter().chain(bar.screens.iter().map(String::as_str)).collect();
     // One that is not connected now stays chosen for later, but the bar is elsewhere.
     let chosen = bar.setup.screen.as_deref().filter(|chosen| names.contains(chosen)).unwrap_or(ANY_SCREEN);
-    let menu = agents::select(bar, "screen".into(), "Screen of the bar", &names, Some(chosen), |bar, name| {
+    let menu = select(bar, "screen".into(), "Screen of the bar", &names, Some(chosen), |bar, name| {
         bar.set_up(SetupOrder::UseScreen((name != ANY_SCREEN).then(|| name.to_owned())));
     });
     let menu = menu.width(150.0).build(&kit(), menus);
@@ -224,7 +212,7 @@ fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
     };
     let explanation =
         format!("While sharing, {} receives screenshots and visible context. {}", bar.setup.model(), crate::words::HOW_IT_ASKS);
-    let explanation = bar.problem().map_or_else(|| quiet(explanation, 12.0).wrap(), voice::problem);
+    let explanation = bar.problem().map_or_else(|| quiet(explanation, 12.0).wrap(), problem);
     let content = col()
         .w_full()
         .gap(11.0)
@@ -239,152 +227,4 @@ fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
         .child(explanation)
         .child(sharing);
     scroll("access", content)
-}
-
-/// The kinds of notes that can be written on the page.
-const KINDS: [(NoteKind, &str, &str); 4] = [
-    (NoteKind::Preference, "Preference", "Preferences"),
-    (NoteKind::General, "General", "General"),
-    (NoteKind::Task, "Task", "Current task"),
-    (NoteKind::Word, "Word", "Words"),
-];
-
-fn memory(bar: &Bar, menus: &mut Vec<El>) -> El {
-    let chosen = bar.fields.note_kind.unwrap_or(NoteKind::Preference);
-    let names = KINDS.map(|(_, name, _)| name);
-    let current = KINDS.iter().find(|(kind, ..)| *kind == chosen).map(|(_, name, _)| *name);
-    let kind = agents::select(bar, "note-kind".into(), "Kind of note", &names, current, |bar, name| {
-        bar.fields.note_kind = KINDS.iter().find(|(_, shown, _)| *shown == name).map(|(kind, ..)| *kind);
-    });
-    let name = TextInput::new(&bar.fields.note_name)
-        .label("Name")
-        .placeholder("Name")
-        .width(Some(110.0))
-        .on_edit(|bar: &mut Bar| &mut bar.fields.note_name)
-        .on_submit(|bar: &mut Bar, _| remember(bar))
-        .build(&kit())
-        .key("note-name");
-    let (label, placeholder) = if chosen == NoteKind::Word {
-        ("What it is heard as", "Heard as… (optional)")
-    } else {
-        ("What to remember", "Remember…")
-    };
-    let content = TextInput::new(&bar.fields.note_text)
-        .label(label)
-        .placeholder(placeholder)
-        .width(None)
-        .on_edit(|bar: &mut Bar| &mut bar.fields.note_text)
-        .on_submit(|bar: &mut Bar, _| remember(bar))
-        .build(&kit())
-        .key("note-text");
-    let form = row()
-        .w_full()
-        .gap(8.0)
-        .items_center()
-        .child(kind.width(112.0).build(&kit(), menus))
-        .child(name)
-        .child(el().grow(1.0).min_w(0.0).child(content))
-        .child(enabled(primary("add-note", "Add"), bar.fields.has_note(), remember));
-    let [preferences, general, task, words] = KINDS.map(|(kind, _, title)| {
-        let none =
-            if kind == NoteKind::Word { "Say “learn the word” and a name that is often misheard." } else { "No notes" };
-        notes(bar, kind, title, none)
-    });
-    let routines = notes(bar, NoteKind::Routine, "Routines", "Say “teach a routine” to add one.");
-    let problem = bar.setup.note_problem.as_deref().map(voice::problem);
-    let form = col().w_full().gap(4.0).child(form).children(problem).children(undo(bar));
-    col()
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(10.0)
-        .child(form)
-        .child(scroll("notes", col().w_full().gap(10.0).children([preferences, general, routines, words, task])))
-}
-
-impl Fields {
-    /// The note the user is writing.
-    pub(super) fn note(&self) -> (NoteKind, String, String) {
-        let kind = self.note_kind.unwrap_or(NoteKind::Preference);
-        (kind, self.note_name.text.trim().to_owned(), self.note_text.text.trim().to_owned())
-    }
-
-    /// Whether it can be saved. A word needs nothing but itself.
-    fn has_note(&self) -> bool {
-        let (kind, name, text) = self.note();
-        !name.is_empty() && (kind == NoteKind::Word || !text.is_empty())
-    }
-}
-
-/// What was deleted, in words.
-pub(super) fn deleted(notes: &[Note]) -> Option<String> {
-    match notes {
-        [] => None,
-        [note] => Some(format!("Deleted “{}”.", note.key)),
-        notes => Some(format!("Deleted {} notes.", notes.len())),
-    }
-}
-
-fn undo(bar: &Bar) -> Option<El> {
-    let deleted = deleted(&bar.setup.forgotten)?;
-    let undo = link("undo", "Undo").on_press(|bar: &mut Bar| bar.set_up(SetupOrder::RestoreNotes));
-    Some(row().w_full().gap(6.0).items_center().child(quiet(deleted, 12.0).truncate()).child(undo))
-}
-
-fn remember(bar: &mut Bar) {
-    if bar.fields.has_note() {
-        let (kind, name, text) = bar.fields.note();
-        bar.fields.is_saving_note = true;
-        bar.set_up(SetupOrder::Remember { kind, name, text });
-    }
-}
-
-fn notes(bar: &Bar, kind: NoteKind, title: &str, none: &'static str) -> El {
-    let notes: Vec<_> = bar.setup.notes.iter().filter(|note| kind.holds(note)).collect();
-    // The notes of a task go away with it.
-    let clear = (kind != NoteKind::Task && !notes.is_empty()).then(|| {
-        link(&format!("clear-{title}"), "Clear")
-            .h(24.0)
-            .label(format!("Clear {title}"))
-            .on_press(move |bar: &mut Bar| bar.set_up(SetupOrder::ForgetAll(kind)))
-    });
-    let heading = row()
-        .w_full()
-        .h(24.0)
-        .items_center()
-        .child(text(title.to_owned()).role("heading").font(style(12.0, 600.0)).color(white(0.6)))
-        .child(space())
-        .children(clear);
-    let group = col().w_full().gap(4.0).child(heading);
-    if notes.is_empty() {
-        return group.child(quiet(none, 12.0));
-    }
-    group.children(notes.into_iter().map(note))
-}
-
-fn note(note: &Note) -> El {
-    let id = note.id.clone();
-    let content = Routine::read(note).map_or_else(|| note.content.clone(), |routine| routine.outline());
-    let forget = reachable(el())
-        .key(format!("forget-{id}"))
-        .role("button")
-        .label(format!("Forget {}", note.key))
-        .help("Forget")
-        .size(24.0, 24.0)
-        .radius(12.0)
-        .center()
-        .hover_fill(white(0.12))
-        .child(icon(&icons::TRASH, 13.0).color(white(0.6)))
-        .on_press(move |bar: &mut Bar| bar.set_up(SetupOrder::Forget(id.clone())));
-    row()
-        .w_full()
-        .px(10.0)
-        .py(4.0)
-        .gap(9.0)
-        .radius(9.0)
-        .items_center()
-        .fill(white(0.06))
-        .child(strong(note.key.clone(), 12.0).wrap().max_w(150.0))
-        .child(quiet(content, 12.0).color(white(0.78)).wrap().grow(1.0).min_w(0.0))
-        .child(forget)
 }

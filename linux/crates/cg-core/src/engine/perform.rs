@@ -5,7 +5,7 @@ use super::{Shared, join, log};
 use crate::clock::monotonic_ms;
 use crate::controls::Control;
 use crate::coordinates::ImageMapping;
-use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Point2D, ScreenFrame};
+use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Point2D, Reach, ScreenFrame};
 use crate::ports::DesktopError;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -149,11 +149,6 @@ pub(super) fn preview_point(action: &DesktopAction, frame: &ScreenFrame) -> Opti
         return Some(ImageMapping::from(frame).to_screen(pixel));
     }
     let bounds = frame.display.bounds;
-    matches!(action.kind, Kind::OpenApp | Kind::FocusApp | Kind::Scroll | Kind::TypeText | Kind::PressKey)
+    (action.kind.opens() || action.kind == Kind::Scroll || action.kind.reach() == Reach::Keyboard)
         .then(|| Point2D::new(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.45))
-}
-
-/// Input that is only right for the screen the model saw.
-pub(super) fn needs_same_screen(kind: Kind) -> bool {
-    kind.uses_coordinates() || matches!(kind, Kind::PressKey | Kind::TypeText)
 }

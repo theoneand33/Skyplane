@@ -5,10 +5,9 @@ use super::perform::preview_point;
 use super::{Shared, State};
 use crate::clock::monotonic_ms;
 use crate::models::{AssistantState, DesktopAction, ScreenFrame, TurnEvent};
-use crate::safety::{SafetyAssessment, Target};
+use crate::safety::{self, SafetyAssessment, Target};
 use crate::trace::{self, Stage};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -25,8 +24,6 @@ pub(super) struct Hand {
     pub instruction: String,
     /// It takes back the last step, and does none of its own.
     pub is_undoing: bool,
-    pub started_ms: f64,
-    pub has_acted: Arc<AtomicBool>,
 }
 
 impl Hand {
@@ -52,9 +49,6 @@ impl Hand {
     pub fn announce(&self, action: &DesktopAction, frame: &ScreenFrame, status: &str) -> Result<(), Cancelled> {
         let label = if action.reason.is_empty() { status } else { &action.reason }.to_owned();
         self.with_state(|state| {
-            if !self.has_acted.swap(true, Ordering::Relaxed) {
-                state.samples.intent_to_first_action.push(monotonic_ms() - self.started_ms);
-            }
             self.shared.step_begins(&mut state.progress, action);
             if self.is_undoing {
                 state.steps.try_last();
@@ -79,7 +73,7 @@ impl Hand {
 
     /// The same for an action that has begun and is in the trace already.
     pub fn judge(&self, action: &DesktopAction, frame: &ScreenFrame) -> SafetyAssessment {
-        self.shared.safety.assess(action, Self::target(frame), &self.instruction)
+        safety::assess(action, Self::target(frame), &self.instruction)
     }
 
     /// How long the user must still leave the mouse and the keyboard alone.

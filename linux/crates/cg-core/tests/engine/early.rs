@@ -158,7 +158,7 @@ async fn no_text_is_typed_on_a_screen_that_the_model_did_not_see() {
     // It changes right after the model got its picture.
     let changed = || Ok(ScreenFrame { window_title: "Another".into(), ..form(search()) });
     world.screen.fresh.lock().unwrap().extend([changed(), changed()]);
-    let result = world.engine.submit("Write it", None).await;
+    let result = world.engine.submit("Write it").await;
     assert!(result.outcomes[0].skipped_due_to_stale_frame, "{:?}", result.outcomes);
     assert_eq!(world.desktop.typed(), "");
 }
@@ -184,7 +184,7 @@ async fn a_text_that_broke_off_is_continued_and_not_typed_twice() {
         let typed: String =
             log.iter().rev().map(|entry| entry.text.trim_start_matches("Typed “").trim_end_matches('”')).collect();
         assert_eq!(typed.replace(' ', ""), LETTER.replace(' ', ""), "the history lists each part once");
-        assert!(told.detail.contains("its whole text again"), "{told:?}");
+        assert!(told.advice.is_some_and(|advice| advice.contains("its whole text again")), "{told:?}");
     }
 }
 

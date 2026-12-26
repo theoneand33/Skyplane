@@ -10,7 +10,7 @@ use cg_core::clock::monotonic_ms;
 use cg_core::coordinates::ImageMapping;
 use cg_core::key_chord::KeyChord;
 use cg_core::models::{DesktopAction, DesktopActionKind, Point2D, Rect2D, ScreenFrame};
-use cg_core::safety::{RiskTier, SafetyPolicy, Target as App};
+use cg_core::safety::{self, Target as App};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -50,7 +50,7 @@ impl<'a> Ground<'a> {
 
     /// Returns with the reason once the script may not go on.
     pub(super) async fn lost(&self) -> String {
-        let mut reports = self.capture.windows.desktop();
+        let mut reports = self.capture.guard.desktop();
         loop {
             if let Err(reason) = self.check(&reports.borrow_and_update()) {
                 return reason;
@@ -65,20 +65,20 @@ impl<'a> Ground<'a> {
 
     /// The desktop and the window's place in the pictures, if the script may still see and use them.
     async fn desktop(&self) -> Result<(Desktop, Rect2D), String> {
-        self.capture.guarded().await.map_err(|error| error.0)?;
+        self.capture.guard.look(|_| Ok(self.frame.display.clone())).await?;
         // The question about password fields takes a while, and another window may have come since.
         self.latest()
     }
 
     /// The same without a wait, so what follows at once cannot come after another window.
     fn latest(&self) -> Result<(Desktop, Rect2D), String> {
-        let desktop = self.capture.windows.desktop().borrow().clone();
+        let desktop = self.capture.guard.desktop().borrow().clone();
         self.check(&desktop).map(|place| (desktop, place))
     }
 
     /// The part of the window that the pictures show.
     fn check(&self, desktop: &Desktop) -> Result<Rect2D, String> {
-        self.capture.keep_out_of_paused(desktop, self.frame.display.bounds).map_err(|error| error.0)?;
+        self.capture.guard.keeps_out(desktop, self.frame.display.bounds)?;
         let front = desktop.front().filter(|front| front.id == self.window);
         let front = front.ok_or("Another window came to the front.")?;
         if !desktop.screens.iter().any(|screen| screen.bounds == self.frame.display.bounds) {
@@ -285,8 +285,8 @@ impl<'a> Hands<'a> {
         let frame = self.ground.frame;
         let app = App { app_name: &frame.frontmost_app, app_id: &frame.frontmost_app_id, window_title: &frame.window_title };
         // The user agreed to a script and not to each of its keys, so none that needs their word is pressed.
-        let risk = SafetyPolicy::new("").assess(&action, app, "");
-        if !matches!(risk.tier, RiskTier::Safe | RiskTier::Reversible) {
+        let risk = safety::assess(&action, app, "");
+        if !risk.tier.needs_no_answer() {
             return mistake(format!("a script may not press {key}: {}", risk.reason));
         }
         let Some(chord) = KeyChord::parse(key, &[]) else { return mistake(format!("there is no key {key}")) };

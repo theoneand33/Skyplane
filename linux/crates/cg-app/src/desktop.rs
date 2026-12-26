@@ -25,7 +25,6 @@ use crate::{Failure, folders, registry};
 use cg_core::assistant::{self, Assistant, Order, Page, View};
 use cg_core::engine::{EngineConfig, TurnEngine};
 use cg_core::memory::MemoryStore;
-use cg_core::safety::SafetyPolicy;
 use cg_desktop::apps::{Programs, System};
 use cg_desktop::hotkeys::{Edge, Hotkey};
 use cg_desktop::session::SharedDesktop;
@@ -75,18 +74,17 @@ async fn start(settings: Arc<SettingsFile>, updater: Arc<Updater>) -> Result<(Li
     let chosen = settings.get();
     let registry = Arc::new(registry(&chosen)?);
     let memory = Arc::new(MemoryStore::open(&folders::memory())?);
-    let voices = Arc::new(AllVoices::new(registry.keys.clone(), memory.clone(), &Choice::of(&chosen))?);
+    let voices = Arc::new(AllVoices::new(registry.keys(), memory.clone(), &Choice::of(&chosen))?);
     let (wanted, wants) = watch::channel(shortcuts::chosen(&chosen));
     let (local, close_desktop) = system::desktop(&settings, &wants);
     // Jump until the first window reports the system preference.
     let (reduced_motion, reduced) = watch::channel(true);
     let (paused, pauses) = watch::channel(chosen.paused_apps.clone());
-    let desktop = Arc::new(SharedDesktop::new(local).with_reduced_motion(reduced).with_paused(pauses.into()));
+    let desktop = Arc::new(SharedDesktop::new(local, pauses.into()).with_reduced_motion(reduced));
 
     // The setup puts the user's own in its place before anything is asked of it.
     let any_provider = registry.provider(SUBSCRIPTIONS[0].id, None).await.ok_or("There is no model provider.")?;
-    let safety = SafetyPolicy::new(folders::home());
-    let engine = TurnEngine::new(any_provider, desktop.clone(), desktop.clone(), memory.clone(), safety, EngineConfig::default());
+    let engine = TurnEngine::new(any_provider, desktop.clone(), desktop.clone(), memory.clone(), EngineConfig::default());
     let engine = Arc::new(engine);
     engine.resume_last_task();
     let (assistant, signals) = Assistant::start(assistant::Setup {
