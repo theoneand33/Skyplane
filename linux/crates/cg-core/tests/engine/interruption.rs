@@ -3,7 +3,7 @@ use cg_core::engine::TurnEnd;
 use cg_core::memory::TaskState;
 use cg_core::models::{AssistantState, DesktopActionKind as Kind, TurnEvent};
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_interruption_cancels_at_once_and_nothing_runs_later() {
     let world = world(Model::script(vec![say("Clicking now", done(vec![click(100.0, 100.0)]))]).delay(ms(300))).start();
     let mut events = world.engine.subscribe();
@@ -25,7 +25,7 @@ async fn an_interruption_cancels_at_once_and_nothing_runs_later() {
     assert!(matches!(after.as_slice(), [TurnEvent::StateChanged(AssistantState::Idle)]), "{after:?}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_new_instruction_replaces_the_running_one() {
     let model = Model::answering(|context| {
         Ok(done(vec![type_text(if context.user_instruction.contains("CORRECTED") { "CORRECTED" } else { "OBSOLETE" })]))
@@ -39,7 +39,7 @@ async fn a_new_instruction_replaces_the_running_one() {
     assert_eq!(executed.iter().map(|(action, _)| action.text.as_deref()).collect::<Vec<_>>(), [Some("CORRECTED")]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn touching_the_mouse_stops_the_pointer_before_it_presses() {
     for streaming in [false, true] {
         let model = Model::script(vec![done(vec![click(120.0, 200.0)])]);
@@ -54,16 +54,16 @@ async fn touching_the_mouse_stops_the_pointer_before_it_presses() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_next_turn_leaves_the_mouse_alone_until_the_user_has_let_go() {
     let world = world(Model::script(vec![done(vec![click(120.0, 200.0)])])).config(|c| c.user_quiet = ms(150)).start();
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     world.engine.notify_user_input(false).await;
     assert_eq!(world.engine.submit("Click", None).await.end, TurnEnd::Succeeded);
     assert!(started.elapsed() >= ms(150));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_interruption_while_the_result_is_checked_cancels_the_turn() {
     let world = world(Model::script(vec![check(vec![type_text("hello")])])).config(|c| c.settle = ms(2_000)).start();
     let turn = world.submit("Type and check");
@@ -74,7 +74,7 @@ async fn an_interruption_while_the_result_is_checked_cancels_the_turn() {
     assert_eq!((metrics.cancelled_turns, metrics.succeeded_turns), (1, 0));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_interrupted_wait_stays_interrupted() {
     let world = world(Model::script(vec![check(vec![wait(2_000)])])).start();
     let turn = world.submit("Wait for the export");
@@ -84,7 +84,7 @@ async fn an_interrupted_wait_stays_interrupted() {
     assert_eq!((result.end, world.task_state(&result)), (TurnEnd::Cancelled, TaskState::Interrupted));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn pausing_stops_the_turn_until_the_next_instruction() {
     let world = world(Model::script(vec![done(vec![])]).delay(ms(50))).start();
     let turn = world.submit("Hello");
@@ -97,7 +97,7 @@ async fn pausing_stops_the_turn_until_the_next_instruction() {
     assert_eq!(world.engine.submit("Hello", None).await.end, TurnEnd::Succeeded);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_caller_that_stops_waiting_does_not_stop_the_turn() {
     let world = world(Model::script(vec![done(vec![click(1.0, 1.0)])]).delay(ms(30))).start();
     assert!(tokio::time::timeout(ms(10), world.engine.submit("Click", None)).await.is_err());

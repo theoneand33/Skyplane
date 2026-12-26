@@ -142,7 +142,7 @@ skyplane-desktop voice listen
 cargo test
 ```
 
-Tests that need a voice model are skipped. To run them, download the model and name its folder:
+On Linux, some tests start a private message bus, which needs `dbus-daemon`. Tests that need a voice model are skipped. To run them, download the model and name its folder:
 
 ```sh
 SKYPLANE_DESKTOP_MODELS_DIR=~/.local/share/skyplane-desktop/models cargo test -- --include-ignored

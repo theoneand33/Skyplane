@@ -82,7 +82,7 @@ What follows about compositors is for Linux.
 
 ## Tested
 
-`cargo test -p cg-desktop` covers the rules, the key tables of real layouts, and the libei client and the claimed shortcuts against small compositors that speak the protocols. `--include-ignored` adds the KWin link and the shortcuts on a private message bus (needs `dbus-daemon`).
+`cargo test -p cg-desktop` covers the rules, the key tables of real layouts, and the libei client and the claimed shortcuts against small compositors that speak the protocols. The KWin link, the media players and the shortcuts run on a private message bus (needs `dbus-daemon`).
 
 Tried in headless sessions in containers, with the real compositors:
 

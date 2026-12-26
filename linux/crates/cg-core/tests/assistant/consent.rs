@@ -15,7 +15,7 @@ fn said_done(signal: &Signal) -> bool {
     *signal == Signal::Say("Done.".into())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_instruction_waits_until_the_screen_is_shared() {
     let mut user = careful_user(answer());
     user.order(Order::Submit("Summarise this".into()));
@@ -31,7 +31,7 @@ async fn an_instruction_waits_until_the_screen_is_shared() {
     assert!(!user.view().remembers_sharing);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn going_on_waits_for_the_screen_without_filling_the_text_field() {
     let mut user = careful_user(world(Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())))));
     user.order(Order::ShareScreen(Some("Summarise this".into())));
@@ -48,7 +48,7 @@ async fn going_on_waits_for_the_screen_without_filling_the_text_field() {
     assert_eq!(user.world.model.contexts.lock().unwrap()[1].user_instruction, "Continue");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn sharing_takes_more_than_a_yes() {
     let mut user = careful_user(answer());
     user.starts_listening().await;
@@ -62,7 +62,7 @@ async fn sharing_takes_more_than_a_yes() {
     user.signal(said_done).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cancelling_drops_the_waiting_instruction() {
     let user = careful_user(answer());
     user.starts_listening().await;
@@ -103,7 +103,7 @@ async fn a_refusal_is_shown_for_a_while() {
     assert_eq!(user.view().notice, None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn sharing_that_ends_outside_skyplane_is_noticed() {
     let mut user = user(world(Model::script(vec![check(vec![wait(5_000)])])));
     user.order(Order::Submit("Wait".into()));
@@ -114,7 +114,7 @@ async fn sharing_that_ends_outside_skyplane_is_noticed() {
     assert_eq!((view.state, view.notice.as_deref()), (AssistantState::Idle, Some("Screen sharing stopped.")));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn stop_sharing_is_remembered_and_listening_goes_on() {
     let user = user(answer());
     user.starts_listening().await;
@@ -127,7 +127,7 @@ async fn stop_sharing_is_remembered_and_listening_goes_on() {
     user.view_until(|view| view.sharing == SharingState::On).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn another_model_needs_consent_of_its_own() {
     for remembers in [false, true] {
         let mut user = if remembers { user(answer()) } else { careful_user(answer()) };
@@ -141,7 +141,7 @@ async fn another_model_needs_consent_of_its_own() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn only_an_accepted_keyboard_dismissal_counts() {
     let user = careful_user(answer());
     user.order(Order::Open(Page::Welcome));

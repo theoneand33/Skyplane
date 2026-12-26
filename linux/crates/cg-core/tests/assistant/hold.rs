@@ -40,7 +40,7 @@ fn instructions(user: &User) -> Vec<String> {
     user.world.model.contexts.lock().unwrap().iter().map(|context| context.user_instruction.clone()).collect()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_hold_is_one_instruction_and_closes_the_microphone() {
     let mut user = user(answer());
     presses(&user).await;
@@ -57,7 +57,7 @@ async fn a_hold_is_one_instruction_and_closes_the_microphone() {
     assert!(!user.voice.is_listening());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_release_waits_for_every_text() {
     let mut user = user(answer());
     presses(&user).await;
@@ -73,7 +73,7 @@ async fn the_release_waits_for_every_text() {
     assert_eq!(instructions(&user), ["Open the browser and go to the news"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_words_before_a_pause_stay_while_more_are_spoken() {
     let user = user(answer());
     presses(&user).await;
@@ -84,7 +84,7 @@ async fn the_words_before_a_pause_stay_while_more_are_spoken() {
     user.view_until(|view| view.state.label() == "Open the browser and go").await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_tap_starts_and_stops_listening() {
     let user = user(answer());
     user.order(PRESS);
@@ -99,7 +99,7 @@ async fn a_tap_starts_and_stops_listening() {
     assert_eq!((view.state, view.sharing), (AssistantState::Idle, SharingState::Off));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_tap_sends_off_what_is_being_said() {
     for has_paused in [false, true] {
         let user = user(answer());
@@ -120,7 +120,7 @@ async fn a_tap_sends_off_what_is_being_said() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_hold_while_listening_is_one_instruction_too() {
     let user = user(answer());
     user.starts_listening().await;
@@ -135,7 +135,7 @@ async fn a_hold_while_listening_is_one_instruction_too() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_hold_without_words_closes_the_microphone() {
     for cough in [false, true] {
         let user = user(answer());
@@ -149,7 +149,7 @@ async fn a_hold_without_words_closes_the_microphone() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_press_stops_the_running_task_before_the_release() {
     let user = user(world(Model::script(vec![check(vec![wait(5_000)])])));
     user.starts_listening().await;
@@ -162,7 +162,7 @@ async fn a_press_stops_the_running_task_before_the_release() {
     user.view_until(|view| view.microphone == Microphone::Off).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_press_drops_an_instruction_that_is_not_understood_yet() {
     let user = user(answer());
     user.starts_listening().await;
@@ -174,7 +174,7 @@ async fn a_press_drops_an_instruction_that_is_not_understood_yet() {
     user.view_until(is_listening).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_hold_without_words_leaves_the_question_open() {
     let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
     user.order(Order::Submit("Quit".into()));
@@ -185,7 +185,7 @@ async fn a_hold_without_words_leaves_the_question_open() {
     assert_eq!((view.confirmation, view.sharing), (asked, SharingState::On));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn without_a_release_the_next_press_sends_off_the_hold() {
     let user = user(answer());
     presses(&user).await;
@@ -197,7 +197,7 @@ async fn without_a_release_the_next_press_sends_off_the_hold() {
     presses(&user).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_desktop_without_releases_works_as_with_the_button() {
     let user = user(answer());
     user.order(PRESS_ONLY);
@@ -213,7 +213,7 @@ async fn a_desktop_without_releases_works_as_with_the_button() {
     user.view_until(|view| view.microphone == Microphone::Off).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_unexpected_release_sends_off_the_rest() {
     let user = user(answer());
     user.order(PRESS_ONLY);
@@ -224,7 +224,7 @@ async fn an_unexpected_release_sends_off_the_rest() {
     assert_eq!((instructions(&user), user.view().microphone), (vec!["Hello".into()], Microphone::Off));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_new_press_makes_way_for_new_words() {
     let user = user(answer());
     presses(&user).await;
@@ -241,7 +241,7 @@ async fn a_new_press_makes_way_for_new_words() {
     assert_eq!(instructions(&user), ["Goodbye moon"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn stop_drops_a_hold() {
     let user = user(answer());
     presses(&user).await;
@@ -253,7 +253,7 @@ async fn stop_drops_a_hold() {
     assert_eq!((user.world.model.calls(), user.view().state), (0, AssistantState::Idle));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn holds_can_answer_a_question() {
     for (answer, pressed) in [("Yes, go ahead", 1), ("No", 0)] {
         let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
@@ -269,7 +269,7 @@ async fn holds_can_answer_a_question() {
 }
 
 /// The compact bar has no keyboard on GNOME, and after a hold nobody listens for a "yes" either.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_question_after_a_hold_can_be_answered_by_key() {
     let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
     // The first asks. The others leave it open: one without words, one that is no clear answer.
@@ -289,7 +289,7 @@ async fn a_question_after_a_hold_can_be_answered_by_key() {
     assert_eq!(user.view().page, None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_question_while_listening_stays_on_the_bar() {
     let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
     user.starts_listening().await;
@@ -298,7 +298,7 @@ async fn a_question_while_listening_stays_on_the_bar() {
     assert_eq!((view.microphone, view.page), (Microphone::On, None));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_tap_drops_the_question() {
     let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
     user.order(Order::Submit("Quit".into()));
@@ -310,7 +310,7 @@ async fn a_tap_drops_the_question() {
     assert_eq!(user.world.desktop.count(Kind::PressKey), 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_hold_can_allow_the_screen_that_an_instruction_waits_for() {
     let user = careful_user(answer());
     for words in ["Summarise this", "Share my screen"] {
@@ -323,7 +323,7 @@ async fn a_hold_can_allow_the_screen_that_an_instruction_waits_for() {
     assert_eq!(instructions(&user), ["Summarise this"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_hold_is_whole_when_the_screen_is_shared_meanwhile() {
     let user = careful_user(answer());
     user.order(Order::Submit("Summarise this".into()));
@@ -338,7 +338,7 @@ async fn a_hold_is_whole_when_the_screen_is_shared_meanwhile() {
     assert_eq!((instructions(&user), user.view().request), (vec!["Do not open the browser".into()], None));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_request_starts_after_a_hold_that_does_not_replace_it() {
     for words in [None, Some("..."), Some("Yes")] {
         let user = careful_user(answer());
@@ -358,7 +358,7 @@ async fn a_request_starts_after_a_hold_that_does_not_replace_it() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_typed_instruction_replaces_the_whole_hold() {
     let user = user(answer());
     presses(&user).await;
@@ -371,7 +371,7 @@ async fn a_typed_instruction_replaces_the_whole_hold() {
     assert_eq!(instructions(&user), ["Hello"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_subscription_model_stops_looking_at_the_screen_with_the_release() {
     let looks_often = |config: &mut EngineConfig| {
         config.observation.poll = ms(5);
@@ -394,7 +394,7 @@ async fn a_subscription_model_stops_looking_at_the_screen_with_the_release() {
     assert_eq!(user.world.model.calls(), calls);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_microphone_that_breaks_in_the_middle_of_a_word_ends_the_hold() {
     let user = user(answer());
     user.order(PRESS);

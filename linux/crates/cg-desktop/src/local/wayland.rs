@@ -98,7 +98,7 @@ impl Gate for LocalDesktop {
                 screen: Arc::new(screen),
                 inspector: Arc::new(inspector),
                 programs: Arc::new(System::default()),
-                media: Some(Arc::new(SystemMedia::new(bus))),
+                media: Some(Arc::new(SystemMedia::new(bus, Duration::from_millis(500)))),
                 user_input: None,
                 grant: consent.grant,
             }),

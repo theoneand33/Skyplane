@@ -34,7 +34,7 @@ fn agent() -> Model {
     })
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_can_run_a_routine_and_go_on() {
     let world = world(agent()).start();
     save(&world, "Daily report", &["One", "Two"]);
@@ -55,7 +55,7 @@ async fn the_model_can_run_a_routine_and_go_on() {
     assert_ne!(contexts[0].task_id, contexts[1].task_id, "the steps are not mixed with the conversation");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_routine_is_not_begun_while_the_answer_is_still_being_written() {
     let world = world(agent().streaming().delay(ms(50))).start();
     save(&world, "Daily report", &["One"]);
@@ -63,7 +63,7 @@ async fn a_routine_is_not_begun_while_the_answer_is_still_being_written() {
     assert_eq!(asked(&world), ["Do my report", "One", "Do my report"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_step_that_fails_ends_the_whole_turn() {
     let world = world(agent()).start();
     save(&world, "Daily report", &["One", "Broken", "Three"]);
@@ -73,7 +73,7 @@ async fn a_step_that_fails_ends_the_whole_turn() {
     assert_eq!(asked(&world), ["Do my report", "One", "Broken"], "nothing is done twice");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn sending_is_asked_about_only_if_the_user_did_not_ask_for_the_routine() {
     for (said, asks) in [
         ("Daily report", false),
@@ -104,7 +104,7 @@ async fn sending_is_asked_about_only_if_the_user_did_not_ask_for_the_routine() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_routine_can_hold_another_one_but_not_itself() {
     let model = Model::answering(|context| {
         Ok(match (context.user_instruction.as_str(), context.previous_outcomes.last()) {
@@ -126,7 +126,7 @@ async fn a_routine_can_hold_another_one_but_not_itself() {
     assert!(contexts.iter().all(|context| !context.memory_context.contains("- Evening:")), "it is running");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_unknown_routine_leaves_the_model_to_find_another_way() {
     let world = world(agent()).start();
     let result = world.engine.submit("Do my report", None).await;
@@ -135,7 +135,7 @@ async fn an_unknown_routine_leaves_the_model_to_find_another_way() {
     assert!(!world.model.contexts.lock().unwrap()[0].memory_context.contains("Routine"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn interrupting_ends_the_routine_and_the_turn() {
     let model = Model::answering(|context| {
         Ok(if is_step(context) { check(vec![wait(5_000)]) } else { check(vec![run_routine("Daily report")]) })
@@ -149,7 +149,7 @@ async fn interrupting_ends_the_routine_and_the_turn() {
     assert_eq!(asked(&world), ["Do my report", "One"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_routine_waits_for_a_look_at_what_the_action_before_it_did() {
     let model = Model::answering(|context| {
         Ok(match context.previous_outcomes.last() {
@@ -167,7 +167,7 @@ async fn a_routine_waits_for_a_look_at_what_the_action_before_it_did() {
     assert!(contexts[1..].iter().all(|context| context.ms_since_last_action.is_some()), "it may still be loading");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn going_on_after_a_routine_stopped_tells_what_is_done() {
     let world = world(agent()).start();
     save(&world, "Daily report", &["One", "Broken", "Three"]);

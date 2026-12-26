@@ -3,10 +3,11 @@
 use crate::bus::Bus;
 use crate::support::paused;
 use cg_core::desktop_control::MediaControl::{self, Next, Pause, Previous, Resume};
-use cg_desktop::media::{Media, SystemMedia};
+use cg_desktop::media::{Media, MediaError, SystemMedia};
 use cg_desktop::paused::PausedApps;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use zbus::{Connection, Variant};
 
 #[derive(Clone)]
@@ -15,13 +16,16 @@ struct Player {
     /// The process of the browser that it speaks for.
     speaks_for: Option<u32>,
     is_last: bool,
+    /// What it never answers.
+    hangs_at: Option<&'static str>,
     called: Arc<Mutex<Vec<&'static str>>>,
 }
 
 #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
 impl Player {
-    fn pause(&self) {
+    async fn pause(&self) {
         self.called.lock().unwrap().push("pause");
+        self.answer("pause").await;
     }
     fn play(&self) {
         self.called.lock().unwrap().push("play");
@@ -33,7 +37,8 @@ impl Player {
         Err(zbus::fdo::Error::Failed("no".into()))
     }
     #[zbus(property)]
-    fn playback_status(&self) -> &str {
+    async fn playback_status(&self) -> &str {
+        self.answer("status").await;
         self.status
     }
     #[zbus(property)]
@@ -62,12 +67,23 @@ impl Player {
     }
 }
 
-fn player(status: &'static str) -> Player {
-    Player { status, speaks_for: None, is_last: false, called: Arc::default() }
+impl Player {
+    async fn answer(&self, what: &str) {
+        if self.hangs_at == Some(what) {
+            std::future::pending::<()>().await;
+        }
+    }
 }
 
+fn player(status: &'static str) -> Player {
+    Player { status, speaks_for: None, is_last: false, hangs_at: None, called: Arc::default() }
+}
+
+/// Far more than an answer takes, also on a busy computer.
+const PLENTY: Duration = Duration::from_secs(30);
+
 /// Lets the players run, and what they are called.
-async fn play(bus: &Bus, players: &[(&str, &Player)]) -> (SystemMedia, Vec<Connection>) {
+async fn play(bus: &Bus, limit: Duration, players: &[(&str, &Player)]) -> (SystemMedia, Vec<Connection>) {
     let mut running = Vec::new();
     for (name, player) in players {
         let connection = bus.connect().await;
@@ -75,12 +91,12 @@ async fn play(bus: &Bus, players: &[(&str, &Player)]) -> (SystemMedia, Vec<Conne
         connection.request_name(format!("org.mpris.MediaPlayer2.{name}")).await.unwrap();
         running.push(connection);
     }
-    (SystemMedia::new(bus.connect().await), running)
+    (SystemMedia::new(bus.connect().await, limit), running)
 }
 
 async fn certain(players: &[(&str, &Player)]) -> Vec<MediaControl> {
     let bus = Bus::start();
-    let (media, _running) = play(&bus, players).await;
+    let (media, _running) = play(&bus, PLENTY, players).await;
     let mut certain = Vec::new();
     for control in [Pause, Resume, Next, Previous] {
         if media.can(control, &PausedApps::default()).await {
@@ -91,7 +107,6 @@ async fn certain(players: &[(&str, &Player)]) -> Vec<MediaControl> {
 }
 
 #[tokio::test]
-#[ignore = "needs dbus-daemon"]
 async fn a_player_is_meant_only_if_no_other_can_be() {
     let (playing, paused, stopped) = (player("Playing"), player("Paused"), player("Stopped"));
     assert_eq!(certain(&[]).await, []);
@@ -105,7 +120,6 @@ async fn a_player_is_meant_only_if_no_other_can_be() {
 }
 
 #[tokio::test]
-#[ignore = "needs dbus-daemon"]
 async fn a_player_that_another_one_speaks_for_counts_once() {
     let playing = player("Playing");
     assert_eq!(certain(&[("spotify", &playing), ("playerctld", &playing)]).await, [Pause, Next, Previous]);
@@ -119,11 +133,10 @@ async fn a_player_that_another_one_speaks_for_counts_once() {
 }
 
 #[tokio::test]
-#[ignore = "needs dbus-daemon"]
 async fn the_player_is_told_and_may_refuse() {
     let (playing, paused) = (player("Playing"), player("Paused"));
     let bus = Bus::start();
-    let (media, _running) = play(&bus, &[("a", &playing), ("b", &paused)]).await;
+    let (media, _running) = play(&bus, PLENTY, &[("a", &playing), ("b", &paused)]).await;
     let none = PausedApps::default();
     assert_eq!(media.control(Pause, &none).await.unwrap(), "Paused a");
     assert_eq!(media.control(Next, &none).await.unwrap(), "Skipped to the next track in a");
@@ -133,13 +146,35 @@ async fn the_player_is_told_and_may_refuse() {
 }
 
 #[tokio::test]
-#[ignore = "needs dbus-daemon"]
 async fn the_player_of_a_paused_app_is_left_alone() {
     let (spotify, other) = (player("Playing"), player("Paused"));
     let bus = Bus::start();
-    let (media, _running) = play(&bus, &[("spotify.instance_1", &spotify), ("b", &other)]).await;
+    let (media, _running) = play(&bus, PLENTY, &[("spotify.instance_1", &spotify), ("b", &other)]).await;
     let without: PausedApps = paused(&[("com.spotify.Client", "Spotify")]).subscribe().into();
     assert!(!media.can(Pause, &without).await);
     assert_eq!(media.control(Resume, &without).await.unwrap(), "Resumed b");
     assert!(spotify.called.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_player_that_hangs_is_as_good_as_none() {
+    let (playing, hung) = (player("Playing"), Player { hangs_at: Some("status"), ..player("Playing") });
+    let bus = Bus::start();
+    let (media, _running) = play(&bus, Duration::from_secs(2), &[("a", &playing), ("b", &hung)]).await;
+    let answer = tokio::time::timeout(PLENTY, media.control(Pause, &PausedApps::default()))
+        .await
+        .expect("it waits for the player that hangs");
+    assert_eq!(answer.unwrap(), "Paused a");
+}
+
+#[tokio::test]
+async fn a_command_without_an_answer_may_have_been_done() {
+    let hung = Player { hangs_at: Some("pause"), ..player("Playing") };
+    let bus = Bus::start();
+    let (media, _running) = play(&bus, Duration::from_secs(2), &[("a", &hung)]).await;
+    let answer = tokio::time::timeout(PLENTY, media.control(Pause, &PausedApps::default()))
+        .await
+        .expect("it waits for the player that hangs");
+    assert!(matches!(answer, Err(MediaError::Unclear(_))), "{answer:?}");
+    assert_eq!(*hung.called.lock().unwrap(), ["pause"]);
 }

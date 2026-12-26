@@ -17,7 +17,7 @@ fn exporter(watch: fn() -> ModelDecision) -> Model {
     })
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn waiting_goes_on_until_the_export_is_complete() {
     let waits = std::sync::atomic::AtomicUsize::new(0);
     let (world, result) = world(exporter(|| check(vec![wait(100)])))
@@ -32,7 +32,7 @@ async fn waiting_goes_on_until_the_export_is_complete() {
     assert_eq!((world.desktop.count(Kind::Click), world.desktop.count(Kind::Wait)), (1, 6));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn visible_progress_keeps_the_turn_looking() {
     // The export moves on between one look and the next.
     let screen = Arc::new(OnceLock::<Arc<Screen>>::new());
@@ -53,7 +53,7 @@ async fn visible_progress_keeps_the_turn_looking() {
     assert_eq!((result.end, result.reply.as_str(), result.steps), (TurnEnd::Succeeded, "Export finished.", 10));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn looking_at_a_still_screen_ends_after_two_rounds() {
     for done in [false, true] {
         let (_, result) = world(Model::script(vec![ModelDecision { done, ..check(vec![]) }])).run("Is it ready?").await;
@@ -62,13 +62,13 @@ async fn looking_at_a_still_screen_ends_after_two_rounds() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn one_more_look_may_settle_it() {
     let (_, result) = world(Model::script(vec![check(vec![]), say("Ready", done(vec![]))])).run("Wait until ready").await;
     assert_eq!((result.end, result.reply.as_str(), result.steps), (TurnEnd::Succeeded, "Ready", 2));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_export_that_outlasts_the_turn_can_be_continued() {
     let world = world(exporter(|| check(vec![wait(40)])))
         .config(|c| c.max_wait = ms(200))
@@ -84,14 +84,14 @@ async fn an_export_that_outlasts_the_turn_can_be_continued() {
     assert_eq!(world.desktop.count(Kind::Click), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_wait_between_scrolls_does_not_make_the_scroll_new() {
     let model = Model::script(vec![check(vec![scroll()]), check(vec![wait(1)]), check(vec![scroll()])]);
     let (world, result) = world(model).run("Scroll to the bottom").await;
     assert_eq!((result.end, world.desktop.count(Kind::Scroll)), (TurnEnd::Failed, 1));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_wait_after_finish_never_runs_and_is_a_step() {
     let world = world(Model::script(vec![check(vec![finish(), wait(1)])])).max_steps(3).start();
     let result = world.deny_more_steps(world.submit("Export")).await;
@@ -99,7 +99,7 @@ async fn a_wait_after_finish_never_runs_and_is_a_step() {
     assert!(world.desktop.kinds().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn waits_are_cut_to_the_time_left_and_prove_nothing() {
     for decision in [check(vec![wait(2_000), wait(2_000)]), say("Done.", done(vec![wait(2_000)]))] {
         let spoken = usize::from(!decision.spoken_reply.is_empty());
@@ -113,7 +113,7 @@ async fn waits_are_cut_to_the_time_left_and_prove_nothing() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_streamed_wait_does_not_let_the_next_click_through() {
     let model = Model::script(vec![check(vec![wait(1)]), done(vec![wait(1), click(300.0, 300.0)])]);
     let world = world(model.streaming()).max_steps(1).start();

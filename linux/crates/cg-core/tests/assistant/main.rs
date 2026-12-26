@@ -21,7 +21,7 @@ use cg_core::key_chord::Modifier;
 use cg_core::models::{AssistantState, DesktopActionKind as Kind};
 use cg_core::ports::SharingEvent;
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_typed_instruction_is_carried_out() {
     let mut user = user(world(Model::script(vec![say("Opened.", done(vec![click(10.0, 20.0)]))])));
     user.order(Order::Open(Page::Composer));
@@ -40,7 +40,7 @@ async fn a_typed_instruction_is_carried_out() {
     user.signal(|signal| *signal == Signal::Clear).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn typed_text_comes_back_when_the_turn_fails() {
     let mut user = user(world(Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())))));
     user.order(Order::Submit("Open the draft".into()));
@@ -52,7 +52,7 @@ async fn typed_text_comes_back_when_the_turn_fails() {
     user.view_until(|view| !view.offers_to_retry).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn why_the_model_failed_is_told_without_secrets() {
     let error = "Bad key sk-abcdefghijklmnopqrstuvwx";
     let user = user(world(Model::answering(move |_| Err(cg_core::ports::ProviderError::Other(error.into())))));
@@ -61,7 +61,7 @@ async fn why_the_model_failed_is_told_without_secrets() {
     assert_eq!(view.notice.unwrap(), "Couldn't get an answer from Test: not shown. Check Settings → Agent.");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_the_user_denied_is_not_offered_again() {
     let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
     user.order(Order::Submit("Quit".into()));
@@ -71,7 +71,7 @@ async fn what_the_user_denied_is_not_offered_again() {
     assert_eq!((view.notice.as_deref(), view.offers_to_retry), (Some("Action denied."), false));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_continue_that_fails_does_not_offer_what_is_done_already() {
     let model = Model::answering(|context| match context.user_instruction.as_str() {
         "Send the report" => Ok(done(vec![])),
@@ -85,7 +85,7 @@ async fn a_continue_that_fails_does_not_offer_what_is_done_already() {
     assert!(!view.offers_to_retry);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn trying_again_takes_the_instruction_back_out_of_the_text_field() {
     for again in [Order::Continue, Order::Repeat] {
         let mut user = user(world(Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())))));
@@ -105,7 +105,7 @@ async fn trying_again_takes_the_instruction_back_out_of_the_text_field() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_pinned_instruction_is_no_answer_to_a_question() {
     let model = Model::answering(|context| {
         Ok(done(if context.user_instruction == "Quit" { vec![press("q", &[Modifier::MAIN_NAME])] } else { vec![] }))
@@ -119,7 +119,7 @@ async fn a_pinned_instruction_is_no_answer_to_a_question() {
     assert!(user.world.desktop.kinds().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_sound_calls_the_user_when_they_are_needed() {
     let quits = Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]);
     let fails = Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())));
@@ -131,7 +131,7 @@ async fn a_sound_calls_the_user_when_they_are_needed() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_question_about_a_typed_instruction_opens_the_composer() {
     let user = user(world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])])));
     user.order(Order::Submit("Quit".into()));
@@ -148,7 +148,7 @@ async fn a_question_about_a_typed_instruction_opens_the_composer() {
     assert_eq!(user.view().page, None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_new_instruction_replaces_the_turn_and_its_reports() {
     let model = Model::answering(|context| {
         let first = context.user_instruction == "First";
@@ -163,7 +163,7 @@ async fn a_new_instruction_replaces_the_turn_and_its_reports() {
     assert_eq!(user.world.model.calls(), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_last_instruction_is_carried_out_again() {
     let user = user(world(Model::script(vec![done(vec![])])));
     let asked = || user.world.model.contexts.lock().unwrap().iter().map(|c| c.user_instruction.clone()).collect::<Vec<_>>();
@@ -181,7 +181,7 @@ async fn the_last_instruction_is_carried_out_again() {
     assert_eq!(asked(), ["Archive the invoices", "Continue", "Archive the invoices", "Archive the invoices"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn moving_the_mouse_takes_over() {
     let mut user = user(world(Model::script(vec![check(vec![wait(5_000)])])));
     user.order(Order::Submit("Wait".into()));
@@ -192,7 +192,7 @@ async fn moving_the_mouse_takes_over() {
     assert_eq!(view.sharing, SharingState::On, "the next instruction can start at once");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn stopping_lets_go_of_the_keys_before_sharing_ends() {
     let mut user = user(world(Model::script(vec![check(vec![wait(5_000)])])));
     user.order(Order::Submit("Wait".into()));
@@ -211,7 +211,7 @@ async fn stopping_lets_go_of_the_keys_before_sharing_ends() {
     assert_eq!(user.desktop.log(), ["start", "stop", "start"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn closing_ends_everything() {
     let user = user(world(Model::script(vec![check(vec![wait(5_000)])])));
     user.order(Order::Submit("Wait".into()));
@@ -221,7 +221,7 @@ async fn closing_ends_everything() {
     assert_eq!(world.engine.state(), AssistantState::Idle);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_instruction_needs_a_connected_model() {
     let mut user = user(world(Model::script(vec![say("Hi", done(vec![]))])));
     user.order(Order::UseProvider(None));
@@ -233,7 +233,7 @@ async fn an_instruction_needs_a_connected_model() {
     user.signal(|signal| *signal == Signal::Say("Hi".into())).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn setup_closes_only_for_a_voice_that_turns_out_to_work() {
     for works in [false, true] {
         let user = user(world(Model::script(vec![done(vec![])])));
@@ -249,7 +249,7 @@ async fn setup_closes_only_for_a_voice_that_turns_out_to_work() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn setup_stays_open_until_there_is_a_voice_model() {
     let user = user(world(Model::script(vec![done(vec![])])));
     user.order(Order::Open(Page::Welcome));

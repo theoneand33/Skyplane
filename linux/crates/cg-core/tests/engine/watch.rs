@@ -65,7 +65,7 @@ fn file(name: &str, is_partial: bool) -> Download {
     Download { name: name.into(), bytes: 1_000, changed: SystemTime::now(), is_partial }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_user_is_told_once_it_has_happened_and_can_work_until_then() {
     let world = when_complete().start();
     let mut events = world.engine.subscribe_watches();
@@ -91,7 +91,7 @@ async fn the_user_is_told_once_it_has_happened_and_can_work_until_then() {
     assert!(look.user_instruction.contains(GOAL) && look.user_instruction.contains("Tell me when this download finishes"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_screen_without_news_is_not_paid_for_again() {
     let world = when_complete().start();
     world.engine.submit("Tell me when it is done", None).await;
@@ -103,14 +103,14 @@ async fn a_screen_without_news_is_not_paid_for_again() {
     until(|| looks(&world) == 2).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_unchanged_screen_is_looked_at_again_after_a_while() {
     let world = when_complete().config(|config| config.watch.max_still = ms(30)).start();
     world.engine.submit("Tell me when it is done", None).await;
     until(|| looks(&world) >= 3).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_says_how_long_a_look_can_wait() {
     let world = watcher(|_| Ok(check(vec![wait(400)]))).config(|config| config.watch.max_pause = ms(500)).start();
     world.engine.submit("Tell me when it is done", None).await;
@@ -121,7 +121,7 @@ async fn the_model_says_how_long_a_look_can_wait() {
     until(|| looks(&world) == 2).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_download_is_noticed_behind_another_window() {
     let look = |context: &TurnContext| {
         let is_there = context.memory_context.contains("\"ubuntu.iso\": 1000 bytes, has its final name");
@@ -143,7 +143,7 @@ async fn a_download_is_noticed_behind_another_window() {
     assert!(contexts.iter().all(|context| !context.memory_context.contains("old.zip")), "it has nothing to do with it");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn private_windows_are_not_shown_unless_they_are_what_the_user_asked_about() {
     let page = cg_core::models::ScreenFrame { ax_summary: "Link \"Log in\"".into(), ..in_app("Firefox", "org.mozilla.firefox") };
     let world = watcher(|_| Ok(check(vec![wait(1)]))).showing(page).start();
@@ -157,7 +157,7 @@ async fn private_windows_are_not_shown_unless_they_are_what_the_user_asked_about
     assert_eq!(looks(&world), seen);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_instruction_comes_first() {
     let world = watcher(|_| Ok(say("Done.", done(vec![])))).thinking(ms(120)).start();
     let mut events = world.engine.subscribe_watches();
@@ -173,7 +173,7 @@ async fn an_instruction_comes_first() {
     assert_eq!(over(&mut events).await, "Done.");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn proposals_and_secrets_from_the_screen_go_nowhere() {
     let is_calm = Arc::new(AtomicBool::new(false));
     let calm = is_calm.clone();
@@ -195,7 +195,7 @@ async fn proposals_and_secrets_from_the_screen_go_nowhere() {
     assert_eq!(over(&mut events).await, format!("Skyplane saw that {GOAL}."));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_user_hears_when_nobody_watches_any_more() {
     let lost = || Err(ProviderError::UserFacing("Sign in again.".into()));
     let world = watcher(move |_| lost()).config(|config| config.watch.max_failures = 3).start();
@@ -210,7 +210,7 @@ async fn the_user_hears_when_nobody_watches_any_more() {
     assert!(over(&mut events).await.starts_with("It took too long"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_stopped_watch_says_nothing() {
     let world = watcher(|_| Ok(say("Done.", done(vec![])))).thinking(ms(60)).start();
     world.engine.submit("Tell me when it is done", None).await;
@@ -224,7 +224,7 @@ async fn a_stopped_watch_says_nothing() {
     assert_eq!(over(&mut events).await, "Done.");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_watch_without_a_goal_is_refused() {
     let model = Model::script(vec![done(vec![watch(" ")]), say("Which download?", ModelDecision::default())]);
     let (world, result) = world(model).config(quick).run("Tell me when it is done").await;
@@ -232,7 +232,7 @@ async fn a_watch_without_a_goal_is_refused() {
     assert!(world.engine.watches().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_download_is_noticed_while_the_screen_is_locked() {
     let world = watcher(|context| {
         let is_there = context.memory_context.contains("\"ubuntu.iso\"");
@@ -250,7 +250,7 @@ async fn a_download_is_noticed_while_the_screen_is_locked() {
     assert!(world.model.contexts.lock().unwrap().last().unwrap().frame.jpeg.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_secret_hides_even_the_window_that_the_user_asked_about() {
     for summary in ["Building", "Link \"Log in\""] {
         let window = cg_core::models::ScreenFrame { ax_summary: summary.into(), ..in_app("Firefox", "org.mozilla.firefox") };

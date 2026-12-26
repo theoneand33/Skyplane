@@ -18,7 +18,7 @@ async fn seen(screen: ScreenFrame, answers: Vec<ModelDecision>, effect: Effect) 
     (seen, world)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_window_that_is_described_needs_no_picture() {
     let answers = || vec![check(vec![click(140.0, 112.0)]), done(vec![])];
     let opens: Effect = |_, screen| screen.ax_summary.push_str("\n[1] dialog \"Search\"");
@@ -30,7 +30,7 @@ async fn a_window_that_is_described_needs_no_picture() {
     assert_eq!(seen(long, answers(), opens).await.0, [true, true], "the model gets only a part of the summary");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_can_ask_for_the_picture() {
     let blind = ModelDecision { needs_picture: true, ..ModelDecision::default() };
     let (seen, world) = seen(described(), vec![blind, done(vec![click(140.0, 112.0)])], |_, _| {}).await;

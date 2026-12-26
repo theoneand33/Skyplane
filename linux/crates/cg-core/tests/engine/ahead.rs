@@ -32,7 +32,7 @@ async fn a_while() {
 
 // Opening
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_application_opens_while_the_user_goes_on() {
     let world = scene(witness()).start();
     let ahead = listen(&world);
@@ -51,7 +51,7 @@ async fn an_application_opens_while_the_user_goes_on() {
     assert_eq!((contexts.len(), contexts[0].previous_outcomes.len(), contexts[0].step_index), (1, 1, 1));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_article_does_not_bring_the_window_back() {
     for said in ["open Firefox and search for the weather", "abre Firefox y busca el tiempo"] {
         let world = scene(witness()).start();
@@ -67,7 +67,7 @@ async fn an_article_does_not_bring_the_window_back() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_application_that_is_still_starting_is_waited_for() {
     let world = scene(witness()).launch(ms(100)).start();
     let ahead = listen(&world);
@@ -77,7 +77,7 @@ async fn an_application_that_is_still_starting_is_waited_for() {
     assert_eq!((result.end, world.desktop.typed(), world.desktop.opened().len()), (TurnEnd::Succeeded, "Firefox".into(), 1));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_sentence_that_breaks_off_keeps_what_was_clear() {
     let world = scene(Model::script(vec![done(vec![])])).start();
     let ahead = listen(&world);
@@ -87,7 +87,7 @@ async fn a_sentence_that_breaks_off_keeps_what_was_clear() {
     assert_eq!((world.desktop.opened().len(), world.desktop.went_back().len()), (1, 0));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_window_comes_back_when_the_final_text_asks_for_something_else() {
     for said in [
         "open Firefox and search for this",
@@ -112,7 +112,7 @@ async fn the_window_comes_back_when_the_final_text_asks_for_something_else() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn another_application_takes_its_place() {
     let world = scene(witness()).start();
     let ahead = listen(&world);
@@ -130,7 +130,7 @@ async fn another_application_takes_its_place() {
     assert!(listed.iter().any(|entry| entry.text == "Went back from Firefox, which you did not ask for"), "{listed:?}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn everything_is_undone_when_nobody_waits_for_the_final_text() {
     for asks_to_finish in [false, true] {
         let world = scene(witness()).launch(ms(50)).start();
@@ -152,7 +152,7 @@ async fn everything_is_undone_when_nobody_waits_for_the_final_text() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn nothing_opens_early_unless_it_is_certain_and_can_be_undone() {
     let nowhere = || in_app("", "");
     for (said, front) in [
@@ -173,7 +173,7 @@ async fn nothing_opens_early_unless_it_is_certain_and_can_be_undone() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn nothing_opens_early_while_the_user_moves_the_mouse() {
     let world = scene(witness()).start();
     world.engine.notify_user_input(false).await;
@@ -183,7 +183,7 @@ async fn nothing_opens_early_while_the_user_moves_the_mouse() {
     assert!(world.desktop.opened().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn nothing_opens_before_the_work_before_it_is_over() {
     let world = scene(witness()).start();
     let (settled, done) = (CancellationToken::new(), CancellationToken::new());
@@ -200,7 +200,7 @@ async fn nothing_opens_before_the_work_before_it_is_over() {
 
 // Asking
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_answer_from_the_pause_is_used() {
     let asked_at_once = scene(witness()).start();
     asked_at_once.engine.submit("summarise the page", None).await;
@@ -230,7 +230,7 @@ async fn the_answer_from_the_pause_is_used() {
     assert_eq!(context(&world), context(&asked_at_once), "the model is told the same");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_that_is_still_being_written_is_held_back_and_then_used() {
     let model = Model::script(vec![done(vec![type_text("a summary")])]).streaming().delay(ms(150));
     let world = scene(model).start();
@@ -243,7 +243,7 @@ async fn an_answer_that_is_still_being_written_is_held_back_and_then_used() {
     assert_eq!((world.desktop.typed(), world.model.calls()), ("a summary".into(), 1));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_is_thrown_away_when_the_user_goes_on() {
     let world = scene(witness().delay(ms(100))).start();
     let ahead = listen(&world);
@@ -260,7 +260,7 @@ async fn an_answer_is_thrown_away_when_the_user_goes_on() {
     assert_eq!(contexts[1].recent_history.len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn another_final_text_or_none_throws_the_answer_away() {
     let world = scene(witness()).start();
     for (said, calls) in [(Some("summarise the cage"), 2), (None, 3)] {
@@ -277,7 +277,7 @@ async fn another_final_text_or_none_throws_the_answer_away() {
     assert!(world.memory.notes(None).unwrap().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn one_sentence_costs_no_more_than_the_limit() {
     for (limit, sent) in [(2, 2), (0, 0)] {
         let world = scene(witness()).config(|config| config.max_questions_ahead = limit).start();
@@ -295,7 +295,7 @@ async fn one_sentence_costs_no_more_than_the_limit() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_does_not_see_private_screens_ahead() {
     for screen in [
         in_app("KeePassXC", "org.keepassxc.KeePassXC"),
@@ -311,7 +311,7 @@ async fn the_model_does_not_see_private_screens_ahead() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_is_not_asked_ahead_for_what_needs_no_model_or_is_unfinished() {
     let screen = with_controls(vec![control("push button", "Save", 100.0, 40.0)]);
     for said in ["scroll down", "click Save", "open Notes", "open Firefox and", "write a mail to"] {
@@ -324,7 +324,7 @@ async fn the_model_is_not_asked_ahead_for_what_needs_no_model_or_is_unfinished()
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_about_another_screen_is_not_used() {
     let world = scene(witness()).start();
     let ahead = listen(&world);
@@ -335,7 +335,7 @@ async fn an_answer_about_another_screen_is_not_used() {
     assert_eq!((world.model.calls(), world.desktop.typed().as_str()), (2, "Okular"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_question_that_failed_is_asked_again() {
     let calls = std::sync::atomic::AtomicUsize::new(0);
     let model = Model::answering(move |_| match calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
@@ -350,7 +350,7 @@ async fn a_question_that_failed_is_asked_again() {
     assert_eq!((result.end, world.model.calls(), world.desktop.typed()), (TurnEnd::Succeeded, 2, "a summary".into()));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_about_an_old_picture_is_not_used() {
     let world = scene(witness()).config(|config| config.max_frame_age = ms(200)).start();
     let ahead = listen(&world);
@@ -361,7 +361,7 @@ async fn an_answer_about_an_old_picture_is_not_used() {
     assert_eq!((world.model.calls(), world.desktop.typed().as_str()), (2, "KWrite"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_pause_after_an_opening_asks_about_what_was_opened() {
     let world = scene(witness()).launch(ms(50)).start();
     let ahead = listen(&world);
@@ -374,7 +374,7 @@ async fn a_pause_after_an_opening_asks_about_what_was_opened() {
     assert_eq!((contexts.len(), contexts[0].previous_outcomes.len(), contexts[0].step_index), (1, 1, 1));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_early_answer_keeps_to_the_safety_rules() {
     let world = scene(Model::script(vec![done(vec![press("q", &[cg_core::key_chord::Modifier::MAIN_NAME])])])).start();
     let ahead = listen(&world);

@@ -15,7 +15,7 @@ fn named(action: DesktopAction, reason: &str) -> DesktopAction {
     DesktopAction { reason: reason.into(), ..action }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn each_action_is_listed_by_what_it_touched() {
     let steps = [
         named(click(520.0, 110.0), "Start the search"),
@@ -43,7 +43,7 @@ fn search() -> Option<cg_core::models::Field> {
     field("search", 100.0, 100.0)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_is_typed_on_a_private_screen_is_not_kept() {
     let sign_in = ScreenFrame { window_title: "Sign in".into(), ..frame(1) };
     let steps = vec![check(vec![type_text("hunter2")]), check(vec![press("7", &[])]), done(vec![press("Enter", &[])])];
@@ -54,7 +54,7 @@ async fn what_is_typed_on_a_private_screen_is_not_kept() {
     assert_eq!(log[2], "Pressed Return | KWrite | ");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn neither_a_keypad_nor_a_failure_gives_away_a_code() {
     let keypad = with_controls(vec![control("push button", "7", 100.0, 100.0), control("push button", "2 ABC", 300.0, 100.0)]);
     let keypad = ScreenFrame { window_title: "Enter PIN".into(), ..keypad };
@@ -74,7 +74,7 @@ async fn neither_a_keypad_nor_a_failure_gives_away_a_code() {
     assert!(matches!(&log(&failed)[..], [only] if only.ends_with("| Failed, but it may have happened")), "{:?}", log(&failed));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_action_that_was_not_allowed_or_failed_says_so() {
     let quit = || Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]);
     let denied = world(quit()).start();

@@ -48,7 +48,7 @@ fn note(world: &World) -> String {
     world.model.contexts.lock().unwrap().last().unwrap().memory_context.clone()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_typed_text_is_undone_by_the_application_without_the_model() {
     let (world, result) = editor(finished(type_text("Lisbon"))).run("write Lisbon").await;
     assert_eq!(result.end, TurnEnd::Succeeded);
@@ -63,7 +63,7 @@ async fn a_typed_text_is_undone_by_the_application_without_the_model() {
     assert_eq!(world.desktop.count(Kind::PressKey), 1, "what is left is the user's");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_looks_if_the_text_is_still_there() {
     let cannot = say("This field cannot undo.", ModelDecision::default());
     let answers = [finished(type_text("Lisbon")), vec![cannot]].concat();
@@ -81,7 +81,7 @@ async fn the_model_looks_if_the_text_is_still_there() {
     assert_eq!(world.desktop.count(Kind::PressKey), 1, "a second press could take back something else");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_that_is_only_partly_undone_goes_to_the_model() {
     let setup = editor([finished(type_text("Lisbon")), finished(press("z", &[Modifier::MAIN_NAME]))].concat());
     let setup = setup.on_action(|action, screen| match action.kind {
@@ -94,7 +94,7 @@ async fn a_text_that_is_only_partly_undone_goes_to_the_model() {
     assert_eq!(world.desktop.count(Kind::PressKey), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_same_text_in_another_field_proves_nothing() {
     let other = "\n[0] entry \"City\" val=\"Lisbon\"";
     let mut screen = form(field("Search", 100.0, 100.0));
@@ -105,7 +105,7 @@ async fn the_same_text_in_another_field_proves_nothing() {
     assert_eq!(world.desktop.kinds(), [Kind::TypeText]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_the_user_did_since_is_left_to_the_model_to_judge() {
     for is_seen in [true, false] {
         let (world, _) = editor(finished(type_text("Lisbon"))).run("write Lisbon").await;
@@ -120,7 +120,7 @@ async fn what_the_user_did_since_is_left_to_the_model_to_judge() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_drawing_that_explains_why_not_undoes_nothing() {
     let ring = cg_core::models::ScreenAnnotation::new(cg_core::models::AnnotationKind::TargetRing);
     let cannot = say("It was sent.", ModelDecision { annotations: vec![ring], ..ModelDecision::default() });
@@ -132,7 +132,7 @@ async fn a_drawing_that_explains_why_not_undoes_nothing() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn nothing_is_pressed_where_the_text_is_not() {
     let changes: [(&str, Change); 4] = [
         ("the user typed on", |now| write(now, "Lisbon and Porto")),
@@ -150,7 +150,7 @@ async fn nothing_is_pressed_where_the_text_is_not() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_scroll_goes_back_and_the_step_before_it_is_next() {
     let answers = [finished(type_text("Lisbon")), finished(scroll())].concat();
     let (world, _) = editor(answers).run("write Lisbon").await;
@@ -166,7 +166,7 @@ async fn a_scroll_goes_back_and_the_step_before_it_is_next() {
     assert_eq!(world.model.calls(), asked);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_switch_is_switched_back_only_while_it_is_as_skyplane_left_it() {
     let bold = |is_on| Control { is_on: Some(is_on), ..control("toggle button", "Bold", 700.0, 100.0) };
     let shown = move |is_on| ScreenFrame { ground: form(None).ground, ..with_controls(vec![bold(is_on)]) };
@@ -189,7 +189,7 @@ async fn a_switch_is_switched_back_only_while_it_is_as_skyplane_left_it() {
     assert_eq!(world.desktop.count(Kind::Click), 1, "the user has switched it off already");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_was_opened_gives_the_front_back() {
     let setup = world(Model::script(vec![done(vec![])])).on_action(|action, screen| {
         if let Some(name) = &action.app_name {
@@ -205,7 +205,7 @@ async fn what_was_opened_gives_the_front_back() {
     assert_eq!(world.model.calls(), 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_step_without_a_certain_way_back_is_left_to_the_model() {
     let send = DesktopAction { reason: "Search".into(), ..press("return", &[]) };
     let answers = [finished(send), finished(press("left", &["alt"]))].concat();
@@ -217,7 +217,7 @@ async fn a_step_without_a_certain_way_back_is_left_to_the_model() {
     assert!(result.reply.contains("no step of mine"), "undoing is no step itself: {}", result.reply);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_step_that_was_cut_off_is_the_one_to_undo_and_the_work_can_go_on() {
     let model = Model::script(vec![check(vec![type_text("Lisbon")]), check(vec![open_app("Notes")]), done(vec![])]);
     let world = Arc::new(world(model).launch(ms(60_000)).start());
@@ -232,20 +232,20 @@ async fn a_step_that_was_cut_off_is_the_one_to_undo_and_the_work_can_go_on() {
     assert_eq!(world.engine.unfinished().as_deref(), Some("plan the trip"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_step_to_undo_among_others_is_left_to_the_model() {
     let (world, _) = world(Model::script(vec![done(vec![])])).showing(form(None)).run("click Go, then undo that").await;
     assert_eq!((world.model.calls(), world.desktop.kinds().len()), (1, 0));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn undo_alone_stays_the_shortcut_of_the_application() {
     let (world, _) = world(Model::script(finished(scroll()))).run("show me what is below").await;
     world.engine.submit("undo", None).await;
     assert!(is_app_undo(&last(&world)));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_step_that_never_happened_is_not_undone() {
     let answers = [finished(type_text("Lisbon")), finished(press("return", &[]))].concat();
     let (world, _) = editor(answers).run("write Lisbon").await;
@@ -258,7 +258,7 @@ async fn a_step_that_never_happened_is_not_undone() {
     assert!(is_app_undo(&last(&world)));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_typed_while_the_model_writes_is_one_step() {
     let text = "Lisbon, then Porto, then the coast down to Faro by train";
     let ends = (5..text.len()).step_by(5);
@@ -273,7 +273,7 @@ async fn a_text_typed_while_the_model_writes_is_one_step() {
     assert!(result.reply.contains("no step of mine"), "{}", result.reply);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn half_a_text_is_a_step_too() {
     let text = "Lisbon, then Porto, then the coast down to Faro by train";
     let half = DecisionChunk::Text { text: text[..40].into(), index: 0 };
@@ -287,7 +287,7 @@ async fn half_a_text_is_a_step_too() {
     assert!(note.contains("typeText") && note.contains("text: Lisbon") && note.contains("only in part"), "{note}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_watch_is_no_step_to_undo() {
     let watch = DesktopAction { text: Some("the download has finished".into()), ..DesktopAction::new(Kind::Watch) };
     let (world, _) = editor([finished(type_text("Lisbon")), vec![done(vec![watch])]].concat()).run("write Lisbon").await;

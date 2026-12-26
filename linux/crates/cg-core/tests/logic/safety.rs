@@ -1,3 +1,4 @@
+use cg_core::desktop_control::{DesktopControl, WindowChange};
 use cg_core::key_chord::Modifier;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind};
 use cg_core::safety::apps::{AppClass, classify};
@@ -209,6 +210,37 @@ fn consequential_words_need_a_yes() {
     for text in ["sudo rm -rf /", "diskutil eraseDisk APFS Empty disk4", "Remove-Item C:/data -Recurse", "RD /S C:/data"] {
         assert_eq!(tier(&type_text(text), KATE), RiskTier::Consequential, "{text}");
     }
+}
+
+#[test]
+fn closing_a_window_needs_a_yes_and_moving_it_does_not() {
+    let control = |control| DesktopAction { control: Some(control), ..DesktopAction::new(Kind::Control) };
+    assert_eq!(tier(&control(DesktopControl::Window(WindowChange::Close)), KATE), RiskTier::Consequential);
+    assert_eq!(tier(&control(DesktopControl::Window(WindowChange::Minimize)), KATE), RiskTier::Reversible);
+}
+
+#[test]
+fn a_new_line_that_sends_a_message_needs_a_yes() {
+    let mail = ("Thunderbird", "org.mozilla.Thunderbird");
+    let line = type_text("I will be late\n");
+    assert_eq!(tier(&line, KATE), RiskTier::Reversible, "it only ends the line here");
+    assert_eq!(tier(&type_text("I will be late"), SLACK), RiskTier::Reversible, "nothing is sent yet");
+    for app in [SLACK, mail] {
+        assert_eq!(assess(&line, app, "tell them I will be late").tier, RiskTier::Consequential, "{app:?}");
+    }
+    assert_eq!(assess(&line, SLACK, "send this message").tier, RiskTier::Reversible);
+    assert_eq!(assess(&line, mail, "send this message").tier, RiskTier::Consequential);
+}
+
+#[test]
+fn being_asked_to_send_allows_nothing_else() {
+    let asked = "send this message";
+    for action in [click("Delete the channel"), type_text("sudo reboot\n"), press("q", &[Modifier::MAIN_NAME])] {
+        assert_eq!(assess(&action, SLACK, asked).tier, RiskTier::Consequential, "{action:?}");
+    }
+    let nowhere = Target::default();
+    let send = SafetyPolicy::new(HOME).assess(&click("Click Send button"), nowhere, asked);
+    assert_eq!(send.tier, RiskTier::Consequential, "nobody knows which window gets it");
 }
 
 #[test]

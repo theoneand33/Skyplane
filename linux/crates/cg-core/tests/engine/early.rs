@@ -48,7 +48,7 @@ fn answers(answers: Vec<Result<ModelDecision, &'static str>>) -> Model {
     })
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_whole_search_runs_before_the_answer_is_complete() {
     let actions = vec![click_search(), type_text(LETTER), press("return", &[])];
     let mut parts = vec![whole(0, actions[0].clone())];
@@ -72,7 +72,7 @@ async fn a_whole_search_runs_before_the_answer_is_complete() {
     assert_eq!(world.desktop.typed(), LETTER);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn most_of_a_text_is_there_before_the_model_has_written_its_end() {
     let model = Model::script(vec![done(vec![type_text(LETTER)])]).writing(growing(0, LETTER)).delay(ms(300));
     let world = world(model).showing(form(search())).start();
@@ -84,7 +84,7 @@ async fn most_of_a_text_is_there_before_the_model_has_written_its_end() {
     assert_eq!(world.desktop.typed(), LETTER);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_that_turns_out_to_be_risky_waits_for_the_user_with_its_risky_part() {
     let command = "To restart the machine, please run sudo reboot in a terminal.";
     let message = "I will be there at five o'clock.\nSee you then, and take care of yourself.";
@@ -112,7 +112,7 @@ async fn a_text_that_turns_out_to_be_risky_waits_for_the_user_with_its_risky_par
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn no_text_is_typed_where_it_does_not_belong() {
     type Change = fn(&mut ScreenFrame);
     let cases: [(&str, Change); 4] = [
@@ -137,7 +137,7 @@ async fn no_text_is_typed_where_it_does_not_belong() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_does_not_start_early_once_another_field_has_the_keyboard() {
     let mut parts = growing(0, LETTER);
     parts[0].0 = ms(100);
@@ -151,7 +151,7 @@ async fn a_text_does_not_start_early_once_another_field_has_the_keyboard() {
     turn.await.unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn no_text_is_typed_on_a_screen_that_the_model_did_not_see() {
     let model = Model::script(vec![check(vec![type_text(LETTER)]), done(vec![])]).writing(growing(0, LETTER));
     let world = world(model).showing(form(search())).start();
@@ -163,7 +163,7 @@ async fn no_text_is_typed_on_a_screen_that_the_model_did_not_see() {
     assert_eq!(world.desktop.typed(), "");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn terminals_get_no_beginning_either() {
     let model = Model::script(vec![done(vec![type_text(LETTER)])]).writing(growing(0, LETTER));
     let konsole = ScreenFrame { frontmost_app: "Konsole".into(), frontmost_app_id: "org.kde.konsole".into(), ..form(search()) };
@@ -171,7 +171,7 @@ async fn terminals_get_no_beginning_either() {
     assert_eq!((result.end, world.desktop.typed().as_str()), (TurnEnd::Failed, ""));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_that_broke_off_is_continued_and_not_typed_twice() {
     for (answer, sends) in [(Err("no JSON object"), LETTER), (Ok(ModelDecision { is_cut: true, ..check(vec![]) }), LETTER)] {
         let model = answers(vec![answer, Ok(done(vec![type_text(sends)]))]).writing(growing(0, &LETTER[..40]));
@@ -188,7 +188,7 @@ async fn a_text_that_broke_off_is_continued_and_not_typed_twice() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_starts_early_only_in_a_field_that_is_known() {
     let model = Model::script(vec![done(vec![type_text(LETTER)])]).writing(growing(0, LETTER)).delay(ms(300));
     let world = world(model).showing(form(None)).start();
@@ -200,10 +200,11 @@ async fn a_text_starts_early_only_in_a_field_that_is_known() {
     assert_eq!((world.desktop.kinds(), world.desktop.typed().as_str()), (vec![Kind::TypeText], LETTER));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_that_broke_off_does_not_start_again_where_nobody_knows_the_field() {
     let again = || Ok(check(vec![type_text(LETTER)]));
-    let model = answers(vec![Err("no JSON object"), again(), again()]).writing(growing(0, &LETTER[..40]));
+    // The field is gone before the answer breaks off.
+    let model = answers(vec![Err("no JSON object"), again(), again()]).writing(growing(0, &LETTER[..40])).delay(ms(50));
     let world = world(model).showing(form(search())).start();
     let turn = world.submit("Write it");
     until(|| world.desktop.typed().len() >= 12).await;
@@ -213,7 +214,7 @@ async fn a_text_that_broke_off_does_not_start_again_where_nobody_knows_the_field
     assert!(result.outcomes[1].detail.contains("not certain which field"), "{:?}", result.outcomes);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_hears_which_emoji_were_left_out() {
     const LIST: &str = "- Mid-task corrections, by voice 😀 or by text";
     let mut written = growing(0, LIST);
@@ -227,7 +228,7 @@ async fn the_model_hears_which_emoji_were_left_out() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_that_changes_its_mind_stops_the_text() {
     let other = "Dear Anna, thank you, but I cannot come to the party.";
     for last in [type_text(other), click(540.0, 112.0)] {
@@ -242,13 +243,13 @@ async fn an_answer_that_changes_its_mind_stops_the_text() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_unreadable_answer_after_nothing_was_done_is_an_error_as_before() {
     let (world, result) = world(answers(vec![Err("no JSON object")])).showing(form(search())).run("Write it").await;
     assert_eq!((result.end, world.desktop.kinds().len(), world.model.calls()), (TurnEnd::Failed, 0, 1));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_that_was_typed_already_does_not_start_again() {
     let first = Model::answering(|_| Ok(check(vec![type_text(LETTER)])));
     let mut parts = growing(0, LETTER);
@@ -258,7 +259,7 @@ async fn a_text_that_was_typed_already_does_not_start_again() {
     assert_eq!(world.desktop.typed(), LETTER);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn after_a_long_pause_the_field_has_to_be_the_same() {
     for moves in [false, true] {
         let mut parts = growing(0, LETTER);
@@ -277,7 +278,7 @@ async fn after_a_long_pause_the_field_has_to_be_the_same() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn stopping_ends_a_text_that_is_still_being_written() {
     let model = Model::script(vec![done(vec![type_text(LETTER)])]).writing(growing(0, &LETTER[..40])).delay(ms(5_000));
     let world = world(model).showing(form(search())).start();
@@ -300,7 +301,7 @@ fn aiming(aim: DesktopAction, click: DesktopAction) -> Vec<(Duration, DecisionCh
     vec![(Duration::ZERO, DecisionChunk::Aim(aim)), last]
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_pointer_starts_before_the_reason_is_written_and_the_press_waits_for_it() {
     let go = click(540.0, 112.0);
     let model = Model::script(vec![done(vec![go.clone()])]).writing(aiming(go.clone(), go));
@@ -313,7 +314,7 @@ async fn the_pointer_starts_before_the_reason_is_written_and_the_press_waits_for
     assert_eq!(world.desktop.log(), ["glide:click", "arrived", "execute:click"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_click_whose_reason_is_risky_still_waits_for_the_user() {
     let pay = DesktopAction { reason: "Pay now".into(), ..click(540.0, 112.0) };
     let model = Model::script(vec![done(vec![pay.clone()])]).writing(aiming(click(540.0, 112.0), pay));
@@ -326,7 +327,7 @@ async fn a_click_whose_reason_is_risky_still_waits_for_the_user() {
     assert_eq!(world.desktop.kinds(), []);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_click_goes_where_the_whole_action_says() {
     let model = Model::script(vec![done(vec![click(540.0, 112.0)])]).writing(aiming(click(5.0, 5.0), click(540.0, 112.0)));
     let (world, _) = world(model).showing(form(None)).run("Do it").await;
@@ -334,7 +335,7 @@ async fn a_click_goes_where_the_whole_action_says() {
     assert_eq!(world.desktop.executed.lock().unwrap()[0].0.start().unwrap().x, 540.0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn nothing_is_aimed_at_where_a_click_needs_a_yes_or_is_forbidden() {
     for (app, id) in [("Slack", "com.slack.Slack"), ("KeePassXC", "org.keepassxc.KeePassXC"), ("Konsole", "org.kde.konsole")] {
         let screen = ScreenFrame { frontmost_app: app.into(), frontmost_app_id: id.into(), ..form(None) };
@@ -345,7 +346,7 @@ async fn nothing_is_aimed_at_where_a_click_needs_a_yes_or_is_forbidden() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_screen_that_changed_after_aiming_is_not_clicked() {
     let go = click(540.0, 112.0);
     let model = Model::script(vec![check(vec![go.clone()]), done(vec![])]).writing(aiming(go.clone(), go));
@@ -357,7 +358,7 @@ async fn a_screen_that_changed_after_aiming_is_not_clicked() {
     assert_eq!(world.desktop.kinds(), []);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_look_at_a_result_waits_from_the_action_and_not_from_the_end_of_the_answer() {
     // The answer goes on for 2 s after the click, and the pause of 1 s is over by then. One after the other they would
     // take 3 s, and a click that waited for the answer would leave only the pause.
@@ -394,7 +395,7 @@ fn broken_off(then: Vec<ModelDecision>) -> Model {
     answers([Err("no JSON object")].into_iter().chain(then.into_iter().map(Ok)).collect()).writing(growing(0, &LETTER[..40]))
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_goes_on_also_if_a_menu_opened_meanwhile() {
     let world = world(broken_off(vec![done(vec![type_text(LETTER)])])).showing(form(search())).start();
     let turn = world.submit("Write it");
@@ -403,14 +404,14 @@ async fn a_text_goes_on_also_if_a_menu_opened_meanwhile() {
     assert_eq!((turn.await.unwrap().end, world.desktop.typed().as_str()), (TurnEnd::Succeeded, LETTER));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_goes_on_after_a_wait() {
     let model = broken_off(vec![check(vec![wait(10)]), done(vec![type_text(LETTER)])]);
     let (world, result) = world(model).showing(form(search())).run("Write it").await;
     assert_eq!((result.end, world.desktop.typed().as_str()), (TurnEnd::Succeeded, LETTER), "{:?}", result.outcomes);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_goes_on_after_a_picture_that_was_too_old() {
     let screen = Arc::new(OnceLock::<Arc<Screen>>::new());
     let (shown, calls) = (screen.clone(), AtomicUsize::new(0));
@@ -429,7 +430,7 @@ async fn a_text_goes_on_after_a_picture_that_was_too_old() {
     assert_eq!((result.end, world.desktop.typed().as_str()), (TurnEnd::Succeeded, LETTER));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_whose_cursor_may_have_moved_has_to_be_replaced() {
     let again = || type_text(LETTER);
     let select = press("a", &[Modifier::MAIN_NAME]);
@@ -440,7 +441,7 @@ async fn a_text_whose_cursor_may_have_moved_has_to_be_replaced() {
     assert!(result.end == TurnEnd::Succeeded && world.desktop.typed().ends_with(LETTER));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_that_keeps_coming_stops_when_another_field_gets_the_keyboard() {
     let mut parts = growing(0, LETTER);
     parts.iter_mut().for_each(|part| part.0 = ms(150));
@@ -455,7 +456,7 @@ async fn a_text_that_keeps_coming_stops_when_another_field_gets_the_keyboard() {
     assert!(result.outcomes[0].detail.starts_with("Only the first "), "{:?}", result.outcomes);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_whose_first_action_is_not_understood_is_reported_to_the_model_once() {
     let cut = || Ok(ModelDecision { is_cut: true, ..check(vec![]) });
     let model = answers(vec![cut(), Ok(done(vec![click(540.0, 112.0)]))]);

@@ -5,7 +5,8 @@ use cg_core::controls::{Control, Controls};
 use cg_core::engine::TurnEnd;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, ModelDecision, ScreenFrame};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use tokio::time::Instant;
 
 /// `actions` are the last ones, if they take effect.
 fn last(actions: Vec<DesktopAction>) -> ModelDecision {
@@ -82,7 +83,7 @@ async fn asked(shown: ScreenFrame, actions: Vec<DesktopAction>, effect: Effect) 
     calls[0]
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn actions_whose_effect_can_be_read_end_the_turn() {
     let last_answers: [Vec<DesktopAction>; 4] = [
         vec![click_bold()],
@@ -97,7 +98,7 @@ async fn actions_whose_effect_can_be_read_end_the_turn() {
 }
 
 /// A control called by its name can have been there all along, which says nothing about the step before it.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_name_proves_the_step_before_only_if_that_brought_it_up() {
     let bold = || DesktopAction { named: Some("Bold".into()), reason: "Choose it".into(), ..DesktopAction::new(Kind::Click) };
     let loses_text: Effect = |action, screen| {
@@ -120,7 +121,7 @@ async fn a_name_proves_the_step_before_only_if_that_brought_it_up() {
 }
 
 /// An error message is a change as well.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_change_alone_proves_nothing() {
     let complains: Effect = |action, screen| {
         if action.start().is_some_and(|at| at.x < 200.0) {
@@ -142,7 +143,7 @@ async fn a_change_alone_proves_nothing() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_looks_again_where_something_else_came_up() {
     let cases: [(&str, Effect); 5] = [
         ("nothing changed", |_, _| {}),
@@ -168,7 +169,7 @@ async fn the_model_looks_again_where_something_else_came_up() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_counts_only_if_it_is_what_the_field_has_in_it() {
     let shortens: Effect = |_, screen| write(screen, "repo");
     let completes: Effect = |_, screen| write(screen, "reports of last year");
@@ -211,7 +212,7 @@ async fn foretold(words: &str, on: ScreenFrame, effect: Effect, answers_after: D
     (world.model.calls(), began.elapsed())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn words_that_the_model_foretold_end_the_turn_when_they_come_up() {
     let title: Effect = |_, screen| screen.window_title = "Quarterly report – Search".into();
     let label: Effect = |_, screen| change_controls(screen, |named| named.push(control("heading", "Results", 300.0, 300.0)));
@@ -226,7 +227,7 @@ async fn words_that_the_model_foretold_end_the_turn_when_they_come_up() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn foretold_words_count_only_where_they_mean_it() {
     let error: Effect = |_, screen| {
         change_controls(screen, |named| named.push(control("label", "Could not load Results", 300.0, 300.0)));
@@ -251,7 +252,7 @@ async fn foretold_words_count_only_where_they_mean_it() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_action_that_did_not_run_leaves_the_answer_open() {
     let model = Model::script(vec![last(vec![open_app("Notes"), type_text("Agenda")]), last(vec![type_text("Agenda")])]);
     let (world, result) = world(model).showing(shown(search())).on_action(answers).run("Write the agenda").await;
@@ -259,7 +260,7 @@ async fn an_action_that_did_not_run_leaves_the_answer_open() {
     assert_eq!(world.desktop.kinds(), [Kind::OpenApp, Kind::TypeText]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_the_user_had_to_allow_is_looked_at() {
     let delete = DesktopAction { reason: "Delete the file".into(), ..click_bold() };
     let model = Model::script(vec![last(vec![delete]), done(vec![])]);

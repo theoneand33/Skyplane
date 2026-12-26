@@ -39,7 +39,7 @@ fn told(world: &World) -> String {
     world.model.contexts.lock().unwrap().last().unwrap().memory_context.clone()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_hears_what_was_asked_and_what_was_done() {
     let world = world(form()).start();
     let first = cut_off(&world).await;
@@ -55,7 +55,7 @@ async fn the_model_hears_what_was_asked_and_what_was_done() {
     assert_eq!((world.engine.unfinished(), world.task_state(&second)), (None, TaskState::Completed));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_action_in_the_middle_of_which_it_was_stopped_is_uncertain() {
     let model = Model::script(vec![done(vec![named(open_app("Notes"), "Open Notes")]), done(vec![])]);
     let world = world(model).launch(ms(5_000)).start();
@@ -67,7 +67,7 @@ async fn an_action_in_the_middle_of_which_it_was_stopped_is_uncertain() {
     assert!(told(&world).contains("(Open Notes): was cut off, so it may or may not have happened"), "{}", told(&world));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_was_done_adds_up_over_several_interruptions() {
     let model = Model::answering(|context| {
         let reason = if context.user_instruction == CONTINUE { "Second" } else { "First" };
@@ -85,7 +85,7 @@ async fn what_was_done_adds_up_over_several_interruptions() {
     assert!(told.contains("(First): ok") && told.contains("(Second): ok"), "{told}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn steps_that_are_not_listed_are_mentioned() {
     let model = Model::answering(|context| {
         Ok(match (context.user_instruction.as_str(), context.step_index) {
@@ -107,7 +107,7 @@ async fn steps_that_are_not_listed_are_mentioned() {
     assert!(told.contains("- 5 earlier steps") && !told.contains("(Row 4)") && told.contains("(Row 5)"), "{told}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_step_with_a_secret_in_it_is_still_known_to_be_done() {
     let secret = "Submit sk-abcdefghijklmnopqrstuvwx";
     let world = world(Model::script(vec![done(vec![named(click(10.0, 10.0), secret)]), done(vec![])]))
@@ -120,7 +120,7 @@ async fn a_step_with_a_secret_in_it_is_still_known_to_be_done() {
 }
 
 /// The model does not know whether something was sent. Until the user has answered, the work is not over.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_question_from_the_model_keeps_what_was_done() {
     let model = Model::script(vec![
         check(vec![named(click(10.0, 10.0), "Send to Sam")]),
@@ -135,7 +135,7 @@ async fn a_question_from_the_model_keeps_what_was_done() {
     assert!(told.contains("(Send to Sam): ok") && told.contains("with no actions and done: false"), "{told}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn why_it_ended_is_told_without_secrets_and_in_short() {
     for (error, expected) in
         [("Bad key sk-abcdefghijklmnopqrstuvwx".to_owned(), "cut off (not shown)"), ("no route ".repeat(100), "cut off (")]
@@ -150,7 +150,7 @@ async fn why_it_ended_is_told_without_secrets_and_in_short() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_the_user_changes_on_the_way_is_kept() {
     let model = Model::answering(|_| Err(ProviderError::Other("no route".into())));
     let world = world(model).start();
@@ -160,7 +160,7 @@ async fn what_the_user_changes_on_the_way_is_kept() {
     assert!(told(&world).contains("It was: Draw a house. Later: Go on, but use blue\n"), "{}", told(&world));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_request_to_go_on_with_something_new_can_be_continued_itself() {
     let world = unreachable_model();
     let bare = world.engine.submit(CONTINUE, None).await;
@@ -170,7 +170,7 @@ async fn a_request_to_go_on_with_something_new_can_be_continued_itself() {
     assert_eq!(world.engine.unfinished().as_deref(), Some("Continue with the next email"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn another_instruction_in_between_does_not_lose_it() {
     let world = world(form()).start();
     cut_off(&world).await;
@@ -181,7 +181,7 @@ async fn another_instruction_in_between_does_not_lose_it() {
     assert!(told(&world).contains("It was: Fill in the form"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn it_goes_on_after_a_crash() {
     let world = world(form()).start();
     // What a turn has written down when Skyplane ends without a word.
@@ -197,7 +197,7 @@ async fn it_goes_on_after_a_crash() {
     assert!(told.contains("cut off (Skyplane was closed)") && told.contains("(Tick the terms): ok"), "{told}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn steps_are_written_down_before_the_turn_ends() {
     let world = world(form()).start();
     let turn = world.submit("Fill in the form");
@@ -209,7 +209,7 @@ async fn steps_are_written_down_before_the_turn_ends() {
     turn.await.unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failure_can_be_continued_and_a_refusal_cannot() {
     let failing = unreachable_model();
     let result = failing.engine.submit("Open the draft", None).await;
@@ -224,7 +224,7 @@ async fn a_failure_can_be_continued_and_a_refusal_cannot() {
     assert_eq!((result.end, result.can_continue, asking.engine.unfinished()), (TurnEnd::Failed, false, None));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_click_that_failed_may_have_arrived() {
     let model = Model::script(vec![done(vec![named(click(10.0, 10.0), "Send the message")]), done(vec![])]);
     let world = world(model).outcome(|action| Ok(ActionOutcome::failure(action, "No answer"))).start();
@@ -233,7 +233,7 @@ async fn a_click_that_failed_may_have_arrived() {
     assert!(told(&world).contains("(Send the message): failed, but it may have happened. No answer"), "{}", told(&world));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn doing_it_again_from_the_start_leaves_nothing_to_go_on_with() {
     let calls = std::sync::atomic::AtomicUsize::new(0);
     let world = world(Model::answering(move |_| match calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
@@ -247,7 +247,7 @@ async fn doing_it_again_from_the_start_leaves_nothing_to_go_on_with() {
     assert_eq!(world.engine.unfinished(), None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_secret_is_not_written_down() {
     let world = world(form()).start();
     let turn = world.engine.submit("Log in with sk-abcdefghijklmnopqrstuvwx", None).await;
