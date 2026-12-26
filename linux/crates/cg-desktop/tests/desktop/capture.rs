@@ -187,10 +187,7 @@ async fn a_paused_app_is_never_captured_and_the_list_can_change_at_any_time() {
     let error = capture.latest_frame().await.unwrap_err();
     assert_eq!(error.0, "Kate is in front, and it is one of your paused apps");
     list.send_replace(Vec::new());
-    tokio::task::yield_now().await;
-    std::thread::sleep(Duration::from_millis(2));
-    shared.show(80);
-    assert!(capture.latest_frame().await.is_ok());
+    assert!(capture.latest_frame().await.is_ok(), "the last picture will do, since a still screen sends no other");
 }
 
 #[tokio::test(start_paused = true)]

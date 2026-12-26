@@ -99,14 +99,10 @@ pub struct Capture {
 struct Front {
     window: Option<Window>,
     since: f64,
-    screens: Vec<Privacy>,
-}
-
-/// Whether a screen shows what no picture may, and until when it did, which an old picture would show.
-struct Privacy {
-    screen: Rect2D,
-    is_private: bool,
-    until: f64,
+    /// As it was last noticed.
+    desktop: Desktop,
+    /// Until when each screen showed what no picture may, which an old one would show.
+    private_until: Vec<(Rect2D, f64)>,
 }
 
 #[derive(Default)]
@@ -363,19 +359,23 @@ impl Front {
             self.since = now;
             self.window = front.cloned();
         }
-        let has_secrets = |screen| front.is_some_and(|front| holds_secrets(front) && front.may_be_on(screen));
-        let before = std::mem::take(&mut self.screens);
-        let privacy = |screen: Rect2D| {
-            let before = before.iter().find(|before| before.screen == screen);
-            let until = before.map_or(0.0, |before| if before.is_private { now } else { before.until });
-            Privacy { screen, is_private: has_secrets(screen) || paused.seen_on(desktop, screen).is_some(), until }
+        let is_private = |desktop: &Desktop, screen| {
+            let has_secrets = desktop.front().is_some_and(|front| holds_secrets(front) && front.may_be_on(screen));
+            has_secrets || paused.seen_on(desktop, screen).is_some()
         };
-        self.screens = desktop.screens.iter().map(|screen| privacy(screen.bounds)).collect();
+        let until = |screen| {
+            // By the list as it is now: an application that the user has resumed may be in an old picture.
+            let has_gone = is_private(&self.desktop, screen) && !is_private(desktop, screen);
+            if has_gone { now } else { self.private_until(screen).unwrap_or(0.0) }
+        };
+        self.private_until = desktop.screens.iter().map(|screen| (screen.bounds, until(screen.bounds))).collect();
+        self.desktop = desktop.clone();
     }
 
     /// Until when `screen` showed something private, if it ever did.
     fn private_until(&self, screen: Rect2D) -> Option<f64> {
-        self.screens.iter().find(|known| known.screen == screen).map(|known| known.until).filter(|until| *until > 0.0)
+        let known = self.private_until.iter().find(|(known, _)| *known == screen);
+        known.map(|(_, until)| *until).filter(|until| *until > 0.0)
     }
 }
 
