@@ -210,12 +210,12 @@ async fn a_screen_with_a_paused_app_is_not_captured_though_another_window_is_in_
     // Windows reports it all the same.
     desk.desktop.send_modify(|desktop| (desktop.windows[0].content, desktop.windows[0].is_minimized) = (None, true));
     tokio::task::yield_now().await;
-    std::thread::sleep(Duration::from_millis(2));
+    tokio::time::advance(Duration::from_millis(2)).await;
     shared.show(80);
     assert!(capture.fresh_frame().await.is_ok(), "it is minimized");
     place(Some(Rect2D::new(1920.0, 0.0, 800.0, 600.0)));
     tokio::task::yield_now().await;
-    std::thread::sleep(Duration::from_millis(2));
+    tokio::time::advance(Duration::from_millis(2)).await;
     shared.show(80);
     let frame = capture.fresh_frame().await.unwrap();
     assert!(frame.ax_summary.contains("[Open Apps] Kate\n"), "its name is left out too: {}", frame.ax_summary);
@@ -249,7 +249,7 @@ async fn an_old_picture_of_a_paused_app_is_not_used_after_it_has_gone() {
     desk.desktop.send_modify(|desktop| desktop.windows.push(beside));
     assert!(capture.latest_frame().await.is_err());
     shared.show(80);
-    std::thread::sleep(Duration::from_millis(2));
+    tokio::time::advance(Duration::from_millis(2)).await;
     // The window in front stays the same.
     desk.desktop.send_modify(|desktop| desktop.windows.retain(|window| window.id != "2"));
     assert!(capture.latest_frame().await.unwrap_err().0.contains("or a paused app"));
