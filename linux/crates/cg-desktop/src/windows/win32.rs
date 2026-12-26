@@ -140,6 +140,7 @@ impl Reader {
             title: entry.title.clone(),
             pid: Some(entry.pid),
             content: entry.place,
+            is_minimized: is_minimized(handle(entry.id)),
         };
         let windows = entries.iter().rev().map(window).collect();
         self.forget_all_but(&entries);
@@ -177,7 +178,7 @@ fn is_locked() -> bool {
 
 /// What stands for that desktop: the program that asks on most of them.
 fn locked() -> Window {
-    Window { id: "locked".into(), app_id: "LogonUI".into(), title: String::new(), pid: None, content: None }
+    Window { id: "locked".into(), app_id: "LogonUI".into(), title: String::new(), pid: None, content: None, is_minimized: false }
 }
 
 /// The id by which the Start menu knows a program from a package, or else the name of its file: `notepad`.
@@ -259,10 +260,14 @@ fn is_there(window: HWND) -> bool {
     }
 }
 
+fn is_minimized(window: HWND) -> bool {
+    // SAFETY: only a question.
+    unsafe { IsIconic(window) }.as_bool()
+}
+
 /// Where it is without its shadow. `None` if it is minimized or has no size.
 fn place(window: HWND) -> Option<Rect2D> {
-    // SAFETY: only a question.
-    if unsafe { IsIconic(window) }.as_bool() {
+    if is_minimized(window) {
         return None;
     }
     let place: RECT = attribute(window, DWMWA_EXTENDED_FRAME_BOUNDS.0)?;

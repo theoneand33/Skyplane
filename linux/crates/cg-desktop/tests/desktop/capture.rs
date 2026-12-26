@@ -210,6 +210,12 @@ async fn a_screen_with_a_paused_app_is_not_captured_though_another_window_is_in_
         let error = capture.fresh_frame().await.unwrap_err();
         assert!(error.0.starts_with("Slack is open on this screen"), "{content:?}: {error}");
     }
+    // Windows reports it all the same.
+    desk.desktop.send_modify(|desktop| (desktop.windows[0].content, desktop.windows[0].is_minimized) = (None, true));
+    tokio::task::yield_now().await;
+    std::thread::sleep(Duration::from_millis(2));
+    shared.show(80);
+    assert!(capture.fresh_frame().await.is_ok(), "it is minimized");
     place(Some(Rect2D::new(1920.0, 0.0, 800.0, 600.0)));
     tokio::task::yield_now().await;
     std::thread::sleep(Duration::from_millis(2));

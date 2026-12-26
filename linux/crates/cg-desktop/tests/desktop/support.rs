@@ -87,7 +87,14 @@ pub fn paused(apps: &[(&str, &str)]) -> watch::Sender<Vec<PausedApp>> {
 
 pub fn window(id: &str, app_id: &str) -> Window {
     let content = Rect2D::new(100.0, 100.0, 800.0, 600.0);
-    Window { id: id.into(), app_id: app_id.into(), title: format!("Window {id}"), pid: Some(1), content: Some(content) }
+    Window {
+        id: id.into(),
+        app_id: app_id.into(),
+        title: format!("Window {id}"),
+        pid: Some(1),
+        content: Some(content),
+        is_minimized: false,
+    }
 }
 
 /// A frame half as large as the screen it shows.

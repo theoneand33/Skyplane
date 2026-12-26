@@ -80,6 +80,7 @@ impl<H: Clone + PartialEq> Tasks<H> {
             title: task.title.clone(),
             pid: None,
             content: task.content,
+            is_minimized: false,
         };
         let desktop = Desktop {
             screens,

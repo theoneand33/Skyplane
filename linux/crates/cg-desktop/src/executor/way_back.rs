@@ -2,6 +2,7 @@
 
 use super::{Executor, FOCUS_LIMIT, LAUNCH_LIMIT, is_address, named};
 use crate::apps::Application;
+use crate::paused::PausedApps;
 use crate::windows::{Desktop, Window, Windows, still_reports};
 use cg_core::models::DesktopAction;
 use cg_core::ports::WayBack;
@@ -67,10 +68,10 @@ impl Executor {
         let now = self.windows.desktop().borrow().clone();
         let Some(before) = now.windows.iter().find(|window| window.id == way.window).cloned() else { return };
         match front(&now, &before, &app) {
-            Front::Opened => bring_back(&*self.windows, &before).await,
+            Front::Opened => bring_back(&*self.windows, &before, &self.paused).await,
             // It may be on its way.
             Front::Before => {
-                self.late.begin(bring_back_later(self.windows.clone(), before, app));
+                self.late.begin(bring_back_later(self.windows.clone(), before, app, self.paused.clone()));
             }
             Front::Elsewhere => {}
         }
@@ -95,7 +96,11 @@ fn front(desktop: &Desktop, before: &Window, app: &Application) -> Front {
     }
 }
 
-async fn bring_back(windows: &dyn Windows, before: &Window) {
+/// A paused window stays where it is.
+async fn bring_back(windows: &dyn Windows, before: &Window, paused: &PausedApps) {
+    if paused.owner(&before.app_id).is_some() {
+        return;
+    }
     let mut desktop = windows.desktop();
     windows.activate(before).await;
     let is_back = desktop.wait_for(|desktop| desktop.front.as_ref() == Some(&before.id));
@@ -104,13 +109,13 @@ async fn bring_back(windows: &dyn Windows, before: &Window) {
 
 /// Waits for `app` to take the front, which a program that was just started does only later, and takes it
 /// back once. From when it has a window it gets no longer than one that was running.
-async fn bring_back_later(windows: Arc<dyn Windows>, before: Window, app: Application) {
+async fn bring_back_later(windows: Arc<dyn Windows>, before: Window, app: Application, paused: PausedApps) {
     let mut desktop = windows.desktop();
     let mut deadline = Instant::now() + LAUNCH_LIMIT;
     loop {
         let now = desktop.borrow_and_update().clone();
         match front(&now, &before, &app) {
-            Front::Opened => return bring_back(&*windows, &before).await,
+            Front::Opened => return bring_back(&*windows, &before, &paused).await,
             Front::Elsewhere => return,
             Front::Before => {}
         }

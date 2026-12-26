@@ -275,6 +275,7 @@ async fn read(folder: &Path) -> Result<Desktop, Error> {
         title: client.title,
         pid: client.pid.try_into().ok(),
         content: Some(Rect2D::new(client.at.0, client.at.1, client.size.0, client.size.1)),
+        is_minimized: false,
     };
     Ok(Desktop {
         screens: monitors.iter().map(Monitor::screen).collect(),

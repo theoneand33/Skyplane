@@ -119,6 +119,7 @@ impl Reader {
                 title: entry.title.clone(),
                 pid: Some(entry.pid.cast_unsigned()),
                 content: Some(entry.place),
+                is_minimized: false,
             })
             .collect();
         windows.reverse();
@@ -131,6 +132,7 @@ impl Reader {
                 title: String::new(),
                 pid: Some(pid.cast_unsigned()),
                 content: None,
+                is_minimized: false,
             };
             front = Some(window.id.clone());
             windows.push(window);

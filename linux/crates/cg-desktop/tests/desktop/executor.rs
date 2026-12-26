@@ -648,3 +648,13 @@ async fn another_entry_of_a_paused_program_does_not_open_it() {
     assert!(error(run(&executor, &open).await).contains("paused"));
     assert!(desk.opened.lock().unwrap().is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_paused_app_is_not_brought_back_to_the_front() {
+    let (desk, executor) = without("org.kde.kate", "Kate", Desk::new());
+    let open = DesktopAction { app_name: Some("Dolphin".into()), ..DesktopAction::new(Kind::OpenApp) };
+    let way = executor.way_back(&open).await.unwrap();
+    run(&executor, &open).await.unwrap();
+    executor.go_back(&way).await;
+    assert_eq!(desk.desktop.borrow().front.as_deref(), Some("started"));
+}
