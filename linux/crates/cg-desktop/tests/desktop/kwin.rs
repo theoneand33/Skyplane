@@ -61,7 +61,6 @@ async fn report(from: &Connection, to: &Connection, method: &str, value: &str) -
 }
 
 #[tokio::test]
-#[ignore = "needs dbus-daemon"]
 async fn kwin_and_nobody_else_reports_the_desktop() {
     let bus = Bus::start();
     let (compositor, own, stranger) = tokio::join!(bus.connect(), bus.connect(), bus.connect());
@@ -120,7 +119,6 @@ async fn kwin_and_nobody_else_reports_the_desktop() {
 }
 
 #[tokio::test]
-#[ignore = "needs dbus-daemon"]
 async fn a_desktop_without_kwin_is_an_error() {
     let bus = Bus::start();
     let connecting = KWin::connect(bus.connect().await);

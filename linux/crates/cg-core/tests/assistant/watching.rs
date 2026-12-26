@@ -41,7 +41,7 @@ fn says(view: &View, notice: &str) -> bool {
     view.notice.as_deref() == Some(notice)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_bar_tells_what_is_watched_and_that_it_has_happened() {
     let mut user = user(scene());
     let view = watches(&user).await;
@@ -57,7 +57,7 @@ async fn the_bar_tells_what_is_watched_and_that_it_has_happened() {
     user.signal(|signal| *signal == Signal::Cue(Cue::Done)).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn turning_off_the_microphone_leaves_the_watch() {
     for by_voice in [false, true] {
         let user = user(scene());
@@ -77,7 +77,7 @@ async fn turning_off_the_microphone_leaves_the_watch() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn words_end_a_watch_and_nothing_else() {
     let mut user = user(scene());
     user.order(Order::Submit("stop watching".into()));
@@ -92,7 +92,7 @@ async fn words_end_a_watch_and_nothing_else() {
     assert_eq!(view.sharing, SharingState::On);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn nothing_is_watched_once_the_screen_is_no_longer_shared() {
     for stops in [false, true] {
         let user = user(scene());
@@ -110,7 +110,7 @@ async fn nothing_is_watched_once_the_screen_is_no_longer_shared() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_screen_is_not_shared_for_longer_than_the_last_watch() {
     for does_more in [false, true] {
         let mut user = user(scene());
@@ -128,7 +128,7 @@ async fn the_screen_is_not_shared_for_longer_than_the_last_watch() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn ending_a_watch_leaves_what_runs_alone() {
     let mut user = user(scene().thinking(ms(200)));
     watches(&user).await;
@@ -141,7 +141,7 @@ async fn ending_a_watch_leaves_what_runs_alone() {
     user.signal(|signal| *signal == Signal::Say("Something else.".into())).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn without_a_model_nothing_is_watched_and_the_user_hears_that() {
     let user = user(scene());
     watches(&user).await;
@@ -150,7 +150,7 @@ async fn without_a_model_nothing_is_watched_and_the_user_hears_that() {
     assert!(says(&view, "Nothing is watched any more."), "{:?}", view.notice);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn ending_a_watch_does_not_answer_a_question() {
     for by_voice in [false, true] {
         let user = user(scene());
@@ -170,7 +170,7 @@ async fn ending_a_watch_does_not_answer_a_question() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn work_that_stopped_for_the_words_can_go_on() {
     let user = user(scene());
     watches(&user).await;

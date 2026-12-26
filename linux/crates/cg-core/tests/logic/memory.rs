@@ -72,6 +72,27 @@ fn secrets_are_never_stored() {
 }
 
 #[test]
+fn every_kind_of_key_counts_as_a_secret_and_ordinary_words_do_not() {
+    let store = MemoryStore::in_memory().unwrap();
+    // In parts, so that nobody takes them for real ones.
+    for (start, rest) in [
+        ("sk-", "ant-api03-abcdefghij_KLMNOP"),
+        ("ghp_", "abcdefghijKLMNOPQRST1234"),
+        ("AIza", "SyA1234567890abcdefghijklmnopqrstuv"),
+        ("-----BEGIN ", "OPENSSH PRIVATE KEY-----"),
+        ("-----BEGIN ", "PRIVATE KEY-----"),
+    ] {
+        let note = store.upsert_note(MemoryScope::Global, "login", &format!("It is {start}{rest}."));
+        assert!(matches!(note, Err(MemoryError::SecretRejected(_))), "{start}{rest}");
+    }
+    assert!(store.notes(None).unwrap().is_empty());
+    for ordinary in ["Ask Ana about the sk-learn course", "The private key is under the mat"] {
+        store.upsert_note(MemoryScope::Global, "note", ordinary).unwrap();
+        assert_eq!(store.notes(None).unwrap()[0].content, ordinary);
+    }
+}
+
+#[test]
 fn tasks_change_only_in_the_given_fields() {
     let store = MemoryStore::in_memory().unwrap();
     let task = store.create_task("Report", TaskState::Active, "").unwrap();

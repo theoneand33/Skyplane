@@ -12,7 +12,7 @@ fn silent() -> Model {
     Model::answering(|_| panic!("the model was asked"))
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_spoken_shortcut_is_pressed_without_the_model() {
     let (world, result) =
         world(silent()).showing(in_app("Firefox", "org.mozilla.firefox")).run("Oye, nueva pestaña por favor").await;
@@ -21,7 +21,7 @@ async fn a_spoken_shortcut_is_pressed_without_the_model() {
     assert_eq!((pressed.key.as_deref(), pressed.modifiers.as_slice()), (Some("t"), &[Modifier::MAIN_NAME.to_owned()][..]));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn named_keys_are_pressed_without_the_model() {
     let (world, result) = world(silent()).showing(in_app("Firefox", "org.mozilla.firefox")).run("press ctrl shift T").await;
     assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 1));
@@ -30,7 +30,7 @@ async fn named_keys_are_pressed_without_the_model() {
     assert_eq!(chord, Some(KeyChord { key: "t".into(), modifiers: [Modifier::Ctrl, Modifier::Shift].into() }));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn named_keys_keep_to_the_safety_rules() {
     let files = world(silent()).showing(in_app("Dolphin", "org.kde.dolphin")).start();
     let turn = files.submit("press command backspace");
@@ -44,13 +44,13 @@ async fn named_keys_keep_to_the_safety_rules() {
     assert!(terminal.desktop.kinds().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn keys_that_may_be_a_button_go_to_the_model() {
     let (world, _) = world(Model::script(vec![done(vec![])])).run("press delete").await;
     assert_eq!((world.model.calls(), world.desktop.kinds()), (1, vec![]));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_search_on_the_page_types_once_the_field_is_open() {
     let setup = world(silent()).showing(in_app("Firefox", "org.mozilla.firefox"));
     let (world, result) =
@@ -60,7 +60,7 @@ async fn a_search_on_the_page_types_once_the_field_is_open() {
     assert_eq!(world.desktop.executed.lock().unwrap()[1].0.text.as_deref(), Some("Total due"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_only_control_with_the_name_is_clicked_without_the_model() {
     let screen = with_controls(vec![
         control("frame", "Draft", 0.0, 0.0),
@@ -74,7 +74,7 @@ async fn the_only_control_with_the_name_is_clicked_without_the_model() {
     assert_eq!((click.kind, on.image_width, click.x, click.y), (Kind::Click, 1440, Some(140.0), Some(52.0)));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_label_that_is_not_clear_goes_to_the_model() {
     let save = || control("push button", "Save", 100.0, 40.0);
     let cases = [
@@ -126,7 +126,7 @@ fn a_name_finds_only_what_it_says() {
     assert_eq!(found(&[(button, "C++")], "C"), None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_control_that_moved_is_not_clicked() {
     let screen = with_controls(vec![control("push button", "Save", 100.0, 40.0)]);
     let setup = world(Model::script(vec![done(vec![])])).showing(screen).glide(Some(ms(60)));
@@ -142,7 +142,7 @@ async fn a_control_that_moved_is_not_clicked() {
     assert_eq!(world.model.calls(), 1, "the model takes over");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_label_click_keeps_to_the_safety_rules() {
     let button = |label: &str| with_controls(vec![control("push button", label, 100.0, 40.0)]);
     let world_of = |screen| world(silent()).showing(screen).start();
@@ -161,7 +161,7 @@ async fn a_label_click_keeps_to_the_safety_rules() {
     assert!(terminal.desktop.kinds().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_scroll_needs_no_model_and_stays_in_the_front_window() {
     let window = Rect2D::new(200.0, 100.0, 400.0, 600.0);
     let screen = ScreenFrame {
@@ -181,7 +181,7 @@ async fn a_scroll_needs_no_model_and_stays_in_the_front_window() {
     assert_eq!((scroll.kind, scroll.x, scroll.y, scroll.delta_y), (Kind::Scroll, Some(400.0), Some(400.0), Some(-300.0)));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn shortcuts_keep_to_the_safety_rules() {
     let (world, result) = world(silent()).showing(in_app("Konsole", "org.kde.konsole")).run("copy").await;
     assert_eq!(result.end, TurnEnd::Failed);
@@ -204,7 +204,7 @@ fn opened(world: &World) -> Vec<(Kind, String)> {
     executed.iter().map(|(action, _)| (action.kind, action.app_name.clone().unwrap_or_default())).collect()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn applications_and_websites_open_without_the_model() {
     for (said, kind, name) in [
         ("open chrome", Kind::OpenApp, "Google Chrome"),
@@ -223,7 +223,7 @@ async fn applications_and_websites_open_without_the_model() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_name_that_is_not_clear_goes_to_the_model() {
     for said in [
         "open Google",
@@ -239,7 +239,7 @@ async fn a_name_that_is_not_clear_goes_to_the_model() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_address_that_the_safety_rules_would_block_goes_to_the_model() {
     for said in
         ["go to github.com/settings/password", "open example.com/reset-password", "open bitwarden.com", "google password manager"]
@@ -249,7 +249,7 @@ async fn an_address_that_the_safety_rules_would_block_goes_to_the_model() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_goes_on_after_something_was_opened() {
     let setup = world(Model::script(vec![done(vec![type_text("cats")])])).installed(apps);
     let (world, result) = setup
@@ -268,7 +268,7 @@ async fn the_model_goes_on_after_something_was_opened() {
     assert_eq!(contexts[0].previous_outcomes.len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_takes_over_when_nothing_opened() {
     let setup = world(Model::script(vec![done(vec![])])).installed(apps).outcome(|action| match action.kind {
         Kind::OpenApp => Err(DesktopError::Failed("It did not come to the front".into())),
@@ -278,7 +278,7 @@ async fn the_model_takes_over_when_nothing_opened() {
     assert_eq!((world.model.calls(), world.desktop.kinds()), (1, vec![Kind::OpenApp]));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn opening_keeps_to_the_safety_rules() {
     let (world, result) = world(silent()).installed(apps).run("open KeePass").await;
     assert_eq!((result.end, opened(&world)), (TurnEnd::Failed, vec![]));
@@ -286,7 +286,7 @@ async fn opening_keeps_to_the_safety_rules() {
 
 // Several steps that need no model
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn steps_that_name_everything_need_no_model() {
     // The menu "Format" opens and closes, and the search field takes the keyboard.
     let bar = || {
@@ -319,7 +319,7 @@ async fn steps_that_name_everything_need_no_model() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_goes_on_where_a_step_does_not_work_out() {
     let model = Model::script(vec![say("Seen.", done(vec![]))]);
     let screen = with_controls(vec![control("push button", "Save", 100.0, 40.0)]);
@@ -330,7 +330,7 @@ async fn the_model_goes_on_where_a_step_does_not_work_out() {
     assert_eq!(told, [true, false], "it hears what was done");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_text_is_only_typed_where_a_field_has_the_keyboard() {
     for (focused, calls) in [(field("Search", 100.0, 100.0), 0), (None, 1)] {
         let (world, _) = world(Model::script(vec![done(vec![])])).showing(form(focused)).run("type quarterly report").await;
@@ -339,7 +339,7 @@ async fn a_text_is_only_typed_where_a_field_has_the_keyboard() {
 }
 
 /// The city field has the keyboard until the click brings up another one.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_named_text_waits_for_the_field_that_the_click_brings_up() {
     for (comes, typed) in [(true, "hello"), (false, "")] {
         let model = Model::script(vec![done(vec![])]);
@@ -357,7 +357,7 @@ async fn a_named_text_waits_for_the_field_that_the_click_brings_up() {
 }
 
 /// The dialog that "Export" opens has an "OK", as the window behind it does.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_step_for_a_dialog_waits_until_it_is_open() {
     let ok = |x| control("push button", "OK", x, 40.0);
     let shown = |popups, buttons: Vec<Control>| ScreenFrame {
@@ -380,7 +380,7 @@ async fn a_step_for_a_dialog_waits_until_it_is_open() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_key_is_not_pressed_where_the_step_before_did_nothing() {
     for said in ["click Export and press enter", "open chrome and press control W"] {
         let screen = with_controls(vec![control("push button", "Export", 100.0, 40.0)]);
@@ -390,7 +390,7 @@ async fn a_key_is_not_pressed_where_the_step_before_did_nothing() {
 }
 
 /// What was in front before must not scroll while the application or the page is slow to come.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_scroll_after_another_step_is_left_to_the_model() {
     let export = || with_controls(vec![control("push button", "Export", 100.0, 40.0)]);
     for (said, first) in [("open chrome and scroll down", Kind::OpenApp), ("click Export, then scroll down", Kind::Click)] {
@@ -402,7 +402,7 @@ async fn a_scroll_after_another_step_is_left_to_the_model() {
     assert_eq!(world.desktop.kinds(), [Kind::Scroll, Kind::Click], "the first step is on the screen that is there");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_key_after_a_text_is_only_pressed_where_the_text_is() {
     let changes: [fn(&mut ScreenFrame); 3] = [
         |screen| screen.ground.as_mut().unwrap().window = "2".into(),
@@ -421,7 +421,7 @@ async fn a_key_after_a_text_is_only_pressed_where_the_text_is() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_search_on_the_page_that_is_one_step_of_several_is_not_typed_with_the_rest() {
     let find = |action: &cg_core::models::DesktopAction, screen: &mut ScreenFrame| {
         if action.kind == Kind::PressKey {
@@ -433,7 +433,7 @@ async fn a_search_on_the_page_that_is_one_step_of_several_is_not_typed_with_the_
     assert_eq!((world.desktop.typed().as_str(), world.model.calls()), ("invoice", 1));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_button_whose_name_sounds_like_two_steps_is_one() {
     let screen =
         with_controls(vec![control("push button", "Cut and press Enter", 100.0, 40.0), control("link", "Cut", 300.0, 40.0)]);
@@ -451,7 +451,7 @@ fn documents(app: &str, title: &str, x: f64) -> ScreenFrame {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_click_after_opening_something_waits_until_it_is_there() {
     for (said, app) in [("open Dolphin and click Documents", "Dolphin"), ("go to github.com and click Documents", "Firefox")] {
         let world = world(silent()).installed(apps).showing(documents("Firefox", "Old", 100.0)).start();
@@ -467,7 +467,7 @@ async fn a_click_after_opening_something_waits_until_it_is_there() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_click_after_opening_something_that_does_not_come_goes_to_the_model() {
     for said in ["switch to Dolphin and click Documents", "go to github.com and click Documents"] {
         let model = Model::script(vec![done(vec![])]);
@@ -476,7 +476,7 @@ async fn a_click_after_opening_something_that_does_not_come_goes_to_the_model() 
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_click_in_an_application_that_is_in_front_already_needs_no_model() {
     let setup = world(silent()).installed(apps).showing(documents("Dolphin", "Home", 100.0));
     let (world, result) = setup.run("switch to Dolphin and click Documents").await;

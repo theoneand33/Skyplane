@@ -22,7 +22,7 @@ fn model() -> Model {
     })
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_word_is_taught_without_the_model_and_told_to_it() {
     let mut user = user(world(model()));
     user.order(Order::Submit("When I say shove on I mean Siobhan".into()));
@@ -37,7 +37,7 @@ async fn a_word_is_taught_without_the_model_and_told_to_it() {
     assert!(context.contains("[Personal Vocabulary]\n- Siobhan (heard as: shove on)"), "{context}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn words_are_picked_up_from_the_model_and_addresses_only_from_what_is_typed() {
     let user = user(world(model()));
     let ask = async |text: &str, count: usize| {

@@ -114,6 +114,10 @@ fn private_files_are_recognised() {
         "/run/user/1000/bus",
         "~",
         "~/Pictures/../.netrc",
+        "/srv/app/.env.production",
+        "/srv/app/Credentials.json",
+        "/media/usb/id_ed25519",
+        "file:///home/tester/.ssh/config",
     ] {
         assert!(sensitivity_reason(private, home).is_some(), "{private}");
     }

@@ -14,7 +14,7 @@ async fn click_with_frames(decided_on: ScreenFrame, before_input: Result<ScreenF
     (world, result)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_changed_screen_is_looked_at_again_before_any_click() {
     let model = Model::script(vec![done(vec![click(300.0, 300.0)]), done(vec![click(500.0, 500.0)])]);
     let setup = world(model);
@@ -30,13 +30,13 @@ async fn a_changed_screen_is_looked_at_again_before_any_click() {
     assert_eq!(executed.iter().map(|(action, _)| action.x).collect::<Vec<_>>(), [Some(500.0)]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn small_visual_changes_do_not_stop_a_click() {
     let (world, result) = click_with_frames(frame(10), Ok(ScreenFrame { perceptual_hash: 0b11_1111_1111, ..frame(11) })).await;
     assert_eq!((result.end, result.steps, world.desktop.kinds().len()), (TurnEnd::Succeeded, 1, 1));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_old_frame_is_still_good_when_nothing_at_all_changed() {
     for age in [12_000.0, 24_000.0] {
         let (world, result) = click_with_frames(aged(age, frame(10)), Ok(frame(11))).await;
@@ -45,7 +45,7 @@ async fn an_old_frame_is_still_good_when_nothing_at_all_changed() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn any_changed_or_missing_detail_makes_an_old_frame_useless() {
     let old = || aged(12_000.0, frame(10));
     let other_display = DisplayDescriptor { id: 2, ..display() };
@@ -79,7 +79,7 @@ async fn any_changed_or_missing_detail_makes_an_old_frame_useless() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_frame_past_the_limit_ends_the_turn() {
     let (world, result) = click_with_frames(aged(26_000.0, frame(20)), Ok(frame(21))).await;
     assert_eq!((result.end, result.reply.as_str(), result.steps), (TurnEnd::Failed, "Screen capture expired before acting.", 1));
@@ -87,7 +87,7 @@ async fn a_frame_past_the_limit_ends_the_turn() {
     assert_eq!(*world.screen.fresh_calls.lock().unwrap(), 1, "there is nothing to compare such a frame with");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn only_the_first_look_may_use_a_streamed_frame_and_only_a_recent_one() {
     for (age, seen_first, captures) in [(80.0, 5, 2), (300.0, 6, 3)] {
         let model = Model::script(vec![check(vec![type_text("hi")]), done(vec![])]);
@@ -103,7 +103,7 @@ async fn only_the_first_look_may_use_a_streamed_frame_and_only_a_recent_one() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_capture_failure_is_shown_as_an_error() {
     let world = world(Model::script(vec![done(vec![])])).start();
     let lost = || Err(CaptureError("no permission".into()));
@@ -114,7 +114,7 @@ async fn a_capture_failure_is_shown_as_an_error() {
     assert_eq!(world.model.calls(), 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_action_is_checked_against_the_screen_that_a_watching_model_saw_last() {
     let later = |hash: u64| ScreenFrame { perceptual_hash: hash, ..frame(2) };
     // The screen has changed since the question. What counts is whether the model has seen that.

@@ -41,7 +41,7 @@ async fn a_while() {
     tokio::time::sleep(ms(100)).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_application_opens_during_the_sentence() {
     let mut user = user(witness());
     user.starts_listening().await;
@@ -59,7 +59,7 @@ async fn an_application_opens_during_the_sentence() {
     assert_eq!(instructions(&user), ["Open Firefox and search for cats"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_application_opens_at_a_pause_of_a_hold() {
     let mut user = user(witness());
     holds_the_key(&user).await;
@@ -72,7 +72,7 @@ async fn an_application_opens_at_a_pause_of_a_hold() {
     assert_eq!(instructions(&user), ["Open Firefox and search for cats"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_final_text_can_ask_for_the_window_from_before() {
     let mut user = user(witness());
     holds_the_key(&user).await;
@@ -84,7 +84,7 @@ async fn the_final_text_can_ask_for_the_window_from_before() {
     assert_eq!((user.world.desktop.went_back(), user.world.desktop.typed()), (vec!["KWrite".into()], "KWrite".into()));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn whatever_ends_the_sentence_otherwise_brings_the_window_back() {
     type End = fn(&User);
     let ends: [(&str, End); 8] = [
@@ -115,7 +115,7 @@ async fn whatever_ends_the_sentence_otherwise_brings_the_window_back() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn sharing_ends_only_after_the_window_is_back() {
     let user = user(witness());
     holds_the_key(&user).await;
@@ -128,7 +128,7 @@ async fn sharing_ends_only_after_the_window_is_back() {
     assert_eq!(user.desktop.seen_at_stop(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_hold_with_a_part_that_nobody_could_hear_undoes_it() {
     let user = user(witness());
     holds_the_key(&user).await;
@@ -142,7 +142,7 @@ async fn a_hold_with_a_part_that_nobody_could_hear_undoes_it() {
     assert_eq!(user.world.model.calls(), 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_answers_while_the_key_is_still_held() {
     let mut user = user(witness());
     holds_the_key(&user).await;
@@ -157,7 +157,7 @@ async fn the_model_answers_while_the_key_is_still_held() {
     assert_eq!((user.world.model.calls(), user.world.desktop.typed()), (1, "KWrite".into()));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_is_asked_again_when_more_is_said_in_a_hold() {
     let mut user = user(witness());
     holds_the_key(&user).await;
@@ -170,7 +170,7 @@ async fn the_model_is_asked_again_when_more_is_said_in_a_hold() {
     assert_eq!(user.world.desktop.typed(), "KWrite");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_short_silence_asks_the_model_and_speech_takes_that_back() {
     for goes_on in [false, true] {
         let mut user = user(witness());
@@ -191,7 +191,7 @@ async fn a_short_silence_asks_the_model_and_speech_takes_that_back() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_model_does_not_hear_of_what_is_said_to_skyplane() {
     for said in ["Stop listening", "Cancel", "Share my screen", "..."] {
         let user = user(witness());
@@ -203,7 +203,7 @@ async fn the_model_does_not_hear_of_what_is_said_to_skyplane() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_speech_service_that_charges_for_each_text_gets_none_more() {
     let user = user(witness());
     user.voice.take_only_finished();
@@ -220,7 +220,7 @@ async fn a_speech_service_that_charges_for_each_text_gets_none_more() {
     assert_eq!((user.voice.transcriptions(), user.world.model.calls()), (1, 1));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_to_a_question_starts_nothing() {
     let user = user(
         world(Model::script(vec![done(vec![press("q", &[Modifier::MAIN_NAME])])]))
@@ -239,7 +239,7 @@ async fn an_answer_to_a_question_starts_nothing() {
     assert!(user.view().confirmation.is_some());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn nothing_starts_without_the_users_consent_to_share() {
     let user = careful_user(witness());
     user.starts_listening().await;
