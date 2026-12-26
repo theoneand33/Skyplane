@@ -9,13 +9,16 @@ use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::memory::{LogKind, MemoryScope, MemoryStore, TaskState};
 use cg_core::models::{AssistantState, ModelDecision, TurnContext};
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError};
+use cg_desktop::apps::Application;
 use cg_desktop::hotkeys::{Hotkey, Wanted};
+use cg_desktop::paused::PausedApp;
 use cg_speech::models::{CATALOG, VoiceModel};
 use cg_speech::services::Service;
 use cg_speech::superwhisper::Mode;
 use cg_ui::placement::Position;
 use cg_ui::setup::{
-    AgentStatus, Download, KeyChoice, MOST_PINNED, NoteKind, SetupOrder, SetupView, Shortcut, Update, VoiceKind, VoiceService,
+    AgentStatus, App, Download, KeyChoice, MOST_PINNED, NoteKind, SetupOrder, SetupView, Shortcut, Update, VoiceKind,
+    VoiceService,
 };
 use semver::Version;
 use std::collections::HashMap;
@@ -248,6 +251,7 @@ struct User {
     given: mpsc::UnboundedReceiver<Order>,
     played: Arc<Mutex<Vec<Cue>>>,
     wanted: watch::Receiver<Wanted>,
+    paused: watch::Receiver<Vec<PausedApp>>,
     shortcuts: ShortcutsSender,
     view: watch::Receiver<SetupView>,
     task: JoinHandle<End>,
@@ -290,6 +294,7 @@ fn user_with(agent: Option<&str>, prepare: impl FnOnce(&FakeAgents), way: Way, f
     let played = Arc::new(Mutex::new(Vec::new()));
     let heard = played.clone();
     let (wanted, wants) = watch::channel(shortcuts::chosen(&settings.get()));
+    let (paused, pauses) = watch::channel(Vec::new());
     let (mut setup, view) = Setup::new(Parts {
         settings: settings.clone(),
         agents: agents.clone(),
@@ -297,6 +302,8 @@ fn user_with(agent: Option<&str>, prepare: impl FnOnce(&FakeAgents), way: Way, f
         memory: memory.clone(),
         updates: updates.clone(),
         wanted,
+        installed: Arc::new(|| [("slack", "Slack"), ("firefox", "Firefox")].map(|(id, name)| installed(id, name)).into()),
+        paused,
         current_task: Box::new(|| None),
         assistant: assistant.subscribe(),
         assistant_orders,
@@ -323,6 +330,7 @@ fn user_with(agent: Option<&str>, prepare: impl FnOnce(&FakeAgents), way: Way, f
         given,
         played,
         wanted: wants,
+        paused: pauses,
         shortcuts,
         view,
         task,
@@ -772,6 +780,31 @@ async fn the_history_grows_while_its_page_is_open_and_can_be_cleared() {
     user.order(SetupOrder::ClearHistory);
     user.until(|view| view.history.is_empty()).await;
     assert!(user.memory.action_log().unwrap().is_empty());
+}
+
+fn installed(id: &str, name: &str) -> Application {
+    Application { id: id.into(), names: vec![name.into()], command: vec![id.into()], window_class: None }
+}
+
+#[tokio::test]
+async fn apps_are_paused_at_once_and_until_the_user_resumes_them() {
+    let mut user = user(None, |_| {});
+    user.assistant.send_modify(|view| view.page = Some(Page::Access));
+    let names = |apps: &[App]| apps.iter().map(|app| app.name.clone()).collect::<Vec<_>>();
+    let view = user.until(|view| !view.apps.is_empty()).await;
+    assert_eq!(names(&view.apps), ["Firefox", "Slack"]);
+
+    user.order(SetupOrder::PauseApp("slack".into()));
+    let view = user.until(|view| !view.paused_apps.is_empty()).await;
+    assert_eq!((names(&view.paused_apps), names(&view.apps)), (vec!["Slack".into()], vec!["Firefox".into()]));
+    assert_eq!(user.paused.borrow()[0].id, "slack", "the desktop knows it");
+    let kept = SettingsFile::open(user._folder.path().join("settings.json")).get().paused_apps;
+    assert_eq!(kept, *user.paused.borrow());
+
+    user.order(SetupOrder::ResumeApp("slack".into()));
+    let view = user.until(|view| view.paused_apps.is_empty()).await;
+    assert_eq!(view.apps.len(), 2);
+    assert!(user.paused.borrow().is_empty() && user.settings.get().paused_apps.is_empty());
 }
 
 #[tokio::test]

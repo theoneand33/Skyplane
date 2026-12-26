@@ -1,6 +1,7 @@
 //! What the user has chosen, in a file that only they can read.
 
 use cg_core::private_files::create_folder;
+use cg_desktop::paused::PausedApp;
 use cg_ui::placement::Position;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -30,6 +31,8 @@ pub struct Settings {
     pub minimal: bool,
     /// The instructions the user has pinned.
     pub pinned: Vec<String>,
+    /// The applications that Skyplane neither looks at nor controls.
+    pub paused_apps: Vec<PausedApp>,
     /// Whether to share the screen without asking inside Skyplane.
     pub remembers_sharing: bool,
     /// Whether to put what the user says into the text field instead of carrying it out.
@@ -64,6 +67,7 @@ impl Default for Settings {
             screen: None,
             minimal: false,
             pinned: Vec::new(),
+            paused_apps: Vec::new(),
             // The desktop itself still asks the first time, and where it does not, the setup says so.
             remembers_sharing: true,
             reviews_speech: false,

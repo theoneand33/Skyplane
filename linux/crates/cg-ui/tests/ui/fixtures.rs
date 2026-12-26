@@ -7,7 +7,7 @@ use cg_core::models::{AssistantState, ConfirmationSubject, DesktopAction, Deskto
 use cg_core::onboarding::DetectedAgent;
 use cg_ui::placement::Position;
 use cg_ui::setup::{
-    Agent, AgentKind, AgentStatus, Download, KeyChoice, SetupView, Shortcut, Update, VoiceChoice, VoiceKind, VoiceService,
+    Agent, AgentKind, AgentStatus, App, Download, KeyChoice, SetupView, Shortcut, Update, VoiceChoice, VoiceKind, VoiceService,
 };
 
 pub fn setup() -> SetupView {
@@ -114,7 +114,18 @@ pub fn setup() -> SetupView {
         screen: None,
         minimal: false,
         pinned: Vec::new(),
+        apps: vec![app("firefox", "Firefox"), app("org.kde.kontact", "Kontact"), app("steam", "Steam")],
+        paused_apps: Vec::new(),
     }
+}
+
+fn app(id: &str, name: &str) -> App {
+    App { id: id.into(), name: name.into() }
+}
+
+/// The setup of someone who keeps Skyplane out of some applications.
+pub fn with_paused_apps() -> SetupView {
+    SetupView { paused_apps: vec![app("com.slack.Slack", "Slack"), app("org.gnome.Fractal", "Fractal")], ..setup() }
 }
 
 fn history() -> Vec<LogEntry> {

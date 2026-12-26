@@ -46,6 +46,17 @@ pub struct Window {
     /// Where the application draws, without the title bar. In global screen points. `None` if the
     /// compositor does not say.
     pub content: Option<Rect2D>,
+    /// Only Windows reports such windows. The others leave them out.
+    #[serde(default)]
+    pub is_minimized: bool,
+}
+
+impl Window {
+    /// Whether a picture of `screen` can show a part of it. That another window lies over it does not count: that
+    /// one can be translucent, leave the title bar free, or not be on top after all.
+    pub fn may_be_on(&self, screen: Rect2D) -> bool {
+        !self.is_minimized && self.content.is_none_or(|content| content.overlaps(screen))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]

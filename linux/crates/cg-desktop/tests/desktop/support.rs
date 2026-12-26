@@ -7,6 +7,7 @@ use cg_core::models::{DisplayDescriptor, Point2D, Rect2D, ScreenFrame};
 use cg_core::ports::Installed;
 use cg_desktop::apps::{Application, Programs, StartError};
 use cg_desktop::input::{Input, InputError, TextUse};
+use cg_desktop::paused::PausedApp;
 use cg_desktop::windows::{Desktop, PointerPosition, Screen, Window, Windows};
 use std::sync::Mutex;
 use tokio::sync::watch;
@@ -79,9 +80,21 @@ pub fn app(id: &str, name: &str) -> Application {
     Application { id: id.into(), names: vec![name.into()], command: vec![id.into()], window_class: None }
 }
 
+/// The list of a user who has paused these.
+pub fn paused(apps: &[(&str, &str)]) -> watch::Sender<Vec<PausedApp>> {
+    watch::Sender::new(apps.iter().map(|(id, name)| PausedApp::from(&app(id, name))).collect())
+}
+
 pub fn window(id: &str, app_id: &str) -> Window {
     let content = Rect2D::new(100.0, 100.0, 800.0, 600.0);
-    Window { id: id.into(), app_id: app_id.into(), title: format!("Window {id}"), pid: Some(1), content: Some(content) }
+    Window {
+        id: id.into(),
+        app_id: app_id.into(),
+        title: format!("Window {id}"),
+        pid: Some(1),
+        content: Some(content),
+        is_minimized: false,
+    }
 }
 
 /// A frame half as large as the screen it shows.

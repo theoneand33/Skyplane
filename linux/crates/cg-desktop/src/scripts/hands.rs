@@ -78,6 +78,7 @@ impl<'a> Ground<'a> {
 
     /// The part of the window that the pictures show.
     fn check(&self, desktop: &Desktop) -> Result<Rect2D, String> {
+        self.capture.keep_out_of_paused(desktop, self.frame.display.bounds).map_err(|error| error.0)?;
         let front = desktop.front().filter(|front| front.id == self.window);
         let front = front.ok_or("Another window came to the front.")?;
         if !desktop.screens.iter().any(|screen| screen.bounds == self.frame.display.bounds) {
@@ -331,7 +332,9 @@ impl<'a> Hands<'a> {
         // Where nothing has changed for that long after an input, it did nothing that shows.
         let is_recent = monotonic_ms() - self.acted_at < NEXT_PICTURE.as_secs_f64() * 1_000.0;
         let from = if is_recent { self.acted_at } else { 0.0 };
-        let picture = self.ground.capture.current_picture(&mut self.pictures, from).await.map_err(|error| stopped(error.0))?;
+        let screen = self.ground.frame.display.bounds;
+        let picture = self.ground.capture.current_picture(&mut self.pictures, screen, from).await;
+        let picture = picture.map_err(|error| stopped(error.0))?;
         self.looked = (picture.taken_at, if picture.taken_at > seen { 1 } else { looks + 1 });
         self.checked(picture)
     }

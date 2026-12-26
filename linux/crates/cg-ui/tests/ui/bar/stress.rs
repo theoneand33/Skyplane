@@ -3,7 +3,7 @@
 use super::*;
 use cg_core::memory::{LogEntry, LogKind};
 use cg_core::models::AssistantState;
-use cg_ui::setup::{AgentKind, Download, Update};
+use cg_ui::setup::{AgentKind, App, Download, Update};
 
 const STEPS: usize = 30;
 
@@ -122,6 +122,10 @@ impl Dice {
         setup.forgotten = setup.notes.iter().take(self.roll(3)).cloned().collect();
         setup.notes.drain(..setup.forgotten.len());
         setup.note_problem = self.maybe();
+        for at in 0..self.pick(&[0, 1, 12]) {
+            setup.paused_apps.push(App { id: format!("p{at}"), name: self.text() });
+            setup.apps.push(App { id: format!("a{at}"), name: self.text() });
+        }
         if self.roll(3) == 0 {
             setup.shortcuts.clear();
         }

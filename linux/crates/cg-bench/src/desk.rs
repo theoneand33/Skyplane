@@ -17,6 +17,7 @@ use cg_desktop::apps::{Application, Programs, StartError};
 use cg_desktop::capture::{Inspector, Outline, PICTURES_PER_SECOND, Picture, Pictures, Screen};
 use cg_desktop::input::{Input, InputError, TextUse};
 use cg_desktop::media::{Media, MediaError};
+use cg_desktop::paused::PausedApps;
 use cg_desktop::session::{Access, Gate, Grant};
 use cg_desktop::windows::{Desktop, PointerPosition, Screen as Monitor, Window, Windows};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -57,7 +58,7 @@ impl Desk {
         let bounds = Rect2D::new(0.0, 0.0, f64::from(SIZE.0), f64::from(SIZE.1));
         let content = Some(WINDOW);
         let (app_id, title) = (scene.app_id.into(), scene.title.into());
-        let window = Window { id: "editor".into(), app_id, title, pid: Some(1), content };
+        let window = Window { id: "editor".into(), app_id, title, pid: Some(1), content, is_minimized: false };
         let desktop = Desktop {
             screens: vec![Monitor { bounds, scale: 1.0, name: None }],
             windows: vec![window],
@@ -390,13 +391,13 @@ fn button(control: MediaControl) -> Option<(&'static str, Duration)> {
 
 #[async_trait]
 impl Media for Desk {
-    async fn can(&self, control: MediaControl) -> bool {
+    async fn can(&self, control: MediaControl, _: &PausedApps) -> bool {
         let Some((name, delay)) = button(control) else { return false };
         delays::take(delay).await;
         lock(&self.0.scene).parts.iter().any(|part| part.name == name)
     }
 
-    async fn control(&self, control: MediaControl) -> Result<String, MediaError> {
+    async fn control(&self, control: MediaControl, _: &PausedApps) -> Result<String, MediaError> {
         let (name, delay) = button(control).ok_or_else(|| MediaError::Unchanged("Nothing here does that".into()))?;
         delays::take(delay).await;
         self.note(Did::Control(name));

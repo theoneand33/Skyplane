@@ -40,7 +40,7 @@ pub trait Programs: Send + Sync {
     async fn start(&self, app: &Application) -> Result<(), StartError>;
     /// Opens a web address in the default browser.
     async fn open_url(&self, url: &str) -> Result<(), StartError>;
-    /// The default browser. `None` if it is not known or comes to the front by itself.
+    /// The default browser. `None` if it is not known.
     async fn browser(&self) -> Option<Application>;
     async fn notify(&self, title: &str, message: &str) -> Result<(), StartError>;
     /// What the desktop calls itself, such as `KDE`, `ubuntu:GNOME`, `macOS 15.2` or
@@ -55,6 +55,11 @@ pub struct System {
 }
 
 impl System {
+    /// The installed applications. This reads files, and can take a moment.
+    pub fn applications(&self) -> Vec<Application> {
+        self.index().all().to_vec()
+    }
+
     fn index(&self) -> std::sync::Arc<AppIndex> {
         let mut index = self.index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match &*index {

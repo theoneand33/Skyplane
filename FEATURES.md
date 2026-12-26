@@ -75,6 +75,7 @@ Everything here is in the code on `main`. **(unreleased)** marks what the releas
 - Answer by voice, with a click, or with Ctrl+Enter and Escape (Command+Return on macOS). On GNOME the keys work only while the text field or the settings are open.
 - Skyplane does not click or type in terminals, system settings, password managers, or password and permission prompts. You do those steps yourself.
 - Skyplane takes no picture while a password manager or a system prompt is in front, or while a password field has the keyboard.
+- Keep Skyplane out of the apps you choose. It does not read or control them, and takes no picture of a screen where one is open. [Paused apps](README.md#paused-apps) **(unreleased)**
 - Choose whether talking or sending an instruction shares the screen by itself. This is on at first. On Linux and macOS, the system also asks for permission the first time.
 - See in the bar whether Skyplane is using the microphone or sharing the screen, and stop either there.
 - While the microphone is on and the screen is shared, a subscription agent also gets a new picture now and then, so that it can answer faster. Agents with an API key and Skydive do not.

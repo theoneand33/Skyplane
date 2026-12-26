@@ -44,11 +44,22 @@ pub struct SetupView {
     pub minimal: bool,
     /// Instructions that one click carries out, in the order the user pinned them.
     pub pinned: Vec<String>,
+    /// The other installed applications, by name. Empty until they have been found.
+    pub apps: Vec<App>,
+    /// The applications that Skyplane neither looks at nor controls.
+    pub paused_apps: Vec<App>,
     /// Whether to look for new versions without being asked.
     pub automatic_updates: bool,
     /// Whether Skyplane can install a new version at its start, without the user.
     pub installs_updates: bool,
     pub update: Update,
+}
+
+/// An application on this computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct App {
+    pub id: String,
+    pub name: String,
 }
 
 /// What is known about a new version.
@@ -248,6 +259,9 @@ pub enum SetupOrder {
     /// Keeps an instruction in the text field's page, up to [`MOST_PINNED`].
     Pin(String),
     Unpin(String),
+    /// Keeps Skyplane out of the installed application with this id.
+    PauseApp(String),
+    ResumeApp(String),
     /// The user is about to press new keys for a shortcut. The shortcuts do nothing until one of the next two.
     RecordShortcut,
     /// The user pressed no new keys.

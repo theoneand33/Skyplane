@@ -127,6 +127,10 @@ impl AppIndex {
         })
     }
 
+    pub fn all(&self) -> &[Application] {
+        &self.apps
+    }
+
     pub fn owner(&self, window_app_id: &str) -> Option<&Application> {
         self.apps.iter().find(|app| app.owns(window_app_id))
     }

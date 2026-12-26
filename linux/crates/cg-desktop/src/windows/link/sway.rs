@@ -149,6 +149,7 @@ fn collect(node: &Node, desktop: &mut Desktop) {
             title: node.name.clone().unwrap_or_default(),
             pid: Some(pid),
             content: Some(Rect2D::new(node.rect.x + inner.x, node.rect.y + inner.y, inner.width, inner.height)),
+            is_minimized: false,
         });
     }
     node.nodes.iter().chain(&node.floating_nodes).for_each(|node| collect(node, desktop));
