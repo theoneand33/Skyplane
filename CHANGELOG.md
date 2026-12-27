@@ -31,6 +31,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Changed
 
+- In the text field, answers are larger, **Stop** has a label and the microphone lights up in a different colour from the shared screen. Settings use more of the screen and show a scrollbar when there is more to see. **Paused apps** is nearer the top of **Access**.
 - Tasks with Skydive finish sooner, most of all where it goes from field to field with Tab: drafting a mail took about 6 seconds instead of 9. When Skydive plans several steps at once, Skyplane carries out more of them in one go, as long as the screen shows that they still fit. A task also ends a second sooner after Skydive's last words, and from the second task on, it starts without waiting for the companion that you chose in ChatGPT. If you choose another one, it counts from the task after the next.
 - When something fails, the notice says why, such as “The model took too long to answer”, and has a **Retry** button. Steps that are done already are not done again.
 - Tasks finish sooner. Menus, forms, long texts and slow applications take about half the time or less, and most others a fifth less:

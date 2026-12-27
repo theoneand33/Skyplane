@@ -4,7 +4,7 @@ use super::{Bar, PAGE_PADDING, compact, handle, pinned, shortcuts};
 use crate::look::{MIC, Passage, SCREEN, primary, round, space, white};
 use crate::{icons, look, mark};
 use cg_core::assistant::{ActivityKind, Microphone, Order, Page};
-use rune::{El, Key, canvas, col, el, icon, row};
+use rune::{Color, El, Key, canvas, col, el, icon, row};
 use rune_kit::{TextArea, TextAreaMetrics};
 
 pub(super) const FIELD: &str = "draft";
@@ -78,13 +78,16 @@ impl Above<'_> {
             Self::Consent(Err(problem)) => ("problem", *problem, look::WARNING, SHARE),
             Self::Problem(problem) => ("problem", *problem, look::WARNING, SYMBOL),
             Self::Status(status) => ("status", status.as_str(), white(0.62), SYMBOL),
-            Self::Reply(reply) => ("reply", *reply, white(0.9), SYMBOL),
+            Self::Reply(reply) => ("reply", *reply, Color::WHITE, SYMBOL),
             Self::Asked(asked) => ("asked", *asked, white(0.62), SYMBOL),
         };
         Passage {
             key,
             content,
-            font: look::style(13.0, 400.0),
+            font: match self {
+                Self::Reply(_) => look::style(15.0, 400.0).lh(21.0),
+                _ => look::style(13.0, 400.0),
+            },
             color,
             width: bar.page_content() - beside,
             most: bar.room(MOST_TEXT, REST + pinned::height(bar) + field_height(bar) + self.gap()),
@@ -93,11 +96,19 @@ impl Above<'_> {
 
     /// The space between it and the field.
     fn gap(&self) -> f32 {
-        if matches!(self, Self::Consent(_)) { 12.0 } else { 10.0 }
+        match self {
+            Self::Reply(_) => 16.0,
+            Self::Consent(_) => 12.0,
+            _ => 10.0,
+        }
     }
 
     fn height(&self, bar: &Bar) -> f32 {
-        let least = if matches!(self, Self::Consent(_)) { 84.0 } else { 48.0 };
+        let least = match self {
+            Self::Consent(_) => 84.0,
+            Self::Reply(_) => 0.0,
+            _ => 48.0,
+        };
         (self.text(bar).height() + self.gap()).max(least)
     }
 
@@ -108,7 +119,7 @@ impl Above<'_> {
             Self::Consent(_) => return place.key("consent").child(text).child(space()).child(share()),
             Self::Problem(_) => icon(&icons::CLOSE, 14.0).color(white(0.55)),
             Self::Status(_) => icon(&icons::POINTER, 14.0).color(white(0.55)),
-            Self::Reply(_) => canvas(mark::still(14.0, white(0.8))).size(14.0, 14.0).a11y_hidden(),
+            Self::Reply(_) => canvas(mark::still(14.0, white(0.8))).size(14.0, 14.0).self_start().mt(4.0).a11y_hidden(),
             Self::Asked(_) => icon(&icons::CLOCK, 14.0).color(white(0.55)),
         };
         place.key("progress").gap(SYMBOL - 14.0).child(symbol).child(text)
@@ -117,7 +128,10 @@ impl Above<'_> {
 
 pub(super) fn view(bar: &Bar, area: (f32, f32)) -> El {
     let mut kit = look::kit();
-    kit.metrics.text_area = Some(TextAreaMetrics { style: look::style(TEXT, 400.0), padding: 0.0 });
+    // Keep the same line height when the first keystroke replaces the hint.
+    let size = if bar.fields.draft.text.is_empty() { 15.0 } else { TEXT };
+    kit.metrics.text_area = Some(TextAreaMetrics { style: look::style(size, 400.0).lh(LINE), padding: 0.0 });
+    kit.c.text_faint = Color::srgb(0x929292);
     let field = TextArea::new(&bar.fields.draft)
         .plain()
         .width(None)
@@ -166,7 +180,7 @@ fn controls(bar: &Bar) -> El {
     let mic = match bar.assistant.microphone {
         Microphone::Off => round("mic", &icons::MIC, "Talk", None).help(shortcuts::talk_help(bar)),
         Microphone::Starting => round("mic", &icons::MIC, "Starting the microphone", Some(MIC)),
-        Microphone::On => round("mic", &icons::MIC_OFF, "Microphone on. Stop", Some(MIC)),
+        Microphone::On => round("mic", &icons::MIC, "Microphone on. Stop", Some(MIC)),
     };
     // What was cut off can be gone on with for longer than the notice offers it.
     let unfinished = bar.assistant.unfinished.as_ref().map(|_| compact::Offer::Continue);
@@ -177,17 +191,30 @@ fn controls(bar: &Bar) -> El {
     } else {
         round("collapse", &icons::CHEVRON_DOWN, "Collapse", None).on_press(|bar: &mut Bar| bar.order(Order::Close))
     };
+    let tools = row()
+        .gap(8.0)
+        .child(round("settings", &icons::SETTINGS, "Settings", None).on_press(open(Page::Agent)))
+        .child(round("memory", &icons::BRAIN, "Memory", None).on_press(open(Page::Memory)))
+        .children(pinned::pin(bar));
+    let inputs = row()
+        .gap(8.0)
+        .child(screen.on_press(open(Page::Access)))
+        .child(mic.on_press(|bar: &mut Bar| bar.order(Order::ToggleVoice)));
+    let stop = (bar.is_active() || bar.is_sharing())
+        .then(|| primary("stop", "Stop").w(72.0).h(32.0).radius(16.0).on_press(|bar: &mut Bar| bar.order(Order::Stop)));
+    // Give up space between groups before pushing a button off a narrow page.
+    const GROUP_GAP: f32 = 16.0;
+    let gap = || el().w(GROUP_GAP).shrink();
     row()
         .w_full()
-        .gap(10.0)
         .items_center()
-        .child(round("settings", &icons::SETTINGS, "Settings", None).on_press(open(Page::Agent)))
+        .child(tools)
+        .child(gap())
         .children(offer.map(|offer| offer.button(bar)))
-        .child(space())
-        .children((bar.is_active() || bar.is_sharing()).then(compact::stop))
-        .children(pinned::pin(bar))
-        .child(screen.on_press(open(Page::Access)))
-        .child(round("memory", &icons::BRAIN, "Memory", None).on_press(open(Page::Memory)))
-        .child(mic.on_press(|bar: &mut Bar| bar.order(Order::ToggleVoice)))
+        .child(space().flex_basis(GROUP_GAP))
+        .children(stop)
+        .child(gap())
+        .child(inputs)
+        .child(gap())
         .child(last)
 }

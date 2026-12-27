@@ -9,7 +9,7 @@ use cg_core::assistant::{Microphone, Order, Page};
 use cg_core::memory::Note;
 use cg_core::routines::Routine;
 use rune::{El, ScrollSpec, col, el, icon, row, text};
-use rune_kit::{SegmentedControl, Switch, TextInput};
+use rune_kit::{ScrollBar, ScrollBarStyle, SegmentedControl, Switch, TextInput};
 
 const PAGES: [(Page, &str); 5] = [
     (Page::Agent, "Agent"),
@@ -25,7 +25,7 @@ pub(super) fn view(bar: &Bar, page: Page, area: (f32, f32), menus: &mut Vec<El>,
         Page::Access => access(bar, menus, is_still),
         Page::Memory => memory(bar, menus),
         Page::History => history::view(bar),
-        _ => return frame(bar, page, area).child(scroll("agents", agents::list(bar, menus))).child(agents::footer(bar)),
+        _ => with_footer("agents", agents::list(bar, menus), agents::footer(bar)),
     };
     frame(bar, page, area).child(content)
 }
@@ -57,9 +57,19 @@ fn frame(bar: &Bar, page: Page, area: (f32, f32)) -> El {
 }
 
 pub(super) fn scroll(key: &str, content: El) -> El {
+    const FADE: f32 = 20.0;
+    let thumb = ScrollBarStyle::native(white(0.36), white(0.6)).always_visible();
     // It cuts off what is outside of it, so it leaves room for the focus ring.
     let area = col().key(key.to_owned()).mx(-look::RING).my(-look::RING).padding(look::RING).grow(1.0).min_h(0.0);
-    area.scroll(ScrollSpec { stick_bottom: false }).child(content)
+    area.scroll(ScrollSpec { stick_bottom: false })
+        .scroll_edge_fade(FADE)
+        .scroll_margin(FADE)
+        .child(content)
+        .scroll_bar_styled(thumb)
+}
+
+fn with_footer(key: &str, content: El, footer: El) -> El {
+    col().w_full().grow(1.0).min_h(0.0).gap(12.0).child(scroll(key, content)).child(look::line()).child(footer)
 }
 
 /// What the menu calls the screen that Skyplane picks.
@@ -155,7 +165,7 @@ fn general(bar: &Bar, menus: &mut Vec<El>) -> El {
             bar.setup.automatic_updates,
             |bar, is_on| bar.set_up(SetupOrder::UseAutomaticUpdates(is_on)),
         )));
-    col().w_full().grow(1.0).min_h(0.0).gap(12.0).child(scroll("general", content)).child(version(bar))
+    with_footer("general", content, version(bar))
 }
 
 /// Which version this is, and what is known about a newer one.
@@ -221,11 +231,11 @@ fn access(bar: &Bar, menus: &mut Vec<El>, is_still: bool) -> El {
         .child(voice::setting(bar, menus, is_still))
         .child(el().key("review-row").w_full().child(review))
         .child(look::line())
-        .child(shortcuts::list(bar))
-        .child(context)
-        .child(look::line())
         .child(paused::list(bar))
         .child(look::line())
+        .child(shortcuts::list(bar))
+        .child(look::line())
+        .child(context)
         .child(explanation)
         .child(sharing);
     scroll("access", content)

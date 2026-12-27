@@ -43,6 +43,9 @@ fn main() {
             ("consent", |bar| {
                 *bar = scene(fixtures::asking_for_the_screen(Some(Page::Composer)), fixtures::setup());
             }),
+            ("composer-listening", |bar| {
+                *bar = scene(View { page: Some(Page::Composer), ..fixtures::listening() }, fixtures::setup());
+            }),
             ("composer-working", |bar| {
                 *bar = scene(View { page: Some(Page::Composer), ..fixtures::working() }, fixtures::setup());
             }),
