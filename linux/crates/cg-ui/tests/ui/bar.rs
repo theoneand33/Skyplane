@@ -464,6 +464,28 @@ fn a_page_opened_from_the_menu_keeps_the_keys() {
 }
 
 #[test]
+fn general_settings_fit_a_tall_screen_and_scroll_above_the_footer_on_a_short_one() {
+    let mut screen = Screen::new(fixtures::on(Page::General), fixtures::setup());
+    screen.runtime.update(|bar, _| bar.show_screens(vec!["eDP-1".into(), "DP-2".into()]));
+    screen.settle();
+    let updates_visible = |screen: &Screen| {
+        let updates = screen.element("updates-row");
+        updates.visible[3] >= updates.rect[3] - 1.0
+    };
+    assert!(updates_visible(&screen));
+
+    screen.runtime.set_viewport((600.0, 320.0), 1.0);
+    screen.settle();
+    assert!(!updates_visible(&screen));
+    let footer = screen.element("version").rect;
+    let (x, y) = screen.runtime.find("general").unwrap();
+    screen.runtime.wheel(x, y, -400.0);
+    screen.settle();
+    assert!(updates_visible(&screen));
+    assert_eq!(screen.element("version").rect, footer);
+}
+
+#[test]
 fn the_screen_can_be_chosen_when_there_are_several() {
     let mut screen = Screen::new(fixtures::on(Page::General), fixtures::setup());
     screen.runtime.update(|bar, _| bar.show_screens(vec!["eDP-1".into()]));
@@ -845,6 +867,18 @@ fn a_reply_is_dismissed_by_a_click() {
 }
 
 #[test]
+fn a_paused_task_leaves_room_to_close_the_text_field_on_a_narrow_screen() {
+    let mut screen = Screen::new(fixtures::cut_off(Some(Page::Composer)), fixtures::setup());
+    screen.runtime.set_viewport((460.0, 320.0), 1.0);
+    screen.settle();
+    for key in ["settings", "memory", "pin", "continue", "stop", "screen", "mic", "collapse"] {
+        assert!(screen.is_in_sight(key), "{key}");
+    }
+    screen.click("collapse");
+    assert!(matches!(screen.order(), Order::Close));
+}
+
+#[test]
 fn what_was_cut_off_goes_on_from_the_notice_and_the_text_field() {
     for page in [None, Some(Page::Composer)] {
         let mut screen = Screen::new(fixtures::cut_off(page), fixtures::setup());
@@ -914,6 +948,22 @@ fn a_session_can_be_stopped_and_leads_to_its_settings() {
     screen.click("stop");
     assert!(matches!(screen.order(), Order::Stop));
     screen.click("access");
+    assert!(matches!(screen.order(), Order::Open(Page::Access)));
+}
+
+#[test]
+fn the_text_field_distinguishes_stopping_the_task_from_turning_off_the_microphone() {
+    let page = Some(Page::Composer);
+    let mut screen = Screen::new(View { page, ..fixtures::working() }, fixtures::setup());
+    assert!(screen.has_text("Stop"));
+    screen.click("stop");
+    assert!(matches!(screen.order(), Order::Stop));
+
+    screen.show(View { page, ..fixtures::listening() });
+    assert_ne!(screen.element("mic").fill, screen.element("screen").fill);
+    screen.click("mic");
+    assert!(matches!(screen.order(), Order::ToggleVoice));
+    screen.click("screen");
     assert!(matches!(screen.order(), Order::Open(Page::Access)));
 }
 
@@ -1987,6 +2037,7 @@ fn an_app_is_found_by_a_part_of_its_name_and_paused() {
 #[test]
 fn a_paused_app_is_listed_and_can_be_resumed() {
     let mut screen = Screen::new(fixtures::on(Page::Access), fixtures::with_paused_apps());
+    assert!(screen.is_in_sight("paused-apps"), "the list and search field are visible before scrolling");
     tab_to(&mut screen, "Resume Slack");
     assert!(screen.is_in_sight("resume-com.slack.Slack"));
     screen.press(Key::Enter);

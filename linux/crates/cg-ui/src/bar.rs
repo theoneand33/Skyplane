@@ -29,7 +29,7 @@ const CLICK: f32 = 5.0;
 pub const PAGE_WIDTH: f32 = 544.0;
 const WELCOME_HEIGHT: f32 = 348.0;
 /// The same for all settings, so that the tabs stay where they are.
-const SETTINGS_HEIGHT: f32 = 364.0;
+const SETTINGS_HEIGHT: f32 = 520.0;
 /// The space between the edges of a page and what is on it.
 const PAGE_PADDING: f32 = 20.0;
 /// The most a large system text enlarges the bar. Beyond it a page would not fit a laptop's screen.
