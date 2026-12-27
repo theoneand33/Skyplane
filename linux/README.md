@@ -23,7 +23,7 @@ Download a package for x86_64 from [the latest release](https://github.com/theon
 | `.AppImage` | Anything else: `chmod +x` it and start it |
 | `.tar.gz` | Unpack it anywhere and start `bin/skyplane-desktop` |
 
-All need a [desktop with Wayland](#desktops) and PipeWire. A tag such as `linux-v0.1.0` also puts them in a GitHub release; its number must be the version in `Cargo.toml`.
+All need a [desktop with Wayland](#desktops) and PipeWire. A tag such as `linux-v0.2.0` also puts them in a GitHub release; its number must be the version in `Cargo.toml`.
 
 Skyplane [updates itself](../README.md#updates), so the names of the files in a release must stay as they are: `cg-app/src/updates/installation` looks for them.
 
