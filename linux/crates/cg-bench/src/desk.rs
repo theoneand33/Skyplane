@@ -683,27 +683,31 @@ impl Desk {
 mod tests {
     use super::*;
 
-    async fn click(desk: &Desk, name: &str) {
+    /// Clicks, and waits until the window shows what that does.
+    async fn click(desk: &Desk, name: &str, is_shown: impl Fn(&Scene) -> bool) {
         desk.move_to(desk.scene().part(name).place.center()).unwrap();
         desk.button(0, true).unwrap();
         desk.button(0, false).unwrap();
-        tokio::time::sleep(REACTION * 3).await;
+        let change = async {
+            while !is_shown(&desk.scene()) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), change).await.expect("the click does nothing");
     }
 
     #[tokio::test]
     async fn the_window_does_what_a_click_asks_for() {
         let desk = Desk::new(Scene::trash());
-        click(&desk, "old-notes.txt").await;
-        assert_eq!(desk.scene().chosen, Some("old-notes.txt"));
-        click(&desk, "Move to Trash").await;
-        assert!(!desk.scene().part("old-notes.txt").is_shown);
+        click(&desk, "old-notes.txt", |scene| scene.chosen == Some("old-notes.txt")).await;
+        click(&desk, "Move to Trash", |scene| !scene.part("old-notes.txt").is_shown).await;
         assert_eq!(desk.clicked(), ["old-notes.txt", "Move to Trash"]);
     }
 
     #[tokio::test]
     async fn a_selected_text_is_replaced() {
         let desk = Desk::new(Scene::files());
-        click(&desk, "Location").await;
+        click(&desk, "Location", |scene| scene.focused == Some("Location")).await;
         desk.edit("ctrl+a");
         desk.text("/tmp").unwrap();
         assert_eq!(desk.text_in("Location"), "/tmp");
