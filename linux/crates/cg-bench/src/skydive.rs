@@ -317,7 +317,7 @@ async fn judge(task: &Task, options: &Options, transport: Arc<dyn Transport>) ->
     let marks = trace::take();
     let at = |stage: Stage| marks.iter().filter(move |mark| mark.stage == stage).map(|mark| mark.at_ms);
     let start = at(Stage::TurnStarted).next().ok_or("The turn did not start.")?;
-    let whole = at(Stage::TurnEnded).last().ok_or("The turn did not end.")? - start;
+    let whole = at(Stage::TurnEnded).next_back().ok_or("The turn did not end.")? - start;
     let asked = std::mem::take(&mut *asked.lock().unwrap_or_else(PoisonError::into_inner));
     let end = End { clicked: desk.clicked(), did: desk.did(), reply: result.reply.clone(), desk };
     let is_asked = match task.asks {
