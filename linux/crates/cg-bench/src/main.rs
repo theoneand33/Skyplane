@@ -2,6 +2,8 @@
 
 mod cases;
 mod live;
+#[cfg(target_os = "linux")]
+mod skydive;
 mod stages;
 
 use cg_bench::report::{Measured, percentile, table};
@@ -72,6 +74,10 @@ enum Task {
         #[arg(long)]
         list: bool,
     },
+    /// Gives whole tasks to the real Skydive on a made-up desktop, and scores how that is in the end. Uses the
+    /// Skydive allowance of the ChatGPT account that Codex is signed in to.
+    #[cfg(target_os = "linux")]
+    Skydive(skydive::Options),
     /// Asks the Claude Code you are signed in to. Every question counts against your subscription.
     Model {
         #[arg(long, default_value_t = 3)]
@@ -98,6 +104,8 @@ fn main() -> ExitCode {
         Task::Cases { runs, only, model, list } => {
             runtime().and_then(|runtime| runtime.block_on(cases::run(runs, only.as_deref(), model.as_deref(), list)))
         }
+        #[cfg(target_os = "linux")]
+        Task::Skydive(options) => runtime().and_then(|runtime| runtime.block_on(skydive::run(options))),
         Task::Model { questions, model, show } => {
             runtime().and_then(|runtime| runtime.block_on(live::run(questions, model.as_deref(), show)))
         }

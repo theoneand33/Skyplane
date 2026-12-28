@@ -13,6 +13,9 @@ use serde_json::Value;
 pub const OPEN: &str = "@open ";
 /// What the next action does, as a text of its own. The safety rules go by that, and a click says nothing about itself.
 pub const ABOUT: &str = "@about ";
+/// What the last words for the user begin with. Skydive has no other sign for its end that comes with them: a hangup
+/// takes it nearly two seconds more.
+pub const DONE: &str = "@done";
 
 /// What a command came to.
 #[derive(Debug, PartialEq)]
@@ -34,6 +37,8 @@ pub struct Batch {
     pub said: Vec<String>,
     /// Skydive ended the task.
     pub is_over: bool,
+    /// Skydive called the task done. That is the end only if it had seen what its last action did.
+    pub is_called_done: bool,
 }
 
 impl Batch {
@@ -130,8 +135,11 @@ impl Hands {
             "ink" | "text1" => match command["text"].as_str().map(str::trim) {
                 None | Some("") => None,
                 Some(text) => {
+                    let last_words = text.strip_prefix(DONE).map(str::trim);
+                    batch.is_called_done |= last_words.is_some();
+                    let text = last_words.unwrap_or(text);
                     // It likes to say the same once more.
-                    if batch.said.last().is_none_or(|last| last != text) {
+                    if !text.is_empty() && batch.said.last().is_none_or(|last| last != text) {
                         batch.said.push(text.to_owned());
                     }
                     return Some(Answer::Done);

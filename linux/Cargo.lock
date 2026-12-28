@@ -929,6 +929,7 @@ dependencies = [
 name = "cg-bench"
 version = "0.2.0"
 dependencies = [
+ "ab_glyph",
  "async-trait",
  "cg-core",
  "cg-desktop",

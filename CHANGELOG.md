@@ -19,6 +19,10 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 - The entry in the application menu on Linux no longer points at another program's AppImage when Skyplane was started from that program.
 - Screen readers now say why the history could not be read.
 
+### Changed
+
+- Skydive ends a task as soon as it is done, instead of a second or more later. It is also told to do several steps at once, to wait longer for slow applications, and to announce when it moves something to the trash, so that Skyplane asks you first.
+
 ## [0.2.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.2.0) · 2026-12-27
 
 ### Added
