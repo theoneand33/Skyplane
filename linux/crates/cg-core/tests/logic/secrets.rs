@@ -25,11 +25,15 @@ fn keys_and_tokens_are_told_from_words() {
     for (key, kind) in keys() {
         assert_eq!(secrets::find(&format!("it is {key}, keep it")), Some(kind), "{key}");
     }
-    for text in [format!("key%3Dsk-{0}{0}", "a1B2c3D4e5F6"), format!("\\nghp_{0}{0}", "a1B2c3D4e5F6")] {
+    for before in ["key%3Dsk-", "\\nsk-", "key\\u003dsk-", "\\nghp_"] {
+        let text = format!("{before}{0}{0}", "a1B2c3D4e5F6");
         assert!(secrets::find(&text).is_some(), "{text}");
     }
     for text in [
         "ask-me-anything-about-this-text",
+        "desk-setup-ideas-for-small-rooms-2025",
+        "https://example.com/task-management-best-practices-2025",
+        "https://example.com/?q=%20desk-setup-ideas-for-small-rooms-2025",
         "the bearer of good news",
         "a token of thanks",
         "Open sk_learn_classifiers.py",

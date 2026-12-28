@@ -6,11 +6,11 @@ use crate::text::pattern;
 pub fn find(text: &str) -> Option<&'static str> {
     let kinds = [
         (pattern!(r"(?<![A-Za-z0-9])sk[-_](?:ant-|proj-|live[-_]|test[-_])"), "an API key"),
-        (pattern!(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}"), "an API key"),
+        // In an address or an escaped text, the letters of an escape can come right before a key. Any other letter makes
+        // it a word, such as "desk-setup-ideas-2025".
+        (pattern!(r"(?:(?<![A-Za-z0-9])|%[0-9A-Fa-f]{2}|\\[nrt]|\\u[0-9A-Fa-f]{4})sk-[A-Za-z0-9_-]{16,}"), "an API key"),
         // Without a digit it can be the name of a file.
         (pattern!(r"(?<![A-Za-z0-9])sk_(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{16,}"), "an API key"),
-        // In an address or an escaped text a letter can come right before a key. A digit tells it from words with hyphens.
-        (pattern!(r"sk-(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{20,}"), "an API key"),
         (pattern!("ghp_[A-Za-z0-9]{20,}"), "a GitHub token"),
         (pattern!("AIza[0-9A-Za-z_-]{30,}"), "a Google API key"),
         (pattern!(r"(?<![A-Za-z0-9])pk_(?:live|test)_[A-Za-z0-9]{12,}"), "an API key"),
