@@ -21,6 +21,7 @@ CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- outline --pid PID --title TITLE
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- model     # asks your Claude Code
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 37 questions to it, right or wrong
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- skydive   # 18 whole tasks for Skydive
 SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the stages of your own requests
 ```
 
@@ -30,6 +31,9 @@ SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the 
   `moonshine-streaming-small`.
 - `model` and `cases` count against your Claude subscription. `cases` asks once for each case, and
   `--only NAME` picks some of them.
+- `skydive` (Linux only) counts against the Skydive allowance of the ChatGPT account that Codex is signed in to: about two
+  minutes for all tasks. It stops when the limit is reached. `--only bold,send` picks tasks, `--context FILE` tries another
+  prompt without a build, `--effort` another amount of thinking, and `--show` prints the prompt.
 - Both `loop` and `cases` fail if anything but the expected input reaches the desktop.
 - A trace holds the names of the stages and their times, and nothing else. It goes to the standard
   error output. Switched off it costs one read of a flag at each stage.
@@ -544,6 +548,33 @@ one was a right way that the cases did not know. Where the first token still tak
 look, it answered `needsPicture` both times.
 
 Not measured: real applications under Plasma, macOS and Windows. Both of those were only checked by the compiler.
+
+## Skydive
+
+`skydive` gives whole tasks to the real model on a made-up desktop with readable text, and judges how that is in the end.
+Before, Skydive had no sign for its end, so Skyplane waited after its last words, or 8 s after an action. Now its last
+words begin with `@done`, which ends the task at once. If they come before the effect of the last action was seen, they do
+not count, and it is asked to look again. A `hangup` would do too, but came 1.6 to 1.8 s after the words.
+
+The prompt now also asks for all steps on one screen in one plan, for 10 s of patience before an action counts as failed, and
+for labels that begin with a word that the safety rules know, such as "delete" for the trash.
+
+One pass over the 18 tasks for each version, seven processes at once, load about 20, **real** model and stand-in desktop.
+"Before" still waited 2 s after the last words, not the 1 s of [below](#plans-of-a-model-that-takes-small-steps), so against
+that version expect up to a second less of a gain. The two changes were not measured together. Medians in milliseconds:
+
+| | Before | After |
+|---|---:|---:|
+| Right | 17 of 18 | 17 of 18 |
+| First input | 1519 | 1465 |
+| Last input | 3374 | 2522 |
+| From the last input to the end | 2809 | 803 |
+| Whole task | 6020 | 3078 |
+| All tasks together | 112 s | 71 s |
+
+Before, "delete" moved the file to the trash without a confirmation. After, OpenAI's own safety check stopped "send", because it
+took the `@about` label for text that gets typed. The prompt has since been changed to say that it is not, and `@done` no longer ends a
+task at once after a failed action or in one plan with a wait. None of that was measured, since the allowance was used up. One pass is too little to tell the versions apart by how often they are right.
 
 ## Reading the controls
 

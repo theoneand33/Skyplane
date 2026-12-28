@@ -1,6 +1,6 @@
 //! One session with Skydive, which carries out one instruction.
 
-use super::commands::{Batch, Fate, Hands};
+use super::commands::{Batch, DONE, Fate, Hands};
 use super::events::{self, Answer, Event, Update};
 use super::offer::{Desk, changed, limit_reached, unreachable};
 use super::peer::Peer;
@@ -30,8 +30,6 @@ const QUIET_AFTER_REPLY: Duration = Duration::from_secs(1);
 /// Its turn also ends when there is nothing to do for the moment, such as while a page loads, and only a message begins
 /// another one. So often in a row it is asked whether something is left to do.
 const MOST_REMINDERS: usize = 3;
-const REMINDER: &str = "This is how the screen looks now. If something of the task is left, go on with it. If something still \
-                        has to load, send only a sleep command. If the task is finished, or cannot be, say so in one short text1.";
 /// The service refuses a message with 35 results.
 const MOST_RESULTS: usize = 16;
 /// A move of the pointer or a held key waits this long for the command it belongs to.
@@ -170,12 +168,14 @@ impl Session {
             // The picture first, so that Skydive does not go on from the old one.
             self.video.show(context.frame.jpeg.clone()).await.map_err(|error| told(error.to_string()))?;
             // A plan that came meanwhile shows that it is still at it.
-            let is_to_remind = std::mem::take(&mut self.is_to_remind) && late.commands.is_empty();
+            let is_quiet = std::mem::take(&mut self.is_to_remind) && late.commands.is_empty();
+            // What it called done was the screen before.
+            let is_to_remind = std::mem::take(&mut late.is_called_done) || is_quiet;
             let mut commands = std::mem::take(&mut self.pending);
             commands.append(&mut late.commands);
             self.report(commands, &context.previous_outcomes).await?;
             if is_to_remind {
-                self.peer.send(&events::instruction(REMINDER)).await.map_err(|_| lost())?;
+                self.peer.send(&events::instruction(&reminder())).await.map_err(|_| lost())?;
             }
             trace::mark(Stage::RequestSent);
             if !late.is_over {
@@ -269,6 +269,9 @@ impl Session {
                     for (id, command) in self.new_commands(updates) {
                         self.hands.take(id, &command, &mut batch);
                     }
+                    // After a failure it may have said so before it heard of that, and still go on.
+                    let has_worked = context.previous_outcomes.iter().all(|one| one.succeeded);
+                    batch.is_over |= batch.is_called_done && batch.actions.is_empty() && has_worked;
                     if batch.is_over {
                         self.hands.settle(&mut batch);
                         return Ok((batch, seen));
@@ -350,7 +353,9 @@ impl Session {
         } else if !only_waits {
             self.reminders = 0;
         }
-        if batch.is_over || only_waits && (batch.actions.is_empty() || !batch.said.is_empty()) {
+        // What it called done in one plan with a wait, it has not seen after that.
+        let has_ended = batch.actions.is_empty() || !batch.said.is_empty() && !batch.is_called_done;
+        if batch.is_over || only_waits && has_ended {
             if let Some(code) = self.error.take().filter(|_| spoken_reply.is_empty()) {
                 return Err(reported(&code));
             }
@@ -369,6 +374,7 @@ impl Session {
             self.report(batch.commands, &[]).await?;
             return Ok(ModelDecision { spoken_reply: reply, status_label: "Done".into(), done: true, ..Default::default() });
         }
+        self.is_to_remind |= batch.is_called_done;
         self.pending = batch.commands;
         self.typed = batch.actions.last().and_then(|last| Some((last.id.clone(), last.text.clone()?)));
         self.video.hold().await;
@@ -409,6 +415,14 @@ fn explain(action: &mut DesktopAction, frame: &ScreenFrame) {
             action.reason.push_str(&format!("{gap}“{}”", one_line(&control.label, 80)));
         }
     }
+}
+
+fn reminder() -> String {
+    format!(
+        "This is how the screen looks now. If something of the task is left, go on with it. If something still has to load, \
+         send only a sleep command. If the task is finished, or cannot be, say so in one short text1 that begins with \
+         \"{DONE} \"."
+    )
 }
 
 fn blocked(why: &str) -> ProviderError {

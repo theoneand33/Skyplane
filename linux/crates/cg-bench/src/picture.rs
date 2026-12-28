@@ -1,5 +1,7 @@
 //! A made-up screen: a window with a tool bar, lines of text and a panel.
 
+use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
+use cg_core::models::Rect2D;
 use cg_desktop::capture::{PixelOrder, RawPicture};
 
 pub struct Canvas {
@@ -52,6 +54,43 @@ impl Canvas {
         for row in at(y, self.height)..at(y + height, self.height) {
             let start = row * self.width as usize * 4;
             self.pixels[start + left * 4..start + right * 4].fill(shade);
+        }
+    }
+
+    /// Writes lines of real text from the top left of `place`, as far as they fit. Everything is in pixels.
+    pub fn letter(&mut self, font: &FontVec, text: &str, place: Rect2D, size: f32) {
+        let scaled = font.as_scaled(PxScale::from(size));
+        let (left, right) = (place.x as f32, place.max_x() as f32);
+        let (mut x, mut y) = (left, place.y as f32 + scaled.ascent());
+        for word in text.split_inclusive([' ', '\n']) {
+            let width: f32 = word.trim_end().chars().map(|c| scaled.h_advance(scaled.glyph_id(c))).sum();
+            if x > left && x + width > right && y + scaled.height() < place.max_y() as f32 {
+                (x, y) = (left, y + scaled.height());
+            }
+            for c in word.chars().filter(|c| *c != '\n') {
+                let id = scaled.glyph_id(c);
+                if let Some(outline) = scaled.outline_glyph(id.with_scale_and_position(PxScale::from(size), point(x, y))) {
+                    let corner = outline.px_bounds().min;
+                    outline.draw(|dx, dy, share| self.darken(corner.x + dx as f32, corner.y + dy as f32, share, place));
+                }
+                x += scaled.h_advance(id);
+            }
+            if word.ends_with('\n') {
+                (x, y) = (left, y + scaled.height());
+            }
+        }
+    }
+
+    fn darken(&mut self, x: f32, y: f32, share: f32, within: Rect2D) {
+        if !within.contains(cg_core::models::Point2D::new(x.into(), y.into()))
+            || x as u32 >= self.width
+            || y as u32 >= self.height
+        {
+            return;
+        }
+        let start = (y as usize * self.width as usize + x as usize) * 4;
+        for color in &mut self.pixels[start..start + 3] {
+            *color = (f32::from(*color) * (1.0 - share.clamp(0.0, 1.0) * 0.9)) as u8;
         }
     }
 

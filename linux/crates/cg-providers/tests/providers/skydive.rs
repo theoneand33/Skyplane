@@ -594,6 +594,69 @@ async fn a_word_in_between_does_not_end_the_task() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_is_called_done_ends_at_once() {
+    let rig = Rig::new(Service::new());
+    let play = async {
+        rig.service.hear("input.text.append").await;
+        rig.service.order("a", &[ink("@done It is KWrite.")]).await;
+        // After other words, this would still count.
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        rig.service.order("b", &[press("enter")]).await;
+    };
+    let context = look(Vec::new());
+    let (last, ()) = tokio::join!(rig.decide(&context), play);
+    let last = last.unwrap();
+    assert_eq!((plan(&last), last.done, last.spoken_reply.as_str()), (Vec::new(), true, "It is KWrite."));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_called_done_after_a_failure_can_still_be_put_right() {
+    let rig = Rig::new(Service::new());
+    let first = rig.step(&look(Vec::new()), "input.text.append", "a", &[go(10, 10), click_now()]).await;
+    let play = async {
+        rig.service.results().await;
+        rig.service.order("b", &[ink("@done Saved.")]).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        rig.service.order("c", &[click_now()]).await;
+    };
+    let next = look(vec![ActionOutcome::stale(&first.actions[0], "")]);
+    let (again, ()) = tokio::join!(rig.decide(&next), play);
+    let again = again.unwrap();
+    assert_eq!((plan(&again), again.done), (vec!["click 10,10".to_owned()], false));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_called_done_in_one_plan_with_a_wait_is_looked_at_after_it() {
+    let rig = Rig::new(Service::new());
+    let commands = [json!({"type": "computer.sleep", "ms": 1000}), ink("@done Saved.")];
+    let first = rig.step(&look(Vec::new()), "input.text.append", "a", &commands).await;
+    assert_eq!((plan(&first), first.done), (vec!["wait 1000ms".to_owned()], false));
+    // It is asked, and only then has the last word.
+    let last = rig.step(&look(done(&first.actions)), "input.text.append", "b", &[ink("@done It is saved.")]).await;
+    assert_eq!((last.done, last.spoken_reply.as_str()), (true, "It is saved."));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_called_done_before_its_effect_was_seen_is_looked_at_again() {
+    // In one plan with the click, and while the click was carried out.
+    for is_late in [false, true] {
+        let rig = Rig::new(Service::new());
+        let mut commands = vec![go(10, 10), click_now()];
+        commands.extend((!is_late).then(|| ink("@done Saved.")));
+        let first = rig.step(&look(Vec::new()), "input.text.append", "a", &commands).await;
+        assert_eq!((plan(&first), first.done), (vec!["click 10,10".to_owned()], false));
+        if is_late {
+            rig.service.order("b", &[ink("@done Saved.")]).await;
+            // Until it is there.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        let missed = ActionOutcome::stale(&first.actions[0], "");
+        let again = rig.step(&look(vec![missed]), "input.text.append", "c", &[click_now()]).await;
+        assert_eq!((plan(&again), again.done), (vec!["click 10,10".to_owned()], false), "late: {is_late}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_reply_counts_although_the_service_hangs_up() {
     let rig = Rig::new(Service::new());
     let play = async {
