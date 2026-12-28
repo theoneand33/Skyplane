@@ -1,18 +1,16 @@
 //! Finds the applications of macOS, which are folders called bundles.
 
 use super::{AppIndex, Application};
+use crate::identity::APP_ID;
 use objc2::rc::autoreleasepool;
 use objc2_foundation::{NSBundle, NSFileManager, NSString};
 use std::path::{Path, PathBuf};
-
-/// Skyplane does not control itself.
-const OWN_ID: &str = "io.github.theoneand33.skyplane-desktop";
 
 impl AppIndex {
     /// Reads the bundles in `folders` and the folders below them.
     pub fn read(folders: &[PathBuf]) -> Self {
         let bundles = folders.iter().flat_map(|folder| bundles(folder));
-        Self::new(bundles.filter_map(|path| application(&path)).filter(|app| app.id != OWN_ID))
+        Self::new(bundles.filter_map(|path| application(&path)).filter(|app| app.id != APP_ID))
     }
 }
 

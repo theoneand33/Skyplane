@@ -3,7 +3,9 @@ use async_trait::async_trait;
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::{DesktopAction, DesktopActionKind, Point2D, Rect2D};
 use cg_core::ports::{DesktopExecutor, ScreenCapture, Sharing, SharingError, SharingEvent};
-use cg_desktop::capture::{Inspector, Outline, Pictures, Screen};
+use cg_desktop::accessibility::{Inspector, Outline};
+use cg_desktop::capture::{Pictures, Screen};
+use cg_desktop::paused::PausedApps;
 use cg_desktop::session::{Access, Gate, Grant, SharedDesktop};
 use cg_desktop::windows::Window;
 use std::sync::Arc;
@@ -76,7 +78,7 @@ impl Gate for User {
 
 fn desktop(agrees: bool) -> (Arc<Desk>, Consent, SharedDesktop) {
     let (desk, consent) = (Arc::new(Desk::new()), Consent::default());
-    let desktop = SharedDesktop::new(User { agrees, desk: desk.clone(), consent: consent.clone() });
+    let desktop = SharedDesktop::new(User { agrees, desk: desk.clone(), consent: consent.clone() }, PausedApps::default());
     (desk, consent, desktop)
 }
 

@@ -27,7 +27,6 @@ async fn a_spoken_instruction_is_carried_out_and_listening_goes_on() {
     let view = user.view_until(|view| is_listening(&view.state)).await;
     assert_eq!((view.microphone, view.sharing), (Microphone::On, SharingState::On));
     assert_eq!(user.world.model.contexts.lock().unwrap()[0].user_instruction, "What time is it?");
-    assert_eq!(user.world.engine.metrics().voice_to_intent.count, 1);
 }
 
 #[tokio::test(start_paused = true)]

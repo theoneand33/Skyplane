@@ -61,17 +61,22 @@ impl PausedApps {
     }
 
     /// Why Skyplane must keep out while the keys go where they go now.
-    pub fn in_front(&self, desktop: &Desktop) -> Option<String> {
+    pub(crate) fn in_front(&self, desktop: &Desktop) -> Option<String> {
         let name = self.owner(&desktop.front()?.app_id)?;
         Some(format!("{name} is in front, and it is one of your paused apps"))
     }
 
     /// Why Skyplane must keep out of the screen with these bounds.
-    pub fn on_screen(&self, desktop: &Desktop, screen: Rect2D) -> Option<String> {
+    fn on_screen(&self, desktop: &Desktop, screen: Rect2D) -> Option<String> {
         self.in_front(desktop).or_else(|| {
             let name = self.seen_on(desktop, screen)?;
             Some(format!("{name} is open on this screen, and it is one of your paused apps. Minimize it"))
         })
+    }
+
+    /// Fails with the reason if Skyplane must keep out of the screen with these bounds.
+    pub fn keep_out(&self, desktop: &Desktop, screen: Rect2D) -> Result<(), String> {
+        self.on_screen(desktop, screen).map_or(Ok(()), Err)
     }
 
     /// The name of a paused application that a picture of this screen can show.

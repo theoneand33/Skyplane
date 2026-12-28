@@ -20,10 +20,9 @@ async fn an_observation_becomes_untrusted_context_of_the_next_turn() {
     until(|| *world.model.completed.lock().unwrap() == 1).await;
     tokio::time::sleep(ms(60)).await;
     assert_eq!(world.model.calls(), 1, "an unchanged screen is not looked at again");
-    assert_eq!(world.engine.metrics().total_turns, 0);
     assert!(world.engine.current_task().is_none());
 
-    world.engine.submit("What is this?", None).await;
+    world.engine.submit("What is this?").await;
     let contexts = world.model.contexts.lock().unwrap();
     assert!(contexts[0].memory_context.is_empty() && contexts[0].task_id == 0);
     let context = &contexts[1].memory_context;
@@ -59,7 +58,7 @@ async fn proposals_from_the_background_have_no_effect() {
     assert!(world.memory.recent_tasks(10).unwrap().is_empty());
     let notes = world.memory.notes(None).unwrap();
     assert!(matches!(notes.as_slice(), [note] if note.content == "light"));
-    world.engine.submit("Hello", None).await;
+    world.engine.submit("Hello").await;
     assert!(!world.model.contexts.lock().unwrap()[1].memory_context.contains("Running a command"));
 }
 
@@ -86,7 +85,7 @@ async fn an_instruction_cancels_the_look_in_progress() {
     let world = world(model.delay(ms(100))).config(quick).start();
     world.engine.start_observing();
     until(|| world.model.calls() == 1).await;
-    world.engine.submit("Hello", None).await;
+    world.engine.submit("Hello").await;
     assert_eq!(*world.model.completed.lock().unwrap(), 1, "only the turn's own decision");
 }
 

@@ -99,7 +99,8 @@ pub fn instruction(context: &TurnContext) -> String {
 fn outcomes(context: &TurnContext) -> String {
     let done = last(&context.previous_outcomes, MAX_OUTCOMES).iter().map(|outcome| {
         let reason = if outcome.reason.is_empty() { String::new() } else { format!("{}: ", outcome.reason) };
-        format!("- {}: {} ({reason}{})", outcome.kind.as_str(), status(outcome), outcome.detail)
+        let advice = outcome.advice.map(|advice| format!(". {advice}")).unwrap_or_default();
+        format!("- {}: {} ({reason}{}{advice})", outcome.kind.as_str(), status(outcome), outcome.detail)
     });
     done.collect::<Vec<_>>().join("\n")
 }

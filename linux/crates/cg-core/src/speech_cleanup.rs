@@ -4,8 +4,8 @@
 //! Only what can hardly mean anything else is changed here. The rest stays as it was said and is left to the
 //! model, which is told about it.
 
+use crate::phrases::teaching::taught_word;
 use crate::text::{fold, pattern};
-use crate::vocabulary;
 
 /// They mean nothing in any language that is likely to be spoken here. Letters said longer count once.
 const SOUNDS: &[&str] = &["uh", "uhm", "erm", "ah", "eh", "hm"];
@@ -118,7 +118,7 @@ pub(crate) fn awaits_correction(text: &str) -> bool {
 
 /// What teaches a word is about the very words that would be changed.
 fn teaches(text: &str) -> bool {
-    vocabulary::parse(text).is_some()
+    taught_word(text).is_some()
 }
 
 fn capitalized(text: &str) -> String {

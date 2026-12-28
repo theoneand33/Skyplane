@@ -3,8 +3,9 @@
 
 use crate::capabilities::{AuthMode, ProviderCapabilities};
 use crate::coordinates::hash_distance;
-use crate::models::{DisplayDescriptor, ModelDecision, ScreenFrame, TurnContext, new_id};
-use crate::safety::apps::{self, AppClass};
+use crate::models::{DisplayDescriptor, ModelDecision, Purpose, ScreenFrame, TurnContext};
+use crate::safety::apps;
+use crate::secrets;
 use crate::text::{collapse_spaces, patterns};
 
 /// What an observed frame looked like, to skip frames that show nothing new.
@@ -70,78 +71,46 @@ pub fn is_private(frame: &ScreenFrame) -> bool {
 
 /// Whether the screen shows a secret or a place for one, and not only a word that hints at it.
 pub fn holds_secrets(frame: &ScreenFrame) -> bool {
-    let (id, name) = (frame.frontmost_app_id.to_lowercase(), frame.frontmost_app.to_lowercase());
-    let is_private_app =
-        apps::classify(&id, &name) == AppClass::Credentials || PRIVATE_APPS.iter().any(|p| id.contains(p) || name.contains(p));
     let shown = shown(frame);
     let lower = shown.to_lowercase();
-    is_private_app || PASSWORD_FIELDS.iter().any(|p| lower.contains(p)) || holds_token(&shown)
+    apps::holds_secrets(&frame.frontmost_app_id, &frame.frontmost_app)
+        || PASSWORD_FIELDS.iter().any(|p| lower.contains(p))
+        || holds_key(&shown)
 }
 
 fn shown(frame: &ScreenFrame) -> String {
     format!("{}\n{}", frame.window_title, frame.ax_summary)
 }
 
-/// Applications for codes and wallets, beside the ones [`apps`] blocks.
-const PRIVATE_APPS: &[&str] = &["roboform", "authy", "ledger", "metamask", "trezor", "exodus", "screensaver"];
 /// How AT-SPI and web pages name a password field.
 const PASSWORD_FIELDS: &[&str] = &["password text", "password-text", "secure text"];
 
-/// Whether text holds a key or token of a well-known form.
-pub(crate) fn holds_token(text: &str) -> bool {
-    let tokens = patterns![
-        "(?<![A-Za-z0-9])sk[-_](?:ant-|proj-|live[-_]|test[-_]|[A-Za-z0-9_-]{16,})",
-        "(?<![A-Za-z0-9])pk_(?:live|test)_[A-Za-z0-9]{12,}",
-        "(?<![A-Za-z0-9])(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}",
-        "(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{20,}",
-        "(?<![A-Za-z0-9])glpat-[A-Za-z0-9_-]{16,}",
-        "(?<![A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{12,}",
-        "(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{20,}",
-        "(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])",
-        "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----",
-        "(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}",
-        "(?i)\\bauthorization\\s*:\\s*bearer\\s+\\S+",
-        "(?i)\\bbearer\\s+[A-Za-z0-9._-]{20,}",
-        "(?i)(?:^|[\\s/\\\\:\"'(\\[])(?:\\.env(?:\\.[a-z0-9_-]+)?|id_rsa|id_ed25519|credentials\\.json|secrets\\.ya?ml|secrets\\.json|[^\\s/\\\\]+\\.(?:pem|p12|keychain))(?=$|[\\s:|)\\]\"'])",
-    ];
-    tokens.iter().any(|p| p.is_match(text))
-}
-
-fn holds_secret(text: &str) -> bool {
-    let assignments = patterns![
-        "(?i)\\b(?:password|passcode|passphrase|secret|api[\\s_-]?key|access[\\s_-]?token|private[\\s_-]?key|cvv|cvc|ssn)\\s*[:=]\\s*\\S+",
-    ];
-    holds_token(text) || assignments.iter().any(|p| p.is_match(text))
+/// Whether text holds a key or names the file of one.
+fn holds_key(text: &str) -> bool {
+    secrets::find(text).is_some() || secrets::names_key_file(text)
 }
 
 /// Only signed-in agents observe in the background: with an API key every look costs money.
 pub fn may_observe(capabilities: &ProviderCapabilities) -> bool {
-    capabilities.auth_mode == AuthMode::SubscriptionCli && capabilities.supports_images && capabilities.supports_cancellation
+    capabilities.auth_mode == AuthMode::SubscriptionCli && capabilities.supports_images
 }
 
 /// The request for one look, separate from any task and with nothing from memory.
 pub fn context(frame: &ScreenFrame, display_changed: bool) -> TurnContext {
     TurnContext {
-        turn_id: format!("{}{}", TurnContext::LOOK, new_id()),
-        task_id: 0,
+        purpose: Purpose::Look,
         task_title: "Background Screen Observation".into(),
-        user_instruction: INSTRUCTION.into(),
-        frame: ScreenFrame {
-            frontmost_app: one_line(&frame.frontmost_app, 80),
-            frontmost_app_id: one_line(&frame.frontmost_app_id, 120),
-            window_title: one_line(&frame.window_title, 160),
-            ax_summary: frame.ax_summary.chars().take(800).collect(),
-            ..frame.clone()
-        },
-        recent_history: Vec::new(),
-        memory_context: String::new(),
-        previous_outcomes: Vec::new(),
-        step_index: 0,
-        max_steps: 1,
         display_changed_since_last_step: display_changed,
-        ms_since_last_action: None,
-        leaves_out_picture: false,
-        live: None,
+        ..TurnContext::new(
+            INSTRUCTION,
+            ScreenFrame {
+                frontmost_app: one_line(&frame.frontmost_app, 80),
+                frontmost_app_id: one_line(&frame.frontmost_app_id, 120),
+                window_title: one_line(&frame.window_title, 160),
+                ax_summary: frame.ax_summary.chars().take(800).collect(),
+                ..frame.clone()
+            },
+        )
     }
 }
 
@@ -161,12 +130,12 @@ pub fn safe_summary(decision: &ModelDecision) -> Option<String> {
     line(&decision.spoken_reply)
         .or_else(|| line(decision.task_title.as_deref()?))
         .or_else(|| line(&decision.status_label).filter(|status| !GENERIC.contains(&status.to_lowercase().as_str())))
-        .filter(|summary| !holds_secret(summary))
+        .filter(|summary| !holds_key(summary) && !secrets::tells(summary))
 }
 
 /// What the model said in the background, on one line. `None` if that is nothing or holds a secret.
 pub fn safe_line(text: &str) -> Option<String> {
-    Some(one_line(text, MAX_SAID)).filter(|line| !line.is_empty() && !holds_secret(line))
+    Some(one_line(text, MAX_SAID)).filter(|line| !line.is_empty() && !holds_key(line) && !secrets::tells(line))
 }
 
 /// The observation as untrusted context for a later turn.

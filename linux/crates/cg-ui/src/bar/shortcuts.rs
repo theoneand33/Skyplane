@@ -1,6 +1,7 @@
 //! The global shortcuts in the settings, and how the user changes their keys.
 
-use super::{Bar, voice};
+use super::Bar;
+use super::parts::problem;
 use crate::look::{quiet, reachable, strong, style, white};
 use crate::setup::{KeyChoice, SetupOrder, Shortcut};
 use cg_core::hotkey::Hotkey;
@@ -63,7 +64,6 @@ pub(super) fn list(bar: &Bar) -> El {
     let entry = |(shortcut, choice): (&Shortcut, &KeyChoice)| {
         row().items_center().gap(8.0).child(quiet(shortcut.name, 12.0)).child(recorder(bar, shortcut, choice))
     };
-    // Long keys go to the next line.
     let entries = row().w_full().flex_wrap().gap(16.0).children(choices.into_iter().map(entry));
     col().w_full().gap(8.0).child(entries).children(talk_hint(bar)).children(note(bar))
 }
@@ -72,16 +72,16 @@ pub(super) fn list(bar: &Bar) -> El {
 fn note(bar: &Bar) -> Option<El> {
     if let Some(recorder) = bar.fields.recorders.recording() {
         return Some(match recorder.rejection() {
-            Some(rejection) => voice::problem(&shortcut_rejection_message(rejection, recorder.refused())),
+            Some(rejection) => problem(&shortcut_rejection_message(rejection, recorder.refused())),
             None => quiet("Press the new keys. Escape cancels, and Backspace brings back the default.", 12.0).wrap(),
         });
     }
-    if let Some(problem) = &bar.setup.shortcut_problem {
-        return Some(voice::problem(problem));
+    if let Some(refused) = &bar.setup.shortcut_problem {
+        return Some(problem(refused));
     }
     let Shortcut { name, keys, .. } = bar.setup.shortcuts.iter().find(|shortcut| !shortcut.works())?;
-    let problem = format!("{keys} for {name} is taken by the desktop or another program. Choose other keys.");
-    Some(voice::problem(&problem))
+    let taken = format!("{keys} for {name} is taken by the desktop or another program. Choose other keys.");
+    Some(problem(&taken))
 }
 
 /// Shows the keys, and takes others once it is pressed.

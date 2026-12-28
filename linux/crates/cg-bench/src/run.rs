@@ -11,10 +11,10 @@ use crate::voice::{Recorded, recognizer};
 use cg_core::assistant::{Assistant, Order, Setup, SharingState};
 use cg_core::engine::{EngineConfig, TurnEngine};
 use cg_core::memory::MemoryStore;
-use cg_core::models::{AssistantState, DisplayDescriptor, Rect2D, ScreenFrame, TurnContext, new_id};
+use cg_core::models::{AssistantState, ScreenFrame, TurnContext};
 use cg_core::ports::ModelProvider;
-use cg_core::safety::SafetyPolicy;
 use cg_core::trace::{self, Mark, Stage};
+use cg_desktop::paused::PausedApps;
 use cg_desktop::session::SharedDesktop;
 use cg_providers::cli::claude::Claude;
 use cg_providers::cli::{CliProvider, Program};
@@ -222,16 +222,9 @@ impl Scenario {
 
         let scene = script::scene(self.instruction);
         let desk = Desk::new(scene.clone());
-        let desktop = Arc::new(SharedDesktop::new(desk.clone()));
+        let desktop = Arc::new(SharedDesktop::new(desk.clone(), PausedApps::default()));
         let memory = Arc::new(MemoryStore::in_memory().expect("a store in memory"));
-        let engine = TurnEngine::new(
-            provider.clone(),
-            desktop.clone(),
-            desktop.clone(),
-            memory.clone(),
-            SafetyPolicy::new("/home/user"),
-            EngineConfig::default(),
-        );
+        let engine = TurnEngine::new(provider.clone(), desktop.clone(), desktop.clone(), memory.clone(), EngineConfig::default());
         let voice = Arc::new(match self.input {
             Input::Dictated => Recorded::dictation().await,
             Input::Typed | Input::Spoken => Recorded::saying(self.instruction),
@@ -309,37 +302,5 @@ impl Scenario {
 
 /// A question about no screen at all.
 fn question(text: &str) -> TurnContext {
-    let display = DisplayDescriptor { id: 0, bounds: Rect2D::default(), scale_factor: 1.0, is_primary: true };
-    TurnContext {
-        turn_id: new_id(),
-        task_id: 0,
-        task_title: String::new(),
-        user_instruction: text.into(),
-        frame: ScreenFrame {
-            sequence: 0,
-            monotonic_ms: 0.0,
-            display,
-            image_width: 0,
-            image_height: 0,
-            jpeg: Vec::new().into(),
-            perceptual_hash: 0,
-            frontmost_app: String::new(),
-            frontmost_app_id: String::new(),
-            window_title: String::new(),
-            ax_summary: String::new(),
-            is_described: false,
-            controls: None,
-            ground: None,
-            shades: None,
-        },
-        recent_history: Vec::new(),
-        memory_context: String::new(),
-        previous_outcomes: Vec::new(),
-        step_index: 0,
-        max_steps: 1,
-        display_changed_since_last_step: false,
-        ms_since_last_action: None,
-        leaves_out_picture: false,
-        live: None,
-    }
+    TurnContext::new(text, ScreenFrame::default())
 }

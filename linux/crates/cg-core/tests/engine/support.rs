@@ -7,7 +7,6 @@ use cg_core::engine::{EngineConfig, TurnEngine, TurnResult};
 use cg_core::memory::{MemoryStore, TaskState};
 use cg_core::models::*;
 use cg_core::ports::*;
-use cg_core::safety::SafetyPolicy;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,7 +17,7 @@ pub fn ms(value: u64) -> Duration {
 }
 
 pub fn display() -> DisplayDescriptor {
-    DisplayDescriptor { id: 1, bounds: Rect2D::new(0.0, 0.0, 1440.0, 900.0), scale_factor: 2.0, is_primary: true }
+    DisplayDescriptor { id: 1, bounds: Rect2D::new(0.0, 0.0, 1440.0, 900.0), scale_factor: 2.0 }
 }
 
 /// A new frame of a text editor.
@@ -30,15 +29,11 @@ pub fn frame(sequence: u64) -> ScreenFrame {
         image_width: 1440,
         image_height: 900,
         jpeg: Arc::from([0xFF, 0xD8, 0xFF, 0xD9]),
-        perceptual_hash: 0,
         frontmost_app: "KWrite".into(),
         frontmost_app_id: "org.kde.kwrite".into(),
         window_title: "Draft".into(),
         ax_summary: "[0] Button \"Save\"".into(),
-        is_described: false,
-        controls: None,
-        ground: None,
-        shades: None,
+        ..ScreenFrame::default()
     }
 }
 
@@ -319,7 +314,12 @@ impl DesktopExecutor for Desktop {
         Ok(true)
     }
 
-    async fn type_pieces(&self, mut pieces: Pieces, cancel: &CancellationToken) -> (usize, Result<(), DesktopError>) {
+    async fn type_pieces(
+        &self,
+        mut pieces: Pieces,
+        _: &ScreenFrame,
+        cancel: &CancellationToken,
+    ) -> (usize, Result<(), DesktopError>) {
         let mut all = String::new();
         let end = loop {
             match cancel.run_until_cancelled(pieces.recv()).await {
@@ -421,15 +421,10 @@ impl Model {
 impl ModelProvider for Model {
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
-            provider_id: "test".into(),
-            display_name: "Test".into(),
-            auth_mode: self.auth_mode,
-            supports_images: true,
-            supports_cancellation: true,
             default_model: "scripted".into(),
             available_models: vec!["scripted".into()],
             takes_small_steps: self.takes_small_steps,
-            notes: String::new(),
+            ..ProviderCapabilities::new("test", "Test", self.auth_mode)
         }
     }
 
@@ -600,14 +595,13 @@ impl Setup {
             pointer: Mutex::default(),
         });
         let model = Arc::new(self.model);
-        let safety = SafetyPolicy::new("/home/user");
-        let engine = TurnEngine::new(model.clone(), screen.clone(), desktop.clone(), memory.clone(), safety, self.config);
+        let engine = TurnEngine::new(model.clone(), screen.clone(), desktop.clone(), memory.clone(), self.config);
         World { engine: Arc::new(engine), model, screen, desktop, memory }
     }
 
     pub async fn run(self, instruction: &str) -> (World, TurnResult) {
         let world = self.start();
-        let result = world.engine.submit(instruction, None).await;
+        let result = world.engine.submit(instruction).await;
         (world, result)
     }
 }
@@ -615,7 +609,7 @@ impl Setup {
 impl World {
     pub fn submit(&self, instruction: &str) -> tokio::task::JoinHandle<TurnResult> {
         let (engine, instruction) = (self.engine.clone(), instruction.to_owned());
-        tokio::spawn(async move { engine.submit(&instruction, None).await })
+        tokio::spawn(async move { engine.submit(&instruction).await })
     }
 
     pub fn task_state(&self, result: &TurnResult) -> TaskState {

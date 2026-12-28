@@ -69,7 +69,7 @@ fn file(name: &str, is_partial: bool) -> Download {
 async fn the_user_is_told_once_it_has_happened_and_can_work_until_then() {
     let world = when_complete().start();
     let mut events = world.engine.subscribe_watches();
-    let result = world.engine.submit("Tell me when this download finishes", None).await;
+    let result = world.engine.submit("Tell me when this download finishes").await;
     assert_eq!((result.end, result.steps), (TurnEnd::Succeeded, 1), "the turn does not wait for it");
     assert_eq!(world.engine.watches()[0].goal, GOAL);
     until(|| looks(&world) == 1).await;
@@ -94,7 +94,7 @@ async fn the_user_is_told_once_it_has_happened_and_can_work_until_then() {
 #[tokio::test(start_paused = true)]
 async fn a_screen_without_news_is_not_paid_for_again() {
     let world = when_complete().start();
-    world.engine.submit("Tell me when it is done", None).await;
+    world.engine.submit("Tell me when it is done").await;
     until(|| looks(&world) == 1).await;
     tokio::time::sleep(ms(80)).await;
     assert_eq!(looks(&world), 1);
@@ -106,14 +106,14 @@ async fn a_screen_without_news_is_not_paid_for_again() {
 #[tokio::test(start_paused = true)]
 async fn an_unchanged_screen_is_looked_at_again_after_a_while() {
     let world = when_complete().config(|config| config.watch.max_still = ms(30)).start();
-    world.engine.submit("Tell me when it is done", None).await;
+    world.engine.submit("Tell me when it is done").await;
     until(|| looks(&world) >= 3).await;
 }
 
 #[tokio::test(start_paused = true)]
 async fn the_model_says_how_long_a_look_can_wait() {
     let world = watcher(|_| Ok(check(vec![wait(400)]))).config(|config| config.watch.max_pause = ms(500)).start();
-    world.engine.submit("Tell me when it is done", None).await;
+    world.engine.submit("Tell me when it is done").await;
     until(|| looks(&world) == 1).await;
     world.screen.change(|now| now.ax_summary = "1 %".into());
     tokio::time::sleep(ms(150)).await;
@@ -131,7 +131,7 @@ async fn a_download_is_noticed_behind_another_window() {
     let old = Download { changed: SystemTime::UNIX_EPOCH, ..file("old.zip", false) };
     *world.desktop.downloads.lock().unwrap() = vec![old.clone(), file("ubuntu.iso.part", true)];
     let mut events = world.engine.subscribe_watches();
-    world.engine.submit("Tell me when this download finishes", None).await;
+    world.engine.submit("Tell me when this download finishes").await;
     until(|| looks(&world) == 1).await;
     // A private window is never shown, but what is in the folder says enough.
     world.screen.change(|now| (now.frontmost_app, now.window_title) = ("Firefox".into(), "Sign in - Bank".into()));
@@ -147,7 +147,7 @@ async fn a_download_is_noticed_behind_another_window() {
 async fn private_windows_are_not_shown_unless_they_are_what_the_user_asked_about() {
     let page = cg_core::models::ScreenFrame { ax_summary: "Link \"Log in\"".into(), ..in_app("Firefox", "org.mozilla.firefox") };
     let world = watcher(|_| Ok(check(vec![wait(1)]))).showing(page).start();
-    world.engine.submit("Tell me when it is done", None).await;
+    world.engine.submit("Tell me when it is done").await;
     until(|| looks(&world) == 1).await;
     world.screen.change(|now| now.window_title = "Checkout".into());
     tokio::time::sleep(ms(20)).await;
@@ -161,9 +161,9 @@ async fn private_windows_are_not_shown_unless_they_are_what_the_user_asked_about
 async fn an_instruction_comes_first() {
     let world = watcher(|_| Ok(say("Done.", done(vec![])))).thinking(ms(120)).start();
     let mut events = world.engine.subscribe_watches();
-    world.engine.submit("Tell me when it is done", None).await;
+    world.engine.submit("Tell me when it is done").await;
     until(|| looks(&world) == 1).await;
-    let result = world.engine.submit("Something else", None).await;
+    let result = world.engine.submit("Something else").await;
     assert_eq!(result.end, TurnEnd::Succeeded);
     assert_eq!(*world.model.completed.lock().unwrap(), 2, "the look made way");
     // The same look may be under way again by now.
@@ -186,7 +186,7 @@ async fn proposals_and_secrets_from_the_screen_go_nowhere() {
     })
     .start();
     let mut events = world.engine.subscribe_watches();
-    world.engine.submit("Tell me when it is done", None).await;
+    world.engine.submit("Tell me when it is done").await;
     until(|| looks(&world) == 1).await;
     tokio::time::sleep(ms(20)).await;
     assert_eq!((world.engine.watches().len(), world.desktop.kinds()), (1, vec![]));
@@ -200,27 +200,27 @@ async fn the_user_hears_when_nobody_watches_any_more() {
     let lost = || Err(ProviderError::UserFacing("Sign in again.".into()));
     let world = watcher(move |_| lost()).config(|config| config.watch.max_failures = 3).start();
     let mut events = world.engine.subscribe_watches();
-    world.engine.submit("Tell me when it is done", None).await;
+    world.engine.submit("Tell me when it is done").await;
     assert!(over(&mut events).await.ends_with("Sign in again."));
     assert_eq!((looks(&world), notified(&world).len()), (3, 1));
 
     let world = when_complete().config(|config| config.watch.max_length = ms(40)).start();
     let mut events = world.engine.subscribe_watches();
-    world.engine.submit("Tell me when it is done", None).await;
+    world.engine.submit("Tell me when it is done").await;
     assert!(over(&mut events).await.starts_with("It took too long"));
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_stopped_watch_says_nothing() {
     let world = watcher(|_| Ok(say("Done.", done(vec![])))).thinking(ms(60)).start();
-    world.engine.submit("Tell me when it is done", None).await;
+    world.engine.submit("Tell me when it is done").await;
     until(|| looks(&world) == 1).await;
     assert_eq!(world.engine.stop_watching(|_| true), 1);
     tokio::time::sleep(ms(100)).await;
     assert!(notified(&world).is_empty() && world.engine.watches().is_empty());
     // The next one is not held up by the look that was stopped.
     let mut events = world.engine.subscribe_watches();
-    world.engine.submit("Tell me when it is done", None).await;
+    world.engine.submit("Tell me when it is done").await;
     assert_eq!(over(&mut events).await, "Done.");
 }
 
@@ -240,7 +240,7 @@ async fn a_download_is_noticed_while_the_screen_is_locked() {
     })
     .start();
     let mut events = world.engine.subscribe_watches();
-    world.engine.submit("Tell me when this download finishes", None).await;
+    world.engine.submit("Tell me when this download finishes").await;
     until(|| looks(&world) == 1).await;
     world.screen.latest.lock().unwrap().extend((0..10_000).map(|_| Err(CaptureError("Screen capture blocked".into()))));
     tokio::time::sleep(ms(60)).await;
@@ -255,7 +255,7 @@ async fn a_secret_hides_even_the_window_that_the_user_asked_about() {
     for summary in ["Building", "Link \"Log in\""] {
         let window = cg_core::models::ScreenFrame { ax_summary: summary.into(), ..in_app("Firefox", "org.mozilla.firefox") };
         let world = watcher(|_| Ok(check(vec![wait(1)]))).showing(window).start();
-        world.engine.submit("Tell me when it is done", None).await;
+        world.engine.submit("Tell me when it is done").await;
         until(|| looks(&world) == 1).await;
         world.screen.change(|now| now.ax_summary = format!("{summary} AKIA{}", "ABCDEFGH12345678"));
         tokio::time::sleep(ms(80)).await;

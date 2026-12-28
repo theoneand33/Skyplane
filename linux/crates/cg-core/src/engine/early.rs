@@ -4,18 +4,18 @@
 //! turn's own loop. At the first one that does not, everything from there on is left to that loop,
 //! which knows the whole decision.
 //!
-//! A text is typed as it is written. What [`SafetyPolicy::typable`](crate::safety::SafetyPolicy::typable)
+//! A text is typed as it is written. What [`typable`](safety::typable)
 //! holds back is typed once the whole action was judged.
 
 use super::follow::{Next, Trail};
 use super::hand::Hand;
-use super::perform::{Check, Lead, Performed, needs_same_screen};
+use super::perform::{Check, Lead, Performed};
 use super::repeats::{Fingerprint, Repeats};
 use super::{join, log};
 use crate::clock::monotonic_ms;
-use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ScreenAnnotation, ScreenFrame};
+use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Reach, ScreenAnnotation, ScreenFrame};
 use crate::ports::{DecisionChunk, DesktopError};
-use crate::safety::RiskTier;
+use crate::safety;
 use crate::trace::{self, Stage};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tokio::sync::mpsc;
@@ -172,7 +172,7 @@ impl Worker {
             };
             let Some(ran) = ran else { break };
             let goes_on = ran.performed.outcome.succeeded && ran.part.is_none();
-            let seen = Fingerprint::new(&ran.action, &ran.on, &self.hand.shared.safety.home);
+            let seen = Fingerprint::new(&ran.action, &ran.on);
             self.repeats.record(&ran.action, seen, &ran.on);
             self.ran.push(ran);
             if !goes_on {
@@ -211,12 +211,11 @@ impl Worker {
     /// Only a harmless or reversible action may run before the whole decision is known.
     fn may_run(&self, action: &DesktopAction, on: &ScreenFrame) -> bool {
         let shared = &self.hand.shared;
-        let seen = Fingerprint::new(action, on, &shared.safety.home);
-        !matches!(
-            action.kind,
-            Kind::Finish | Kind::Wait | Kind::Annotate | Kind::ClearAnnotations | Kind::Watch | Kind::RunRoutine
-        ) && self.repeats.objection(action, &seen, on, shared.config.max_hash_delta).is_none()
-            && matches!(self.hand.assess(action, on).tier, RiskTier::Safe | RiskTier::Reversible)
+        let seen = Fingerprint::new(action, on);
+        action.kind != Kind::Wait
+            && action.kind.reach() != Reach::Engine
+            && self.repeats.objection(action, &seen, on, shared.config.max_hash_delta).is_none()
+            && self.hand.assess(action, on).tier.needs_no_answer()
             && self.hand.user_quiet_left().is_zero()
     }
 
@@ -232,7 +231,7 @@ impl Worker {
         let lead = Lead {
             approach: aims && action.primary_point().is_some() && aimed.is_none(),
             check: match action.kind {
-                kind if is_first && needs_same_screen(kind) => Check::Always,
+                kind if is_first && kind.is_input() => Check::Always,
                 _ if aims => Check::IfOlder,
                 _ => Check::Never,
             },
@@ -251,7 +250,7 @@ impl Worker {
         let started = monotonic_ms();
         let (sender, pieces) = mpsc::unbounded_channel();
         let feed = self.feed(part, parts, &on, sender);
-        let ((typed, end), fed) = tokio::join!(shared.desktop.type_pieces(pieces, &self.hand.cancel), feed);
+        let ((typed, end), fed) = tokio::join!(shared.desktop.type_pieces(pieces, &on, &self.hand.cancel), feed);
         let Fed { action, whole, reason } = fed;
         // A stop ends the feed too, and the desktop may take that for the end of the text.
         let is_stopped = !whole && self.hand.cancel.is_cancelled();
@@ -265,7 +264,7 @@ impl Worker {
         let so_far: String = text.chars().take(typed).collect();
         let (outcome, part) = match end {
             Ok(()) if whole && typed == count => (ActionOutcome::success(&action, shared.typed(&action)), None),
-            Ok(()) => (ActionOutcome::stale(&action, only_typed(&so_far, reason)), Some(so_far)),
+            Ok(()) => (only_typed(ActionOutcome::stale(&action, reason), &so_far), Some(so_far)),
             Err(DesktopError::Cancelled) => (ActionOutcome::cancelled(&action), Some(so_far)),
             Err(DesktopError::Failed(detail)) => (ActionOutcome::failure(&action, detail), Some(so_far)),
         };
@@ -342,7 +341,7 @@ impl Worker {
     /// How much of a text may be typed that has not ended yet. `None` if none of it may. If nobody can tell
     /// which field has the keyboard, a text that breaks off could not be continued.
     fn typable(&self, text: &str, on: &ScreenFrame, has_begun: bool) -> Option<usize> {
-        let ready = self.hand.shared.safety.typable(text, Hand::target(on));
+        let ready = safety::typable(text, Hand::target(on));
         let may_begin = || {
             ready.chars().count() >= MIN_START
                 && join::keeps_field(on, on)
@@ -354,11 +353,7 @@ impl Worker {
 
     /// How much of a text may be typed once all of it is known: everything or nothing more.
     fn rest(&self, action: &DesktopAction, on: &ScreenFrame, has_begun: bool) -> Option<usize> {
-        let is_allowed = if has_begun {
-            matches!(self.hand.judge(action, on).tier, RiskTier::Safe | RiskTier::Reversible)
-        } else {
-            self.may_run(action, on)
-        };
+        let is_allowed = if has_begun { self.hand.judge(action, on).tier.needs_no_answer() } else { self.may_run(action, on) };
         is_allowed.then(|| action.text.as_deref().unwrap_or_default().len())
     }
 
@@ -388,16 +383,16 @@ struct Fed {
     reason: &'static str,
 }
 
-/// Begins the part of [`only_typed`] that holds only within the same turn.
-pub(super) const TYPE_ON: &str = "To go on, answer with only this typeText";
+/// `outcome` of a text of which only `so_far` was typed. Without the advice the model would start again from the first
+/// character.
+pub(super) fn only_typed(outcome: ActionOutcome, so_far: &str) -> ActionOutcome {
+    const TYPE_ON: &str =
+        "To go on, answer with only this typeText and its whole text again: what is there already is not typed twice";
+    ActionOutcome { detail: typed_until(so_far, &outcome.detail), advice: Some(TYPE_ON), ..outcome }
+}
 
-/// For the model, which would otherwise start again from the first character.
-pub(super) fn only_typed(so_far: &str, reason: &str) -> String {
+pub(super) fn typed_until(so_far: &str, reason: &str) -> String {
     let count = so_far.chars().count();
     let last: String = so_far.chars().skip(count.saturating_sub(24)).collect();
-    format!(
-        "Only the first {count} characters were typed, up to {last:?}: {reason}. \
-         {TYPE_ON} and its whole text again: \
-         what is there already is not typed twice"
-    )
+    format!("Only the first {count} characters were typed, up to {last:?}: {reason}")
 }

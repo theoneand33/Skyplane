@@ -6,8 +6,6 @@ mod claims;
 mod keys;
 #[cfg(target_os = "linux")]
 mod portal;
-#[cfg(any(target_os = "linux", windows))]
-pub(crate) mod positions;
 #[cfg(target_os = "linux")]
 mod presses;
 

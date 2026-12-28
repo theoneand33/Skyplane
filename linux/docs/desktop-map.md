@@ -17,7 +17,7 @@
 | `PhysicalInputMonitor` | `executor`: `user_takes_over` | Pointer only, see below |
 | `AudioServices` | `cg-speech` | [speech-map.md](speech-map.md) |
 
-New, with no Swift file before it: `media`, which tells players over MPRIS to pause or skip and sets the volume with `wpctl`; `executor/control`, which asks for that or for a change of the window in front; `paused`, the applications that `capture`, `executor`, `media` and `scripts` keep out of; and `scripts`, `scripts/{sandbox,hands,sight}`. See [Scripts](#scripts).
+New, with no Swift file before it: `media`, which tells players over MPRIS to pause or skip and sets the volume with `wpctl`; `executor/control`, which asks for that or for a change of the window in front; `paused`, the applications that `capture`, `executor`, `media` and `scripts` keep out of; and `scripts`, `scripts/{sandbox,hands,sight}`. See [Scripts](#scripts). `privacy` decides whether the model may see a screen now: whoever looks asks its `Guard`, and `paused` has the one rule for keeping out of a screen. `identity` is what each system calls Skyplane, and `grant` the user's consent.
 
 ## Scripts
 

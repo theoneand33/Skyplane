@@ -268,6 +268,7 @@ async fn a_key_for_someone_else_is_not_sent() {
             ("sk-ant-1", Some(Service::Anthropic)),
             ("AIza1", Some(Service::Gemini)),
             ("sk-proj-1", Some(Service::OpenAi)),
+            ("gsk_1", None),
             ("", None),
             (" \n", None),
             ("two words", None),

@@ -3,7 +3,7 @@
 
 use super::hearing::Speech;
 use super::parts::Parts;
-use super::{Actor, Instruction, Microphone, OFFER, Signal};
+use super::{Actor, Instruction, Microphone, OFFER, Origin, Signal};
 use crate::desktop_request::is_unfinished;
 use crate::engine::{Ahead, CONTINUE};
 use crate::memory::LogKind;
@@ -111,25 +111,26 @@ impl Actor {
         self.view.unfinished = if self.turn.is_none() { self.engine.unfinished() } else { None };
     }
 
-    /// Goes on with it.
     pub(super) fn go_on(&mut self) {
         self.write_history(LogKind::Asked, CONTINUE);
         if let Some(text) = self.view.unfinished.clone() {
             self.signal(Signal::Sent(text));
         }
-        self.instruct(Instruction { text: CONTINUE.into(), spoken_ms: None, is_typed: false });
+        self.instruct(Instruction { text: CONTINUE.into(), origin: Origin::Chosen });
     }
 
     /// Offers with the notice to go on. It stays for longer, because the user has to decide.
     pub(super) fn offer_to_continue(&mut self) {
-        self.view.offers_to_continue = true;
-        self.expiry = Some(Instant::now() + OFFER);
+        if let Some(notice) = &mut self.notice {
+            (notice.offers_to_continue, notice.until) = (true, Some(Instant::now() + OFFER));
+        }
     }
 
     /// The same for what failed. With `offers_to_continue` only what is left is tried again.
     pub(super) fn offer_to_retry(&mut self) {
-        self.view.offers_to_retry = true;
-        self.expiry = Some(Instant::now() + OFFER);
+        if let Some(notice) = &mut self.notice {
+            (notice.offers_to_retry, notice.until) = (true, Some(Instant::now() + OFFER));
+        }
     }
 }
 

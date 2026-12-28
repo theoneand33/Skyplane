@@ -98,9 +98,15 @@ fn action(item: &Value) -> Option<DesktopAction> {
     long_action(&named.map(|(name, value)| ((*name).to_owned(), value.clone())).collect())
 }
 
-/// `None` for an unknown kind, and for one with a malformed list of files or modifiers: dropping
-/// only some files, or pressing a key without its modifier, would be a different action.
+/// `None` for an unknown kind, and for one that would become a different action: a key without its malformed list of
+/// modifiers, or a drop of files, which Skyplane cannot do, as a drag on the screen.
 fn long_action(fields: &Fields) -> Option<DesktopAction> {
+    let names_files = || {
+        fields.get("filePaths").is_some_and(|files| !files.is_null() && files.as_array().is_none_or(|files| !files.is_empty()))
+    };
+    if fields.get("kind").and_then(Value::as_str) == Some("drag") && names_files() {
+        return None;
+    }
     if fields.get("kind").and_then(Value::as_str) == Some("clickNamed") {
         let named = string(fields, "text").filter(|name| !name.trim().is_empty())?;
         let reason = string(fields, "reason").unwrap_or_default();
@@ -121,7 +127,6 @@ fn long_action(fields: &Fields) -> Option<DesktopAction> {
         app_name: string(fields, "appName"),
         duration_ms: number(fields, "durationMs").map(|ms| ms as i64),
         annotation: fields.get("annotation").and_then(Value::as_object).and_then(annotation),
-        file_paths: file_paths(fields.get("filePaths"))?,
         reason: string(fields, "reason").unwrap_or_default(),
         ..DesktopAction::new(known(fields, "kind")?)
     })
@@ -186,11 +191,6 @@ fn strings(value: Option<&Value>) -> Option<Vec<String>> {
         Some(Value::Array(list)) => list.iter().map(|item| item.as_str().map(str::to_owned)).collect(),
         Some(_) => None,
     }
-}
-
-fn file_paths(value: Option<&Value>) -> Option<Vec<String>> {
-    let paths: Vec<_> = strings(value)?.iter().map(|path| path.trim().to_owned()).collect();
-    (!paths.iter().any(String::is_empty)).then_some(paths)
 }
 
 /// `{"x": 1, "y": 2}` or `[1, 2]`.

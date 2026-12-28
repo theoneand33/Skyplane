@@ -1,9 +1,9 @@
 //! Tells the engine what the user is saying before they have finished, so that it can begin.
 
-use super::{Actor, spoken};
+use super::Actor;
 use crate::desktop_request::is_whole;
+use crate::phrases::command;
 use crate::speech_cleanup::clean;
-use crate::voice_sleep::should_stop_voice;
 
 impl Actor {
     /// The user has said `latest` since the last pause, and may be in the middle of a word.
@@ -22,12 +22,12 @@ impl Actor {
         if !self.hearing.is_held() && is_whole(&words) {
             self.voice.expect_end();
         }
-        if should_stop_voice(&words) || spoken::command(&words).is_some() {
+        if command(&words).is_some() {
             return;
         }
         self.listen_ahead();
         if let Some(ahead) = &self.hearing.ahead {
-            ahead.pause(&words);
+            ahead.hear(&words);
         }
     }
 
@@ -36,8 +36,6 @@ impl Actor {
     pub(super) fn speak_ahead(&mut self) {
         if !self.hearing.is_held() && self.hearing.beginning.is_none() {
             self.hearing.ahead = None;
-        } else if let Some(ahead) = &self.hearing.ahead {
-            ahead.go_on();
         }
     }
 

@@ -1,5 +1,5 @@
+use crate::grant::Grant;
 use crate::input::UserInput;
-use crate::session::Grant;
 use crate::windows::{Desktop, Screen};
 use async_trait::async_trait;
 use cg_core::ports::SharingError;

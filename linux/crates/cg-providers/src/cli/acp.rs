@@ -3,6 +3,7 @@
 use super::process::{Output, run};
 use super::rpc::Rpc;
 use super::{Agent, HEALTH_LIMIT, Program, Question, TextHandler, failed};
+use crate::cli::Subscription;
 use crate::decision::{Answer, invalid};
 use crate::{VERSION, prompt};
 use async_trait::async_trait;
@@ -12,6 +13,28 @@ use cg_core::models::TokenUsage;
 use cg_core::ports::ProviderError;
 use cg_core::trace::{self, Stage};
 use serde_json::{Value, json};
+
+pub const OPEN_CODE: &str = "acp-opencode";
+pub const ANTIGRAVITY: &str = "acp-antigravity";
+pub const CURSOR: &str = "acp-cursor";
+pub const DEVIN: &str = "acp-devin";
+/// The agent the user added.
+pub const CUSTOM: &str = "acp-custom";
+
+const OPEN_CODE_MODELS: [&str; 4] = [
+    "opencode/nemotron-3.5-super-vl-free",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/mimo-v2.6-flash-free",
+];
+const ANTIGRAVITY_MODELS: [&str; 6] = [
+    "gemini-4-neon-low",
+    "gemini-4-neon-medium",
+    "gemini-4-neon-high",
+    "gemini-4-carbon-medium",
+    "claude-sonnet-5-5-low",
+    "claude-sonnet-5-5-medium",
+];
 
 /// The model name that leaves the choice to the agent.
 const AGENTS_CHOICE: &str = "default";
@@ -46,9 +69,31 @@ pub enum Check {
 }
 
 impl Profile {
-    fn known(id: &str, name: &str, command: &str, models: &[&str], check: Check) -> Self {
+    /// One of the agents that Skyplane knows.
+    pub fn of(id: &str) -> Option<Self> {
+        let Subscription { id, name, command, .. } = *Subscription::find(id)?;
+        let known = |models: &[&str], check| Self::new(id, name, command, models, check);
+        Some(match id {
+            OPEN_CODE => Self { planning_mode: Some("plan"), ..known(&OPEN_CODE_MODELS, Check::Models) },
+            ANTIGRAVITY => {
+                known(&ANTIGRAVITY_MODELS, Check::SignIn { args: &["login", "--status"], refusals: &[], hint: "agy login" })
+            }
+            CURSOR => {
+                let refusals = &["unable to fetch user details", "not logged in", "authentication required"];
+                let check = Check::SignIn { args: &["status"], refusals, hint: "cursor-agent login" };
+                Self { sign_in_method: Some("cursor_login"), ..known(&[AGENTS_CHOICE, "auto", "sonnet-4.5", "gpt-5"], check) }
+            }
+            DEVIN => {
+                let refusals = &["not logged in", "unauthenticated"];
+                known(&[AGENTS_CHOICE], Check::SignIn { args: &["auth", "status"], refusals, hint: "devin auth login" })
+            }
+            _ => return None,
+        })
+    }
+
+    fn new(id: &str, name: &str, command: &str, models: &[&str], check: Check) -> Self {
         Self {
-            id: format!("acp-{id}"),
+            id: id.into(),
             name: name.into(),
             program: Program(command.into()),
             args: vec!["acp".into()],
@@ -59,48 +104,12 @@ impl Profile {
         }
     }
 
-    pub fn open_code() -> Self {
-        let models = [
-            "opencode/nemotron-3.5-super-vl-free",
-            "opencode/big-pickle",
-            "opencode/deepseek-v4.1-flash-free",
-            "opencode/mimo-v2.6-flash-free",
-        ];
-        Self { planning_mode: Some("plan"), ..Self::known("opencode", "OpenCode", "opencode", &models, Check::Models) }
-    }
-
-    pub fn antigravity() -> Self {
-        let models = [
-            "gemini-4-neon-low",
-            "gemini-4-neon-medium",
-            "gemini-4-neon-high",
-            "gemini-4-carbon-medium",
-            "claude-sonnet-5-5-low",
-            "claude-sonnet-5-5-medium",
-        ];
-        let check = Check::SignIn { args: &["login", "--status"], refusals: &[], hint: "agy login" };
-        Self::known("antigravity", "Antigravity", "agy", &models, check)
-    }
-
-    pub fn cursor() -> Self {
-        let refusals = &["unable to fetch user details", "not logged in", "authentication required"];
-        let check = Check::SignIn { args: &["status"], refusals, hint: "cursor-agent login" };
-        let models = [AGENTS_CHOICE, "auto", "sonnet-4.5", "gpt-5"];
-        Self { sign_in_method: Some("cursor_login"), ..Self::known("cursor", "Cursor", "cursor-agent", &models, check) }
-    }
-
-    pub fn devin() -> Self {
-        let refusals = &["not logged in", "unauthenticated"];
-        let check = Check::SignIn { args: &["auth", "status"], refusals, hint: "devin auth login" };
-        Self::known("devin", "Devin", "devin", &[AGENTS_CHOICE], check)
-    }
-
     /// An agent the user set up with a command line, such as `my-agent --acp`.
     pub fn custom(name: &str, command_line: &str) -> Option<Self> {
         let mut words = command_line.split_whitespace().map(str::to_owned);
         let program = words.next()?;
         let name = if name.trim().is_empty() { "ACP agent" } else { name.trim() };
-        Some(Self { args: words.collect(), ..Self::known("custom", name, &program, &[AGENTS_CHOICE], Check::Installed) })
+        Some(Self { args: words.collect(), ..Self::new(CUSTOM, name, &program, &[AGENTS_CHOICE], Check::Installed) })
     }
 }
 
@@ -195,15 +204,9 @@ impl Agent for Acp {
 
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
-            provider_id: self.profile.id.clone(),
-            display_name: self.profile.name.clone(),
-            auth_mode: AuthMode::SubscriptionCli,
-            supports_images: true,
-            supports_cancellation: true,
             default_model: self.model.clone(),
             available_models: self.profile.models.clone(),
-            takes_small_steps: false,
-            notes: "Uses an agent on this computer over the Agent Client Protocol.".into(),
+            ..ProviderCapabilities::new(self.profile.id.clone(), self.profile.name.clone(), AuthMode::SubscriptionCli)
         }
     }
 

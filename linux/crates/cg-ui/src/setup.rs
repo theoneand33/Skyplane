@@ -333,6 +333,21 @@ impl SetupView {
         self.voices.iter().find(|voice| voice.chosen)
     }
 
+    pub fn is_same_voice(&self, other: &Self) -> bool {
+        self.voice().map(|voice| voice.id) == other.voice().map(|voice| voice.id)
+    }
+
+    /// Why something did not work, wherever it is shown.
+    pub fn problems(&self) -> [Option<&str>; 5] {
+        let download = match &self.download {
+            Download::Failed(problem) => Some(problem.as_str()),
+            Download::None | Download::Running(_) => None,
+        };
+        let problems = [&self.note_problem, &self.shortcut_problem, &self.voice_problem, &self.history_problem];
+        let [note, shortcut, voice, history] = problems.map(|problem| problem.as_deref());
+        [note, shortcut, download, voice, history]
+    }
+
     pub fn has_voice(&self) -> bool {
         self.voice().is_some_and(|voice| voice.is_ready)
     }

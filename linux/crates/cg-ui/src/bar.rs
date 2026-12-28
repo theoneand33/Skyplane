@@ -4,6 +4,8 @@ mod agents;
 mod compact;
 mod composer;
 mod history;
+mod memory;
+mod parts;
 mod paused;
 mod pinned;
 mod settings;
@@ -14,13 +16,12 @@ mod welcome;
 use crate::look;
 use crate::mark::{Mark, Mood, SIZE};
 use crate::placement::{self, EDGE, Position, RESTING, Rect};
-use crate::setup::{AgentStatus, Download, NoteKind, SetupOrder, SetupView};
+use crate::setup::{Download, SetupOrder, SetupView};
 use cg_core::assistant::{ActivityKind, Confirmation, Microphone, Order, Page, SharingState, View};
 use cg_core::models::AssistantState;
 use cg_core::trace::{self, Stage};
-use cg_core::vocabulary::Word;
+use parts::Question;
 use rune::{Chord, ChordKey, ChordMod, Cx, Drag, El, Key, KeyEvent, LiveRegion, Phase, Spring, TextEdit, Tx, canvas, el};
-use std::collections::HashMap;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -118,14 +119,10 @@ pub struct Bar {
     menu: bool,
     mark: Mark,
     progress: voice::Progress,
-    voice_ready: bool,
-    ready_pending: bool,
     /// When the mark last moved. `None` while it is still.
     moved_at: Option<f64>,
     fields: Fields,
-    welcome: welcome::Step,
-    /// The user prefers to set up an agent rather than use one that was found.
-    manual: bool,
+    first_run: welcome::FirstRun,
 }
 
 /// What the user is typing or choosing.
@@ -134,27 +131,41 @@ struct Fields {
     draft: TextEdit,
     /// Whether the user was writing something else when the instruction that waits for the screen came.
     is_unrelated: bool,
-    /// API keys, by the id of their service.
-    keys: HashMap<String, TextEdit>,
-    custom_agent: TextEdit,
-    /// The address of the user's own speech server.
-    voice_address: TextEdit,
-    /// The model of the chosen speech service.
-    voice_model: TextEdit,
-    note_kind: Option<NoteKind>,
-    note_name: TextEdit,
-    note_text: TextEdit,
-    /// Whether the user has asked to save the note, and it is not known yet how that went.
-    is_saving_note: bool,
+    agents: agents::Form,
+    voice: voice::Form,
+    note: memory::Form,
     recorders: shortcuts::Recorders,
     /// The name of an application to pause.
     paused_app: TextEdit,
     /// The key of the open menu.
     open_select: Option<String>,
-    /// The service whose key the user is about to remove.
-    removing: Option<String>,
-    /// The user is asked whether to delete the history.
-    clearing_history: bool,
+    asking: Option<Question>,
+}
+
+impl Fields {
+    /// Another page is open, or none. Tells whether the user was pressing new keys for a shortcut.
+    fn page_changed(&mut self) -> bool {
+        self.open_select = None;
+        self.asking = None;
+        self.recorders.stop()
+    }
+
+    fn page_closed(&mut self) {
+        self.agents.page_closed();
+        self.voice.page_closed();
+    }
+
+    fn setup_changed(&mut self, before: &SetupView, now: &SetupView) {
+        // What is gone by itself needs no question any more.
+        self.asking.take_if(|question| match question {
+            Question::RemoveKey(id) => !agents::has_key(now, id),
+            Question::ForgetVoice => !voice::is_connected(now) || !before.is_same_voice(now),
+            Question::ClearHistory => false,
+        });
+        self.agents.setup_changed(now);
+        self.voice.setup_changed(before, now);
+        self.note.setup_changed(now);
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -189,7 +200,7 @@ impl Bar {
     ) -> Self {
         let progress = voice::Progress::new(&setup);
         let mut fields = Fields::default();
-        fields.show_voice_model(&SetupView::default(), &setup);
+        fields.setup_changed(&SetupView::default(), &setup);
         Self {
             part,
             assistant,
@@ -214,13 +225,10 @@ impl Bar {
             menu: false,
             mark: Mark::default(),
             progress,
-            voice_ready: false,
-            ready_pending: false,
             reduced_motion: None,
             moved_at: None,
             fields,
-            welcome: welcome::Step::default(),
-            manual: false,
+            first_run: welcome::FirstRun::default(),
         }
     }
 
@@ -312,16 +320,12 @@ impl Bar {
         }
         if page != before || asks_anew {
             self.menu = false;
-            self.fields.open_select = None;
-            self.fields.removing = None;
-            self.fields.clearing_history = false;
-            if self.fields.recorders.stop() {
+            if self.fields.page_changed() {
                 self.set_up(SetupOrder::KeepShortcuts);
             }
         }
         if page.is_none() && before.is_some() {
-            // A key that was not saved does not stay behind.
-            self.fields.keys.clear();
+            self.fields.page_closed();
         }
         let needs_keys = self.needs_keys(&self.assistant);
         // They may have gone elsewhere while a page is open.
@@ -411,90 +415,26 @@ impl Bar {
 
     pub fn show_setup(&mut self, setup: SetupView, tx: &mut Tx) {
         let before = std::mem::replace(&mut self.setup, setup);
-        let continuing =
-            matches!(before.download, Download::Running(_)) && before.voice().map(|v| v.id) == self.setup.voice().map(|v| v.id);
-        if !self.voice_ready
-            && continuing
-            && self.is_visible()
-            && self.assistant.page == Some(Page::Welcome)
-            && self.welcome == welcome::Step::Voice
-            && welcome::has_picture(self.area)
-            && self.setup.active().is_some()
-            && !before.has_voice()
-            && self.setup.has_voice()
-            && matches!(self.setup.download, Download::None)
-        {
-            self.voice_ready = true;
-            self.ready_pending = true;
-        }
+        let is_shown = self.is_visible() && self.assistant.page == Some(Page::Welcome);
+        self.first_run.setup_changed(&before, &self.setup, is_shown, self.area);
         if let Download::Running(value) = self.setup.download {
-            self.progress.update(value, continuing && self.shows_progress(), tx);
+            let goes_on = matches!(before.download, Download::Running(_)) && before.is_same_voice(&self.setup);
+            self.progress.update(value, goes_on && self.shows_progress(), tx);
         }
-        // A provider that has just been connected answers the first step.
-        let connected = before.connecting.is_some()
-            && self.setup.connecting.is_none()
-            && self.setup.active().is_some()
-            && self.setup.active().map(|agent| &agent.id) != before.active().map(|agent| &agent.id);
-        if connected && self.welcome == welcome::Step::Agent {
-            self.welcome = welcome::Step::Access;
-        }
-        if before.voice().map(|voice| voice.id) != self.setup.voice().map(|voice| voice.id) {
-            self.fields.removing = None;
-        }
-        self.fields.show_voice_model(&before, &self.setup);
-        self.forget_saved();
+        self.fields.setup_changed(&before, &self.setup);
         if self.assistant.page.is_some() && self.is_visible() {
             self.announce_setup(&before, tx);
         }
         tx.animated();
     }
 
-    /// Clears what the user typed once it is saved. Until then they can correct it.
-    fn forget_saved(&mut self) {
-        let has_service = self.setup.has_voice() && voice::service_model(&self.setup).is_some();
-        let voice_key = self.setup.voice().filter(|_| has_service).map(|voice| voice::key_id(voice.id));
-        let is_saved = |id: &String| {
-            Some(id) == voice_key.as_ref()
-                || (has_service && id == voice::REMOVING)
-                || self.setup.agents.iter().any(|agent| agent.id == *id && agent.status == AgentStatus::Ready)
-        };
-        self.fields.keys.retain(|id, _| !is_saved(id));
-        // A key that is gone by itself needs no question any more.
-        self.fields.removing = self.fields.removing.take().filter(is_saved);
-        if !std::mem::take(&mut self.fields.is_saving_note) {
-            return;
-        }
-        let (kind, name, text) = self.fields.note();
-        // A word is kept in its own form.
-        let (name, text) = match Word::new(&name, &text) {
-            Ok(word) if kind == NoteKind::Word => (word.text, word.heard.join(", ")),
-            _ => (name, text),
-        };
-        if self.setup.notes.iter().any(|note| kind.holds(note) && note.key == name && note.content == text) {
-            self.fields.note_name.replace_text("");
-            self.fields.note_text.replace_text("");
-        } else {
-            // Other news can come first.
-            self.fields.is_saving_note = self.setup.note_problem.is_none();
-        }
-    }
-
     fn announce_setup(&self, before: &SetupView, tx: &mut Tx) {
-        let failure = |setup: &SetupView| match &setup.download {
-            Download::Failed(message) => Some(message.clone()),
-            Download::None | Download::Running(_) => None,
+        let news = |setup: &SetupView| {
+            let problems = setup.problems().map(|problem| problem.map(str::to_owned));
+            [setup.message.clone()].into_iter().chain(problems).chain([memory::deleted(&setup.forgotten)]).collect::<Vec<_>>()
         };
-        let deleted = |setup: &SetupView| settings::deleted(&setup.forgotten);
-        let now = &self.setup;
-        let news = [
-            (now.message.clone(), before.message.clone()),
-            (now.note_problem.clone(), before.note_problem.clone()),
-            (now.shortcut_problem.clone(), before.shortcut_problem.clone()),
-            (failure(now), failure(before)),
-            (now.voice_problem.clone(), before.voice_problem.clone()),
-            (deleted(now), deleted(before)),
-        ];
-        for text in news.into_iter().filter(|(now, before)| now != before).filter_map(|(now, _)| now) {
+        let changed = news(&self.setup).into_iter().zip(news(before)).filter(|(now, before)| now != before);
+        for text in changed.filter_map(|(now, _)| now) {
             tx.announce(text, LiveRegion::Polite);
         }
     }
@@ -535,7 +475,7 @@ impl Bar {
             && matches!(self.setup.download, Download::Running(_))
             && match self.assistant.page {
                 Some(Page::Access) => self.assistant.confirmation.is_none(),
-                Some(Page::Welcome) => self.welcome == welcome::Step::Voice,
+                Some(Page::Welcome) => self.first_run.step == welcome::Step::Voice,
                 _ => false,
             }
     }

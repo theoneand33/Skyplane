@@ -104,15 +104,9 @@ impl Agent for Codex {
 
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
-            provider_id: ID.into(),
-            display_name: "Codex (ChatGPT subscription)".into(),
-            auth_mode: AuthMode::SubscriptionCli,
-            supports_images: true,
-            supports_cancellation: true,
             default_model: self.model.clone(),
             available_models: MODELS.map(str::to_owned).to_vec(),
-            takes_small_steps: false,
-            notes: "Uses the codex command you are signed in to, read-only and without its tools.".into(),
+            ..ProviderCapabilities::new(ID, "Codex (ChatGPT subscription)", AuthMode::SubscriptionCli)
         }
     }
 

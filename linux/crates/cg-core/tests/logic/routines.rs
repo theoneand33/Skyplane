@@ -1,6 +1,7 @@
 use cg_core::memory::{MemoryError, MemoryScope, MemoryStore};
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind};
-use cg_core::routines::{Request, Routine, Step, called, is_free, parse};
+use cg_core::phrases::{Request, about_routine as parse};
+use cg_core::routines::{Routine, Step, called, is_free};
 
 fn routine(name: &str, steps: &[&str]) -> Routine {
     Routine { name: name.into(), steps: steps.iter().map(|step| Step::new(step, &[])).collect() }

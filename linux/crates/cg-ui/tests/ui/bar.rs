@@ -1547,6 +1547,25 @@ fn what_appears_is_announced_once() {
 }
 
 #[test]
+fn every_problem_of_the_settings_is_announced_before_what_was_deleted() {
+    let mut page = Screen::of(Part::Page, false, View::default(), fixtures::setup());
+    page.show(fixtures::on(Page::History));
+    let problem = |text: &str| Some(text.to_owned());
+    let setup = SetupView {
+        note_problem: problem("note"),
+        shortcut_problem: problem("shortcut"),
+        voice_problem: problem("voice"),
+        history_problem: problem("history"),
+        download: cg_ui::setup::Download::Failed("download".into()),
+        forgotten: fixtures::setup().notes.into_iter().take(1).collect(),
+        ..fixtures::setup()
+    };
+    let said: Vec<_> = page.hears(|bar, tx| bar.show_setup(setup, tx)).into_iter().map(|(text, _)| text).collect();
+    assert_eq!(said[..5], ["note", "shortcut", "download", "voice", "history"]);
+    assert!(said.len() == 6 && said[5].starts_with("Deleted"), "{said:?}");
+}
+
+#[test]
 fn a_key_is_removed_only_after_a_question() {
     let mut setup = fixtures::setup();
     setup.agents.retain(|agent| agent.id == "openrouter-api");
@@ -1877,7 +1896,6 @@ fn press_feedback_keeps_the_original_hit_area() {
     }
 }
 
-/// The texts on the screen.
 fn texts(screen: &Screen) -> String {
     let texts = screen.runtime.elements().into_iter().filter(|element| !element.exiting).filter_map(|element| element.text);
     texts.collect::<Vec<_>>().join("\n")

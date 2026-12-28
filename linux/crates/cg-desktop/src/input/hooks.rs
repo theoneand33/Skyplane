@@ -1,8 +1,9 @@
 #![allow(unsafe_code)]
 
+use super::positions;
 use super::send_input::{MARK, named};
-use crate::hotkeys::{Wanted, positions};
 use crate::windows::{Pointer, PointerPosition, bounds, is_own};
+use cg_core::hotkey::Wanted;
 use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::models::Point2D;
 use std::cell::RefCell;

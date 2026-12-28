@@ -12,10 +12,8 @@ const REFUSED: [i32; 3] = [-128, -25293, -25308];
 /// The user's keychain. macOS may ask the user before it gives a key to another version of Skyplane.
 pub struct Keyring;
 
-impl From<Error> for KeyError {
-    fn from(error: Error) -> Self {
-        if REFUSED.contains(&error.code()) { Self::Locked } else { Self::Unavailable }
-    }
+fn reason(error: Error) -> KeyError {
+    if REFUSED.contains(&error.code()) { KeyError::Locked } else { KeyError::Unavailable }
 }
 
 /// The question to the user holds up the thread. No such key is not an error.
@@ -23,7 +21,7 @@ async fn ask<T: Send + 'static>(question: impl FnOnce() -> Result<T, Error> + Se
     match tokio::task::spawn_blocking(question).await.map_err(|_| KeyError::Unavailable)? {
         Ok(answer) => Ok(Some(answer)),
         Err(error) if error.code() == NOT_FOUND => Ok(None),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(reason(error)),
     }
 }
 

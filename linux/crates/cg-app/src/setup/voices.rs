@@ -3,8 +3,8 @@
 use crate::folders;
 use crate::settings::Settings;
 use async_trait::async_trait;
+use cg_core::keys::KeyStore;
 use cg_core::memory::MemoryStore;
-use cg_providers::keys::KeyStore;
 use cg_speech::download::download;
 use cg_speech::models::VoiceModel;
 use cg_speech::online::{Online, client, verify_key};
@@ -176,7 +176,7 @@ impl Voices for AllVoices {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cg_providers::keys::KeyError;
+    use cg_core::keys::KeyError;
     use std::collections::HashMap;
     use std::io::{Read, Write};
     use std::net::TcpListener;

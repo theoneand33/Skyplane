@@ -2,7 +2,7 @@
 
 use crate::Failure;
 use cg_core::clock::monotonic_ms;
-use cg_core::models::{DisplayDescriptor, Rect2D, ScreenFrame, TurnContext, new_id};
+use cg_core::models::{ScreenFrame, TurnContext};
 use cg_providers::registry::Registry;
 use tokio_util::sync::CancellationToken;
 
@@ -41,40 +41,6 @@ pub async fn run(registry: &Registry, args: Args) -> Result<(), Failure> {
 }
 
 fn context(question: String) -> TurnContext {
-    TurnContext {
-        turn_id: new_id(),
-        task_id: 0,
-        task_title: "Question from the command line".into(),
-        user_instruction: question,
-        frame: no_screen(),
-        recent_history: Vec::new(),
-        memory_context: String::new(),
-        previous_outcomes: Vec::new(),
-        step_index: 0,
-        max_steps: 1,
-        display_changed_since_last_step: false,
-        ms_since_last_action: None,
-        leaves_out_picture: false,
-        live: None,
-    }
-}
-
-fn no_screen() -> ScreenFrame {
-    ScreenFrame {
-        sequence: 0,
-        monotonic_ms: monotonic_ms(),
-        display: DisplayDescriptor { id: 0, bounds: Rect2D::new(0.0, 0.0, 0.0, 0.0), scale_factor: 1.0, is_primary: true },
-        image_width: 0,
-        image_height: 0,
-        jpeg: Vec::new().into(),
-        perceptual_hash: 0,
-        frontmost_app: String::new(),
-        frontmost_app_id: String::new(),
-        window_title: String::new(),
-        ax_summary: String::new(),
-        is_described: false,
-        controls: None,
-        ground: None,
-        shades: None,
-    }
+    let no_screen = ScreenFrame { monotonic_ms: monotonic_ms(), ..ScreenFrame::default() };
+    TurnContext { task_title: "Question from the command line".into(), ..TurnContext::new(question, no_screen) }
 }

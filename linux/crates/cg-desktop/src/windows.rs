@@ -33,7 +33,7 @@ use cg_core::models::{DisplayDescriptor, Point2D, Rect2D};
 use serde::Deserialize;
 use tokio::sync::watch;
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Window {
     /// The compositor's own id.
@@ -107,12 +107,7 @@ impl Desktop {
     }
 
     pub fn displays(&self) -> Vec<DisplayDescriptor> {
-        let display = |(id, screen): (u32, &Screen)| DisplayDescriptor {
-            id,
-            bounds: screen.bounds,
-            scale_factor: screen.scale,
-            is_primary: id == 0,
-        };
+        let display = |(id, screen): (u32, &Screen)| DisplayDescriptor { id, bounds: screen.bounds, scale_factor: screen.scale };
         (0..).zip(&self.screens).map(display).collect()
     }
 

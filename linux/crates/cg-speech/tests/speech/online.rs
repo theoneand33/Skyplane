@@ -1,8 +1,8 @@
 //! The speech services, played by a server on this computer.
 
 use async_trait::async_trait;
+use cg_core::keys::{KeyError, KeyStore};
 use cg_core::ports::VoiceError;
-use cg_providers::keys::{KeyError, KeyStore};
 use cg_speech::online::{Online, client, verify_key};
 use cg_speech::recognizer::Recognizer;
 use cg_speech::services::Service;

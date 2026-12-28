@@ -2,9 +2,9 @@
 //! Its portal for shortcuts never gives them any keys.
 
 use super::portal::description;
-use super::{Hotkey, Keys, Wanted, positions};
-use crate::input::Keymap;
-use crate::portal::APP_ID;
+use super::{Hotkey, Keys, Wanted};
+use crate::identity::APP_ID;
+use crate::input::{Keymap, positions};
 use crate::wayland::protocols::hotkey::client::vicinae_hotkey_manager_v1::{Modifiers, VicinaeHotkeyManagerV1 as Manager};
 use crate::wayland::protocols::hotkey::client::vicinae_hotkey_v1::{self as claim, VicinaeHotkeyV1};
 use crate::wayland::{dispatch, offers};

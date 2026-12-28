@@ -1,17 +1,12 @@
 //! The entry in the application menu. The portals take an application's name from it, and grant
 //! global shortcuts only to applications that have one.
 
-use std::env::{current_exe, split_paths, var_os};
+use std::env::{split_paths, var_os};
 use std::fs::{create_dir_all, read_to_string, write};
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 
 const ICON: &str = include_str!("../../../../../../assets/icon.svg");
-
-/// What starts Skyplane. The files of an AppImage are only there while it runs, so that is the AppImage.
-pub fn program() -> Result<PathBuf> {
-    var_os("APPIMAGE").map_or_else(current_exe, |image| Ok(image.into()))
-}
 
 /// Writes the entry and its icon to the user's `data` folder, unless a package has brought them.
 pub fn install(data: &Path, app_id: &str, program: &Path) -> Result<()> {
@@ -61,12 +56,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_entry_starts_this_program() {
+    fn the_entry_starts_the_program() {
         let data = tempfile::tempdir().unwrap();
-        install(data.path(), "io.github.theoneand33.Skyplane.Test", &program().unwrap()).unwrap();
+        install(data.path(), "io.github.theoneand33.Skyplane.Test", Path::new("/opt/skyplane-desktop")).unwrap();
         assert!(data.path().join("icons/hicolor/scalable/apps/io.github.theoneand33.Skyplane.Test.svg").exists());
         let written = read_to_string(data.path().join("applications/io.github.theoneand33.Skyplane.Test.desktop")).unwrap();
-        assert!(written.contains(&format!("Exec=\"{}\"\n", current_exe().unwrap().display())), "{written}");
+        assert!(written.contains("Exec=\"/opt/skyplane-desktop\"\n"), "{written}");
         assert!(written.contains("Icon=io.github.theoneand33.Skyplane.Test\n"), "{written}");
     }
 

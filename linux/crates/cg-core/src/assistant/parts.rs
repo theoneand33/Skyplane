@@ -1,8 +1,7 @@
 //! What was said with pauses in between. The texts of the parts can come in any order.
 
 use super::hearing::{Heard, Speech};
-use super::spoken;
-use crate::voice_sleep::should_stop_voice;
+use crate::phrases::command;
 
 #[derive(Default)]
 pub(super) struct Parts(Vec<Part>);
@@ -57,7 +56,7 @@ impl Parts {
 
     /// Leaves out what came before the last command, such as "cancel". Tells whether there was one.
     pub(super) fn begin_at_command(&mut self) -> bool {
-        let is_command = |text| should_stop_voice(text) || spoken::command(text).is_some();
+        let is_command = |text| command(text).is_some();
         let Some(at) = self.0.iter().rposition(|part| part.text().is_some_and(is_command)) else { return false };
         // What came after it is an instruction of its own.
         let is_last = at + 1 == self.0.len();

@@ -2,7 +2,7 @@ use crate::support::{Chunks, PICTURE_BASE64, context, shown, texts};
 use cg_core::capabilities::Readiness;
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, TurnContext};
 use cg_core::ports::{ModelProvider, ProviderError};
-use cg_providers::cli::acp::{Acp, Profile};
+use cg_providers::cli::acp::{self, Acp, Profile};
 use cg_providers::cli::claude::Claude;
 use cg_providers::cli::codex::Codex;
 use cg_providers::cli::{CliProvider, Program, Subscription};
@@ -129,7 +129,7 @@ fn running(mock: &Mock) -> Vec<u32> {
 async fn one_process_answers_many_questions() {
     let mock = Mock::new(json!({}));
     let profiles: [Box<dyn ModelProvider>; 3] =
-        [Box::new(mock.claude()), Box::new(mock.codex()), Box::new(mock.acp(Profile::cursor()))];
+        [Box::new(mock.claude()), Box::new(mock.codex()), Box::new(mock.acp(Profile::of(acp::CURSOR).unwrap()))];
     for (count, provider) in profiles.iter().enumerate() {
         for turn in 1..=3 {
             assert_eq!(ask(provider.as_ref()).await.unwrap(), format!("Turn {turn}"));
@@ -144,7 +144,7 @@ async fn parts_and_usage_arrive_from_every_agent() {
     let agents: [(Box<dyn ModelProvider>, [u64; 3]); 3] = [
         (Box::new(mock.claude()), [300, 250, 30]),
         (Box::new(mock.codex()), [500, 400, 40]),
-        (Box::new(mock.acp(Profile::open_code())), [410, 180, 24]),
+        (Box::new(mock.acp(Profile::of(acp::OPEN_CODE).unwrap())), [410, 180, 24]),
     ];
     for (provider, tokens) in agents {
         let chunks = Chunks::default();
@@ -193,18 +193,18 @@ async fn every_agent_gets_the_screenshot() {
     assert_eq!(input[1]["type"], "localImage");
     assert!(!PathBuf::from(input[1]["path"].as_str().unwrap()).exists(), "the picture is not kept");
 
-    ask(&mock.acp(Profile::devin())).await.unwrap();
+    ask(&mock.acp(Profile::of(acp::DEVIN).unwrap())).await.unwrap();
     assert_eq!(mock.requests("session/prompt")[0]["prompt"][1]["data"], PICTURE_BASE64);
 
     mock.change(json!({"blind": true}));
-    ask(&mock.acp(Profile::devin())).await.unwrap();
+    ask(&mock.acp(Profile::of(acp::DEVIN).unwrap())).await.unwrap();
     assert_eq!(mock.requests("session/prompt")[1]["prompt"].as_array().unwrap().len(), 1, "it said it takes no pictures");
 }
 
 #[tokio::test]
 async fn an_acp_agent_is_set_up_to_plan_with_the_chosen_model() {
     let mock = Mock::new(json!({}));
-    let provider = mock.acp(Profile::open_code());
+    let provider = mock.acp(Profile::of(acp::OPEN_CODE).unwrap());
     ask(&provider).await.unwrap();
     ask(&provider).await.unwrap();
     let set = mock.requests("session/set_config_option");
@@ -220,17 +220,17 @@ async fn an_acp_agent_is_set_up_to_plan_with_the_chosen_model() {
     assert_eq!(refused("f")["error"]["code"], -32601);
 
     let other = Mock::new(json!({"no_options": true}));
-    ask(&other.acp(Profile::antigravity())).await.expect("an agent without settings still works");
+    ask(&other.acp(Profile::of(acp::ANTIGRAVITY).unwrap())).await.expect("an agent without settings still works");
     assert_eq!(other.requests("session/set_model")[0]["modelId"], "gemini-4-neon-low");
     assert!(other.requests("authenticate").is_empty());
-    ask(&other.acp(Profile::cursor())).await.unwrap();
+    ask(&other.acp(Profile::of(acp::CURSOR).unwrap())).await.unwrap();
     assert_eq!(other.requests("authenticate")[0]["methodId"], "cursor_login");
 }
 
 #[tokio::test]
 async fn long_conversations_start_anew() {
     let mock = Mock::new(json!({}));
-    let (claude, acp) = (mock.claude(), mock.acp(Profile::devin()));
+    let (claude, acp) = (mock.claude(), mock.acp(Profile::of(acp::DEVIN).unwrap()));
     for _ in 0..14 {
         ask(&claude).await.unwrap();
         ask(&acp).await.unwrap();
@@ -258,7 +258,7 @@ async fn a_cancelled_question_leaves_nothing_for_the_next_one() {
     assert_eq!((mock.starts().len(), &mock.requests("turn/interrupt")[0]["turnId"]), (1, &json!("turn-1")));
 
     let mock = Mock::new(json!({"hangs_at": 1}));
-    let acp = mock.acp(Profile::devin());
+    let acp = mock.acp(Profile::of(acp::DEVIN).unwrap());
     ask_and_cancel(&acp, &mock, |mock| !mock.requests("session/prompt").is_empty()).await;
     assert_eq!(ask(&acp).await.unwrap(), "Turn 2");
     assert_eq!((mock.starts().len(), mock.requests("session/cancel").len()), (1, 1));
@@ -369,7 +369,7 @@ async fn health_says_what_to_do() {
         assert_eq!(mock.codex().health_check().await.is_ready(), signed_in, "{prints}, {exits}");
     }
     mock.change(json!({"prints": "Error: unable to fetch user details"}));
-    let health = mock.acp(Profile::cursor()).health_check().await;
+    let health = mock.acp(Profile::of(acp::CURSOR).unwrap()).health_check().await;
     assert_eq!((health.is_ready(), health.reason.as_str()), (false, "Cursor needs sign-in. Run cursor-agent login."));
 }
 
@@ -379,7 +379,7 @@ async fn a_check_that_fails_does_not_mean_signed_out() {
     for health in [
         mock.claude().health_check().await,
         mock.codex().health_check().await,
-        mock.acp(Profile::open_code()).health_check().await,
+        mock.acp(Profile::of(acp::OPEN_CODE).unwrap()).health_check().await,
     ] {
         assert_eq!((health.readiness, health.reason.as_str()), (Readiness::Unclear, "Error: the port is in use"));
     }
@@ -388,7 +388,7 @@ async fn a_check_that_fails_does_not_mean_signed_out() {
     mock.change(json!({"prints": "Not logged in", "exits": 1}));
     assert_eq!(mock.codex().health_check().await.readiness, Readiness::NeedsUser);
     mock.change(json!({}));
-    assert_eq!(mock.acp(Profile::open_code()).health_check().await.readiness, Readiness::NeedsUser);
+    assert_eq!(mock.acp(Profile::of(acp::OPEN_CODE).unwrap()).health_check().await.readiness, Readiness::NeedsUser);
 }
 
 #[tokio::test]
@@ -396,11 +396,11 @@ async fn opencode_offers_the_models_the_user_has() {
     let mock = Mock::new(json!({
         "prints": "INFO loading a/b\nopencode/free\nopencode/free-vl\nzen/text\nanthropic/claude-x\nzen/text\n"
     }));
-    let health = mock.acp(Profile::open_code()).health_check().await;
+    let health = mock.acp(Profile::of(acp::OPEN_CODE).unwrap()).health_check().await;
     assert_eq!(health.capabilities.available_models, ["anthropic/claude-x", "zen/text", "opencode/free-vl", "opencode/free"]);
     assert_eq!(health.capabilities.default_model, "anthropic/claude-x", "the usual default is not among them");
     mock.change(json!({}));
-    assert!(!mock.acp(Profile::open_code()).health_check().await.is_ready());
+    assert!(!mock.acp(Profile::of(acp::OPEN_CODE).unwrap()).health_check().await.is_ready());
 }
 
 fn agent(command: &str) -> Subscription {

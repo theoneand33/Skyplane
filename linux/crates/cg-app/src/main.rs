@@ -6,6 +6,8 @@ mod folders;
 mod key;
 #[cfg(target_os = "linux")]
 mod press;
+#[cfg(target_os = "linux")]
+mod program;
 mod providers;
 mod settings;
 mod setup;
@@ -19,7 +21,7 @@ use cg_providers::registry::Registry;
 use clap::{Parser, Subcommand};
 use settings::{Settings, SettingsFile};
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::runtime::Runtime;
 
@@ -96,11 +98,7 @@ async fn run(command: Command) -> Result<(), Failure> {
 fn registry(settings: &Settings) -> Result<Registry, Failure> {
     let from_environment = std::env::var("SKYPLANE_DESKTOP_ACP_COMMAND").ok();
     let name = std::env::var("SKYPLANE_DESKTOP_ACP_NAME").unwrap_or_default();
-    let custom_agent = from_environment.or_else(|| settings.custom_agent.clone()).map(|command| (name, command));
-    Ok(Registry {
-        keys: Arc::new(Keyring),
-        transport: Arc::new(Http::new()?),
-        environment: Box::new(|name| std::env::var(name).ok()),
-        custom_agent: Mutex::new(custom_agent),
-    })
+    let command = from_environment.or_else(|| settings.custom_agent.clone()).unwrap_or_default();
+    let environment = Box::new(|name: &str| std::env::var(name).ok());
+    Ok(Registry::new(Arc::new(Keyring), Arc::new(Http::new()?), environment).with_custom_agent(&name, &command))
 }

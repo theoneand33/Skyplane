@@ -2,6 +2,7 @@
 
 use super::StartError;
 use crate::apps::{AppIndex, Application};
+use crate::identity::APP_ID;
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
 use windows::Wdk::System::SystemServices::RtlGetVersion;
@@ -16,8 +17,6 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface, PWSTR, Result, h, w};
 
-/// What the shortcut in the Start menu calls Skyplane, which the setup program sets. Notifications need it.
-const OWN_ID: &str = "io.github.theoneand33.Skyplane";
 const FILE_EXPLORER: &str = "Microsoft.Windows.Explorer";
 /// The window behind Win+R. It takes commands, and the user has to allow that shortcut.
 const RUN: &str = "Microsoft.Windows.Shell.RunDialog";
@@ -25,7 +24,7 @@ const RUN: &str = "Microsoft.Windows.Shell.RunDialog";
 /// Everything the Start menu has, from the Store or not.
 pub fn installed() -> AppIndex {
     match in_start_menu() {
-        Ok(apps) => AppIndex::new(apps.into_iter().filter(|app| ![OWN_ID, RUN].contains(&app.id.as_str()))),
+        Ok(apps) => AppIndex::new(apps.into_iter().filter(|app| ![APP_ID, RUN].contains(&app.id.as_str()))),
         Err(error) => {
             eprintln!("The Start menu could not be read: {error}");
             AppIndex::default()
@@ -155,5 +154,5 @@ fn show(title: &str, message: &str) -> Result<()> {
         places.Item(place)?.SetInnerText(&HSTRING::from(text))?;
     }
     let toast = ToastNotification::CreateToastNotification(&document)?;
-    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(OWN_ID))?.Show(&toast)
+    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?.Show(&toast)
 }

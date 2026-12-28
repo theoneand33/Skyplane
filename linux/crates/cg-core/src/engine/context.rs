@@ -1,11 +1,12 @@
 //! What the model is told with a picture of the screen, and which task it is for.
 
-use super::progress::{goes_on, render};
+use super::Shared;
+use super::progress::render;
 use super::turn::Taught;
-use super::{Shared, State};
 use crate::clock::{monotonic_ms, unix_seconds};
 use crate::memory::{TaskRecord, TaskState, Unfinished};
-use crate::models::{ActionOutcome, ConversationMessage, MAX_SUMMARY_CHARS, ScreenFrame, TurnContext};
+use crate::models::{ActionOutcome, ConversationMessage, MAX_SUMMARY_CHARS, Purpose, ScreenFrame, TurnContext};
+use crate::phrases::goes_on;
 use crate::ports::LiveScreen;
 use crate::routines::Routine;
 use crate::vocabulary::{self, Word};
@@ -14,10 +15,6 @@ pub(super) const HISTORY_IN_CONTEXT: usize = 10;
 const ROUTINES_IN_CONTEXT: usize = 12;
 const WORDS_IN_CONTEXT: usize = 50;
 const MAX_OUTLINE: usize = 200;
-/// A tool that keeps one conversation has also seen the answers that were thrown away.
-const UNUSED_ANSWER: &str = "An answer that you may have given just before this, while the user was still speaking, was not used. \
-                             None of its actions were done.";
-
 /// What one question to the model is about, apart from the picture.
 pub(super) struct Asked<'a> {
     pub turn_id: String,
@@ -58,12 +55,11 @@ impl Shared {
         } = asked;
         let notes = self.remember(self.memory.render_context(task.id, instruction));
         let observed = if step_index == 0 { self.observed_context(frame) } else { None };
-        let unused = std::mem::take(&mut self.state().has_unused_answer).then(|| UNUSED_ANSWER.to_owned());
         let undo = self.undo_note(instruction);
         let watched = self.watches_note();
         let taught_note = taught.map(replay_note);
         let routines = self.routines_note(taught);
-        let memory_context = [taught_note, routines, watched, self.words_note(), notes, left.map(render), undo, observed, unused]
+        let memory_context = [taught_note, routines, watched, self.words_note(), notes, left.map(render), undo, observed]
             .into_iter()
             .flatten()
             .filter(|s| !s.is_empty())
@@ -76,6 +72,7 @@ impl Shared {
         let leaves_out_picture = frame.is_described && is_whole && !needs_picture && tells_effect && taught.is_none();
         TurnContext {
             turn_id,
+            purpose: Purpose::Task,
             task_id: task.id,
             task_title: task.title.clone(),
             user_instruction: instruction.to_owned(),
@@ -114,18 +111,11 @@ impl Shared {
         (!lines.is_empty()).then(|| format!("[Personal Vocabulary]\n{}", lines.join("\n")))
     }
 
-    /// The conversation as it will be once `instruction` is a part of it.
-    pub(super) fn history_with(&self, task: &TaskRecord, instruction: &str) -> Vec<ConversationMessage> {
-        let mut history = self.remember(self.memory.recent_history(task.id, HISTORY_IN_CONTEXT - 1)).unwrap_or_default();
-        history.push(ConversationMessage { role: "user".into(), text: instruction.to_owned(), timestamp: unix_seconds() });
-        history
-    }
-
     /// The task an instruction belongs to: the current one, the last unfinished one when the user
     /// asks to go on, or a new one.
     pub(super) fn task_for(&self, instruction: &str) -> TaskRecord {
         let mut state = self.state();
-        let task = match self.known_task(&state, instruction) {
+        let task = match state.task.clone().or_else(|| self.resumed(instruction)) {
             Some(task) => {
                 self.update_task(task.id, TaskState::Active, None);
                 task
@@ -139,16 +129,8 @@ impl Shared {
         task
     }
 
-    /// The same task, but nothing is written down yet.
-    pub(super) fn expected_task(&self, instruction: &str) -> TaskRecord {
-        self.known_task(&self.state(), instruction).unwrap_or_else(|| new_task(instruction))
-    }
-
-    fn known_task(&self, state: &State, instruction: &str) -> Option<TaskRecord> {
-        state
-            .task
-            .clone()
-            .or_else(|| goes_on(instruction).then(|| self.remember(self.memory.latest_resumable_task()).flatten()).flatten())
+    fn resumed(&self, instruction: &str) -> Option<TaskRecord> {
+        goes_on(instruction).then(|| self.remember(self.memory.latest_resumable_task()).flatten()).flatten()
     }
 
     /// The screen at the start of an instruction, from the running stream if that is recent enough.

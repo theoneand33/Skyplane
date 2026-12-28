@@ -4,7 +4,9 @@ use crate::api::header;
 use crate::support::{context, shown};
 use async_trait::async_trait;
 use cg_core::controls::{Control, Controls};
-use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ModelDecision, Rect2D, ScreenFrame, TurnContext};
+use cg_core::models::{
+    ActionOutcome, DesktopAction, DesktopActionKind as Kind, ModelDecision, Purpose, Rect2D, ScreenFrame, TurnContext,
+};
 use cg_core::ports::{CaptureError, LiveScreen, ModelProvider, ProviderError, ScreenCapture};
 use cg_providers::api::{Request, Response, Transport, Unreachable};
 use cg_providers::skydive::Skydive;
@@ -691,7 +693,7 @@ async fn nothing_is_sent_without_a_sign_in_a_picture_or_a_task() {
     let mut blind = look(Vec::new());
     blind.frame.jpeg = Arc::default();
     assert_eq!(shown(rig.decide(&blind).await), "Skydive needs to see the screen. Share it first.");
-    let background = TurnContext { turn_id: format!("{}1", TurnContext::LOOK), ..look(Vec::new()) };
+    let background = TurnContext { purpose: Purpose::Look, ..look(Vec::new()) };
     assert!(shown(rig.decide(&background).await).contains("cannot watch in the background"));
     assert!(rig.service.requests.lock().unwrap().is_empty());
 }

@@ -39,7 +39,7 @@ async fn the_model_can_run_a_routine_and_go_on() {
     let world = world(agent()).start();
     save(&world, "Daily report", &["One", "Two"]);
     let instruction = "Do my report for today and then tell Anna";
-    let result = world.engine.submit(instruction, None).await;
+    let result = world.engine.submit(instruction).await;
     assert_eq!(result.end, TurnEnd::Succeeded, "{}", result.reply);
     assert_eq!(asked(&world), [instruction, "One", "Two", instruction]);
     assert_eq!(world.desktop.kinds(), [Kind::Click; 3], "the desktop never hears of the routine itself");
@@ -59,7 +59,7 @@ async fn the_model_can_run_a_routine_and_go_on() {
 async fn a_routine_is_not_begun_while_the_answer_is_still_being_written() {
     let world = world(agent().streaming().delay(ms(50))).start();
     save(&world, "Daily report", &["One"]);
-    assert_eq!(world.engine.submit("Do my report", None).await.end, TurnEnd::Succeeded);
+    assert_eq!(world.engine.submit("Do my report").await.end, TurnEnd::Succeeded);
     assert_eq!(asked(&world), ["Do my report", "One", "Do my report"]);
 }
 
@@ -67,7 +67,7 @@ async fn a_routine_is_not_begun_while_the_answer_is_still_being_written() {
 async fn a_step_that_fails_ends_the_whole_turn() {
     let world = world(agent()).start();
     save(&world, "Daily report", &["One", "Broken", "Three"]);
-    let result = world.engine.submit("Do my report", None).await;
+    let result = world.engine.submit("Do my report").await;
     assert_eq!(result.end, TurnEnd::Failed);
     assert_eq!(result.reply, "“Daily report” stopped at step 2 of 3. The budget is not open.");
     assert_eq!(asked(&world), ["Do my report", "One", "Broken"], "nothing is done twice");
@@ -118,7 +118,7 @@ async fn a_routine_can_hold_another_one_but_not_itself() {
     let world = world(model).start();
     save(&world, "Daily report", &["One"]);
     save(&world, "Evening", &["Do the report", "Do the evening"]);
-    let result = world.engine.submit("Evening", None).await;
+    let result = world.engine.submit("Evening").await;
     assert_eq!(result.reply, "“Evening” stopped at step 2 of 2. There is no such routine, or it is running already");
     assert_eq!(world.desktop.kinds(), [Kind::Click]);
     let contexts = world.model.contexts.lock().unwrap();
@@ -129,7 +129,7 @@ async fn a_routine_can_hold_another_one_but_not_itself() {
 #[tokio::test(start_paused = true)]
 async fn an_unknown_routine_leaves_the_model_to_find_another_way() {
     let world = world(agent()).start();
-    let result = world.engine.submit("Do my report", None).await;
+    let result = world.engine.submit("Do my report").await;
     assert_eq!((result.end, world.desktop.kinds()), (TurnEnd::Succeeded, vec![Kind::Click]));
     assert!(!result.outcomes[0].succeeded);
     assert!(!world.model.contexts.lock().unwrap()[0].memory_context.contains("Routine"));
@@ -161,7 +161,7 @@ async fn a_routine_waits_for_a_look_at_what_the_action_before_it_did() {
     });
     let world = world(model).start();
     save(&world, "Daily report", &["One", "Two"]);
-    assert_eq!(world.engine.submit("Do it", None).await.end, TurnEnd::Succeeded);
+    assert_eq!(world.engine.submit("Do it").await.end, TurnEnd::Succeeded);
     assert_eq!(asked(&world), ["Do it", "Do it", "One", "Two", "Do it"]);
     let contexts = world.model.contexts.lock().unwrap();
     assert!(contexts[1..].iter().all(|context| context.ms_since_last_action.is_some()), "it may still be loading");
@@ -171,12 +171,25 @@ async fn a_routine_waits_for_a_look_at_what_the_action_before_it_did() {
 async fn going_on_after_a_routine_stopped_tells_what_is_done() {
     let world = world(agent()).start();
     save(&world, "Daily report", &["One", "Broken", "Three"]);
-    world.engine.submit("Daily report", None).await;
-    world.engine.submit("continue", None).await;
+    world.engine.submit("Daily report").await;
+    world.engine.submit("continue").await;
     let contexts = world.model.contexts.lock().unwrap();
     let after = contexts.iter().find(|context| context.user_instruction == "continue").unwrap();
     let told = "The routine “Daily report” stopped. Steps done: One. Not finished: Broken → Three.";
     assert!(after.recent_history.iter().any(|message| message.text == told), "{:?}", after.recent_history);
     let left = &after.memory_context;
     assert!(left.contains("It was: Daily report\n") && left.contains("Stopped after 1 of 3 steps"), "{left}");
+}
+
+#[tokio::test]
+async fn a_fault_in_a_step_is_still_known_as_one() {
+    let model = Model::answering(|context| match context.user_instruction.as_str() {
+        "Two" => Err(cg_core::ports::ProviderError::Other("no route".into())),
+        _ => Ok(done(vec![])),
+    });
+    let world = world(model).start();
+    save(&world, "Daily report", &["One", "Two"]);
+    let result = world.engine.submit("Daily report").await;
+    assert_eq!(result.reply, "“Daily report” stopped at step 2 of 2. Model error: no route");
+    assert_eq!(result.fault.map(|fault| fault.source), Some(cg_core::engine::Source::Model));
 }

@@ -339,3 +339,16 @@ async fn a_step_that_was_stopped_is_learned_once_it_is_finished() {
     notice(&user, "Saved").await;
     assert_eq!(Routine::all(&user.world.memory).unwrap()[0].steps[0].instruction, "Export the budget");
 }
+
+#[tokio::test]
+async fn a_model_that_fails_within_a_routine_is_told_with_the_settings_to_check() {
+    let model = Model::answering(|_| Err(cg_core::ports::ProviderError::Other("no route".into())));
+    let user = user(world(model));
+    save(&user, &["One", "Two"]);
+    user.order(Order::Submit("Daily report".into()));
+    let told = notice(&user, "Settings").await;
+    assert_eq!(
+        told,
+        "“Daily report” stopped at step 1 of 2. Couldn't get an answer from Test: no route. Check Settings → Agent."
+    );
+}

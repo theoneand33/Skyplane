@@ -4,6 +4,21 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ## Unreleased
 
+### Fixed
+
+- Notes, unfinished work and conversations no longer keep AWS, Slack, GitLab, Groq and other access tokens. Before, only the history left them out.
+- A routine that stops because the model or the screen cannot be reached says which setting to check, as any other instruction does.
+- The history no longer says that an app “may have” opened when it did not.
+- “Stop watching” can no longer be taught as a mishearing of a word, after which it would have stopped working.
+- “Hello Skyplane, share my screen” and “OK, stop” work like “Hey Skyplane” and “please” before a command.
+- Half a sentence is given up when the screen is no longer shared, also after you choose another model. Before, it could be sent a moment later.
+- Web addresses that were only heard are no longer learned as if you had typed them when a pinned or repeated instruction had to wait for the screen.
+- While an answer is still being written, text is no longer typed on a screen where a paused app is open beside the front window.
+- A custom agent that does not start no longer takes the place of the one that works until the next restart.
+- A Groq key that is pasted into the field of another model service is refused and not sent there.
+- The entry in the application menu on Linux no longer points at another program's AppImage when Skyplane was started from that program.
+- Screen readers now say why the history could not be read.
+
 ## [0.2.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.2.0) · 2026-12-27
 
 ### Added

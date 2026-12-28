@@ -2,6 +2,7 @@
 
 use super::process::{Running, command};
 use super::{Program, claude, codex};
+use crate::cli::acp;
 use cg_core::ports::ProviderError;
 use std::time::Duration;
 
@@ -78,15 +79,15 @@ pub static SUBSCRIPTIONS: [Subscription; 6] = {
         browser(codex::ID, "ChatGPT", "codex", &["login"]),
         browser(claude::ID, "Claude", "claude", &["auth", "login"]),
         Subscription {
-            id: "acp-opencode",
+            id: acp::OPEN_CODE,
             name: "OpenCode",
             command: "opencode",
             sign_in: &["auth", "login"],
             needs_terminal: true,
         },
-        browser("acp-antigravity", "Antigravity", "agy", &["login"]),
-        browser("acp-cursor", "Cursor", "cursor-agent", &["login"]),
-        browser("acp-devin", "Devin", "devin", &["auth", "login"]),
+        browser(acp::ANTIGRAVITY, "Antigravity", "agy", &["login"]),
+        browser(acp::CURSOR, "Cursor", "cursor-agent", &["login"]),
+        browser(acp::DEVIN, "Devin", "devin", &["auth", "login"]),
     ]
 };
 
@@ -95,7 +96,7 @@ impl Subscription {
         SUBSCRIPTIONS.iter().find(|subscription| subscription.id == id)
     }
 
-    fn program(&self) -> Program {
+    pub(crate) fn program(&self) -> Program {
         Program(self.command.into())
     }
 

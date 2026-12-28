@@ -12,12 +12,9 @@ mod hold;
 mod parts;
 mod routines;
 mod sharing;
-mod spoken;
 mod turns;
 mod vocabulary;
 mod watching;
-
-pub(crate) use spoken::is_command;
 
 use crate::confirmation::prompt_hint;
 use crate::engine::{TurnEngine, TurnResult, WatchEvent};
@@ -279,7 +276,7 @@ impl Assistant {
             messages,
             hearing: Hearing::default(),
             request: None,
-            expiry: None,
+            notice: None,
             turn: None,
             last: None,
             lesson: None,
@@ -321,10 +318,38 @@ impl Assistant {
 #[derive(Clone)]
 struct Instruction {
     text: String,
-    /// When the user stopped speaking. `None` for typed text.
-    spoken_ms: Option<f64>,
-    /// Whether the user wrote the words themselves. One that is repeated or pinned may have been heard at first.
-    is_typed: bool,
+    origin: Origin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Origin {
+    /// The user wrote the words themselves.
+    Typed,
+    /// The user stopped speaking then.
+    Spoken { end_ms: f64 },
+    /// By a click or a key on something that is there already, such as a pinned one. It may have been heard at first.
+    Chosen,
+}
+
+impl Origin {
+    fn is_spoken(self) -> bool {
+        matches!(self, Self::Spoken { .. })
+    }
+
+    /// The same words, but now the user has pressed something for them.
+    fn chosen_again(self) -> Self {
+        if self == Self::Typed { Self::Typed } else { Self::Chosen }
+    }
+}
+
+/// What is told for a while.
+struct Notice {
+    text: String,
+    /// When it goes away, and with it a request that waits. `None` for as long as the text field is open.
+    until: Option<Instant>,
+    /// Whether it is about what was cut off, and whether it tells why an instruction failed.
+    offers_to_continue: bool,
+    offers_to_retry: bool,
 }
 
 enum Message {
@@ -358,8 +383,7 @@ struct Actor {
     hearing: Hearing,
     /// What waits for the screen to be shared.
     request: Option<Instruction>,
-    /// When the notice, and a request that waits with it, goes away.
-    expiry: Option<Instant>,
+    notice: Option<Notice>,
     turn: Option<Running>,
     /// The last instruction since Skyplane was started, which [`Order::Repeat`] carries out again.
     last: Option<Instruction>,
@@ -393,7 +417,7 @@ impl Actor {
                     None => pending().await,
                 }
             };
-            let expiry = until(self.expiry);
+            let expiry = until(self.notice.as_ref().and_then(|notice| notice.until));
             let silence = until(self.hearing.beginning.as_ref().and_then(|beginning| beginning.until));
             tokio::select! {
                 biased;
@@ -428,18 +452,23 @@ impl Actor {
             Order::Submit(text) => self.submit(text.trim()),
             Order::Run(text) => {
                 self.write_history(LogKind::Asked, &text);
-                self.instruct(Instruction { text, spoken_ms: None, is_typed: false });
+                self.instruct(Instruction { text, origin: Origin::Chosen });
             }
             Order::Continue => self.go_on(),
             Order::Repeat => self.repeat(),
             Order::Answer { id, approved } => self.answer(&id, approved),
             Order::ShareScreen(text) => {
                 if let Some(text) = text {
-                    // What waited for the screen was written down when it came.
-                    if self.request.as_ref().is_none_or(|request| request.text != text) {
-                        self.write_history(LogKind::Asked, &text);
-                    }
-                    self.request = Some(Instruction { text, spoken_ms: None, is_typed: true });
+                    let waited = self.request.take().filter(|request| request.text == text);
+                    let origin = match waited {
+                        // It was written down when it came.
+                        Some(request) => request.origin.chosen_again(),
+                        None => {
+                            self.write_history(LogKind::Asked, &text);
+                            Origin::Typed
+                        }
+                    };
+                    self.request = Some(Instruction { text, origin });
                 }
                 self.share();
             }
@@ -459,7 +488,7 @@ impl Actor {
                 self.view.reviews_speech = on;
                 self.hearing.ahead = None;
             }
-            Order::DismissNotice => self.dismiss_notice(),
+            Order::DismissNotice => self.dismiss(),
             Order::Open(page) => {
                 if self.may_leave_page() {
                     self.view.page = Some(page);
@@ -517,6 +546,9 @@ impl Actor {
 
     fn publish(&mut self) {
         self.view.request = self.request.as_ref().map(|request| request.text.clone());
+        self.view.notice = self.notice.as_ref().map(|notice| notice.text.clone());
+        self.view.offers_to_continue = self.notice.as_ref().is_some_and(|notice| notice.offers_to_continue);
+        self.view.offers_to_retry = self.notice.as_ref().is_some_and(|notice| notice.offers_to_retry);
         self.shown.send_if_modified(|shown| {
             let changed = *shown != self.view;
             if changed {
@@ -575,7 +607,7 @@ impl Actor {
         // An answer stays after its turn.
         self.signal(Signal::Clear);
         self.stop_listening();
-        self.dismiss_notice();
+        self.dismiss();
         self.set_state(AssistantState::Idle);
     }
 
@@ -592,26 +624,29 @@ impl Actor {
     // What is shown for a while
 
     fn notify(&mut self, text: &str) {
-        self.view.notice = Some(text.chars().take(MAX_NOTICE_LENGTH).collect());
-        self.view.offers_to_continue = false;
-        self.view.offers_to_retry = false;
-        self.expiry = Some(Instant::now() + NOTICE);
+        self.notify_for(NOTICE, text);
     }
 
-    fn dismiss_notice(&mut self) {
-        self.view.notice = None;
-        self.view.offers_to_continue = false;
-        self.view.offers_to_retry = false;
-        self.expiry = None;
+    fn notify_for(&mut self, time: Duration, text: &str) {
+        self.notice = Some(Notice {
+            text: text.chars().take(MAX_NOTICE_LENGTH).collect(),
+            until: Some(Instant::now() + time),
+            offers_to_continue: false,
+            offers_to_retry: false,
+        });
+    }
+
+    /// The notice goes, and so does the instruction that waits for the screen.
+    fn dismiss(&mut self) {
+        self.notice = None;
         self.request = None;
     }
 
     fn expire(&mut self) {
         // The open text field shows what it needs for as long as the user likes.
-        if self.request.is_some() && self.view.page == Some(Page::Composer) {
-            self.expiry = None;
-        } else {
-            self.dismiss_notice();
+        match &mut self.notice {
+            Some(notice) if self.request.is_some() && self.view.page == Some(Page::Composer) => notice.until = None,
+            _ => self.dismiss(),
         }
     }
 

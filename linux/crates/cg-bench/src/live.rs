@@ -9,7 +9,7 @@ use cg_bench::script::ONE_CLICK;
 use cg_core::capabilities::{ProviderCapabilities, ProviderHealth};
 use cg_core::clock::monotonic_ms;
 use cg_core::coordinates::ImageMapping;
-use cg_core::models::{DisplayDescriptor, Rect2D, ScreenFrame, TurnContext, new_id};
+use cg_core::models::{DisplayDescriptor, Rect2D, ScreenFrame, TurnContext};
 use cg_core::ports::{ModelProvider, ProviderError};
 use cg_core::trace;
 use cg_desktop::capture::Picture;
@@ -87,39 +87,21 @@ pub async fn run(questions: usize, model: Option<&str>, show: bool) -> Result<()
 /// The first step of "click Save", with a made-up screen.
 fn context(picture: &Picture, jpeg: Vec<u8>) -> TurnContext {
     let bounds = Rect2D::new(0.0, 0.0, 1920.0, 1080.0);
-    let display = DisplayDescriptor { id: 0, bounds, scale_factor: 1.0, is_primary: true };
+    let display = DisplayDescriptor { id: 0, bounds, scale_factor: 1.0 };
     let mapping = ImageMapping { image_width: picture.width, image_height: picture.height, display: &display };
     let ax_summary = format!("[Open Apps] KWrite\n{}", outline(&Scene::editor(), mapping));
-    TurnContext {
-        turn_id: new_id(),
-        task_id: 1,
-        task_title: ONE_CLICK.into(),
-        user_instruction: ONE_CLICK.into(),
-        frame: ScreenFrame {
-            sequence: 1,
-            monotonic_ms: monotonic_ms(),
-            display,
-            image_width: picture.width,
-            image_height: picture.height,
-            jpeg: jpeg.into(),
-            perceptual_hash: 0,
-            frontmost_app: "KWrite".into(),
-            frontmost_app_id: "org.kde.kwrite".into(),
-            window_title: "Draft".into(),
-            ax_summary,
-            is_described: false,
-            controls: None,
-            ground: None,
-            shades: None,
-        },
-        recent_history: Vec::new(),
-        memory_context: String::new(),
-        previous_outcomes: Vec::new(),
-        step_index: 0,
-        max_steps: 14,
-        display_changed_since_last_step: false,
-        ms_since_last_action: None,
-        leaves_out_picture: false,
-        live: None,
-    }
+    let frame = ScreenFrame {
+        sequence: 1,
+        monotonic_ms: monotonic_ms(),
+        display,
+        image_width: picture.width,
+        image_height: picture.height,
+        jpeg: jpeg.into(),
+        frontmost_app: "KWrite".into(),
+        frontmost_app_id: "org.kde.kwrite".into(),
+        window_title: "Draft".into(),
+        ax_summary,
+        ..ScreenFrame::default()
+    };
+    TurnContext { task_id: 1, task_title: ONE_CLICK.into(), max_steps: 14, ..TurnContext::new(ONE_CLICK, frame) }
 }

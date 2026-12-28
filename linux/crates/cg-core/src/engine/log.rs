@@ -6,14 +6,14 @@ use crate::desktop_control::DesktopControl;
 use crate::key_chord::{KeyChord, Modifier};
 use crate::live_observation::is_private;
 use crate::memory::LogKind;
-use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ScreenFrame};
+use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Effect, ScreenFrame};
 
 impl Shared {
     /// Adds an action to the user's history. `problem` tells why it was not done, or perhaps not.
     pub(super) fn log(&self, action: &DesktopAction, frame: &ScreenFrame, problem: Option<&str>) {
         let Some(text) = describe(action, frame, problem.is_none()) else { return };
-        let is_elsewhere = matches!(action.kind, Kind::OpenApp | Kind::FocusApp | Kind::SystemNotify)
-            || matches!(action.control, Some(DesktopControl::Media(_)));
+        let is_elsewhere =
+            action.kind.opens() || action.kind == Kind::SystemNotify || matches!(action.control, Some(DesktopControl::Media(_)));
         let app = if is_elsewhere { "" } else { &frame.frontmost_app };
         self.remember(self.memory.log(LogKind::Action, &text, app, problem));
     }
@@ -28,15 +28,11 @@ impl Shared {
 
 /// What is wrong with an action that was carried out.
 pub(super) fn problem(outcome: &ActionOutcome, frame: &ScreenFrame) -> Option<String> {
-    let failed = if outcome.succeeded {
-        return None;
-    } else if outcome.cancelled {
-        return Some("Stopped, so it may not have happened".into());
-    } else if outcome.safe_to_replan {
-        "Failed"
-    } else {
-        // After a failed click nobody knows whether it arrived.
-        "Failed, but it may have happened"
+    let failed = match outcome.effect() {
+        Effect::Done => return None,
+        _ if outcome.cancelled => return Some("Stopped, so it may not have happened".into()),
+        Effect::Nothing => "Failed",
+        Effect::Unknown => "Failed, but it may have happened",
     };
     // The detail can name a character that was to be typed, or hold what a script printed.
     Some(if is_private(frame) { failed.into() } else { format!("{failed}: {}", outcome.detail) })

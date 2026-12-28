@@ -17,7 +17,7 @@ fn new() -> Ink {
 
 fn draw(ink: &mut Ink, items: &[ScreenAnnotation]) {
     let bounds = Rect2D::new(0.0, 0.0, 900.0, 560.0);
-    let display = DisplayDescriptor { id: 0, bounds, scale_factor: 1.0, is_primary: true };
+    let display = DisplayDescriptor { id: 0, bounds, scale_factor: 1.0 };
     ink.draw(items, &ImageMapping { image_width: 900, image_height: 560, display: &display }, 0.0);
 }
 

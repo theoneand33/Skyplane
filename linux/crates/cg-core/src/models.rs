@@ -8,6 +8,7 @@ use crate::desktop_control::DesktopControl;
 use crate::movement::Shades;
 use crate::ports::LiveScreen;
 use serde::{Deserialize, Serialize};
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
@@ -65,20 +66,20 @@ impl Rect2D {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct DisplayDescriptor {
     pub id: u32,
     /// Position and size on the desktop, in global screen points.
     pub bounds: Rect2D,
     /// Pixels per point; fractional values are normal on Wayland.
     pub scale_factor: f64,
-    pub is_primary: bool,
 }
 
 /// How much of `ax_summary` the model gets, in characters.
 pub const MAX_SUMMARY_CHARS: usize = 16_000;
 
-#[derive(Debug, Clone, PartialEq)]
+/// The default one shows nothing, for a question that is about no screen.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ScreenFrame {
     pub sequence: u64,
     /// Capture time on [`crate::clock::monotonic_ms`].
@@ -191,6 +192,23 @@ impl ScreenAnnotation {
     }
 }
 
+/// Through what an action changes anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// The pointer, at a place on the captured frame.
+    Pointer,
+    /// The keyboard, which the front window has.
+    Keyboard,
+    /// It brings another window to the front.
+    OtherWindow,
+    /// A script uses the pointer and the keyboard by itself.
+    Script,
+    /// The desktop or the executor does it, apart from the windows' content.
+    System,
+    /// The engine does it, and the executor never gets it.
+    Engine,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DesktopActionKind {
@@ -273,25 +291,47 @@ impl DesktopActionKind {
         }
     }
 
+    pub fn reach(self) -> Reach {
+        match self {
+            Self::Click
+            | Self::DoubleClick
+            | Self::RightClick
+            | Self::Move
+            | Self::Drag
+            | Self::DrawPath
+            | Self::Scroll
+            | Self::ScrollTo => Reach::Pointer,
+            Self::TypeText | Self::PressKey => Reach::Keyboard,
+            Self::OpenApp | Self::FocusApp => Reach::OtherWindow,
+            Self::RunScript => Reach::Script,
+            Self::Wait | Self::SystemNotify | Self::Control => Reach::System,
+            Self::Annotate | Self::ClearAnnotations | Self::RunRoutine | Self::Watch | Self::Finish => Reach::Engine,
+        }
+    }
+
     /// Actions aimed at a point on the captured frame.
     pub fn uses_coordinates(self) -> bool {
-        matches!(
-            self,
-            Self::Click
-                | Self::DoubleClick
-                | Self::RightClick
-                | Self::Drag
-                | Self::DrawPath
-                | Self::Move
-                | Self::Scroll
-                | Self::ScrollTo
-        )
+        self.reach() == Reach::Pointer
+    }
+
+    /// Input that goes to the window which the model saw, and is only right for that.
+    pub fn is_input(self) -> bool {
+        matches!(self.reach(), Reach::Pointer | Reach::Keyboard)
+    }
+
+    /// Whether it brings another window to the front.
+    pub fn opens(self) -> bool {
+        self.reach() == Reach::OtherWindow
     }
 
     pub fn scrolls(self) -> bool {
         matches!(self, Self::Scroll | Self::ScrollTo)
     }
 }
+
+/// The waits that are carried out, in milliseconds.
+pub const WAIT_MS: RangeInclusive<i64> = 10..=5_000;
+pub const DEFAULT_WAIT_MS: i64 = 250;
 
 /// One desktop step proposed by the model. Coordinates are image pixels of the captured frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -321,9 +361,6 @@ pub struct DesktopAction {
     pub duration_ms: Option<i64>,
     pub annotation: Option<ScreenAnnotation>,
     pub control: Option<DesktopControl>,
-    /// Absolute or `~/` paths to drop on `to_x`/`to_y`. When set, Skyplane itself is the drag
-    /// source instead of pressing on an icon on screen.
-    pub file_paths: Vec<String>,
     pub reason: String,
 }
 
@@ -348,13 +385,18 @@ impl DesktopAction {
             duration_ms: None,
             annotation: None,
             control: None,
-            file_paths: Vec::new(),
             reason: String::new(),
         }
     }
 
-    pub fn is_file_drop(&self) -> bool {
-        self.kind == DesktopActionKind::Drag && !self.file_paths.is_empty()
+    /// How long a wait lasts.
+    pub fn wait_ms(&self) -> i64 {
+        self.duration_ms.unwrap_or(DEFAULT_WAIT_MS).clamp(*WAIT_MS.start(), *WAIT_MS.end())
+    }
+
+    /// Whether a drag goes from its start to its end without anything in between.
+    pub fn is_straight(&self) -> bool {
+        self.strokes.as_ref().is_none_or(Vec::is_empty) && self.points.as_ref().is_none_or(|points| points.len() < 3)
     }
 
     /// Every stroke this action draws, from `strokes`, `points` or the start and end points.
@@ -464,9 +506,32 @@ pub struct ActionOutcome {
     /// Set on a failure the executor knows left the desktop unchanged, or left nothing about its input in
     /// doubt, so the model may observe and replan instead of the turn stopping.
     pub safe_to_replan: bool,
+    /// How the model can go on in this turn. Later it no longer holds.
+    pub advice: Option<&'static str>,
+}
+
+/// What an action did to the desktop, as far as anybody can tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    Done,
+    /// It failed without a change, or without leaving one in doubt.
+    Nothing,
+    /// It was stopped or failed on the way. A click may have arrived all the same, and again could send something twice.
+    Unknown,
 }
 
 impl ActionOutcome {
+    pub fn effect(&self) -> Effect {
+        let does_no_harm = self.kind.opens() || self.kind.scrolls() || self.kind == DesktopActionKind::Move;
+        if self.succeeded {
+            Effect::Done
+        } else if !self.cancelled && (self.skipped_due_to_stale_frame || self.safe_to_replan || does_no_harm) {
+            Effect::Nothing
+        } else {
+            Effect::Unknown
+        }
+    }
+
     fn new(action: &DesktopAction, succeeded: bool, detail: impl Into<String>) -> Self {
         Self {
             action_id: action.id.clone(),
@@ -478,6 +543,7 @@ impl ActionOutcome {
             skipped_due_to_stale_frame: false,
             cancelled: false,
             safe_to_replan: false,
+            advice: None,
         }
     }
 
@@ -525,7 +591,6 @@ pub enum AssistantState {
     Acting { label: String },
     Verifying,
     AwaitingConfirmation(PendingConfirmation),
-    Paused,
     Error(String),
 }
 
@@ -542,7 +607,6 @@ impl AssistantState {
                 ConfirmationSubject::Action { action, .. } => format!("Confirm: {}", action.kind.as_str()),
                 ConfirmationSubject::MoreSteps { .. } => "Confirm: more steps".into(),
             },
-            Self::Paused => "Paused".into(),
             Self::Error(message) => format!("Error: {message}"),
         }
     }
@@ -557,10 +621,19 @@ pub struct ConversationMessage {
     pub timestamp: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// To do what the user asked for.
+    Task,
+    /// To look in the background and only tell something.
+    Look,
+}
+
 /// Everything a model provider needs to decide the next step.
 #[derive(Debug, Clone)]
 pub struct TurnContext {
     pub turn_id: String,
+    pub purpose: Purpose,
     pub task_id: i64,
     pub task_title: String,
     pub user_instruction: String,
@@ -580,78 +653,42 @@ pub struct TurnContext {
 }
 
 impl TurnContext {
+    /// A question of its own, which belongs to no task and may take one step.
+    pub fn new(instruction: impl Into<String>, frame: ScreenFrame) -> Self {
+        Self {
+            turn_id: new_id(),
+            purpose: Purpose::Task,
+            task_id: 0,
+            task_title: String::new(),
+            user_instruction: instruction.into(),
+            frame,
+            recent_history: Vec::new(),
+            memory_context: String::new(),
+            previous_outcomes: Vec::new(),
+            step_index: 0,
+            max_steps: 1,
+            display_changed_since_last_step: false,
+            ms_since_last_action: None,
+            leaves_out_picture: false,
+            live: None,
+        }
+    }
+
     /// The picture that goes with the question. Empty if there is none.
     pub fn picture(&self) -> Arc<[u8]> {
         if self.leaves_out_picture { Arc::default() } else { self.frame.jpeg.clone() }
     }
 }
 
-impl TurnContext {
-    /// What the turn's id begins with if it is no task, but a look in the background that only wants to know something.
-    pub const LOOK: &str = "live-obs-";
-
-    pub fn is_look(&self) -> bool {
-        self.turn_id.starts_with(Self::LOOK)
-    }
-}
-
 #[derive(Debug, Clone)]
 pub enum TurnEvent {
     StateChanged(AssistantState),
-    FinalTranscript { text: String, voice_to_intent_ms: f64 },
-    ModelDecision { decision: ModelDecision, latency_ms: f64 },
+    ModelDecision(ModelDecision),
     ActionStarted { action: DesktopAction, screen_point: Option<Point2D> },
     ActionCompleted(ActionOutcome),
     AnnotationsUpdated { annotations: Vec<ScreenAnnotation>, display: DisplayDescriptor, image_size: (u32, u32) },
-    StaleFrameDetected { expected_seq: u64, actual_seq: u64, reason: String },
+    StaleFrameDetected,
     SpokenOutput(String),
-    Interrupted { reason: String, cancel_latency_ms: f64 },
+    Interrupted,
     ConfirmationRequired(PendingConfirmation),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct LatencySummary {
-    pub count: usize,
-    pub min_ms: f64,
-    pub p50_ms: f64,
-    pub p95_ms: f64,
-    pub max_ms: f64,
-    pub mean_ms: f64,
-}
-
-impl LatencySummary {
-    pub fn compute(samples: &[f64]) -> Self {
-        if samples.is_empty() {
-            return Self::default();
-        }
-        let mut sorted = samples.to_vec();
-        sorted.sort_by(f64::total_cmp);
-        let count = sorted.len();
-        let percentile = |p: f64| {
-            let rank = (p * count as f64).ceil() as usize;
-            sorted[rank.saturating_sub(1).min(count - 1)]
-        };
-        Self {
-            count,
-            min_ms: sorted[0],
-            p50_ms: percentile(0.50),
-            p95_ms: percentile(0.95),
-            max_ms: sorted[count - 1],
-            mean_ms: sorted.iter().sum::<f64>() / count as f64,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct SessionMetrics {
-    pub voice_to_intent: LatencySummary,
-    pub intent_to_first_action: LatencySummary,
-    pub action_to_verification: LatencySummary,
-    pub cancellation: LatencySummary,
-    pub total_turns: usize,
-    pub succeeded_turns: usize,
-    pub cancelled_turns: usize,
-    pub stale_frame_rejections: usize,
-    pub total_input_tokens: u64,
-    pub total_output_tokens: u64,
 }

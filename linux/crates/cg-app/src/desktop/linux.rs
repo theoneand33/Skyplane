@@ -1,9 +1,10 @@
 mod entry;
 
-pub use cg_desktop::portal::APP_ID;
+pub use cg_desktop::identity::APP_ID;
 
 use super::{changeable, name};
 use crate::folders;
+use crate::program;
 use crate::settings::SettingsFile;
 use crate::setup::ShortcutsSender;
 use cg_desktop::hotkeys::{self, Answer, Claims, Edge, Hotkey, Hotkeys, Keys, Wanted};
@@ -17,7 +18,7 @@ use tokio::sync::{mpsc, watch};
 
 /// Without a name the desktop grants no shortcuts. The rest works.
 pub async fn prepare() {
-    if let Err(error) = entry::program().and_then(|program| entry::install(&folders::data(), APP_ID, &program)) {
+    if let Err(error) = program::running().and_then(|program| entry::install(&folders::data(), APP_ID, &program.path)) {
         eprintln!("The entry in the application menu cannot be written: {error}");
     }
     if let Err(error) = portal::register().await {

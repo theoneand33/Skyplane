@@ -1,9 +1,10 @@
 use crate::accessibility::AtSpi;
 use crate::apps::System;
-use crate::capture::{PipeWire, SharedScreen, holds_secrets};
+use crate::capture::{PipeWire, SharedScreen};
 use crate::input::{Input, Libei, VirtualInput};
 use crate::media::SystemMedia;
 use crate::portal::{self, Consent, Stream, Wishes};
+use crate::privacy::is_credential_window;
 use crate::session::{Access, Gate};
 use crate::wayland::redraw;
 use crate::windows::{self, Desktop, Link, Pointer, Screen};
@@ -112,7 +113,7 @@ impl Gate for LocalDesktop {
 
 /// Until then no picture is allowed, as for any prompt of the system. Also waits for the first report.
 pub async fn dialog_closed(desktop: &mut watch::Receiver<Desktop>) {
-    let is_gone = |desktop: &Desktop| !desktop.screens.is_empty() && !desktop.front().is_some_and(holds_secrets);
+    let is_gone = |desktop: &Desktop| !desktop.screens.is_empty() && !desktop.front().is_some_and(is_credential_window);
     // If it stays, taking a picture says why there is none.
     let _ = tokio::time::timeout(DIALOG_LIMIT, desktop.wait_for(is_gone)).await;
 }

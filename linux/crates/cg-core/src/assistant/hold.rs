@@ -197,7 +197,7 @@ impl Actor {
     /// A tap starts something new, whatever was asked before.
     fn drop_question(&mut self) {
         self.stop_turn("New instruction");
-        self.dismiss_notice();
+        self.dismiss();
         if self.view.microphone == Microphone::Starting {
             self.starting_microphone();
         } else {

@@ -33,7 +33,7 @@ fn finished(action: DesktopAction) -> Vec<ModelDecision> {
 }
 
 async fn undo(world: &World) -> TurnResult {
-    world.engine.submit("undo that", None).await
+    world.engine.submit("undo that").await
 }
 
 fn last(world: &World) -> DesktopAction {
@@ -154,7 +154,7 @@ async fn nothing_is_pressed_where_the_text_is_not() {
 async fn a_scroll_goes_back_and_the_step_before_it_is_next() {
     let answers = [finished(type_text("Lisbon")), finished(scroll())].concat();
     let (world, _) = editor(answers).run("write Lisbon").await;
-    world.engine.submit("show me what is below", None).await;
+    world.engine.submit("show me what is below").await;
     let asked = world.model.calls();
 
     assert_eq!(undo(&world).await.end, TurnEnd::Succeeded);
@@ -241,7 +241,7 @@ async fn a_step_to_undo_among_others_is_left_to_the_model() {
 #[tokio::test(start_paused = true)]
 async fn undo_alone_stays_the_shortcut_of_the_application() {
     let (world, _) = world(Model::script(finished(scroll()))).run("show me what is below").await;
-    world.engine.submit("undo", None).await;
+    world.engine.submit("undo").await;
     assert!(is_app_undo(&last(&world)));
 }
 
@@ -252,7 +252,7 @@ async fn a_step_that_never_happened_is_not_undone() {
     // The screen that the key was meant for is gone when it is to be pressed.
     let other = ScreenFrame { window_title: "Other".into(), ..form(field("Search", 100.0, 100.0)) };
     world.screen.fresh.lock().unwrap().push_back(Ok(other));
-    world.engine.submit("confirm it", None).await;
+    world.engine.submit("confirm it").await;
     assert_eq!(world.desktop.count(Kind::PressKey), 0);
     undo(&world).await;
     assert!(is_app_undo(&last(&world)));
@@ -291,7 +291,7 @@ async fn half_a_text_is_a_step_too() {
 async fn a_watch_is_no_step_to_undo() {
     let watch = DesktopAction { text: Some("the download has finished".into()), ..DesktopAction::new(Kind::Watch) };
     let (world, _) = editor([finished(type_text("Lisbon")), vec![done(vec![watch])]].concat()).run("write Lisbon").await;
-    world.engine.submit("Tell me when this download finishes", None).await;
+    world.engine.submit("Tell me when this download finishes").await;
     assert_eq!(world.engine.watches().len(), 1);
     assert_eq!(undo(&world).await.end, TurnEnd::Succeeded);
     assert!(is_app_undo(&last(&world)), "the text is the last thing that Skyplane did");

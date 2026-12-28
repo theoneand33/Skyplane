@@ -5,7 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 impl Installation {
     /// The one with this program, outside of an AppImage.
     pub fn at(program: PathBuf) -> Self {
-        Self::of(program, None, None)
+        Self::of(Program { path: program, is_image: false })
     }
 }
 
@@ -28,14 +28,10 @@ fn only_what_skyplane_can_replace_is_updated_by_itself() {
 }
 
 #[test]
-fn the_appimage_of_another_program_is_left_alone() {
+fn an_appimage_is_updated_by_itself_where_the_user_can_write() {
     let folder = tempfile::tempdir().unwrap();
-    let (image, mounted) = (folder.path().join("App.AppImage"), folder.path().join("mounted"));
-    let of = |program: PathBuf| Installation::of(program, Some(image.clone()), Some(mounted.clone()));
-    let own = of(mounted.join("usr/bin/skyplane-desktop"));
-    assert_eq!((own.way(), &own.program), (Way::ByItself, &image));
-    let other = of(folder.path().join("target/skyplane-desktop"));
-    assert_eq!(other.way(), Way::ByHand);
+    let way = |folder: &Path| Installation::of(Program { path: folder.join("App.AppImage"), is_image: true }).way();
+    assert_eq!((way(folder.path()), way(&folder.path().join("missing"))), (Way::ByItself, Way::ByHand));
 }
 
 #[tokio::test]

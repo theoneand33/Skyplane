@@ -2,7 +2,7 @@
 
 use super::{MemoryStore, Result, collect, without_secret};
 use crate::clock::unix_seconds;
-use crate::live_observation::holds_token;
+use crate::secrets;
 use rusqlite::{Row, params};
 
 /// Older entries are deleted.
@@ -90,8 +90,8 @@ impl MemoryStore {
 }
 
 fn short(text: &str) -> String {
-    if holds_token(text) {
-        return "not shown, because it seems to have a key or token in it".into();
+    if secrets::names_key_file(text) {
+        return "not shown, because it names a file with keys".into();
     }
     let text = without_secret(text);
     match text.char_indices().nth(MAX_CHARS) {

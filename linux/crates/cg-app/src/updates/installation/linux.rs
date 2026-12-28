@@ -1,8 +1,8 @@
 use super::{check, is_writable, run};
+use crate::program::{self, Program};
 use crate::updates::Way;
 use crate::updates::swap::swap;
 use semver::Version;
-use std::env::{current_exe, var_os};
 use std::ffi::OsStr;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -30,21 +30,16 @@ enum Kind {
 
 impl Installation {
     pub fn find() -> Self {
-        let Ok(program) = current_exe() else { return Self { program: PathBuf::new(), kind: Kind::Other } };
-        Self::of(program, var_os("APPIMAGE").map(PathBuf::from), var_os("APPDIR").map(PathBuf::from))
+        program::running().map_or_else(|_| Self { program: PathBuf::new(), kind: Kind::Other }, Self::of)
     }
 
-    /// `image` and `mounted` are what an AppImage says about itself. Programs that were started from another
-    /// AppImage have them too.
-    fn of(program: PathBuf, image: Option<PathBuf>, mounted: Option<PathBuf>) -> Self {
-        if let (Some(image), Some(mounted)) = (image, mounted)
-            && program.starts_with(mounted)
-        {
-            let kind = if image.parent().is_some_and(is_writable) { Kind::AppImage } else { Kind::Other };
-            return Self { program: image, kind };
-        }
-        let kind = unpacked(&program);
-        Self { program, kind }
+    fn of(Program { path, is_image }: Program) -> Self {
+        let kind = match is_image {
+            true if path.parent().is_some_and(is_writable) => Kind::AppImage,
+            true => Kind::Other,
+            false => unpacked(&path),
+        };
+        Self { program: path, kind }
     }
 
     pub fn way(&self) -> Way {

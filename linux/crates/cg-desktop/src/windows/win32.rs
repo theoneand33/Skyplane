@@ -37,7 +37,6 @@ const CONSOLE: &str = "ConsoleWindowClass";
 /// The frame around an application from the Store, which belongs to a program of its own.
 const FRAME: &str = "ApplicationFrameWindow";
 
-/// The windows of Windows.
 pub struct WindowManager(Polling);
 
 #[derive(Default)]
@@ -178,7 +177,7 @@ fn is_locked() -> bool {
 
 /// What stands for that desktop: the program that asks on most of them.
 fn locked() -> Window {
-    Window { id: "locked".into(), app_id: "LogonUI".into(), title: String::new(), pid: None, content: None, is_minimized: false }
+    Window { id: "locked".into(), app_id: "LogonUI".into(), ..Window::default() }
 }
 
 /// The id by which the Start menu knows a program from a package, or else the name of its file: `notepad`.

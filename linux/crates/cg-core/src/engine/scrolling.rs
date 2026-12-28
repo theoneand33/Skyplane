@@ -308,7 +308,6 @@ impl Shared {
         // The length of the view, and the screen points for one pixel of the picture, in the direction of the scroll.
         let (length, scale) = if matches!(way, Way::Left | Way::Right) { (area.width, across) } else { (area.height, along) };
         let (x, y) = way.signs();
-        // By so many pixels of the picture.
         let deltas = |by: f64| ((x != 0.0).then_some(x * by), (y != 0.0).then_some(y * by));
         let mut step =
             DesktopAction { kind: Kind::Scroll, text: None, duration_ms: None, modifiers: Vec::new(), ..action.clone() };

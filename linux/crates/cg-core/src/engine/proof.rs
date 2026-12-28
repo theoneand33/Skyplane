@@ -53,7 +53,7 @@ impl Goal<'_> {
     fn evidence(&self, now: &ScreenFrame) -> Option<Evidence> {
         let (first, last) = self.steps.first().zip(self.steps.last())?;
         let after = self.steps.iter().skip(1).map(|next| (Some(&next.action), &next.on));
-        let came_up = |words| is_harmless(last.tier) && came_up(words, &last.on, now);
+        let came_up = |words| last.tier.needs_no_answer() && came_up(words, &last.on, now);
         if !self.steps.iter().zip(after).all(|(step, (next, after))| took_effect(step, next, after)) {
             return None;
         }
@@ -147,15 +147,11 @@ fn closed(first: &ScreenFrame, click: &Step, now: &ScreenFrame) -> bool {
         target.is_some_and(|target| now.controls.as_ref().is_some_and(|controls| !controls.has(target)))
     };
     click.action.kind == Kind::Click
-        && is_harmless(click.tier)
+        && click.tier.needs_no_answer()
         && was_open
         && is_as_before
         && ended.popups <= began.popups
         && is_gone()
-}
-
-fn is_harmless(tier: RiskTier) -> bool {
-    matches!(tier, RiskTier::Safe | RiskTier::Reversible)
 }
 
 fn took_effect(step: &Step, next: Option<&DesktopAction>, after: &ScreenFrame) -> bool {
@@ -163,9 +159,9 @@ fn took_effect(step: &Step, next: Option<&DesktopAction>, after: &ScreenFrame) -
     // What it was to bring up is there. A named control that was there before proves nothing.
     let has_come = |next| join::control_at(after, next).is_some_and(|new| on.controls.as_ref().is_some_and(|was| !was.has(new)));
     if next.is_some_and(|next| next.named.is_some() && has_come(next) || join::gives_field(action, next)) {
-        return is_harmless(*tier);
+        return tier.needs_no_answer();
     }
-    if !is_harmless(*tier) || join::lost_ground(on, after).is_some() {
+    if !tier.needs_no_answer() || join::lost_ground(on, after).is_some() {
         return false;
     }
     match action.kind {

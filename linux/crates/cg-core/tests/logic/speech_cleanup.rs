@@ -131,3 +131,9 @@ fn a_sentence_waits_for_the_correction() {
         assert!(!is_unfinished(said), "{said}");
     }
 }
+
+#[test]
+fn only_a_word_that_can_be_learned_keeps_its_sentence_as_it_was_said() {
+    let said = "When I say the report, I mean, um, the one that Anna sent yesterday";
+    assert!(!clean(said).contains("um"), "{}", clean(said));
+}

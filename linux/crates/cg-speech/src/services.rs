@@ -1,5 +1,6 @@
 //! The speech services: their addresses, and the shape of their questions and answers.
 
+use cg_core::keys;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::multipart::{Form, Part};
 use reqwest::{Client, RequestBuilder, Url};
@@ -65,10 +66,6 @@ impl Failure {
 }
 
 pub const OTHER: &str = "other";
-/// Keys that show whose they are. This catches one pasted into the wrong field before it is sent to
-/// the wrong company.
-const KEY_OWNERS: [(&str, &str); 5] =
-    [("sk-or-", "openrouter"), ("gsk_", "groq"), ("sk-proj-", "openai"), ("sk-ant-", "anthropic"), ("AIza", "gemini")];
 
 impl Service {
     /// The services of companies, all of which need a key.
@@ -142,13 +139,11 @@ impl Service {
 
     /// The key without surrounding space, unless it cannot be one for this service. `None` if there is none.
     pub(crate) fn key<'k>(&self, key: &'k str) -> Result<Option<&'k str>, Failure> {
-        let key = key.trim();
-        if key.is_empty() {
-            return if self.needs_key { Err(Failure::InvalidKey) } else { Ok(None) };
+        if !self.needs_key && key.trim().is_empty() {
+            return Ok(None);
         }
-        let is_foreign = self.needs_key && KEY_OWNERS.iter().any(|(prefix, id)| key.starts_with(prefix) && *id != self.id);
-        let is_printable = key.bytes().all(|byte| byte.is_ascii_graphic());
-        if is_printable && !is_foreign { Ok(Some(key)) } else { Err(Failure::InvalidKey) }
+        let key = if self.needs_key { keys::usable(key, self.id) } else { keys::printable(key) };
+        key.map(Some).ok_or(Failure::InvalidKey)
     }
 
     fn authorized(&self, request: RequestBuilder, key: Option<&str>) -> RequestBuilder {

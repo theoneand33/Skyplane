@@ -5,42 +5,24 @@ use std::sync::Mutex;
 
 /// A question with a tiny "screenshot".
 pub fn context() -> TurnContext {
+    let frame = ScreenFrame {
+        sequence: 7,
+        display: DisplayDescriptor { id: 1, bounds: Rect2D::new(0.0, 0.0, 1920.0, 1080.0), scale_factor: 1.25 },
+        image_width: 1440,
+        image_height: 810,
+        jpeg: vec![0xFF, 0xD8, 0xFF, 0xD9].into(),
+        frontmost_app: "Kate".into(),
+        frontmost_app_id: "org.kde.kate".into(),
+        window_title: "notes.txt".into(),
+        ax_summary: "[0] Button \"Save\"".into(),
+        ..ScreenFrame::default()
+    };
     TurnContext {
         turn_id: "turn".into(),
         task_id: 42,
         task_title: "Save the file".into(),
-        user_instruction: "Click the Save button".into(),
-        frame: ScreenFrame {
-            sequence: 7,
-            monotonic_ms: 0.0,
-            display: DisplayDescriptor {
-                id: 1,
-                bounds: Rect2D::new(0.0, 0.0, 1920.0, 1080.0),
-                scale_factor: 1.25,
-                is_primary: true,
-            },
-            image_width: 1440,
-            image_height: 810,
-            jpeg: vec![0xFF, 0xD8, 0xFF, 0xD9].into(),
-            perceptual_hash: 0,
-            frontmost_app: "Kate".into(),
-            frontmost_app_id: "org.kde.kate".into(),
-            window_title: "notes.txt".into(),
-            ax_summary: "[0] Button \"Save\"".into(),
-            is_described: false,
-            controls: None,
-            ground: None,
-            shades: None,
-        },
-        recent_history: Vec::new(),
-        memory_context: String::new(),
-        previous_outcomes: Vec::new(),
-        step_index: 0,
         max_steps: 3,
-        display_changed_since_last_step: false,
-        ms_since_last_action: None,
-        leaves_out_picture: false,
-        live: None,
+        ..TurnContext::new("Click the Save button", frame)
     }
 }
 

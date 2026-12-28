@@ -4,12 +4,10 @@
 use super::fence::is_unchanged;
 use super::join::{chord, navigates, selects_all, undoes};
 use super::scrolling::measured;
-use crate::file_drop;
 use crate::models::{DesktopAction, DesktopActionKind as Kind, ScreenFrame};
 use crate::movement::Movement;
 use crate::text::fold_words;
 use std::collections::HashSet;
-use std::path::Path;
 
 /// How often the same harmless action may run in a row while the screen keeps changing. A scroll that is seen to move
 /// the view may go on.
@@ -24,7 +22,7 @@ pub(super) struct Fingerprint {
 }
 
 impl Fingerprint {
-    pub(super) fn new(action: &DesktopAction, frame: &ScreenFrame, home: &Path) -> Self {
+    pub(super) fn new(action: &DesktopAction, frame: &ScreenFrame) -> Self {
         let app = app_key(frame);
         // Rounded to whole pixels; precision also applies to the numbers inside points and lists.
         let (kind, app, detail) = match action.kind {
@@ -32,10 +30,7 @@ impl Fingerprint {
             Kind::Click | Kind::DoubleClick | Kind::RightClick | Kind::Move => {
                 (action.kind, app, format!("{:.0?} {:?}", action.start(), held(action)))
             }
-            Kind::Drag | Kind::DrawPath => {
-                let files = file_drop::canonical_paths(&action.file_paths, home);
-                (action.kind, app, format!("{:.0?} {:.0?} {files:?}", action.end(), action.resolved_strokes()))
-            }
+            Kind::Drag | Kind::DrawPath => (action.kind, app, format!("{:.0?} {:.0?}", action.end(), action.resolved_strokes())),
             Kind::Scroll => (action.kind, app, format!("{:.0?} {:.0?} {:.0?}", action.start(), action.delta_x, action.delta_y)),
             Kind::ScrollTo => {
                 let what = action.text.as_deref().map(normal);

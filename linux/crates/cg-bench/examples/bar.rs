@@ -18,7 +18,7 @@ use cg_core::engine::{EngineConfig, TurnEngine};
 use cg_core::memory::MemoryStore;
 use cg_core::models::AssistantState;
 use cg_core::ports::ModelProvider;
-use cg_core::safety::SafetyPolicy;
+use cg_desktop::paused::PausedApps;
 use cg_desktop::session::SharedDesktop;
 use cg_providers::cli::claude::Claude;
 use cg_providers::cli::{CliProvider, Program};
@@ -43,16 +43,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     runtime.block_on(provider.warm_up());
     let desk = Desk::new(Scene::editor());
     let (reduced_motion, reduced) = watch::channel(true);
-    let desktop = Arc::new(SharedDesktop::new(desk.clone()).with_reduced_motion(reduced));
+    let desktop = Arc::new(SharedDesktop::new(desk.clone(), PausedApps::default()).with_reduced_motion(reduced));
     let memory = Arc::new(MemoryStore::in_memory()?);
-    let engine = TurnEngine::new(
-        provider.clone(),
-        desktop.clone(),
-        desktop.clone(),
-        memory.clone(),
-        SafetyPolicy::new("/home/user"),
-        EngineConfig::default(),
-    );
+    let engine = TurnEngine::new(provider.clone(), desktop.clone(), desktop.clone(), memory.clone(), EngineConfig::default());
     let (assistant, signals) = Assistant::start(Setup {
         engine: Arc::new(engine),
         memory,

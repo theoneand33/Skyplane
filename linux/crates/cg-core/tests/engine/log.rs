@@ -117,3 +117,13 @@ async fn an_action_that_was_stopped_is_listed_as_uncertain() {
     assert_eq!((world.desktop.count(Kind::Click), log(&world).len()), (0, 1), "{:?}", log(&world));
     assert!(log(&world)[0].ends_with("| Stopped, so it may not have happened"), "{:?}", log(&world));
 }
+
+#[tokio::test]
+async fn an_application_that_did_not_open_is_not_said_to_have_opened_perhaps() {
+    let model = Model::script(vec![
+        done(vec![open_app("Notes")]),
+        say("There is no such app.", cg_core::models::ModelDecision::default()),
+    ]);
+    let (world, _) = world(model).outcome(|action| Ok(ActionOutcome::failure(action, "Not found"))).run("Do it").await;
+    assert!(matches!(&log(&world)[..], [only] if only.ends_with("| Failed: Not found")), "{:?}", log(&world));
+}

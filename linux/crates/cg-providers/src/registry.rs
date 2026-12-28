@@ -1,29 +1,28 @@
 //! Creates providers by id and picks one to use.
 
-use crate::api::{ApiProvider, Service, Transport};
+use crate::api::{ApiProvider, Service, Transport, verify_key};
 use crate::cli::acp::{Acp, Profile};
 use crate::cli::claude::{self, Claude};
 use crate::cli::codex::{self, Codex};
-use crate::cli::{CliProvider, Program, SUBSCRIPTIONS, Subscription};
-use crate::keys::KeyStore;
+use crate::cli::{CliProvider, SUBSCRIPTIONS, Subscription};
 use crate::skydive::{self, Skydive};
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
-use cg_core::ports::ModelProvider;
+use cg_core::keys::{KeyError, KeyStore};
+use cg_core::ports::{ModelProvider, ProviderError};
 use futures_util::future::join_all;
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// The id of the agent the user added.
-pub const CUSTOM: &str = "acp-custom";
+pub use crate::cli::acp::CUSTOM;
 
 /// Settings from outside the app, by the name of the environment variable.
 pub type Environment = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 pub struct Registry {
-    pub keys: Arc<dyn KeyStore>,
-    pub transport: Arc<dyn Transport>,
-    pub environment: Environment,
-    /// Name and command line of an ACP agent the user added.
-    pub custom_agent: Mutex<Option<(String, String)>>,
+    keys: Arc<dyn KeyStore>,
+    transport: Arc<dyn Transport>,
+    environment: Environment,
+    /// The ACP agent the user added.
+    custom_agent: Mutex<Option<Profile>>,
 }
 
 /// Where a service's key comes from.
@@ -34,6 +33,52 @@ pub enum KeySource {
 }
 
 impl Registry {
+    pub fn new(keys: Arc<dyn KeyStore>, transport: Arc<dyn Transport>, environment: Environment) -> Self {
+        Self { keys, transport, environment, custom_agent: Mutex::default() }
+    }
+
+    /// With the agent that this command line starts, if it names one. Nobody looks whether that works.
+    pub fn with_custom_agent(self, name: &str, command: &str) -> Self {
+        Self { custom_agent: Mutex::new(Profile::custom(name, command)), ..self }
+    }
+
+    /// Takes the agent that this command line starts, once it is ready. Until then, and if it is not, the one before stays.
+    pub async fn add_custom_agent(&self, command: &str) -> Result<(), ProviderError> {
+        let profile = Profile::custom("", command)
+            .ok_or_else(|| ProviderError::UserFacing("Enter the command that starts the agent.".into()))?;
+        let health = CliProvider::new(Acp::new(profile.clone(), None)).health_check().await;
+        if !health.is_ready() {
+            return Err(ProviderError::UserFacing(health.reason));
+        }
+        *self.custom_agent.lock().unwrap_or_else(PoisonError::into_inner) = Some(profile);
+        Ok(())
+    }
+
+    /// Keeps a key for a service, once that has accepted it.
+    pub async fn save_key(&self, id: &str, key: &str) -> Result<(), ProviderError> {
+        let service = Self::hosted(id)?;
+        verify_key(&service, key, self.transport.as_ref()).await?;
+        self.keys.save(service.id(), key.trim()).await.map_err(unkept)
+    }
+
+    pub async fn remove_key(&self, id: &str) -> Result<(), ProviderError> {
+        self.keys.delete(Self::hosted(id)?.id()).await.map_err(unkept)
+    }
+
+    /// The service with this id, if it is one that takes a key.
+    pub fn hosted(id: &str) -> Result<Service, ProviderError> {
+        Service::HOSTED.into_iter().find(|service| service.id() == id).ok_or_else(|| {
+            let ids: Vec<_> = Service::HOSTED.iter().map(Service::id).collect();
+            let problem = format!("There is no provider called {id} that uses an API key. Known: {}.", ids.join(", "));
+            ProviderError::UserFacing(problem)
+        })
+    }
+
+    /// Where the keys are, for others that need some.
+    pub fn keys(&self) -> Arc<dyn KeyStore> {
+        self.keys.clone()
+    }
+
     /// Every provider there is, in the order in which they are preferred.
     pub fn ids(&self) -> Vec<&'static str> {
         let local = self.local_server();
@@ -74,21 +119,17 @@ impl Registry {
         let model = model.map(str::trim).filter(|model| !model.is_empty());
         let agent = |profile| Some(Arc::new(CliProvider::new(Acp::new(profile, model))) as Arc<dyn ModelProvider>);
         match id {
-            codex::ID => Some(Arc::new(CliProvider::new(Codex::new(Program("codex".into()), model)))),
-            claude::ID => Some(Arc::new(CliProvider::new(Claude::new(Program("claude".into()), model)))),
-            "acp-opencode" => agent(Profile::open_code()),
-            "acp-antigravity" => agent(Profile::antigravity()),
-            "acp-cursor" => agent(Profile::cursor()),
-            "acp-devin" => agent(Profile::devin()),
+            codex::ID => Some(Arc::new(CliProvider::new(Codex::new(Subscription::find(id)?.program(), model)))),
+            claude::ID => Some(Arc::new(CliProvider::new(Claude::new(Subscription::find(id)?.program(), model)))),
             skydive::ID => {
                 let sign_in = skydive::sign_in_file((self.environment)("CODEX_HOME"));
                 Some(Arc::new(Skydive::new(model, sign_in, self.transport.clone())))
             }
-            CUSTOM => {
-                let (name, command) = self.custom_agent()?;
-                agent(Profile::custom(&name, &command)?)
-            }
-            _ => Some(Arc::new(ApiProvider::new(self.service(id)?, model, key, self.transport.clone()))),
+            CUSTOM => agent(self.custom_agent()?),
+            _ => match Profile::of(id) {
+                Some(profile) => agent(profile),
+                None => Some(Arc::new(ApiProvider::new(self.service(id)?, model, key, self.transport.clone()))),
+            },
         }
     }
 
@@ -101,7 +142,7 @@ impl Registry {
         choose(preferred, providers.into_iter().flatten().collect()).await
     }
 
-    fn custom_agent(&self) -> Option<(String, String)> {
+    fn custom_agent(&self) -> Option<Profile> {
         self.custom_agent.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
@@ -135,6 +176,10 @@ impl Registry {
             (Err(error), None) => Err(error.to_string()),
         }
     }
+}
+
+fn unkept(error: KeyError) -> ProviderError {
+    ProviderError::UserFacing(error.to_string())
 }
 
 pub struct Choice {

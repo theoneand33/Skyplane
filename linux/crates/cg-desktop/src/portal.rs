@@ -1,7 +1,8 @@
 //! Asks the user, once, to share the screens and, where that is how it is done, to let Skyplane use
 //! the pointer and keyboard.
 
-use crate::session::Grant;
+use crate::grant::Grant;
+use crate::identity::APP_ID;
 use ashpd::desktop::remote_desktop::{ConnectToEISOptions, DeviceType, RemoteDesktop, SelectDevicesOptions, StartOptions};
 use ashpd::desktop::screencast::{
     CursorMode, OpenPipeWireRemoteOptions, Screencast, SelectSourcesOptions, SourceType, StartCastOptions, Streams,
@@ -13,9 +14,6 @@ use futures_util::StreamExt;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::pin::pin;
-
-/// Skyplane's desktop file id. Portals and desktops show its name and remember consent under it.
-pub const APP_ID: &str = "io.github.theoneand33.Skyplane";
 
 #[derive(Debug, thiserror::Error)]
 pub enum PortalError {

@@ -22,8 +22,7 @@ pub enum News {
 
 impl Setup {
     pub(super) fn turn_updates(&mut self, is_on: bool) {
-        self.parts.settings.change(|settings| settings.automatic_updates = is_on);
-        self.view.automatic_updates = is_on;
+        self.choose(|settings| settings.automatic_updates = is_on);
         if is_on {
             self.follow_updates();
         } else {
@@ -103,10 +102,7 @@ impl Setup {
             self.view.update = Update::Unknown;
         }
         // The next search waits for the end of this one.
-        self.updates.number += 1;
-        if let Some(task) = &self.updates.task {
-            task.abort();
-        }
+        self.updates.give_up();
     }
 
     pub(super) fn install_update(&mut self) {

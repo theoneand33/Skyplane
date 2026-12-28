@@ -93,7 +93,7 @@ pub fn window(id: &str, app_id: &str) -> Window {
         title: format!("Window {id}"),
         pid: Some(1),
         content: Some(content),
-        is_minimized: false,
+        ..Window::default()
     }
 }
 
@@ -101,20 +101,12 @@ pub fn window(id: &str, app_id: &str) -> Window {
 pub fn frame() -> ScreenFrame {
     ScreenFrame {
         sequence: 1,
-        monotonic_ms: 0.0,
-        display: DisplayDescriptor { id: 0, bounds: Rect2D::new(0.0, 0.0, 1920.0, 1080.0), scale_factor: 1.0, is_primary: true },
+        display: DisplayDescriptor { id: 0, bounds: Rect2D::new(0.0, 0.0, 1920.0, 1080.0), scale_factor: 1.0 },
         image_width: 960,
         image_height: 540,
-        jpeg: Vec::new().into(),
-        perceptual_hash: 0,
         frontmost_app: "Kate".into(),
         frontmost_app_id: "org.kde.kate".into(),
-        window_title: String::new(),
-        ax_summary: String::new(),
-        is_described: false,
-        controls: None,
-        ground: None,
-        shades: None,
+        ..ScreenFrame::default()
     }
 }
 

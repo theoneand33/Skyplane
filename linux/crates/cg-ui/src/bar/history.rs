@@ -1,11 +1,12 @@
 //! What Skyplane heard and did, for the user to read.
 
-use super::{Bar, settings, voice};
+use super::Bar;
+use super::parts::{Question, answers, asks, problem, scroll};
 use crate::look::{link, quiet, secondary, space, strong, style, white};
 use crate::setup::SetupOrder;
 use crate::{icons, look};
 use cg_core::memory::{LogEntry, LogKind};
-use rune::{El, Tx, col, icon, row, text};
+use rune::{El, col, icon, row, text};
 
 /// One width for all times, so that the texts begin at the same place.
 const TIME: f32 = 38.0;
@@ -14,38 +15,29 @@ const APP: f32 = 110.0;
 
 pub(super) fn view(bar: &Bar) -> El {
     let entries = &bar.setup.history;
-    let problem = bar.setup.history_problem.as_deref().map(voice::problem);
+    let failure = bar.setup.history_problem.as_deref().map(problem);
     let list = if entries.is_empty() {
         quiet("Nothing yet. What you say and type here is listed with every click and key press.", 12.0).wrap()
     } else {
         let days = entries.chunk_by(|one, next| one.day == next.day);
         col().w_full().gap(10.0).children(days.map(day))
     };
-    col().w_full().grow(1.0).min_h(0.0).gap(10.0).child(heading(bar)).children(problem).child(settings::scroll("history", list))
+    col().w_full().grow(1.0).min_h(0.0).gap(10.0).child(heading(bar)).children(failure).child(scroll("history", list))
 }
 
 /// What the page is, and the button that empties it after a question.
 fn heading(bar: &Bar) -> El {
     let place = row().w_full().h(28.0).gap(8.0).items_center();
-    if bar.fields.clearing_history {
-        // It is where "Clear" was, so that a double click deletes nothing.
+    if bar.fields.asking == Some(Question::ClearHistory) {
         let keep = secondary("history-keep", "Keep").label("Keep the history");
         let clear = secondary("history-delete", "Delete all").label("Delete all of the history");
         return place
             .child(quiet("Delete the whole history?", 12.0))
             .child(space())
-            .child(clear.on_press(|bar: &mut Bar| {
-                bar.fields.clearing_history = false;
-                bar.set_up(SetupOrder::ClearHistory);
-            }))
-            .child(keep.on_press(|bar: &mut Bar| bar.fields.clearing_history = false));
+            .children(answers(keep, clear, |bar| bar.set_up(SetupOrder::ClearHistory)));
     }
-    let clear = (!bar.setup.history.is_empty()).then(|| {
-        link("history-clear", "Clear").label("Clear the history").on_press(|bar: &mut Bar, tx: &mut Tx| {
-            bar.fields.clearing_history = true;
-            tx.focus_when_shown("history-keep", tx.focus_visible());
-        })
-    });
+    let clear = (!bar.setup.history.is_empty())
+        .then(|| asks(link("history-clear", "Clear").label("Clear the history"), Question::ClearHistory, "history-keep"));
     place.child(quiet("Latest first. The history stays on this computer.", 12.0)).child(space()).children(clear)
 }
 

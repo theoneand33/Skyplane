@@ -19,7 +19,7 @@ mod view;
 use crate::api::Transport;
 use async_trait::async_trait;
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
-use cg_core::models::{ModelDecision, TurnContext};
+use cg_core::models::{ModelDecision, Purpose, TurnContext};
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError};
 use cg_core::trace::{self, Stage};
 use offer::Desk;
@@ -59,7 +59,6 @@ impl Skydive {
         on_chunk: ChunkHandler<'_>,
     ) -> Result<ModelDecision, ProviderError> {
         if !kept.as_ref().is_some_and(|session| session.is_for(context)) {
-            // The old one ends before the new one begins.
             *kept = None;
             *kept = Some(Session::open(&self.desk, context).await?);
         }
@@ -87,18 +86,12 @@ impl ModelProvider for Skydive {
         if !models.contains(&self.desk.model) {
             models.insert(0, self.desk.model.clone());
         }
-        // The one in use comes first, as with the other providers.
         models.sort_by_key(|model| *model != self.desk.model);
         ProviderCapabilities {
-            provider_id: ID.into(),
-            display_name: "Skydive".into(),
-            auth_mode: AuthMode::Unofficial,
-            supports_images: true,
-            supports_cancellation: true,
             default_model: self.desk.model.clone(),
             available_models: models,
             takes_small_steps: true,
-            notes: "Unofficial. Uses the Skydive allowance of the ChatGPT account that Codex is signed in to.".into(),
+            ..ProviderCapabilities::new(ID, "Skydive", AuthMode::Unofficial)
         }
     }
 
@@ -113,7 +106,7 @@ impl ModelProvider for Skydive {
         on_chunk: ChunkHandler<'_>,
         cancel: &CancellationToken,
     ) -> Result<ModelDecision, ProviderError> {
-        if context.is_look() {
+        if context.purpose == Purpose::Look {
             return Err(told("Skydive cannot watch in the background. Choose another agent for that."));
         }
         let mut kept = cancel.run_until_cancelled(self.session.lock()).await.ok_or(ProviderError::Cancelled)?;
