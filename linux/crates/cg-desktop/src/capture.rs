@@ -26,7 +26,7 @@ use cg_core::clock::monotonic_ms;
 use cg_core::controls::Controls;
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::{DisplayDescriptor, Ground, Point2D, Rect2D, ScreenFrame};
-use cg_core::ports::{CaptureError, ScreenCapture};
+use cg_core::ports::{CaptureError, ScreenCapture, Selection};
 use cg_core::trace::{self, Stage};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -263,6 +263,13 @@ impl ScreenCapture for Capture {
 
     async fn fresh_frame(&self) -> Result<ScreenFrame, CaptureError> {
         self.frame(true).await
+    }
+
+    async fn selection(&self) -> Option<Selection> {
+        let (before, _) = self.look(|desktop| self.display(desktop)).await.ok()?;
+        let (field, is_whole) = self.inspector.selection().await?;
+        let window = self.guard.desktop().borrow().front()?.id.clone();
+        (before.front()?.id == window).then_some(Selection { window, field, is_whole })
     }
 }
 

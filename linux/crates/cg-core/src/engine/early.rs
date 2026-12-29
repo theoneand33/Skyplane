@@ -361,7 +361,10 @@ impl Worker {
     async fn changed(&self, typing: &DesktopAction, on: &ScreenFrame, has_begun: bool) -> Option<&'static str> {
         let shared = &self.hand.shared;
         let last = self.ran.last().map(|last| join::Step { action: &last.action, on: &last.on });
-        if !has_begun && last.is_some_and(|last| self.hand.needs_no_look(last, typing)) {
+        if !has_begun
+            && let Some(last) = last
+            && self.hand.is_still_selected(last, typing).await
+        {
             return None;
         }
         if !has_begun && self.ran.is_empty() {

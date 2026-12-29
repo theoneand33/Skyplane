@@ -40,16 +40,16 @@ enum Task {
         /// compete for the processor, which makes Skyplane's own part longer.
         #[arg(long, default_value_t = 1)]
         at_once: usize,
-        /// With `EngineConfig::types_over_at_once`.
+        /// With `EngineConfig::types_over_once_selected`.
         #[arg(long)]
-        types_over_at_once: bool,
+        types_over_once_selected: bool,
     },
     /// One run of a scenario, as data. `loop` starts these.
     #[command(hide = true)]
     Run {
         scenario: String,
         #[arg(long)]
-        types_over_at_once: bool,
+        types_over_once_selected: bool,
     },
     /// Replaces the text of the fields in the window of `windows/replace.sh`, with and without a pause after "select all".
     #[cfg(target_os = "linux")]
@@ -106,11 +106,11 @@ enum Task {
 
 fn main() -> ExitCode {
     let done = match Cli::parse().command {
-        Task::Loop { runs, scenario, at_once, types_over_at_once } => {
-            runtime().and_then(|runtime| runtime.block_on(all(runs, &scenario, at_once.max(1), types_over_at_once)))
+        Task::Loop { runs, scenario, at_once, types_over_once_selected } => {
+            runtime().and_then(|runtime| runtime.block_on(all(runs, &scenario, at_once.max(1), types_over_once_selected)))
         }
-        Task::Run { scenario, types_over_at_once } => {
-            runtime().and_then(|runtime| runtime.block_on(one(&scenario, types_over_at_once)))
+        Task::Run { scenario, types_over_once_selected } => {
+            runtime().and_then(|runtime| runtime.block_on(one(&scenario, types_over_once_selected)))
         }
         #[cfg(target_os = "linux")]
         Task::Replace { runs } => runtime().and_then(|runtime| runtime.block_on(stages::replace(runs))),
@@ -157,7 +157,7 @@ fn load() -> std::io::Result<String> {
 }
 
 /// Every run in a process of its own: they mostly wait, and a trace belongs to one request.
-async fn all(runs: usize, only: &[String], at_once: usize, types_over_at_once: bool) -> Result<(), Failure> {
+async fn all(runs: usize, only: &[String], at_once: usize, types_over_once_selected: bool) -> Result<(), Failure> {
     let wanted = SCENARIOS.iter().filter(|scenario| only.is_empty() || only.iter().any(|name| name == scenario.name));
     let (scenarios, impossible): (Vec<&Scenario>, Vec<&Scenario>) = wanted.partition(|scenario| scenario.is_possible());
     for scenario in impossible {
@@ -173,7 +173,7 @@ async fn all(runs: usize, only: &[String], at_once: usize, types_over_at_once: b
     let how = if at_once == 1 { "one at a time".into() } else { format!("QUICK CHECK, {at_once} at once") };
     println!("{runs} runs each, {how}, load before {}", load()?);
     let program = std::env::current_exe()?;
-    let option = types_over_at_once.then_some("--types-over-at-once");
+    let option = types_over_once_selected.then_some("--types-over-once-selected");
     let (free, mut started) = (Arc::new(Semaphore::new(at_once)), JoinSet::new());
     for scenario in (0..runs).flat_map(|_| scenarios.clone()) {
         let (program, free) = (program.clone(), free.clone());
@@ -211,9 +211,9 @@ async fn all(runs: usize, only: &[String], at_once: usize, types_over_at_once: b
 }
 
 /// One run, for [`all`].
-async fn one(name: &str, types_over_at_once: bool) -> Result<(), Failure> {
+async fn one(name: &str, types_over_once_selected: bool) -> Result<(), Failure> {
     let scenario = Scenario::find(name).ok_or_else(|| format!("There is no scenario called {name}."))?;
-    let config = EngineConfig { types_over_at_once, ..EngineConfig::default() };
+    let config = EngineConfig { types_over_once_selected, ..EngineConfig::default() };
     let run = scenario.run(std::env::current_exe()?.with_file_name("scripted-claude"), config).await;
     println!("{}", serde_json::to_string(&Measured::from(&run))?);
     Ok(())

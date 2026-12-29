@@ -32,7 +32,7 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 // AT-SPI's crate has its own version of the D-Bus library.
-use ::atspi::zbus::{Connection, fdo::DBusProxy, names::BusName};
+use ::atspi::zbus::{Connection, fdo::DBusProxy, names::BusName, proxy::CacheProperties};
 
 /// How many characters are read of what is in a field: for the model, and in the one that has the keyboard.
 const BEGINNING: i32 = 60;
@@ -296,13 +296,14 @@ impl AtSpi {
         if !takes_text || role == Role::PasswordText {
             return None;
         }
-        let (name, description, text) =
-            tokio::join!(proxy.name(), proxy.description(), text(self.connection.connection(), object, WHOLE));
+        let bus = self.connection.connection();
+        let (name, description, text, is_selected) =
+            tokio::join!(proxy.name(), proxy.description(), text(bus, object, WHOLE), is_selected(bus, object));
         let labels = [name.ok()?, description.ok()?];
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let is_private = is_credential(role.name(), &labels, text.as_deref().unwrap_or_default())
             || is_embedded_terminal(role.name(), &labels);
-        if is_private { None } else { Some(Field { id: id(object)?, place: None, text }) }
+        if is_private { None } else { Some(Field { id: id(object)?, place: None, text, is_selected: is_selected == Some(true) }) }
     }
 
     /// The accessible object of `window`. Nothing connects the two for certain, so it is the one
@@ -418,6 +419,16 @@ impl Inspector for AtSpi {
         let told = whole.and_then(|controls| told(&tree.elements, controls.window));
         Outline { text: outline(&tree.elements, picture), told, controls, popups: count(popups), lists: count(lists), field }
     }
+
+    async fn selection(&self) -> Option<(String, bool)> {
+        let field = lock(&self.focused).clone()?;
+        let bus = self.connection.connection();
+        let states = async { field.as_accessible_proxy(bus).await.ok()?.get_state().await.ok() };
+        let (states, is_selected) = timeout(FOCUS_LIMIT, async { tokio::join!(states, is_selected(bus, &field)) }).await.ok()?;
+        // Another one may have it by now.
+        let is_same = lock(&self.focused).as_ref() == Some(&field) && states?.contains(State::Focused);
+        is_same.then_some((id(&field)?, is_selected?))
+    }
 }
 
 impl Tree {
@@ -477,8 +488,24 @@ async fn value(connection: &Connection, object: &ObjectRefOwned, role: Role, sta
 }
 
 async fn text(connection: &Connection, object: &ObjectRefOwned, limit: i32) -> Option<String> {
+    text_proxy(connection, object).await?.get_text(0, limit).await.ok()
+}
+
+/// Whether the text is selected from the first to the last character. Not if there is none.
+async fn is_selected(connection: &Connection, object: &ObjectRefOwned) -> Option<bool> {
+    let text = text_proxy(connection, object).await?;
+    let (count, selections) = tokio::try_join!(text.character_count(), text.get_n_selections()).ok()?;
+    if count == 0 || selections != 1 {
+        return Some(false);
+    }
+    let (start, end) = text.get_selection(0).await.ok()?;
+    Some(start.min(end) == 0 && start.max(end) >= count)
+}
+
+async fn text_proxy<'a>(connection: &Connection, object: &ObjectRefOwned) -> Option<TextProxy<'a>> {
     let text = TextProxy::builder(connection).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
-    text.build().await.ok()?.get_text(0, limit).await.ok()
+    // What was selected before must not be taken for what is now.
+    text.cache_properties(CacheProperties::No).build().await.ok()
 }
 
 /// Chromium takes 200 ms to list the 3000 rows of a table, so of many children only the first are asked for.

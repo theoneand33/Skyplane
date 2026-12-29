@@ -16,6 +16,7 @@ use crate::models::{DesktopAction, DesktopActionKind as Kind, Point2D, ScreenFra
 use crate::text::{contains_term, fold_words};
 use std::time::Duration;
 use tokio::task::JoinHandle;
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::DropGuard;
 
 /// How long an application may take to bring up what is expected.
@@ -25,6 +26,8 @@ const OPENED_MS: f64 = 450.0;
 /// The same if only the picture changed. Also for a field, since many applications do not tell of theirs, and for
 /// a name that the user said, since the model may know what is meant.
 const CHANGED_MS: f64 = 1_500.0;
+/// Pause between two questions whether a field is selected.
+const SELECTION_POLL: Duration = Duration::from_millis(10);
 
 /// What the buttons of a dialog are called.
 const ANSWERS: &[&str] = &[
@@ -120,7 +123,7 @@ impl Hand {
             return self.expect(&Expected { trail, next, config }).await;
         }
         let Some(last) = last else { return Ok(Next::ready(seen.clone(), next.clone())) };
-        if self.needs_no_look(last, next) {
+        if self.once_selected(last, since_ms, next).await? {
             return Ok(Next::ready(last.on.clone(), next.clone()));
         }
         if is_told && next.kind == Kind::PressKey && (last.action.kind == Kind::Click || last.action.kind.opens()) {
@@ -152,9 +155,39 @@ impl Hand {
         Ok(found)
     }
 
-    /// Whether `next` may run on the screen of `last`. What needs the user's yes is always looked at first.
-    pub fn needs_no_look(&self, last: Step<'_>, next: &DesktopAction) -> bool {
-        self.shared.config.types_over_at_once && join::types_over(last, next) && self.judge(next, last.on).tier.needs_no_answer()
+    /// Whether `next` replaces what `last` selects, and may do so without a look once that is selected. What needs the
+    /// user's yes is always looked at first.
+    fn goes_by_selection(&self, last: Step<'_>, next: &DesktopAction) -> bool {
+        let is_on = self.shared.config.types_over_once_selected;
+        is_on && join::types_over(last, next) && self.judge(next, last.on).tier.needs_no_answer()
+    }
+
+    /// Waits until the field tells that `last` has selected all of it. False if it does not within the usual pause, or
+    /// cannot tell. Then a look has to show what `next` rests on.
+    async fn once_selected(&self, last: Step<'_>, since_ms: f64, next: &DesktopAction) -> Result<bool, Cancelled> {
+        if !self.goes_by_selection(last, next) {
+            return Ok(false);
+        }
+        let selected = async {
+            while let Some(now) = self.shared.screen.selection().await {
+                if join::is_selected(last.on, &now) {
+                    return true;
+                }
+                sleep(SELECTION_POLL).await;
+            }
+            false
+        };
+        let left_ms = (since_ms + millis(self.shared.config.settle) - monotonic_ms()).max(0.0);
+        let selected = timeout(Duration::from_secs_f64(left_ms / 1_000.0), selected);
+        let is_selected = self.cancel.run_until_cancelled(selected).await;
+        self.live()?;
+        Ok(matches!(is_selected, Some(Ok(true))))
+    }
+
+    /// Whether `next` still replaces all of the field that `last` selected, so that it needs no look.
+    pub async fn is_still_selected(&self, last: Step<'_>, next: &DesktopAction) -> bool {
+        self.goes_by_selection(last, next)
+            && self.shared.screen.selection().await.is_some_and(|now| join::is_selected(last.on, &now))
     }
 
     /// Whether `next` can follow on the screen `now`, or on a later one if the application is only slow to answer.

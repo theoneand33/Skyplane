@@ -174,7 +174,7 @@ fn field(pid: u32, place: Rect2D) -> Option<Field> {
         return None;
     }
     is_near(values.element(8)?.place()?, place).then_some(())?;
-    Some(Field { id: focused.id(), place: Some(values.place(5, 6)?), text: values.string(4) })
+    Some(Field { id: focused.id(), place: Some(values.place(5, 6)?), text: values.string(4), is_selected: false })
 }
 
 struct Found {

@@ -4,7 +4,7 @@
 <input class=f aria-label=First><input class=f aria-label=Second><textarea class=f aria-label=Area></textarea>
 <textarea class=f aria-label=Long></textarea><div class=f contenteditable role=textbox aria-label=Editable></div>
 <input class=f aria-label=Busy><input class=f aria-label=Late30><input class=f aria-label=Late100><input class=f aria-label=Late200>
-<input class=f aria-label=Moves><input class=f aria-label=Opens>
+<input class=f aria-label=Kept><input class=f aria-label=Moves><input class=f aria-label=Opens>
 <dialog id=dlg aria-label=Everything><input aria-label=Filter id=filter></dialog>
 <script>
 const all=[...document.querySelectorAll('.f')],name=f=>f.ariaLabel,field=n=>all.find(f=>name(f)===n)
@@ -15,8 +15,9 @@ const tell=()=>{const changed={};for(const f of all)if(get(f)!==old(f))changed[n
 if(filter.value)changed.Filter=filter.value;document.title='Replace '+JSON.stringify(changed)}
 const does={
 Busy:()=>{const end=performance.now()+150;while(performance.now()<end);return false},
-Late30:f=>setTimeout(()=>f.select(),30),Late100:f=>setTimeout(()=>f.select(),100),Late200:f=>setTimeout(()=>f.select(),200),
+Late30:f=>setTimeout(()=>f.select(),30),Late100:f=>setTimeout(()=>f.select(),100),Late200:f=>setTimeout(()=>f.select(),200),Kept:f=>setTimeout(()=>f.select(),100),
 Moves:()=>field('Second').focus(),Opens:()=>dlg.showModal()}
+field('Kept').onclick=e=>e.target.select()
 addEventListener('keydown',e=>{
 if(e.key==='F9'){e.preventDefault();tell()}else if(e.key==='F10'){e.preventDefault();reset()}
 else if(e.ctrlKey&&e.key==='a'){const own=does[name(e.target)];if(own&&own(e.target)!==false)e.preventDefault()}},true)

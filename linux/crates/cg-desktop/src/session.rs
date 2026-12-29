@@ -15,8 +15,8 @@ use async_trait::async_trait;
 use cg_core::desktop_control::DesktopControl;
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind, Point2D, ScreenFrame};
 use cg_core::ports::{
-    CaptureError, DesktopError, DesktopExecutor, Download, Installed, Pieces, ScreenCapture, Sharing, SharingError, SharingEvent,
-    WayBack,
+    CaptureError, DesktopError, DesktopExecutor, Download, Installed, Pieces, ScreenCapture, Selection, Sharing, SharingError,
+    SharingEvent, WayBack,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::Notify;
@@ -138,6 +138,10 @@ impl ScreenCapture for SharedDesktop {
 
     async fn fresh_frame(&self) -> Result<ScreenFrame, CaptureError> {
         self.capture()?.capture.fresh_frame().await
+    }
+
+    async fn selection(&self) -> Option<Selection> {
+        self.open()?.capture.selection().await
     }
 }
 

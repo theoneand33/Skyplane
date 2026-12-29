@@ -27,6 +27,10 @@ def on_keys(widget, do):
 def field(label, own=None, widget=None):
     f = widget or Gtk.Entry(); name(f, label); put(f, OLD); fields[label] = f; add(f)
     if own: on_keys(f, lambda key, ctrl: ctrl and key == 'a' and (own(f), True)[1])
+def on_focus(widget, do):
+    if V4:
+        focus = Gtk.EventControllerFocus(); focus.connect('enter', lambda _: do(widget)); widget.add_controller(focus)
+    else: widget.connect('focus-in-event', lambda *_: (do(widget), False)[1])
 def later(ms): return lambda f: GLib.timeout_add(ms, lambda: (f.select_region(0, -1), False)[1])
 def opens(_):
     d = Gtk.Window(title='Everything', transient_for=win); d.set_default_size(300, 200)
@@ -52,6 +56,8 @@ rest = Gtk.Button(label='Rest'); add(rest)
 field('First'); field('Second')
 area = Gtk.TextView(); area.set_size_request(-1, 60); field('Area', widget=area)
 for ms in (30, 100, 200): field(f'Late{ms}', later(ms))
+field('Kept', later(100))
+on_focus(fields['Kept'], lambda f: GLib.timeout_add(20, lambda: (f.select_region(0, -1), False)[1]))
 field('Moves', lambda _: fields['Second'].grab_focus()); field('Opens', opens)
 on_keys(win, control)
 win.set_child(col) if V4 else win.add(col)

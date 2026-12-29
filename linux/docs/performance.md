@@ -696,38 +696,48 @@ Hits on a target of 60 px that moves and bounces off the edges, 20 s each:
 
 ## Typing over a selected text
 
-An experiment, off by default: `EngineConfig::types_over_at_once`, in the app `SKYPLANE_DESKTOP_TYPES_OVER_AT_ONCE=1`, in the
-benchmark `loop --types-over-at-once`. If one answer selects all of a field and then types, the text follows without the
-pause of 220 ms and without the look after it. **Do not switch it on:** where an application handles Ctrl+A by itself, text is lost
-or goes elsewhere, and the look is what prevents that.
+An experiment, off by default: `EngineConfig::types_over_once_selected`, in the app `SKYPLANE_DESKTOP_TYPES_OVER_ONCE_SELECTED=1`,
+in the benchmark `loop --types-over-once-selected`. If one answer selects all of a field and then types, the field is asked over
+AT-SPI every 10 ms what is selected in it. The text follows without a look once all of it is selected, in the field and window that
+had the keyboard before. After the usual 220 ms, or at once if the field does not tell, everything goes on as without the setting.
+The same goes for an empty field, and for one that was all selected before Ctrl+A: there nothing shows when the application is done.
+macOS and Windows do not tell yet, so nothing changes there.
 
-**Stand-in** desktop and model, two rounds of 5 runs each way in turns, one run at a time, load 4 to 14 from other work. Medians of
-each round in milliseconds. All 80 runs, with `form` and `one-screen`, did what was asked.
+**Real** windows, input, pictures and controls under Xvfb, with a scripted answer that is there at once: Chromium, Electron, GTK 3
+and GTK 4 side by side, 8 runs each way for each field in turns, load 15 at the start and 4 to 7 at the end. Ranges are the
+medians of the fields in each window, in milliseconds. The fields that act by themselves are made up.
+
+| Field | Runs each way | Wrong, off | on | "Select all" to first letter, off | on | Turn, off | on |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Ordinary: one line, several, 50 000 letters, an editable part of a page | 128 | 0 | 0 | 281–296 | 1–3 | 912–992 | 622–693 |
+| A page that is busy for 150 ms | 16 | 0 | 0 | 283–285 | 130–133 | 924–977 | 778–806 |
+| Selects by itself 30 ms after Ctrl+A | 32 | 0 | 0 | 282–285 | 13–14 | 854–975 | 661–687 |
+| The same after 100 ms | 32 | 0 | 0 | 282–283 | 82–84 | 907–970 | 716–772 |
+| The same after 200 ms | 32 | 0 | 0 | 282–283 | 181–187 | 895–962 | 817–874 |
+| All selected by the click, and again 100 ms after Ctrl+A | 32 | 0 | 0 | 283–286 | 281–286 | 872–987 | 911–950 |
+| Ctrl+A gives the keyboard to another field, or opens a dialog with one | 64 | 0 | 0 | none typed | none typed | 639–754 | 675–762 |
+
+The time counts from the release of Ctrl, about 20 ms after the application got Ctrl+A.
+
+**Stand-in** desktop and model, two rounds of 5 runs each way in turns, one run at a time, load 2 to 9 from other work. Medians of
+each round in milliseconds. The made-up field tells of its selection 2 ms after the end of Ctrl+A, as the real ordinary ones did, and
+each question takes an assumed 1 ms. All 100 runs did what was asked.
 
 | Scenario | "Select all" to first letter, off | on | Until the last input, off | on | Whole request, off | on |
 |---|---:|---:|---:|---:|---:|---:|
-| replace, one field | 262, 256 | 1, 1 | 1763, 1686 | 1482, 1420 | 1859, 1782 | 1566, 1478 |
-| replace-two, a form | 267, 254 | 1, 1 | 2663, 2556 | 2152, 2030 | 2763, 2654 | 2246, 2103 |
-| rewrite, 120 words | 281, 255 | 1, 1 | 2844, 2671 | 2591, 2532 | 3024, 2861 | 2899, 2836 |
-| form, without the pair | | | 1597 | 1603 | 1657 | 1661 |
-| one-screen, without the pair | | | 3312 | 3234 | 3510 | 3411 |
+| replace, one field | 253, 256 | 7, 7 | 1729, 1765 | 1423, 1430 | 1827, 1886 | 1482, 1489 |
+| replace-two, a form | 255, 255 | 7, 7 | 2631, 2574 | 2039, 2059 | 2734, 2671 | 2110, 2127 |
+| rewrite, 120 words | 256, 277 | 7, 7 | 2630, 2629 | 2520, 2541 | 2854, 2829 | 2818, 2836 |
+| form, without the pair | | | 1597, 1650 | 1592, 1596 | 1655, 1707 | 1651, 1652 |
+| one-screen, without the pair | | | 3278, 3239 | 3232, 3238 | 3482, 3417 | 3407, 3414 |
 
 A long text gains little in the end, since the model is still writing it.
 
-**Real** windows, input, pictures and controls under Xvfb, with a scripted answer that is there at once: Chromium, Electron, GTK 3
-and GTK 4, 8 runs each way for each field, load 3 to 7. The first letter came 281 to 293 ms after "select all" with the pause and
-1 ms without, and a turn took about 0.95 s and 0.65 s.
+Before this, the text followed at once, without asking (commit `9526e7d`). That was as quick, but of the runs with fields that act by
+themselves 92 of 96 lost text and 64 of 64 typed into the wrong field.
 
-| Field | Runs each way | Right, off | on | What went wrong |
-|---|---:|---:|---:|---|
-| Ordinary: one line, several, 50 000 letters, an editable part of a page, a page that is busy for 150 ms | 144 | 144 | 144 | |
-| Selects by itself, 30, 100 or 200 ms after Ctrl+A | 96 | 96 | 4 | lost its first letters, or kept the old text |
-| Ctrl+A gives the keyboard to another field, or opens a dialog with one | 64 | none typed | 0 | all 64 in the wrong field |
-
-The real Claude Code (Sonnet) answered "Replace the text in the Location field" with this pair in 3 of 3 questions.
-
-The last two kinds are made up; how common they are was not measured. If the selection comes only after the whole text, that
-is added to the old one, and the proof that a text was typed takes this for right.
+Not covered: a field that selects its text at once and moves the keyboard only later, an application other than these four, such as
+one with Qt, and a selection that only looks whole over AT-SPI. How common fields with a Ctrl+A of their own are was not measured.
 
 ```sh
 ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8

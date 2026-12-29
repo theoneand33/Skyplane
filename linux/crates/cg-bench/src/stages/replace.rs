@@ -17,7 +17,7 @@ use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
 /// What the fields of the window do with Ctrl+A. Not every window has all of them.
-const FIELDS: [(&str, &str); 11] = [
+const FIELDS: [(&str, &str); 12] = [
     ("First", "one line"),
     ("Second", "another one"),
     ("Area", "several lines"),
@@ -27,6 +27,7 @@ const FIELDS: [(&str, &str); 11] = [
     ("Late30", "selects by itself, 30 ms later"),
     ("Late100", "the same after 100 ms"),
     ("Late200", "the same after 200 ms"),
+    ("Kept", "all selected by the click already, and again 100 ms after Ctrl+A"),
     ("Moves", "gives the keyboard to Second instead"),
     ("Opens", "opens a dialog with a field instead"),
 ];
@@ -63,8 +64,8 @@ pub async fn replace(runs: usize) -> Result<(), Failure> {
     desktop.fresh_frame().await?;
     sleep(Duration::from_secs(1)).await;
     let model = Arc::new(Model::default());
-    let engine = |types_over_at_once| {
-        let config = EngineConfig { types_over_at_once, ..EngineConfig::default() };
+    let engine = |types_over_once_selected| {
+        let config = EngineConfig { types_over_once_selected, ..EngineConfig::default() };
         let memory = Arc::new(MemoryStore::in_memory()?);
         Ok::<_, Failure>(TurnEngine::new(model.clone(), desktop.clone(), desktop.clone(), memory, config))
     };
@@ -81,16 +82,16 @@ pub async fn replace(runs: usize) -> Result<(), Failure> {
         }
     }
     for ((field, about), ways) in FIELDS.iter().zip(&seen) {
-        for (name, seen) in ["off", "on"].iter().zip(ways) {
+        for (name, seen) in ["pause", "poll"].iter().zip(ways) {
             let Seen { pauses, turns, right, held_back, wrong } = seen;
             if turns.is_empty() {
-                println!("{field:<9}{name:<4}is not in this window");
+                println!("{field:<9}{name:<6}is not in this window");
                 continue;
             }
             let (pause, turn) = (percentile(pauses, 0.5), percentile(turns, 0.5));
-            println!("{field:<9}{name:<4}{right:>4}{held_back:>4}{:>4}{pause:>8.0}{turn:>8.0}  {about}", wrong.len());
+            println!("{field:<9}{name:<6}{right:>4}{held_back:>4}{:>4}{pause:>8.0}{turn:>8.0}  {about}", wrong.len());
             if let Some(example) = wrong.first() {
-                println!("{:<13}such as {example}", "");
+                println!("{:<15}such as {example}", "");
             }
         }
     }

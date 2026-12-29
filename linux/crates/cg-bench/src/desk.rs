@@ -1,7 +1,9 @@
 //! A desktop with one window. It answers like KWin: pictures come when something changes and no
 //! faster than asked for, and the pointer is reported a moment after it moved.
 
-use crate::delays::{self, ANIMATION, OUTLINE, PASSWORD_CHECK, PLAYER, POINTER_REPORT, REACTION, VOLUME, WINDOW_CHANGE};
+use crate::delays::{
+    self, ANIMATION, OUTLINE, PASSWORD_CHECK, PLAYER, POINTER_REPORT, REACTION, SELECTED, SELECTION_CHECK, VOLUME, WINDOW_CHANGE,
+};
 use crate::picture::Canvas;
 use crate::scene::{Cause, Did, Part, Scene, WINDOW};
 use ab_glyph::FontVec;
@@ -477,7 +479,7 @@ impl Inspector for Desk {
         let field = focused.filter(|part| part.takes_text() && part.role != "password text");
         let field = field.map(|part| {
             let text = elements.iter().find(|element| element.label == part.name).map(|element| element.value.clone());
-            Field { id: part.name.into(), place: Some(part.place), text }
+            Field { id: part.name.into(), place: Some(part.place), text, is_selected: *lock(&self.0.is_selected) }
         });
         let controls = Controls {
             window: WINDOW,
@@ -490,6 +492,13 @@ impl Inspector for Desk {
         let (popups, lists) = (accessibility::popups(&elements), accessibility::lists(&elements));
         let told = accessibility::told(&elements, WINDOW);
         Outline { text: accessibility::outline(&elements, picture), told, controls: Some(controls), popups, lists, field }
+    }
+
+    async fn selection(&self) -> Option<(String, bool)> {
+        delays::take(SELECTION_CHECK).await;
+        let field = lock(&self.0.scene).focused?;
+        let is_told = lock(&self.0.selected_at).is_some_and(|at| monotonic_ms() - at >= SELECTED.as_secs_f64() * 1_000.0);
+        Some((field.into(), is_told))
     }
 }
 
