@@ -34,5 +34,8 @@ tempfile.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }
+
 [dev-dependencies]
 cg-ui.workspace = true

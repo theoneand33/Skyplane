@@ -151,6 +151,15 @@ impl Scene {
         scene
     }
 
+    /// The same, with a text in each of them already.
+    pub fn filled() -> Self {
+        let mut scene = Self::fields();
+        for (name, value) in [("Author", "Unknown author"), ("City", "Paris"), ("Document", "An old draft.")] {
+            scene.parts.iter_mut().filter(|part| part.name == name).for_each(|part| part.value = value);
+        }
+        scene
+    }
+
     /// The editor, whose window with files takes a second to open.
     pub fn slow() -> Self {
         let mut scene = Self::editor();

@@ -1,0 +1,199 @@
+use super::x11::{Stroke, X11};
+use crate::Failure;
+use async_trait::async_trait;
+use cg_bench::report::percentile;
+use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
+use cg_core::coordinates::ImageMapping;
+use cg_core::engine::{EngineConfig, TurnEngine};
+use cg_core::key_chord::Modifier;
+use cg_core::memory::MemoryStore;
+use cg_core::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, TurnContext};
+use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError, ScreenCapture, Sharing};
+use cg_desktop::paused::PausedApps;
+use cg_desktop::session::SharedDesktop;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+use tokio::time::sleep;
+use tokio_util::sync::CancellationToken;
+
+/// What the fields of the window do with Ctrl+A. Not every window has all of them.
+const FIELDS: [(&str, &str); 11] = [
+    ("First", "one line"),
+    ("Second", "another one"),
+    ("Area", "several lines"),
+    ("Long", "50 000 letters"),
+    ("Editable", "a part of a page that can be edited"),
+    ("Busy", "the application does nothing else for 150 ms"),
+    ("Late30", "selects by itself, 30 ms later"),
+    ("Late100", "the same after 100 ms"),
+    ("Late200", "the same after 200 ms"),
+    ("Moves", "gives the keyboard to Second instead"),
+    ("Opens", "opens a dialog with a field instead"),
+];
+const TEXT: &str = "new words from the model";
+/// The keys to which the window tells what is in its fields, and puts all back.
+const TELL: u32 = 0xffc6;
+const RESET: u32 = 0xffc7;
+const TITLE: &str = "Replace";
+const LIMIT: Duration = Duration::from_secs(3);
+/// By then the slowest field has selected its text.
+const END: Duration = Duration::from_millis(250);
+
+/// Gives one answer with all actions, then says that it is done.
+#[derive(Default)]
+struct Model(Mutex<Vec<DesktopAction>>);
+
+/// What became of the runs in a field.
+#[derive(Default)]
+struct Seen {
+    pauses: Vec<f64>,
+    turns: Vec<f64>,
+    right: usize,
+    /// The engine saw that something was wrong, and typed nothing.
+    held_back: usize,
+    /// What the fields held instead, with the name of each that changed.
+    wrong: Vec<String>,
+}
+
+pub async fn replace(runs: usize) -> Result<(), Failure> {
+    let desk = X11::open()?;
+    let desktop = Arc::new(SharedDesktop::new(desk.clone(), PausedApps::default()));
+    desktop.start().await?;
+    // The first look wakes Chromium.
+    desktop.fresh_frame().await?;
+    sleep(Duration::from_secs(1)).await;
+    let model = Arc::new(Model::default());
+    let engine = |types_over_at_once| {
+        let config = EngineConfig { types_over_at_once, ..EngineConfig::default() };
+        let memory = Arc::new(MemoryStore::in_memory()?);
+        Ok::<_, Failure>(TurnEngine::new(model.clone(), desktop.clone(), desktop.clone(), memory, config))
+    };
+    let engines = [engine(false)?, engine(true)?];
+    println!("load {}", crate::load()?);
+    println!("{runs} runs each way. right, held back, wrong; median ms from \"select all\" to the first letter, and of the turn");
+    let mut seen: Vec<[Seen; 2]> = FIELDS.iter().map(|_| Default::default()).collect();
+    for round in 0..runs {
+        for ((field, _), seen) in FIELDS.iter().zip(&mut seen) {
+            // Each way comes first equally often.
+            for way in if round % 2 == 0 { [0, 1] } else { [1, 0] } {
+                run(field, &engines[way], &model, &desk, &desktop, &mut seen[way]).await?;
+            }
+        }
+    }
+    for ((field, about), ways) in FIELDS.iter().zip(&seen) {
+        for (name, seen) in ["off", "on"].iter().zip(ways) {
+            let Seen { pauses, turns, right, held_back, wrong } = seen;
+            if turns.is_empty() {
+                println!("{field:<9}{name:<4}is not in this window");
+                continue;
+            }
+            let (pause, turn) = (percentile(pauses, 0.5), percentile(turns, 0.5));
+            println!("{field:<9}{name:<4}{right:>4}{held_back:>4}{:>4}{pause:>8.0}{turn:>8.0}  {about}", wrong.len());
+            if let Some(example) = wrong.first() {
+                println!("{:<13}such as {example}", "");
+            }
+        }
+    }
+    println!("load {}", crate::load()?);
+    Ok(())
+}
+
+async fn run(
+    field: &str,
+    engine: &TurnEngine,
+    model: &Model,
+    desk: &X11,
+    desktop: &SharedDesktop,
+    seen: &mut Seen,
+) -> Result<(), Failure> {
+    desk.press(RESET)?;
+    title(desk, |title| title == TITLE).await?;
+    // The outline of an application can be behind its window.
+    let mut frame = desktop.fresh_frame().await?;
+    let place = |frame: &cg_core::models::ScreenFrame| {
+        let named = frame.controls.iter().flat_map(|controls| &controls.named);
+        named.filter(|control| control.label == field).find_map(|control| control.place)
+    };
+    for _ in 0..3 {
+        if place(&frame).is_some() {
+            break;
+        }
+        sleep(END).await;
+        frame = desktop.fresh_frame().await?;
+    }
+    let Some(place) = place(&frame) else { return Ok(()) };
+    let (image_width, image_height, display) = (frame.image_width, frame.image_height, &frame.display);
+    let place = ImageMapping { image_width, image_height, display }.rect_from_screen(place);
+    let at = place.ok_or("The field is not on the screen.")?.center();
+    *lock(&model.0) = vec![
+        DesktopAction { x: Some(at.x), y: Some(at.y), ..DesktopAction::new(Kind::Click) },
+        DesktopAction {
+            key: Some("a".into()),
+            modifiers: vec![Modifier::MAIN_NAME.into()],
+            ..DesktopAction::new(Kind::PressKey)
+        },
+        DesktopAction { text: Some(TEXT.into()), ..DesktopAction::new(Kind::TypeText) },
+    ];
+    desk.strokes();
+    let started = Instant::now();
+    let result = engine.submit("Carry out the next part of the measurement").await;
+    let took = started.elapsed();
+    let strokes = desk.strokes();
+    sleep(END).await;
+    desk.press(TELL)?;
+    let told = title(desk, |title| title.starts_with(&format!("{TITLE} "))).await?;
+    let changed = told.trim_start_matches(TITLE).trim();
+    seen.turns.push(took.as_secs_f64() * 1_000.0);
+    seen.pauses.extend(pause(&strokes));
+    let has_typed = result.outcomes.iter().any(|outcome| outcome.succeeded && outcome.kind == Kind::TypeText);
+    if serde_json::from_str::<serde_json::Value>(changed)? == serde_json::json!({ field: TEXT }) {
+        seen.right += 1;
+    } else if changed == "{}" && !has_typed {
+        seen.held_back += 1;
+    } else {
+        seen.wrong.push(changed.to_owned());
+    }
+    Ok(())
+}
+
+/// The time from the release of Ctrl to the next key.
+fn pause(strokes: &[Stroke]) -> Option<f64> {
+    let released = strokes.iter().position(|stroke| stroke.is_control && !stroke.pressed)?;
+    let next = strokes[released..].iter().find(|stroke| stroke.pressed)?;
+    Some(next.at_ms - strokes[released].at_ms)
+}
+
+/// The title of the window in front, once it is right.
+async fn title(desk: &X11, is_right: impl Fn(&str) -> bool) -> Result<String, Failure> {
+    let started = Instant::now();
+    loop {
+        let title = desk.title();
+        if is_right(&title) {
+            return Ok(title);
+        }
+        if started.elapsed() > LIMIT {
+            return Err(format!("The window does not answer. It is called {title:?}.").into());
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[async_trait]
+impl ModelProvider for Model {
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities::new("bench", "Bench", AuthMode::SubscriptionCli)
+    }
+
+    async fn health_check(&self) -> ProviderHealth {
+        ProviderHealth::new(self.capabilities(), Ok(String::new()))
+    }
+
+    async fn decide(&self, _: &TurnContext, _: ChunkHandler<'_>, _: &CancellationToken) -> Result<ModelDecision, ProviderError> {
+        let actions = std::mem::take(&mut *lock(&self.0));
+        Ok(ModelDecision { needs_verification: !actions.is_empty(), actions, done: true, ..Default::default() })
+    }
+}
+
+fn lock<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
+}

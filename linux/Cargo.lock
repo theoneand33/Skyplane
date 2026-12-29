@@ -942,6 +942,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "x11rb",
 ]
 
 [[package]]

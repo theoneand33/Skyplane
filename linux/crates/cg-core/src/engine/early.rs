@@ -301,7 +301,7 @@ impl Worker {
             }
             if let Some(end) = ready.filter(|end| *end > given) {
                 if looked_ms.is_none_or(|last| monotonic_ms() - last > PAUSE_MS) {
-                    if let Some(reason) = self.changed(on, given > 0).await {
+                    if let Some(reason) = self.changed(&action, on, given > 0).await {
                         return Fed { action, whole: false, reason };
                     }
                     looked_ms = Some(monotonic_ms());
@@ -358,8 +358,12 @@ impl Worker {
     }
 
     /// Why the keys would no longer reach what they were meant for.
-    async fn changed(&self, on: &ScreenFrame, has_begun: bool) -> Option<&'static str> {
+    async fn changed(&self, typing: &DesktopAction, on: &ScreenFrame, has_begun: bool) -> Option<&'static str> {
         let shared = &self.hand.shared;
+        let last = self.ran.last().map(|last| join::Step { action: &last.action, on: &last.on });
+        if !has_begun && last.is_some_and(|last| self.hand.needs_no_look(last, typing)) {
+            return None;
+        }
         if !has_begun && self.ran.is_empty() {
             return shared.check_frame(on, None, true, false).await.is_err().then_some("the screen changed");
         }

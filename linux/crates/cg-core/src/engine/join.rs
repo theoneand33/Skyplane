@@ -172,6 +172,11 @@ fn is_main(press: &DesktopAction, key: &str) -> bool {
     chord(press).is_some_and(|chord| chord.key == key && chord.modifiers == [Modifier::MAIN].into())
 }
 
+/// Whether `next` is a text that replaces all of the field which had the keyboard before `last` selected it.
+pub(super) fn types_over(last: Step<'_>, next: &DesktopAction) -> bool {
+    last.action.kind == Kind::PressKey && selects_all(last.action) && next.kind == Kind::TypeText && focused(last.on).is_some()
+}
+
 pub(super) fn undoes(press: &DesktopAction) -> bool {
     chord(press).is_some_and(|chord| chord.key == "z" && chord.modifiers == [Modifier::MAIN].into())
 }

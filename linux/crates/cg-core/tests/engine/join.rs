@@ -5,6 +5,7 @@ use cg_core::controls::{Control, Controls, Focused, Page};
 use cg_core::engine::TurnEnd;
 use cg_core::key_chord::Modifier;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, Ground, ModelDecision, Rect2D, ScreenFrame};
+use cg_core::ports::DecisionChunk;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn search() -> Option<Field> {
@@ -901,4 +902,53 @@ async fn a_key_of_an_earlier_answer_is_not_pressed_again_after_a_wait() {
     let model = Model::script(vec![paste(), paste(), done(vec![])]);
     let (world, result) = world(model).showing(filled("old")).run("Paste it").await;
     assert_eq!(world.desktop.count(Kind::PressKey), 1, "{:?}", result.outcomes);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_text_that_replaces_another_comes_without_a_pause_only_if_that_is_switched_on() {
+    let select = || press("a", &[Modifier::MAIN_NAME]);
+    let back = || press("BackSpace", &[]);
+    for (second, is_on, pauses) in [
+        (type_text("report"), false, true),
+        (type_text("report"), true, false),
+        // It is not a text, so nobody knows what it rests on.
+        (back(), true, true),
+    ] {
+        let times = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let noted = times.clone();
+        let model = Model::script(vec![check(vec![click_search(), select(), second.clone()]), done(vec![])]);
+        let setup = world(model).showing(form(None)).on_action(move |action, screen| {
+            noted.lock().unwrap().push(tokio::time::Instant::now());
+            click_focuses(action, screen);
+        });
+        let change = |config: &mut cg_core::engine::EngineConfig| {
+            (config.settle, config.types_over_at_once) = (ms(400), is_on);
+        };
+        let (world, _) = setup.config(change).run("Replace it").await;
+        assert_eq!(world.desktop.kinds(), [Kind::Click, Kind::PressKey, second.kind]);
+        let times = times.lock().unwrap();
+        assert!(times[1] - times[0] >= ms(100), "the click is always looked at");
+        assert_eq!(times[2] - times[1] >= ms(400), pauses, "{:?} {is_on}", second.kind);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_text_that_is_written_after_select_all_is_typed_without_a_look() {
+    let text = "a text that is long enough to be typed while it is written";
+    let select = press("a", &[Modifier::MAIN_NAME]);
+    let answer = check(vec![select.clone(), type_text(text)]);
+    let parts = vec![
+        (ms(0), DecisionChunk::Action { action: select, index: 0 }),
+        (ms(0), DecisionChunk::Text { text: text[..30].into(), index: 1 }),
+        (ms(0), DecisionChunk::Action { action: type_text(text), index: 1 }),
+    ];
+    let mut looks = Vec::new();
+    for is_on in [false, true] {
+        let model = Model::script(vec![answer.clone(), done(vec![])]).writing(parts.clone());
+        let (world, _) =
+            world(model).showing(form(search())).config(|config| config.types_over_at_once = is_on).run("Write it").await;
+        assert_eq!(world.desktop.typed(), text);
+        looks.push(*world.screen.fresh_calls.lock().unwrap());
+    }
+    assert!(looks[1] < looks[0], "{looks:?}");
 }

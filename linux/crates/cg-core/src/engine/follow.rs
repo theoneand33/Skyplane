@@ -120,6 +120,9 @@ impl Hand {
             return self.expect(&Expected { trail, next, config }).await;
         }
         let Some(last) = last else { return Ok(Next::ready(seen.clone(), next.clone())) };
+        if self.needs_no_look(last, next) {
+            return Ok(Next::ready(last.on.clone(), next.clone()));
+        }
         if is_told && next.kind == Kind::PressKey && (last.action.kind == Kind::Click || last.action.kind.opens()) {
             return self.press_after(last, since_ms, next).await;
         }
@@ -147,6 +150,11 @@ impl Hand {
         };
         self.arrive(approach, &found).await;
         Ok(found)
+    }
+
+    /// Whether `next` may run on the screen of `last`. What needs the user's yes is always looked at first.
+    pub fn needs_no_look(&self, last: Step<'_>, next: &DesktopAction) -> bool {
+        self.shared.config.types_over_at_once && join::types_over(last, next) && self.judge(next, last.on).tier.needs_no_answer()
     }
 
     /// Whether `next` can follow on the screen `now`, or on a later one if the application is only slow to answer.

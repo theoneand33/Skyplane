@@ -56,6 +56,10 @@ struct Inner {
     chords: Mutex<Vec<String>>,
     did: Mutex<Vec<Did>>,
     last_input_at: Mutex<Option<f64>>,
+    /// When all of a field was selected, until something is typed over it.
+    selected_at: Mutex<Option<f64>>,
+    /// How long each of those texts came after that.
+    typed_over_after: Mutex<Vec<f64>>,
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -106,6 +110,8 @@ impl Desk {
             chords: Mutex::default(),
             did: Mutex::default(),
             last_input_at: Mutex::default(),
+            selected_at: Mutex::default(),
+            typed_over_after: Mutex::default(),
         }));
         desk.0.repaint();
         desk.0.damaged.notify_one();
@@ -143,6 +149,11 @@ impl Desk {
         *lock(&self.0.last_input_at)
     }
 
+    /// The times from the end of each "select all" to the first letter over it.
+    pub fn typed_over_after(&self) -> Vec<f64> {
+        lock(&self.0.typed_over_after).clone()
+    }
+
     fn note(&self, new: Did) {
         *lock(&self.0.last_input_at) = Some(monotonic_ms());
         lock(&self.0.did).push(new);
@@ -151,6 +162,9 @@ impl Desk {
     /// Letters that follow each other into the same part are one text.
     fn note_text(&self, text: &str) {
         let into = lock(&self.0.scene).focused;
+        if let Some(selected_at) = lock(&self.0.selected_at).take() {
+            lock(&self.0.typed_over_after).push(monotonic_ms() - selected_at);
+        }
         *lock(&self.0.last_input_at) = Some(monotonic_ms());
         if let Some(part) = into {
             if std::mem::take(&mut *lock(&self.0.is_selected)) {
@@ -592,6 +606,7 @@ impl Input for Desk {
             self.edit(&chord);
             self.note(Did::Key(chord));
         } else {
+            *lock(&self.0.selected_at) = (chord == "ctrl+a").then(monotonic_ms);
             let effects = lock(&self.0.scene).effects.clone();
             let does = effects.iter().map(|effect| effect.on).find(|on| matches!(on, Cause::Key(key) if *key == chord));
             self.answer(does);

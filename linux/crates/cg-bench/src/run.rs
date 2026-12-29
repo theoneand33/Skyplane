@@ -2,10 +2,10 @@
 
 use crate::delays::{self, MODEL_START};
 use crate::desk::Desk;
-use crate::scene::progress;
+use crate::scene::{Want, progress};
 use crate::script::{
-    self, DRAW, EXPORT, FORM, LONG_TEXT, MAXIMIZE, MENU, ONE_CLICK, PAUSE_MUSIC, SCROLL, SEARCH, SLOW, TWO_CHANGES, TWO_CLICKS,
-    TWO_NAMES, VERY_SLOW, VOLUME_UP, WARM,
+    self, DRAW, EXPORT, FORM, LONG_TEXT, MAXIMIZE, MENU, ONE_CLICK, PAUSE_MUSIC, REPLACE, REPLACE_TWO, REWRITE, SCROLL, SEARCH,
+    SLOW, TWO_CHANGES, TWO_CLICKS, TWO_NAMES, VERY_SLOW, VOLUME_UP, WARM,
 };
 use crate::voice::{Recorded, recognizer};
 use cg_core::assistant::{Assistant, Order, Setup, SharingState};
@@ -57,7 +57,7 @@ enum Before {
     LongTalk,
 }
 
-pub const SCENARIOS: [Scenario; 20] = [
+pub const SCENARIOS: [Scenario; 23] = [
     Scenario {
         name: "typed",
         about: "typed, two clicks in two steps",
@@ -111,6 +111,27 @@ pub const SCENARIOS: [Scenario; 20] = [
         name: "form",
         about: "typed: click and fill in two fields",
         instruction: FORM,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "replace",
+        about: "typed: click a field, select all, type",
+        instruction: REPLACE,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "replace-two",
+        about: "typed: the same in two fields of a form",
+        instruction: REPLACE_TWO,
+        input: Input::Typed,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "rewrite",
+        about: "typed: select all where the keyboard is, write 120 words",
+        instruction: REWRITE,
         input: Input::Typed,
         before: Before::Nothing,
     },
@@ -208,6 +229,8 @@ pub struct Run {
     pub last_input_at: Option<f64>,
     /// Whether exactly the right input reached the desktop.
     pub is_right: bool,
+    /// The times from the end of each "select all" to the first letter over it.
+    pub typed_over_after: Vec<f64>,
 }
 
 impl Scenario {
@@ -221,7 +244,7 @@ impl Scenario {
     }
 
     /// Runs it once with everything new. `model` is the program that stands in for Claude Code.
-    pub async fn run(&self, model: PathBuf) -> Run {
+    pub async fn run(&self, model: PathBuf, config: EngineConfig) -> Run {
         trace::collect();
         let provider = Arc::new(CliProvider::new(Claude::new(Program(model), None)));
         provider.warm_up().await;
@@ -231,7 +254,7 @@ impl Scenario {
         let desk = Desk::new(scene.clone());
         let desktop = Arc::new(SharedDesktop::new(desk.clone(), PausedApps::default()));
         let memory = Arc::new(MemoryStore::in_memory().expect("a store in memory"));
-        let engine = TurnEngine::new(provider.clone(), desktop.clone(), desktop.clone(), memory.clone(), EngineConfig::default());
+        let engine = TurnEngine::new(provider.clone(), desktop.clone(), desktop.clone(), memory.clone(), config);
         let voice = Arc::new(match self.input {
             Input::Dictated => Recorded::dictation().await,
             Input::Typed | Input::Spoken => Recorded::saying(self.instruction),
@@ -296,11 +319,22 @@ impl Scenario {
         sleep(Duration::from_millis(300)).await;
         let wants = script::wants(self.instruction);
         let did = desk.did();
-        let is_right = ended && progress(&scene, &wants, &did) == Some(wants.len());
+        // The right keys are not enough: what was in the field before has to be gone.
+        let is_there = |want: &Want| match want {
+            Want::Text(into, text) => desk.text_in(into) == *text,
+            _ => true,
+        };
+        let is_right = ended && progress(&scene, &wants, &did) == Some(wants.len()) && wants.iter().all(is_there);
         if !is_right {
             eprintln!("{}: instead of {wants:?} it did {did:?}", self.name);
         }
-        let run = Run { marks, delays: delays::drain(), last_input_at: desk.last_input_at(), is_right };
+        let run = Run {
+            marks,
+            delays: delays::drain(),
+            last_input_at: desk.last_input_at(),
+            is_right,
+            typed_over_after: desk.typed_over_after(),
+        };
         assistant.close().await;
         provider.shutdown().await;
         run

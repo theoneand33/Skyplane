@@ -694,6 +694,45 @@ Hits on a target of 60 px that moves and bounces off the edges, 20 s each:
 | 466 px/s | no | 36 of 114 |
 | 933 px/s | yes | 78 of 108 |
 
+## Typing over a selected text
+
+An experiment, off by default: `EngineConfig::types_over_at_once`, in the app `SKYPLANE_DESKTOP_TYPES_OVER_AT_ONCE=1`, in the
+benchmark `loop --types-over-at-once`. If one answer selects all of a field and then types, the text follows without the
+pause of 220 ms and without the look after it. **Do not switch it on:** where an application handles Ctrl+A by itself, text is lost
+or goes elsewhere, and the look is what prevents that.
+
+**Stand-in** desktop and model, two rounds of 5 runs each way in turns, one run at a time, load 4 to 14 from other work. Medians of
+each round in milliseconds. All 80 runs, with `form` and `one-screen`, did what was asked.
+
+| Scenario | "Select all" to first letter, off | on | Until the last input, off | on | Whole request, off | on |
+|---|---:|---:|---:|---:|---:|---:|
+| replace, one field | 262, 256 | 1, 1 | 1763, 1686 | 1482, 1420 | 1859, 1782 | 1566, 1478 |
+| replace-two, a form | 267, 254 | 1, 1 | 2663, 2556 | 2152, 2030 | 2763, 2654 | 2246, 2103 |
+| rewrite, 120 words | 281, 255 | 1, 1 | 2844, 2671 | 2591, 2532 | 3024, 2861 | 2899, 2836 |
+| form, without the pair | | | 1597 | 1603 | 1657 | 1661 |
+| one-screen, without the pair | | | 3312 | 3234 | 3510 | 3411 |
+
+A long text gains little in the end, since the model is still writing it.
+
+**Real** windows, input, pictures and controls under Xvfb, with a scripted answer that is there at once: Chromium, Electron, GTK 3
+and GTK 4, 8 runs each way for each field, load 3 to 7. The first letter came 281 to 293 ms after "select all" with the pause and
+1 ms without, and a turn took about 0.95 s and 0.65 s.
+
+| Field | Runs each way | Right, off | on | What went wrong |
+|---|---:|---:|---:|---|
+| Ordinary: one line, several, 50 000 letters, an editable part of a page, a page that is busy for 150 ms | 144 | 144 | 144 | |
+| Selects by itself, 30, 100 or 200 ms after Ctrl+A | 96 | 96 | 4 | lost its first letters, or kept the old text |
+| Ctrl+A gives the keyboard to another field, or opens a dialog with one | 64 | none typed | 0 | all 64 in the wrong field |
+
+The real Claude Code (Sonnet) answered "Replace the text in the Location field" with this pair in 3 of 3 questions.
+
+The last two kinds are made up; how common they are was not measured. If the selection comes only after the whole text, that
+is added to the old one, and the proof that a text was typed takes this for right.
+
+```sh
+ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8
+```
+
 ## To confirm on a Plasma laptop
 
 `SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop` prints the stages of every request when it ends.
