@@ -108,8 +108,8 @@ async fn an_action_that_was_stopped_is_listed_as_uncertain() {
     turn.await.unwrap();
     assert_eq!(log(&world), ["Open Notes |  | Stopped, so it may not have happened"]);
 
-    // Interrupt the preview before the click. The default zero-duration glide can finish between polls.
-    let world = crate::support::world(Model::script(vec![done(vec![click(10.0, 10.0)])])).glide(None).start();
+    // Interrupt the pointer on its way to the click. The default zero-duration glide can finish between polls.
+    let world = crate::support::world(Model::script(vec![done(vec![click(10.0, 10.0)])])).glide(Some(ms(2_000))).start();
     let turn = world.submit("Click it");
     until(|| matches!(world.engine.state(), AssistantState::Acting { .. })).await;
     world.engine.interrupt("Stop").await;

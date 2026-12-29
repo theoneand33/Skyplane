@@ -4,7 +4,7 @@ use crate::delays::{self, MODEL_START};
 use crate::desk::Desk;
 use crate::scene::progress;
 use crate::script::{
-    self, EXPORT, FORM, LONG_TEXT, MAXIMIZE, MENU, ONE_CLICK, PAUSE_MUSIC, SCROLL, SEARCH, SLOW, TWO_CHANGES, TWO_CLICKS,
+    self, DRAW, EXPORT, FORM, LONG_TEXT, MAXIMIZE, MENU, ONE_CLICK, PAUSE_MUSIC, SCROLL, SEARCH, SLOW, TWO_CHANGES, TWO_CLICKS,
     TWO_NAMES, VERY_SLOW, VOLUME_UP, WARM,
 };
 use crate::voice::{Recorded, recognizer};
@@ -57,7 +57,7 @@ enum Before {
     LongTalk,
 }
 
-pub const SCENARIOS: [Scenario; 19] = [
+pub const SCENARIOS: [Scenario; 20] = [
     Scenario {
         name: "typed",
         about: "typed, two clicks in two steps",
@@ -161,6 +161,13 @@ pub const SCENARIOS: [Scenario; 19] = [
         about: "spoken: open a dialog, fill in a name and confirm",
         instruction: EXPORT,
         input: Input::Spoken,
+        before: Before::Nothing,
+    },
+    Scenario {
+        name: "draw",
+        about: "typed: draw one curved stroke",
+        instruction: DRAW,
+        input: Input::Typed,
         before: Before::Nothing,
     },
     Scenario {

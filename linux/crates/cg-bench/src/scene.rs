@@ -473,6 +473,8 @@ pub enum Did {
 pub enum Want {
     /// A click on it, or the same without it.
     Click(&'static str),
+    /// A stroke that begins on it.
+    Stroke(&'static str),
     /// One scroll or more in a row.
     ScrollDown,
     Text(&'static str, &'static str),
@@ -486,7 +488,7 @@ pub fn progress(scene: &Scene, wants: &[Want], did: &[Did]) -> Option<usize> {
     for (count, want) in wants.iter().enumerate() {
         let Some(first) = did.next() else { return Some(count) };
         let fits = match (want, first) {
-            (Want::Click(name), Did::Click(at)) => scene.part(name).place.contains(*at),
+            (Want::Click(name) | Want::Stroke(name), Did::Click(at)) => scene.part(name).place.contains(*at),
             (Want::Click(name), Did::Control(button)) => name == button,
             (Want::Text(into, wanted), Did::Text(got, text)) => Some(*into) == *got && text == wanted,
             (Want::Key(wanted), Did::Key(key)) => key == wanted,

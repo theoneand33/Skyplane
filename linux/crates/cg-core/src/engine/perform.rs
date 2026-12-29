@@ -7,11 +7,7 @@ use crate::controls::Control;
 use crate::coordinates::ImageMapping;
 use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Point2D, Reach, ScreenFrame};
 use crate::ports::DesktopError;
-use std::time::Duration;
 use tokio_util::sync::CancellationToken;
-
-/// Time for the on-screen preview to arrive when the executor moves no pointer of its own.
-const PREVIEW: Duration = Duration::from_millis(215);
 
 /// A screen that was looked at for an action this short a time ago is as new as another look could be, which waits
 /// as long for the next picture.
@@ -95,14 +91,10 @@ impl Shared {
         if cancel.is_cancelled() {
             return ActionOutcome::cancelled(action).into();
         }
-        if lead.approach {
-            match self.desktop.prepare_pointer(action, frame, cancel).await {
-                Ok(true) => {}
-                Ok(false) => {
-                    let _ = cancel.run_until_cancelled(tokio::time::sleep(PREVIEW)).await;
-                }
-                Err(error) => return failed(error).into(),
-            }
+        if lead.approach
+            && let Err(error) = self.desktop.prepare_pointer(action, frame, cancel).await
+        {
+            return failed(error).into();
         }
         let checks = match lead.check {
             Check::Never => false,

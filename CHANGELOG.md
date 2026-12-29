@@ -22,6 +22,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 ### Changed
 
 - Skydive ends a task as soon as it is done, instead of a second or more later. It is also told to do several steps at once, to wait longer for slow applications, and to announce when it moves something to the trash, so that Skyplane asks you first.
+- Curved lines and freehand drawings start about a fifth of a second sooner.
 
 ## [0.2.0](https://github.com/theoneand33/Skyplane/releases/tag/v0.2.0) · 2026-12-27
 
