@@ -20,6 +20,7 @@ pub const MENU: &str = "lay the text out in columns";
 pub const TWO_NAMES: &str = "click Format, then click Two columns";
 pub const VERY_SLOW: &str = "import a file, browse for it, slowly";
 
+pub const DRAW: &str = "draw a wave on the page";
 pub const PAUSE_MUSIC: &str = "pause the music";
 pub const VOLUME_UP: &str = "volume up";
 pub const MAXIMIZE: &str = "maximize this window";
@@ -73,7 +74,7 @@ fn opened(name: &'static str) -> Step {
 }
 
 fn plan(instruction: &str) -> Vec<Step> {
-    use Want::{Click, Key, ScrollDown, Text};
+    use Want::{Click, Key, ScrollDown, Stroke, Text};
     match instruction {
         ONE_CLICK => vec![step(Click("Save"))],
         TWO_CLICKS | TWO_CHANGES => vec![step(Click("Save")), step(Click("Bold"))],
@@ -96,6 +97,7 @@ fn plan(instruction: &str) -> Vec<Step> {
             Step { joins: true, ..opened("Export now") },
         ],
         MENU | TWO_NAMES => vec![step(Click("Format")), opened("Two columns")],
+        DRAW => vec![step(Stroke("Document"))],
         // The model has no keys for these. The buttons on the screen are its shortest way.
         PAUSE_MUSIC => vec![step(Click("Pause"))],
         VOLUME_UP => vec![step(Click("Volume up"))],
@@ -117,7 +119,7 @@ pub fn wants(instruction: &str) -> Vec<Want> {
 /// The window in which it happens.
 pub fn scene(instruction: &str) -> Scene {
     match instruction {
-        SEARCH | FORM | LONG_TEXT => Scene::fields(),
+        SEARCH | FORM | LONG_TEXT | DRAW => Scene::fields(),
         EXPORT | MENU | TWO_NAMES => Scene::export(),
         PAUSE_MUSIC | VOLUME_UP | MAXIMIZE => Scene::player(),
         SLOW => Scene::slow(),
@@ -184,7 +186,7 @@ pub fn answer(instruction: &str, message: &str, instructions: &str) -> String {
 
 /// The keys in the order that the instructions ask for.
 fn ordered(action: &Value) -> String {
-    const ORDER: [&str; 7] = ["kind", "x", "y", "deltaY", "text", "key", "durationMs"];
+    const ORDER: [&str; 8] = ["kind", "x", "y", "points", "deltaY", "text", "key", "durationMs"];
     let keys = ORDER.iter().chain(&["reason"]).filter(|key| !action[**key].is_null());
     let pairs: Vec<String> = keys.map(|key| format!("\"{key}\":{}", action[*key])).collect();
     format!("{{{}}}", pairs.join(","))
@@ -193,6 +195,8 @@ fn ordered(action: &Value) -> String {
 /// The same action as a short list.
 fn short(action: &Value) -> String {
     let names: &[&str] = match action["kind"].as_str() {
+        // It has no short form.
+        Some("drawPath") => return ordered(action),
         Some("click") => &["kind", "x", "y", "reason"],
         Some("scroll") => &["kind", "x", "y", "deltaY", "reason"],
         Some("typeText" | "clickNamed") => &["kind", "text", "reason"],
@@ -210,6 +214,12 @@ fn action(scene: &Scene, want: Want) -> Value {
             let middle = scene.part(name).place.center();
             let (x, y) = ((middle.x * SCALE).round() as i64, (middle.y * SCALE).round() as i64);
             json!({"kind": "click", "x": x, "y": y, "reason": format!("Click {name}")})
+        }
+        Want::Stroke(on) => {
+            let middle = scene.part(on).place.center();
+            let point = |(x, y): (f64, f64)| json!({"x": (middle.x * SCALE + x).round(), "y": (middle.y * SCALE + y).round()});
+            let points: Vec<Value> = [(0.0, 0.0), (20.0, -20.0), (40.0, 0.0), (60.0, 20.0), (80.0, 0.0)].map(point).into();
+            json!({"kind": "drawPath", "points": points, "reason": "Draw a wave"})
         }
         Want::ScrollDown => json!({"kind": "scroll", "x": 512, "y": 300, "deltaY": -420, "reason": "Scroll down"}),
         Want::Text(into, text) => json!({"kind": "typeText", "text": text, "reason": format!("Fill in {into}")}),

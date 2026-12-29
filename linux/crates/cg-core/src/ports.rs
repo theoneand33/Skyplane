@@ -166,8 +166,8 @@ pub trait DesktopExecutor: Send + Sync {
     }
 
     /// Moves the real pointer to where `action` will act and returns once it is there. Returns
-    /// `false` when this executor moves no pointer for the action; the engine then waits a fixed
-    /// time, so the on-screen preview can arrive, before it checks the frame again.
+    /// `false` when it moves no pointer ahead of the action, as for a curved stroke, which places the
+    /// pointer itself.
     async fn prepare_pointer(
         &self,
         _action: &DesktopAction,

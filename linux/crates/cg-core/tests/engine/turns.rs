@@ -521,12 +521,12 @@ async fn risky_actions_do_not_start_while_the_decision_streams() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn input_follows_the_pointer_and_is_delayed_when_none_moves() {
+async fn input_follows_the_pointer_and_does_not_wait_when_none_moves() {
     for (glide, expected) in [(Some(ms(30)), vec!["glide:click", "arrived", "execute:click"]), (None, vec!["execute:click"])] {
         let started = tokio::time::Instant::now();
         let (world, _) = world(Model::script(vec![done(vec![click(120.0, 200.0)])])).glide(glide).run("Click").await;
         assert_eq!(world.desktop.log(), expected);
-        assert_eq!(started.elapsed() >= ms(200), glide.is_none(), "the preview needs time only without a real pointer");
+        assert!(started.elapsed() < ms(200), "{glide:?} took {:?}", started.elapsed());
     }
 }
 
