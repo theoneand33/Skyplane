@@ -904,7 +904,7 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "cg-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "cg-core",
@@ -927,7 +927,7 @@ dependencies = [
 
 [[package]]
 name = "cg-bench"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ab_glyph",
  "async-trait",
@@ -946,7 +946,7 @@ dependencies = [
 
 [[package]]
 name = "cg-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "fancy-regex",
@@ -964,7 +964,7 @@ dependencies = [
 
 [[package]]
 name = "cg-desktop"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ashpd",
  "async-trait",
@@ -1012,7 +1012,7 @@ dependencies = [
 
 [[package]]
 name = "cg-providers"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1040,7 +1040,7 @@ dependencies = [
 
 [[package]]
 name = "cg-speech"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "block2 0.6.2",
@@ -1065,7 +1065,7 @@ dependencies = [
 
 [[package]]
 name = "cg-ui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "cg-core",
  "lucide-static-svg",
