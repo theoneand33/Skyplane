@@ -431,3 +431,34 @@ async fn signing_in_is_left_to_the_command() {
     assert_eq!(shown(known.sign_in().await), "Account not verified. Try reconnecting.");
     assert_eq!(shown(agent("/nowhere/agent").sign_in().await), "Install the /nowhere/agent command to connect Agent.");
 }
+
+#[tokio::test]
+async fn a_conversation_gets_the_whole_list_of_controls_unless_it_has_it() {
+    let mock = Mock::new(json!({"hangs_at": 3}));
+    let claude = CliProvider::telling_changes(Claude::new(mock.program(), None), true);
+    let whole = || {
+        let messages = mock.log().into_iter().filter(|entry| entry["type"] == "user");
+        messages.map(|entry| !entry.to_string().contains("those of the message before")).collect::<Vec<_>>()
+    };
+    ask(&claude).await.unwrap();
+    ask(&claude).await.unwrap();
+    assert_eq!(whole(), [true, false]);
+    ask_and_cancel(&claude, &mock, |_| whole().len() == 3).await;
+    ask(&claude).await.unwrap();
+    assert_eq!(whole()[3..], [true], "the stopped question may not have arrived");
+    for _ in 4..15 {
+        ask(&claude).await.unwrap();
+    }
+    assert_eq!((whole().len(), whole()[14], mock.starts().len()), (15, true, 2), "a new conversation");
+}
+
+#[tokio::test]
+async fn every_question_has_the_whole_list_of_controls_by_default() {
+    let mock = Mock::new(json!({}));
+    let claude = mock.claude();
+    ask(&claude).await.unwrap();
+    ask(&claude).await.unwrap();
+    let messages: Vec<_> = mock.log().into_iter().filter(|entry| entry["type"] == "user").collect();
+    assert_eq!(messages.len(), 2);
+    assert!(messages.iter().all(|entry| !entry.to_string().contains("those of the message before")));
+}

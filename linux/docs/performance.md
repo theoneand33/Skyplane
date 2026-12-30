@@ -21,6 +21,7 @@ CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- outline --pid PID --title TITLE
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- model     # asks your Claude Code
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 37 questions to it, right or wrong
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- tree      # 144 clicks by it, with all controls or only what changed
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- skydive   # 18 whole tasks for Skydive
 SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the stages of your own requests
 ```
@@ -29,7 +30,7 @@ SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the 
   developing. Its numbers do not belong in this file.
 - `stages` and the `dictation` scenario need `SKYPLANE_DESKTOP_MODELS_DIR`, a folder with
   `moonshine-streaming-small`.
-- `model` and `cases` count against your Claude subscription. `cases` asks once for each case, and
+- `model`, `cases` and `tree` count against your Claude subscription. `cases` asks once for each case, and
   `--only NAME` picks some of them.
 - `skydive` (Linux only) counts against the Skydive allowance of the ChatGPT account that Codex is signed in to: about two
   minutes for all tasks. It stops when the limit is reached. `--only bold,send` picks tasks, `--context FILE` tries another
@@ -676,6 +677,51 @@ for each answer and plans again what was put off.
 
 Encoding a picture of 1024 by 576 for the video took mostly about 20 ms (**real**), so that was left as it is. **Dropped:** a scroll
 after a scroll, since only the last one of an answer is measured and corrected.
+
+## Only the changed controls
+
+An experiment, off unless `SKYPLANE_DESKTOP_TREE_CHANGES=1` is set. A kept conversation with a command-line tool gets the
+whole list of controls once, and after that only what is new, different or gone (`prompt/changes`). It gets the whole list
+again in a new conversation, after a stopped question, if a changed name is there more than once, and if the changes are not
+less than half as long. Services with an API key get every question alone, so nothing changes for them, nor for Skydive.
+
+`tree` asks the **real** Claude Code 2.1.358 (Sonnet) for twelve clicks in one conversation. The window is a **stand-in**
+whose picture has no labels, so a right click needs the list. 8 conversations of each kind, both ways in turns, six
+processes at once, load 2 to 7. Medians without the first question of each conversation, with the p90 in brackets, in
+milliseconds from the request.
+
+| Window | List | New input tokens per step | First token | First action | Clicks right |
+|---|---|---:|---:|---:|---:|
+| 24 to 31 controls, 1,450 characters | whole | 1885 | 1608 (2024) | 1754 (2182) | 96 of 96 |
+| | changes | 1182 | 1555 (1943) | 1707 (2080) | 96 of 96 |
+| About 220 controls, 10,500 characters | whole | 6750 | 1128 (1573) | 1374 (1821) | 96 of 96 |
+| | changes | 1188 | 1024 (1436) | 1216 (1686) | 96 of 96 |
+| The same, picture left out | whole | 5993 | 1052 (1313) | 1323 (1492) | 96 of 96 |
+| | changes | 441 | 1018 (1385) | 1212 (1644) | 96 of 96 |
+
+Saved until the first action, with the 95 % interval from drawing whole conversations again: 56 ms (-12 to 163) in the small
+window, 146 (38 to 244) in the large one, 102 (32 to 151) without the picture. Until the first token: 53 (-33 to 164), 112
+(32 to 206) and 46 (-5 to 128). So the small window shows no certain gain. The rows of different windows ran in
+processes of their own and are not to be compared with each other. The large window's twelfth question finds 34,328
+tokens in the cache instead of 84,238.
+
+An earlier try found no gain, when the list was still cut to 1,600 characters. It may have 16,000 now.
+
+**Real** windows do not always change so little. The lists of a small test window with 60 rows, read over AT-SPI under Xvfb
+before and after an action, 2,000 to 4,700 characters long:
+
+| | Told as changes | Whole list again |
+|---|---|---|
+| Chromium | 7 of 16 | 9 of 16 |
+| GTK 3 | 7 of 14 | 7 of 14 |
+| GTK 4 | 8 of 14 | 6 of 14 |
+
+A label, a tick, the focus, a typed text and a button that is switched off or renamed take 160 to 940 characters. Scrolling,
+a line that pushes the rest down, and in Chromium a dialog give every control another place or another list, so the whole list
+is sent. These are chosen actions, not how often users do them, and a dialog of GTK was not read, since it is a window of its own.
+
+`loop` cannot show the difference: its scripted model takes the same time for a message of any length. `cases` asks one question
+in each conversation, which always has the whole list. Not measured: Codex and ACP agents, and whole tasks in real applications.
 
 ## Scripts
 

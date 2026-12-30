@@ -1,6 +1,6 @@
 use crate::support::context;
 use cg_core::models::{ActionOutcome, ConversationMessage, DesktopAction, DesktopActionKind as Kind, TurnContext};
-use cg_providers::prompt::{INSTRUCTIONS, for_step};
+use cg_providers::prompt::{INSTRUCTIONS, for_next_step, for_step};
 
 #[test]
 fn the_instructions_describe_this_desktop() {
@@ -126,4 +126,42 @@ fn a_question_without_a_screen_says_so() {
     step.frame.jpeg = Vec::new().into();
     let text = for_step(&step);
     assert!(text.contains("No screenshot is attached") && !text.contains("Screen image size") && !text.contains("Kate"));
+}
+
+#[test]
+fn a_known_list_of_controls_is_not_repeated() {
+    let list = [
+        "[Open Apps] Kate",
+        r#"[0] push button "Save" @(10,10 20x20)"#,
+        r#"[1] toggle button "Bold" val="off" @(40,10 20x20)"#,
+        r#"[2] list item "Row" @(10,50 90x20)"#,
+        r#"[3] list item "Row" @(10,80 90x20)"#,
+        r#"[4] entry "Name of the document" @(70,10 20x20)"#,
+        r#"[5] push button "Undo the last change" @(100,10 20x20)"#,
+        r#"[6] push button "Redo the last change" @(130,10 20x20)"#,
+    ]
+    .join("\n");
+    let told = |now: &str| {
+        let mut step = context();
+        step.frame.ax_summary = now.into();
+        for_next_step(&step, Some(&list))
+    };
+    let same = told(&list);
+    assert!(same.contains("exactly those of the message before") && !same.contains("push button"), "{same}");
+
+    // The number of every later control changes with a new one, and that does not matter.
+    let changed = list
+        .replace("[1] toggle button \"Bold\" val=\"off\"", "[1] menu \"Font\" @(5,5 9x9)\n[2] toggle button \"Bold\" val=\"on\"")
+        .replace("[2] list", "[3] list")
+        .replace("[0] push button \"Save\" @(10,10 20x20)\n", "");
+    let text = told(&changed);
+    let expected = "changes:\nnew: menu \"Font\" @(5,5 9x9)\nnow: toggle button \"Bold\" val=\"on\" @(40,10 20x20)\ngone: push button \"Save\"\n";
+    assert!(text.contains(expected), "{text}");
+
+    let focused = told(&list.replace("document\" @", "document\" focused @"));
+    assert!(focused.contains("changes:\nnow: entry \"Name of the document\" focused @(70,10 20x20)\n"), "{focused}");
+
+    let whole = "Visible UI elements (Accessibility summary):\n[";
+    assert!(told(&list.replace("(10,80", "(10,90")).contains(whole), "which of the two rows moved?");
+    assert!(told(r#"[0] dialog "Open" @(1,2 3x4)"#).contains(whole), "another window");
 }

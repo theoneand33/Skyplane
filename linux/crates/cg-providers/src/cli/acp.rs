@@ -293,6 +293,7 @@ fn usage(usage: &Value) -> Option<TokenUsage> {
     let usage = TokenUsage {
         input_tokens: count(["inputTokens", "input_tokens"]),
         cached_input_tokens: count(["cachedReadTokens", "cached_input_tokens"]),
+        written_input_tokens: 0,
         output_tokens: count(["outputTokens", "output_tokens"]),
         estimated_cost_usd: None,
     };

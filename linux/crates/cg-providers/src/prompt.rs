@@ -1,8 +1,11 @@
 //! What the model is told: standing instructions, and one message per step.
 
+mod changes;
+
 use cg_core::key_chord::Modifier;
 use cg_core::models::{ActionOutcome, MAX_SUMMARY_CHARS, TurnContext};
 use cg_core::system;
+use changes::changes;
 use std::fmt::Write;
 use std::sync::LazyLock;
 
@@ -28,8 +31,19 @@ const MAX_OUTCOMES: usize = 8;
 /// Until then an application may not have shown what an action did.
 const EFFECT_MS: f64 = 2_000.0;
 
+/// The part of the list of controls that the model is told.
+pub fn controls(context: &TurnContext) -> String {
+    context.frame.ax_summary.chars().take(MAX_SUMMARY_CHARS).collect()
+}
+
 /// The message for one step of a turn.
 pub fn for_step(context: &TurnContext) -> String {
+    for_next_step(context, None)
+}
+
+/// The same for a conversation that still has the message before. `known` are the [`controls`] at that message:
+/// the model is told only what changed since then, if that is much shorter.
+pub fn for_next_step(context: &TurnContext, known: Option<&str>) -> String {
     let frame = &context.frame;
     let mut text = format!("User instruction: {}\n", context.user_instruction);
     let mut line = |args: std::fmt::Arguments| {
@@ -73,9 +87,18 @@ pub fn for_step(context: &TurnContext) -> String {
             outcomes(context)
         ));
     }
-    if !frame.ax_summary.is_empty() {
-        let summary: String = frame.ax_summary.chars().take(MAX_SUMMARY_CHARS).collect();
-        line(format_args!("\nVisible UI elements (Accessibility summary):\n{summary}"));
+    let controls = controls(context);
+    match known.and_then(|known| changes(known, &controls)) {
+        _ if controls.is_empty() => {}
+        Some(same) if same.is_empty() => {
+            line(format_args!(
+                "\nVisible UI elements (Accessibility summary): exactly those of the message before, at the same places."
+            ));
+        }
+        Some(changes) => line(format_args!(
+            "\nVisible UI elements (Accessibility summary): those of the message before, at the same places, except for these changes:\n{changes}"
+        )),
+        None => line(format_args!("\nVisible UI elements (Accessibility summary):\n{controls}")),
     }
     text.push_str("\nReply with ONLY the JSON object. Think first only if it is unclear which control is meant.");
     text

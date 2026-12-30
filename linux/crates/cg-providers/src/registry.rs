@@ -17,6 +17,9 @@ pub use crate::cli::acp::CUSTOM;
 /// Settings from outside the app, by the name of the environment variable.
 pub type Environment = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
+/// Set to 1, it has the command-line tools told only what changed in the list of controls since the message before.
+const TREE_CHANGES: &str = "SKYPLANE_DESKTOP_TREE_CHANGES";
+
 pub struct Registry {
     keys: Arc<dyn KeyStore>,
     transport: Arc<dyn Transport>,
@@ -117,10 +120,17 @@ impl Registry {
     /// `key` is only for a service.
     fn make(&self, id: &str, model: Option<&str>, key: Result<String, String>) -> Option<Arc<dyn ModelProvider>> {
         let model = model.map(str::trim).filter(|model| !model.is_empty());
-        let agent = |profile| Some(Arc::new(CliProvider::new(Acp::new(profile, model))) as Arc<dyn ModelProvider>);
+        let tells_changes = (self.environment)(TREE_CHANGES).is_some_and(|value| value == "1");
+        let agent = |profile| {
+            Some(Arc::new(CliProvider::telling_changes(Acp::new(profile, model), tells_changes)) as Arc<dyn ModelProvider>)
+        };
         match id {
-            codex::ID => Some(Arc::new(CliProvider::new(Codex::new(Subscription::find(id)?.program(), model)))),
-            claude::ID => Some(Arc::new(CliProvider::new(Claude::new(Subscription::find(id)?.program(), model)))),
+            codex::ID => {
+                Some(Arc::new(CliProvider::telling_changes(Codex::new(Subscription::find(id)?.program(), model), tells_changes)))
+            }
+            claude::ID => {
+                Some(Arc::new(CliProvider::telling_changes(Claude::new(Subscription::find(id)?.program(), model), tells_changes)))
+            }
             skydive::ID => {
                 let sign_in = skydive::sign_in_file((self.environment)("CODEX_HOME"));
                 Some(Arc::new(Skydive::new(model, sign_in, self.transport.clone())))
