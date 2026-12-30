@@ -1,14 +1,18 @@
 //! What can be asked of the desktop itself instead of a window: what plays, how loud it is, and how the window
 //! in front lies there.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum DesktopControl {
     Media(MediaControl),
     /// Of the window in front.
     Window(WindowChange),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum MediaControl {
     Pause,
     Resume,
@@ -21,7 +25,8 @@ pub enum MediaControl {
     Unmute,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum WindowChange {
     Maximize,
     /// Back from being maximized.

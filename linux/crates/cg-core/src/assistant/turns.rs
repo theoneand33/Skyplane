@@ -129,7 +129,9 @@ impl Actor {
         let (stop, stopped) = oneshot::channel();
         let (engine, messages) = (self.engine.clone(), self.messages.clone());
         let ((settled, done), work) = (self.take_turns(), instruction.clone());
+        let is_taught = self.is_teaching();
         tokio::spawn(async move {
+            // The next turn begins once this is gone.
             let _done = done;
             tokio::pin!(stopped);
             let begun = async {
@@ -161,6 +163,10 @@ impl Actor {
                     reason = &mut stopped => {
                         engine.interrupt(reason.unwrap_or("Stopped")).await;
                         let _ = messages.send(Message::Interrupted);
+                        if is_taught {
+                            // The lesson needs it before the turn that goes on with the step is over.
+                            let _ = messages.send(Message::LeftOff(id, turn.await.deeds));
+                        }
                         return;
                     }
                     Some(event) = events.recv() => {
@@ -182,7 +188,7 @@ impl Actor {
     pub(super) fn stop_turn(&mut self, reason: &'static str) -> bool {
         self.set_confirmation(None);
         let Some(turn) = self.turn.take() else { return false };
-        self.learn_later(&turn.instruction.text);
+        self.learn_later(turn.id, &turn.instruction.text);
         // It may have ended by itself.
         let _ = turn.stop.send(reason);
         self.signal(Signal::Clear);
@@ -274,9 +280,12 @@ impl Actor {
     }
 
     pub(super) fn turn_over(&mut self, id: u64, result: TurnResult) {
-        let Some(turn) = self.turn.take_if(|turn| turn.id == id) else { return };
+        let Some(turn) = self.turn.take_if(|turn| turn.id == id) else {
+            // It was over just before it was stopped.
+            return self.learn_done(id, &result.deeds);
+        };
         self.set_confirmation(None);
-        self.learn(&turn.instruction.text, &result);
+        self.learn(id, &turn.instruction.text, &result);
         self.look_for_unfinished();
         // After their own "no" the user knows.
         if result.can_retry {

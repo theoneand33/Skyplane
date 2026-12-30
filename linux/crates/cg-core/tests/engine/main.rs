@@ -13,6 +13,7 @@ mod observation;
 mod picture;
 mod progress;
 mod proof;
+mod record;
 mod routines;
 mod scrolling;
 mod support;
