@@ -180,7 +180,8 @@ async fn open(hand: &Hand, action: DesktopAction) -> Option<Opened> {
     }
     let way_back = shared.desktop.way_back(&action).await?;
     hand.live().ok()?;
-    let lead = Lead { approach: false, check: Check::Never, target: None, keeps_field: false, approved: false };
+    let lead =
+        Lead { approach: false, check: Check::Never, target: None, keeps_field: false, approved: false, watched_until_ms: None };
     let performed = shared.perform(&action, &on, lead, cancel).await;
     Some(Opened { ran: Ran { action, on, performed, part: None, ended_ms: monotonic_ms() }, way_back })
 }

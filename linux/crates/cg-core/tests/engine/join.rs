@@ -940,7 +940,11 @@ async fn a_text_replaces_another_once_that_is_selected_and_else_after_the_usual_
             .start();
         *world.screen.selections.lock().unwrap() = selections.into();
         world.engine.submit("Replace it").await;
-        assert_eq!(world.desktop.kinds(), [Kind::Click, Kind::PressKey, second.kind], "{name}");
+        let mut kinds = world.desktop.kinds();
+        // Until the usual pause is over each letter goes by itself.
+        kinds.dedup_by(|a, b| *a == Kind::TypeText && a == b);
+        assert_eq!(kinds, [Kind::Click, Kind::PressKey, second.kind], "{name}");
+        assert_eq!(world.desktop.typed(), second.text.as_deref().unwrap_or_default(), "{name}");
         let times = times.lock().unwrap();
         let waited = times[2] - times[1];
         assert!(waited >= pause && waited < pause + ms(40), "{name}: {waited:?}");
@@ -969,4 +973,43 @@ async fn a_text_that_is_written_after_select_all_is_typed_without_a_look_once_th
         looks.push(*world.screen.fresh_calls.lock().unwrap());
     }
     assert!(looks[1] < looks[0] && looks[2] == looks[0], "{looks:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_text_over_a_selected_one_stops_where_the_field_loses_the_keyboard() {
+    let text = "a text that is long enough to be typed while it is written";
+    let select = press("a", &[Modifier::MAIN_NAME]);
+    let written = vec![
+        (ms(0), DecisionChunk::Action { action: select.clone(), index: 0 }),
+        (ms(0), DecisionChunk::Text { text: text[..30].into(), index: 1 }),
+        (ms(0), DecisionChunk::Action { action: type_text(text), index: 1 }),
+    ];
+    let elsewhere =
+        [("another field", told("1", "City", false)), ("another window", told("2", "Search", false)), ("silence", None)];
+    for (name, lost) in elsewhere {
+        for parts in [vec![], written.clone()] {
+            let name = format!("{name}, {} parts", parts.len());
+            let model = Model::script(vec![check(vec![select.clone(), type_text(text)]), done(vec![])]).writing(parts);
+            // The keyboard is elsewhere for good, also when the screen is looked at again.
+            let screen = form(search());
+            let world = world(model).showing(screen);
+            let world = world.config(|config| (config.settle, config.types_over_once_selected) = (ms(400), true));
+            let world = world
+                .on_action(|action, screen| {
+                    if action.kind == Kind::TypeText {
+                        screen.ground.as_mut().unwrap().field = None;
+                    }
+                })
+                .start();
+            // Long enough for the questions before the first letter, of which there are one or two.
+            let there = vec![told("1", "Search", true); 6];
+            *world.screen.selections.lock().unwrap() = [there, vec![lost.clone()]].concat().into();
+            let result = world.engine.submit("Write it").await;
+            let typed = world.desktop.typed();
+            assert!(!typed.is_empty() && typed.len() < 6 && text.starts_with(&typed), "{name}: {typed:?} {:?}", result.outcomes);
+            let outcome = result.outcomes.iter().find(|outcome| outcome.kind == Kind::TypeText).unwrap();
+            assert!(outcome.skipped_due_to_stale_frame && outcome.advice.is_some(), "{name}: {outcome:?}");
+            assert!(outcome.detail.contains(&format!("first {} characters", typed.len())), "{name}: {outcome:?}");
+        }
+    }
 }

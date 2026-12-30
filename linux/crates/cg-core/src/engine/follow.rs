@@ -190,6 +190,13 @@ impl Hand {
             && self.shared.screen.selection().await.is_some_and(|now| join::is_selected(last.on, &now))
     }
 
+    /// Until when `next`, judged `on` this screen, has to watch that its field keeps the keyboard: to the end of the usual
+    /// pause after `last`, which ended at `since_ms`. `None` if there was a look since, which comes after that pause.
+    pub fn watched_until(&self, last: Step<'_>, since_ms: f64, next: &DesktopAction, on: &ScreenFrame) -> Option<f64> {
+        let has_looked = on.sequence != last.on.sequence;
+        (!has_looked && self.goes_by_selection(last, next)).then(|| since_ms + millis(self.shared.config.settle))
+    }
+
     /// Whether `next` can follow on the screen `now`, or on a later one if the application is only slow to answer.
     async fn once_answered(
         &self,

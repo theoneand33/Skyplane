@@ -1,7 +1,7 @@
 #!/bin/bash
 # Replaces the text of fields in real windows with and without a pause after "select all", each on an Xvfb display of its own:
 #   replace.sh BENCH RUNS [WINDOW...]
-# BENCH is the built skyplane-desktop-bench. Windows: chromium electron gtk3 gtk4 qt-widgets qt-quick. Needs Xvfb, openbox,
+# BENCH is the built skyplane-desktop-bench. FIELDS=MovesLate,Moves tries only these fields. Windows: chromium electron gtk3 gtk4 qt-widgets qt-quick. Needs Xvfb, openbox,
 # xdotool, at-spi2-core and PyGObject, the libraries of Qt 6, and the program of Electron in ELECTRON.
 set -u
 # Electron dies with its session, and its dump would take many gigabytes.
@@ -47,4 +47,4 @@ case $window in
 esac >&2
 until_true xdotool search --onlyvisible --name '^Replace'
 xdotool windowactivate --sync "$(xdotool search --onlyvisible --name '^Replace' | tail -1)"; sleep 1.5
-"$bench" replace --runs "$runs"
+"$bench" replace --runs "$runs" ${FIELDS:+--field "$FIELDS"}

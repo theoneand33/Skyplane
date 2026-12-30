@@ -11,6 +11,7 @@ use cg_core::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, T
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError, ScreenCapture, Sharing};
 use cg_desktop::paused::PausedApps;
 use cg_desktop::session::SharedDesktop;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::time::sleep;
@@ -53,11 +54,15 @@ struct Seen {
     right: usize,
     /// The engine saw that something was wrong, and typed nothing.
     held_back: usize,
+    /// The engine stopped in the middle and said so: the right field holds the beginning, and no other changed.
+    cut: Vec<String>,
     /// What the fields held instead, with the name of each that changed.
     wrong: Vec<String>,
 }
 
-pub async fn replace(runs: usize) -> Result<(), Failure> {
+/// In all fields, or `only` in some.
+pub async fn replace(runs: usize, only: &[String]) -> Result<(), Failure> {
+    let fields: Vec<_> = FIELDS.iter().filter(|(field, _)| only.is_empty() || only.iter().any(|name| name == field)).collect();
     let desk = X11::open()?;
     let desktop = Arc::new(SharedDesktop::new(desk.clone(), PausedApps::default()));
     desktop.start().await?;
@@ -72,26 +77,32 @@ pub async fn replace(runs: usize) -> Result<(), Failure> {
     };
     let engines = [engine(false)?, engine(true)?];
     println!("load {}", crate::load()?);
-    println!("{runs} runs each way. right, held back, wrong; median ms from \"select all\" to the first letter, and of the turn");
-    let mut seen: Vec<[Seen; 2]> = FIELDS.iter().map(|_| Default::default()).collect();
+    println!(
+        "{runs} runs each way. right, held back, cut short, wrong; median ms from \"select all\" to the first letter, and of the turn"
+    );
+    let mut seen: Vec<[Seen; 2]> = fields.iter().map(|_| Default::default()).collect();
     for round in 0..runs {
-        for ((field, _), seen) in FIELDS.iter().zip(&mut seen) {
+        for ((field, _), seen) in fields.iter().zip(&mut seen) {
             // Each way comes first equally often.
             for way in if round % 2 == 0 { [0, 1] } else { [1, 0] } {
                 run(field, &engines[way], &model, &desk, &desktop, &mut seen[way]).await?;
             }
         }
     }
-    for ((field, about), ways) in FIELDS.iter().zip(&seen) {
+    for ((field, about), ways) in fields.iter().zip(&seen) {
         for (name, seen) in ["pause", "poll"].iter().zip(ways) {
-            let Seen { pauses, turns, right, held_back, wrong } = seen;
+            let Seen { pauses, turns, right, held_back, cut, wrong } = seen;
             if turns.is_empty() {
                 println!("{field:<9}{name:<6}is not in this window");
                 continue;
             }
             let (pause, turn) = (percentile(pauses, 0.5), percentile(turns, 0.5));
-            println!("{field:<9}{name:<6}{right:>4}{held_back:>4}{:>4}{pause:>8.0}{turn:>8.0}  {about}", wrong.len());
-            if let Some(example) = wrong.first() {
+            println!(
+                "{field:<9}{name:<6}{right:>4}{held_back:>4}{:>4}{:>4}{pause:>8.0}{turn:>8.0}  {about}",
+                cut.len(),
+                wrong.len()
+            );
+            for example in [cut.first(), wrong.first()].into_iter().flatten() {
                 println!("{:<15}such as {example}", "");
             }
         }
@@ -148,10 +159,14 @@ async fn run(
     seen.turns.push(took.as_secs_f64() * 1_000.0);
     seen.pauses.extend(pause(&strokes));
     let has_typed = result.outcomes.iter().any(|outcome| outcome.succeeded && outcome.kind == Kind::TypeText);
-    if serde_json::from_str::<serde_json::Value>(changed)? == serde_json::json!({ field: TEXT }) {
+    let changed_to: HashMap<String, String> = serde_json::from_str(changed)?;
+    let only = changed_to.get(field).filter(|_| changed_to.len() == 1);
+    if only.is_some_and(|text| text == TEXT) {
         seen.right += 1;
     } else if changed == "{}" && !has_typed {
         seen.held_back += 1;
+    } else if !has_typed && only.is_some_and(|text| TEXT.starts_with(text.as_str())) {
+        seen.cut.push(changed.to_owned());
     } else {
         seen.wrong.push(changed.to_owned());
     }

@@ -56,6 +56,9 @@ enum Task {
     Replace {
         #[arg(long, default_value_t = 10)]
         runs: usize,
+        /// Only these fields, with commas between them.
+        #[arg(long, value_delimiter = ',')]
+        field: Vec<String>,
     },
     /// Stages that do not need a desktop: pictures and speech recognition.
     Stages {
@@ -113,7 +116,7 @@ fn main() -> ExitCode {
             runtime().and_then(|runtime| runtime.block_on(one(&scenario, types_over_once_selected)))
         }
         #[cfg(target_os = "linux")]
-        Task::Replace { runs } => runtime().and_then(|runtime| runtime.block_on(stages::replace(runs))),
+        Task::Replace { runs, field } => runtime().and_then(|runtime| runtime.block_on(stages::replace(runs, &field))),
         Task::Stages { runs } => runtime().and_then(|runtime| runtime.block_on(stages::run(runs))),
         #[cfg(target_os = "linux")]
         Task::Outline { pid, title, runs, show } => {

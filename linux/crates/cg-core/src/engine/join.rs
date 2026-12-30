@@ -182,9 +182,14 @@ pub(super) fn types_over(last: Step<'_>, next: &DesktopAction) -> bool {
 
 /// Whether all of the field that had the keyboard on `then` is selected, and it still has the keyboard.
 pub(super) fn is_selected(then: &ScreenFrame, now: &Selection) -> bool {
+    now.is_whole && has_keys(then, now)
+}
+
+/// Whether the field that had the keyboard on `then` still has it, whatever is selected there.
+pub(super) fn has_keys(then: &ScreenFrame, now: &Selection) -> bool {
     let is_there =
         |ground: &Ground| ground.window == now.window && ground.field.as_ref().is_some_and(|field| field.id == now.field);
-    now.is_whole && then.ground.as_ref().is_some_and(is_there)
+    then.ground.as_ref().is_some_and(is_there)
 }
 
 pub(super) fn undoes(press: &DesktopAction) -> bool {

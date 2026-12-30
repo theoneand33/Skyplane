@@ -11,6 +11,7 @@ use super::follow::{Next, Trail};
 use super::hand::Hand;
 use super::perform::{Check, Lead, Performed};
 use super::repeats::{Fingerprint, Repeats};
+use super::watched::Typed;
 use super::{join, log};
 use crate::clock::monotonic_ms;
 use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Reach, ScreenAnnotation, ScreenFrame};
@@ -238,9 +239,16 @@ impl Worker {
             target: action.named.as_ref().and_then(|_| join::control_at(&on, &action)).cloned(),
             keeps_field: false,
             approved: false,
+            watched_until_ms: self.watched_until(&action, &on),
         };
         let performed = self.hand.shared.perform(&action, &on, lead, &self.hand.cancel).await;
-        Some(Ran { action, on, performed, part: None, ended_ms: monotonic_ms() })
+        let part = performed.part.clone();
+        Some(Ran { action, on, performed, part, ended_ms: monotonic_ms() })
+    }
+
+    fn watched_until(&self, action: &DesktopAction, on: &ScreenFrame) -> Option<f64> {
+        let last = self.ran.last()?;
+        self.hand.watched_until(join::Step { action: &last.action, on: &last.on }, last.ended_ms, action, on)
     }
 
     /// Types a text while it is being written. `None` if nothing of it was typed.
@@ -249,8 +257,10 @@ impl Worker {
         let _in_use = shared.desktop_in_use.lock().await;
         let started = monotonic_ms();
         let (sender, pieces) = mpsc::unbounded_channel();
+        let watched_until_ms = self.watched_until(&part.action, &on);
         let feed = self.feed(part, parts, &on, sender);
-        let ((typed, end), fed) = tokio::join!(shared.desktop.type_pieces(pieces, &on, &self.hand.cancel), feed);
+        let typing = shared.type_watched(pieces, &on, watched_until_ms, &self.hand.cancel);
+        let (Typed { count: typed, end, lost }, fed) = tokio::join!(typing, feed);
         let Fed { action, whole, reason } = fed;
         // A stop ends the feed too, and the desktop may take that for the end of the text.
         let is_stopped = !whole && self.hand.cancel.is_cancelled();
@@ -264,7 +274,7 @@ impl Worker {
         let so_far: String = text.chars().take(typed).collect();
         let (outcome, part) = match end {
             Ok(()) if whole && typed == count => (ActionOutcome::success(&action, shared.typed(&action)), None),
-            Ok(()) => (only_typed(ActionOutcome::stale(&action, reason), &so_far), Some(so_far)),
+            Ok(()) => (only_typed(ActionOutcome::stale(&action, lost.unwrap_or(reason)), &so_far), Some(so_far)),
             Err(DesktopError::Cancelled) => (ActionOutcome::cancelled(&action), Some(so_far)),
             Err(DesktopError::Failed(detail)) => (ActionOutcome::failure(&action, detail), Some(so_far)),
         };

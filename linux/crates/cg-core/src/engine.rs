@@ -28,6 +28,7 @@ mod scrolling;
 mod turn;
 mod undo;
 mod watch;
+mod watched;
 
 pub use ahead::{Ahead, HeadStart};
 pub use watch::{Watch, WatchConfig, WatchEvent};
@@ -66,7 +67,8 @@ pub struct EngineConfig {
     /// Pause after input before the result is looked at.
     pub settle: Duration,
     /// Whether a text follows on "select all" of the same answer as soon as the field tells that all of it is selected,
-    /// without the rest of that pause and without a look. An experiment, off by default.
+    /// without the rest of that pause and without a look. Until the pause would have ended, the field is asked before each
+    /// letter whether it still has the keyboard, and the text stops if not. An experiment, off by default.
     pub types_over_once_selected: bool,
     /// How long the user must leave mouse and keyboard alone before Skyplane uses them.
     pub user_quiet: Duration,

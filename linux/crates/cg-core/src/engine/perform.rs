@@ -27,11 +27,13 @@ pub(super) struct Performed {
     pub outcome: ActionOutcome,
     /// The frame was too old to act on; looking again would not make the model faster.
     pub expired: bool,
+    /// The beginning of its text, if it had to stop there and can go on.
+    pub part: Option<String>,
 }
 
 impl From<ActionOutcome> for Performed {
     fn from(outcome: ActionOutcome) -> Self {
-        Self { outcome, expired: false }
+        Self { outcome, expired: false, part: None }
     }
 }
 
@@ -40,7 +42,8 @@ impl Performed {
         match stale {
             Stale::Changed(reason) => ActionOutcome::stale(action, format!("Skipped stale action: {reason}")).into(),
             Stale::Expired(reason) => {
-                Self { outcome: ActionOutcome::stale(action, format!("Rejected expired frame: {reason}")), expired: true }
+                let outcome = ActionOutcome::stale(action, format!("Rejected expired frame: {reason}"));
+                Self { expired: true, ..outcome.into() }
             }
         }
     }
@@ -58,6 +61,8 @@ pub(super) struct Lead {
     pub keeps_field: bool,
     /// The user has just allowed this very action.
     pub approved: bool,
+    /// For a text: until when to ask before each letter whether its field still has the keyboard.
+    pub watched_until_ms: Option<f64>,
 }
 
 impl Shared {
@@ -110,6 +115,9 @@ impl Shared {
         }
         if cancel.is_cancelled() {
             return ActionOutcome::cancelled(action).into();
+        }
+        if let Some(until_ms) = lead.watched_until_ms {
+            return self.perform_watched(action, frame, until_ms, cancel).await;
         }
         let done = match action.kind {
             Kind::ScrollTo => self.scroll_to(action, frame, cancel).await,

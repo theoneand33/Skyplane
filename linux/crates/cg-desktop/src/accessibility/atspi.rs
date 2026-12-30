@@ -424,7 +424,9 @@ impl Inspector for AtSpi {
         let field = lock(&self.focused).clone()?;
         let bus = self.connection.connection();
         let states = async { field.as_accessible_proxy(bus).await.ok()?.get_state().await.ok() };
-        let (states, is_selected) = timeout(FOCUS_LIMIT, async { tokio::join!(states, is_selected(bus, &field)) }).await.ok()?;
+        // The keyboard comes last, since a letter may follow on the answer and has to go where it is by then.
+        let told = async { (is_selected(bus, &field).await, states.await) };
+        let (is_selected, states) = timeout(FOCUS_LIMIT, told).await.ok()?;
         // Another one may have it by now.
         let is_same = lock(&self.focused).as_ref() == Some(&field) && states?.contains(State::Focused);
         is_same.then_some((id(&field)?, is_selected?))

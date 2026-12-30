@@ -760,11 +760,55 @@ nothing. In 2 of 48 runs the text was out before the move. The other fields of t
 each way. In a trial round before, on a busier machine (load 11), one run without the setting lost text in Electron, in the field that
 selects 30 ms late.
 
+**A guard on the keyboard.** The setting now also asks before each letter whether the same field and window still have the keyboard,
+until the usual 220 ms after Ctrl+A are over (`engine/watched`). If not, or if the field does not tell, the text stops there, and
+the model hears how much was typed. This is stricter than to listen for focus events or to ask between chunks. **It is not enough: 21 of
+48 runs in the field that moves the keyboard late were still wrong**, after 46 of 48 without it. The setting stays off.
+
+All six windows side by side, 8 runs each way for each field, load 6 at the start, up to 8, and 2 at the end. "Cut short" means that the
+right field holds only the beginning of the new text, no other field changed, and the engine knows it. The old text is lost then, while
+the pause leaves it as it was.
+
+| Field | Runs each way | Wrong, off | on | Cut short, on | "Select all" to first letter, off | on | Turn, off | on |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Ordinary: one line, several, 50 000 letters, an editable part of a page | 168 | 0 | 0 | 0 | 283–321 | 2–10 | 945–1196 | 670–922 |
+| Qt Widgets, several lines (as above) | 8 | 0 | 0 | 0 | none typed | none typed | 1713 | 1700 |
+| A page that is busy for 150 ms | 16 | 0 | 0 | 0 | 294–298 | 133–137 | 959–976 | 788–881 |
+| Selects by itself 30 ms after Ctrl+A | 48 | 0 | 0 | 0 | 288–302 | 14–21 | 931–1031 | 690–824 |
+| The same after 100 ms | 48 | 0 | 0 | 0 | 284–301 | 85–91 | 959–1029 | 770–889 |
+| The same after 200 ms | 48 | 0 | 0 | 0 | 282–305 | 180–195 | 950–1058 | 808–932 |
+| All selected by the click, and again 100 ms after Ctrl+A | 48 | 0 | 0 | 0 | 283–298 | 285–305 | 928–1019 | 932–1053 |
+| Ctrl+A gives the keyboard to another field, or opens a dialog with one | 96 | 0 | 0 | 0 | none typed | none typed | 697–821 | 716–815 |
+| **Moves the keyboard after 100 ms:** GTK 3 and GTK 4 | 16 | 0 | **0** | 16 | none typed | 3–4 | 704–735 | 820–829 |
+| The same in Qt Widgets and Qt Quick | 16 | 0 | **5** | 11 | none typed | 7–11 | 769–789 | 834–891 |
+| The same in Chromium and Electron | 16 | 0 | **16** | 0 | none typed | 3–5 | 753–773 | 881–902 |
+
+A round of 16 runs in each window with only the last field, before that and with the same code: wrong in 32 of 32 runs in Chromium and
+Electron, 10 of 32 in Qt and 3 of 32 in GTK. So the 0 for GTK above is luck in part.
+
+Two things remain. In GTK and Qt one letter goes astray if the keyboard moves between the answer and the key. In Chromium and Electron
+two to four do, since they tell of the move only some letters later. No question before a key can close the first gap, and to wait until
+each letter shows in the field could at best bring the second down to one letter. A text that is given to the field itself over AT-SPI,
+and not to whatever has the keyboard, would have no such gap. That was not tried.
+
+**Stand-in**, two rounds of 5 runs each way, one run at a time, load 5 to 1. Medians of each round in milliseconds. All 40 runs did what
+was asked. A question takes an assumed 1 ms here, too.
+
+| Scenario | "Select all" to first letter, off | on | Until the last input, off | on | Whole request, off | on |
+|---|---:|---:|---:|---:|---:|---:|
+| replace, one field | 276, 256 | 12, 12 | 1725, 1736 | 1547, 1533 | 1821, 1793 | 1624, 1607 |
+| replace-two, a form | 276, 279 | 11, 11 | 2682, 2638 | 2207, 2215 | 2785, 2759 | 2270, 2270 |
+
+So the first letter still comes about 280 to 310 ms sooner in ordinary real fields, and 245 to 270 here. The questions make the typing itself
+slower: the real turns there end 164 to 304 ms sooner, with a median of 272.
+
 Not covered: Firefox, which was not installed, and a selection that only looks whole over AT-SPI. How common fields with a Ctrl+A of
 their own are was not measured.
 
 ```sh
 ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8
+# Only the field that moves the keyboard late:
+FIELDS=MovesLate ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 16
 ```
 
 ## To confirm on a Plasma laptop
