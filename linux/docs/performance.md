@@ -21,7 +21,7 @@ CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- outline --pid PID --title TITLE
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- model     # asks your Claude Code
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 37 questions to it, right or wrong
-CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- tree      # 144 clicks by it, with all controls or only what changed
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- tree      # 324 clicks by it, with all controls, only what changed, or moves as well
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- skydive   # 18 whole tasks for Skydive
 SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the stages of your own requests
 ```
@@ -682,8 +682,8 @@ after a scroll, since only the last one of an answer is measured and corrected.
 
 An experiment, off unless `SKYPLANE_DESKTOP_TREE_CHANGES=1` is set. A kept conversation with a command-line tool gets the
 whole list of controls once, and after that only what is new, different or gone (`prompt/changes`). It gets the whole list
-again in a new conversation, after a stopped question, if a changed name is there more than once, and if the changes are not
-less than half as long. Services with an API key get every question alone, so nothing changes for them, nor for Skydive.
+again in a new conversation, after a stopped question, if it stays unclear which of several controls with one name is meant,
+and if the changes are not less than half as long. Services with an API key get every question alone, so nothing changes for them, nor for Skydive.
 
 `tree` asks the **real** Claude Code 2.1.358 (Sonnet) for twelve clicks in one conversation. The window is a **stand-in**
 whose picture has no labels, so a right click needs the list. 8 conversations of each kind, both ways in turns, six
@@ -722,6 +722,54 @@ is sent. These are chosen actions, not how often users do them, and a dialog of 
 
 `loop` cannot show the difference: its scripted model takes the same time for a message of any length. `cases` asks one question
 in each conversation, which always has the whole list. Not measured: Codex and ACP agents, and whole tasks in real applications.
+
+### What moved together, as one move
+
+With the setting, a scrolled page or what a new line pushes down is now told as one move: the part of the picture where the
+controls were, how far they went, and how many of them went out of view. Only what is new, different or gone besides is
+listed. **It sends fewer tokens but is slower than the whole list**, since Claude thinks before it adds the distance.
+The numbers above are of the setting without moves, which `tree --ways changes` still measures.
+
+**Real** windows as above, with 13 more actions in each: scrolling by one to four notches, a line above the scrolled list
+and a row in it. Places are in pixels of a picture 1024 wide, as Skyplane sends them. How many are told as less than the whole list:
+
+| | Changes, actions above | Moves, actions above | Changes, added actions | Moves, added actions |
+|---|---|---|---|---|
+| Chromium | 8 of 16 | 14 of 16 | 2 of 13 | 11 of 13 |
+| GTK 3 | 7 of 14 | 13 of 14 | 0 of 13 | 13 of 13 |
+| GTK 4 | 8 of 14 | 14 of 14 | 2 of 13 | 13 of 13 |
+| Together | 23 of 44 | 41 of 44 | 4 of 39 | 37 of 39 |
+
+The 23 were 22 before: rows that are replaced in Chromium are now just short enough. Still whole: a dialog in Chromium that
+hides the page, and its closing, other rows in GTK 3, and scrolling Chromium by three or four notches, which leaves too little.
+
+Answers of the **real** Claude Code (Sonnet), five or six processes at once, load 2 to 4, the three ways in turns. "Scrolled" is a
+**stand-in** page of 760 links, 190 of them in view, that moves before 10 of 11 clicks. The last rows replay the lists of the real windows,
+in conversations of up to twelve. Medians without the first question of each conversation, p90 in brackets, milliseconds.
+
+| Window | List | New input tokens, median (mean) | First token | First action | Clicks right |
+|---|---|---:|---:|---:|---:|
+| Small, 33 clicks each | whole | 1885 (1906) | 1600 (2010) | 1737 (2147) | 33 of 33 |
+| | changes | 1184 (1245) | 1495 (2091) | 1628 (2226) | 33 of 33 |
+| | moves | 1184 (1537) | 1528 (1899) | 1666 (2034) | 33 of 33 |
+| Large, 66 each | whole | 6741 (6925) | 1198 (1544) | 1403 (1758) | 66 of 66 |
+| | changes | 1191 (1703) | 1030 (1480) | 1199 (1634) | 66 of 66 |
+| | moves | 1198 (1207) | 1137 (1831) | 1287 (1941) | 66 of 66 |
+| Scrolled, 66 each | whole | 6865 (6910) | 1539 (1980) | 1704 (2120) | 66 of 66 |
+| | changes | 6865 (6394) | 1458 (1922) | 1610 (2090) | 66 of 66 |
+| | moves | 2389 (2623) | 1854 (2458) | 1981 (2567) | 66 of 66 |
+| Real lists, 180 each | whole | 2255 (3222) | 1565 (2118) | 1690 (2249) | 180 of 180 |
+| | changes | 2221 (2202) | 1607 (2239) | 1746 (2351) | 180 of 180 |
+| | moves | 1341 (1430) | 1780 (2444) | 1895 (2538) | 179 of 180 |
+
+Saved by moves until the first action, against the whole list, with the 95 % interval: 71 ms (-78 to 320) small, 123 (-5 to 308) large,
+**-277 (-487 to -173)** scrolled and **-202 (-356 to -78)** on the real lists. By changes alone: 109 (-65 to 368), 194 (87 to 398), 89 (5 to
+139) and -54 (-133 to 52). The scrolled page's 89 cannot come from the list, since nearly every question had the whole one.
+
+In the scrolled window a click on a tool that stays where it is took 1581 ms with moves and 1704 with the whole list. One on a link took
+2115 and 1704, and Claude wrote 97 tokens instead of 43 for it: it thinks first. Telling it to add in its head without thinking first did
+not help: -315 ms (-415 to -193) scrolled, -114 (-273 to 56) on the real lists. The one wrong answer scrolled to a row instead of clicking
+it. Of the first questions, which always have the whole list, 5 of 99 were not answered with a click, because the picture shows no window.
 
 ## Scripts
 

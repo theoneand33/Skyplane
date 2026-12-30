@@ -1,7 +1,7 @@
-//! What it brings to tell the real Claude Code only which controls changed. One conversation is twelve clicks in one
-//! made-up window, which opens and closes a dialog and menus and moves some of its parts. Both ways get the same
-//! steps, whatever the model answers, and each click is judged. The picture has no labels, so only the list of
-//! controls tells where something is.
+//! What it brings to tell the real Claude Code only which controls changed. One conversation is up to twelve clicks in
+//! one window: a made-up one, which opens and closes a dialog and menus and moves some of its parts or scrolls, or a real
+//! one whose lists were read before. Every way gets the same steps, whatever the model answers, and each click is judged.
+//! The picture has no labels, so only the list of controls tells where something is.
 
 use crate::Failure;
 use cg_bench::desk::outline;
@@ -18,9 +18,9 @@ use cg_core::trace::{self, Stage};
 use cg_desktop::capture::Picture;
 use cg_providers::cli::claude::Claude;
 use cg_providers::cli::{CliProvider, Program};
-use cg_providers::prompt;
+use cg_providers::prompt::{self, Controls};
 use clap::{Args, ValueEnum};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -29,6 +29,26 @@ enum Size {
     Small,
     /// The same with a page of 190 links.
     Large,
+    /// The same with a page of 760 links, of which 190 are in view. It scrolls before most clicks.
+    Scrolled,
+}
+
+/// See [`Controls`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Way {
+    Whole,
+    Changes,
+    Moves,
+}
+
+impl From<Way> for Controls {
+    fn from(way: Way) -> Self {
+        match way {
+            Way::Whole => Self::Whole,
+            Way::Changes => Self::Changes,
+            Way::Moves => Self::Moves,
+        }
+    }
 }
 
 #[derive(Args)]
@@ -36,8 +56,14 @@ pub struct Options {
     /// Conversations of each kind.
     #[arg(long, default_value_t = 3)]
     rounds: usize,
-    #[arg(long, value_enum, value_delimiter = ',', default_value = "small,large")]
+    #[arg(long, value_enum, value_delimiter = ',', default_value = "small,large,scrolled")]
     windows: Vec<Size>,
+    /// Folders with the lists of a real window after each action, in the order of their names. They take the place of
+    /// the made-up windows.
+    #[arg(long, value_delimiter = ',')]
+    lists: Vec<PathBuf>,
+    #[arg(long, value_enum, value_delimiter = ',', default_value = "whole,changes,moves")]
+    ways: Vec<Way>,
     /// Leaves out the picture, as the engine does if the list describes the window whole.
     #[arg(long)]
     no_picture: bool,
@@ -87,24 +113,68 @@ const PAGE_MOVES_AT: usize = 8;
 /// More than half of the height of a link or a chapter, so that a click at the place before misses.
 const MOVED_BY: f64 = 22.0;
 
+/// How far the scrolled page moves before each click. The fifth time a line of 22 pixels comes in above it.
+const SCROLLS: [f64; 12] = [0.0, -120.0, -200.0, 0.0, 22.0, -120.0, -160.0, 200.0, -120.0, -400.0, 160.0, -240.0];
+/// The page in the window.
+const VIEW: std::ops::Range<f64> = 180.0..940.0;
+
+/// One click, and what the window shows before it. Places are in pixels of the picture.
+struct Step {
+    name: String,
+    target: Rect2D,
+    list: String,
+    /// What to paint, with its brightness.
+    shapes: Vec<(Rect2D, u8)>,
+}
+
+fn in_picture(place: Rect2D) -> Rect2D {
+    Rect2D::new(place.x * SCALE, place.y * SCALE, place.width * SCALE, place.height * SCALE)
+}
+
 impl Size {
-    fn clicks(self) -> &'static [&'static str; 12] {
+    fn steps(self) -> Vec<Step> {
+        let mut scene = self.scene();
+        let step = |step: usize| {
+            self.prepare(&mut scene, step);
+            let name = self.click(&scene, step);
+            let shown = scene.parts.iter().filter(|part| part.is_shown);
+            let shapes = shown.map(|part| (in_picture(part.place), if part.role == "dialog" { 245 } else { 160 })).collect();
+            let display = display();
+            let list = format!("[Open Apps] KWrite\n{}", outline(&scene, mapping(&display)));
+            let made = Step { name: name.into(), target: in_picture(scene.part(name).place), list, shapes };
+            click_on(&mut scene, name);
+            made
+        };
+        (0..SMALL.len()).map(step).collect()
+    }
+
+    fn click(self, scene: &Scene, step: usize) -> &'static str {
         match self {
-            Self::Small => &SMALL,
-            Self::Large => &LARGE,
+            Self::Small => SMALL[step],
+            Self::Large => LARGE[step],
+            // Now and then something that stays where it is.
+            Self::Scrolled if step % 4 == 3 => ["Bold", "Italic", "Export"][step / 4],
+            Self::Scrolled => {
+                let links: Vec<&Part> = scene.parts.iter().filter(|part| part.role == "link" && part.is_shown).collect();
+                links[(step * 37 + 5) % links.len()].name
+            }
         }
     }
 
     fn scene(self) -> Scene {
         let mut scene = Scene::export();
-        if self == Self::Large {
-            let links = CITIES.iter().enumerate().flat_map(|(row, city)| {
+        if self != Self::Small {
+            // The scrolled page goes on with the same towns under other names.
+            let pages = if self == Self::Scrolled { &["", "New ", "Old ", "Upper "][..] } else { &[""] };
+            let towns = pages.iter().flat_map(|page| CITIES.iter().map(move |city| format!("{page}{city}")));
+            let links = towns.enumerate().flat_map(|(row, town)| {
                 TOPICS.iter().enumerate().map(move |(column, topic)| {
-                    let name = format!("{topic} in {city}").leak();
+                    let name = format!("{topic} in {town}").leak();
                     part("link", name, 460.0 + column as f64 * 134.0, 180.0 + row as f64 * 40.0, 130.0, 36.0)
                 })
             });
             scene.parts.extend(links);
+            scene.parts.iter_mut().for_each(show_in_view);
         }
         scene
     }
@@ -116,14 +186,52 @@ impl Size {
             Self::Large => {
                 part.role == "link" && (step == PAGE_MOVES_AT || step == COLUMN_MOVES_AT && part.name.starts_with(TOPICS[0]))
             }
+            Self::Scrolled => part.role == "link",
         };
-        scene.parts.iter_mut().filter(|part| moves(part)).for_each(|part| part.place.y += MOVED_BY);
+        let by = if self == Self::Scrolled { SCROLLS[step] } else { MOVED_BY };
+        scene.parts.iter_mut().filter(|part| moves(part)).for_each(|part| part.place.y += by);
+        scene.parts.iter_mut().for_each(show_in_view);
     }
 }
 
+fn show_in_view(part: &mut Part) {
+    if part.role == "link" {
+        part.is_shown = VIEW.contains(&part.place.center().y);
+    }
+}
+
+/// The steps in a real window. Each clicks something whose name is there only once.
+fn recorded(folder: &Path) -> Result<Vec<Step>, Failure> {
+    let mut files = std::fs::read_dir(folder)?.map(|file| Ok(file?.path())).collect::<Result<Vec<_>, std::io::Error>>()?;
+    files.sort();
+    let step = |(step, file): (usize, &PathBuf)| {
+        let list = std::fs::read_to_string(file)?;
+        let controls: Vec<(&str, &str, Rect2D)> = list.lines().filter_map(control).collect();
+        let is_only = |name: &str| controls.iter().filter(|(_, other, _)| *other == name).count() == 1;
+        let is_target = |(role, name, place): &&(&str, &str, Rect2D)| {
+            const WHOLE: [&str; 5] = ["frame", "window", "document web", "dialog", "scroll pane"];
+            !WHOLE.iter().any(|whole| role.starts_with(whole)) && is_only(name) && place.y >= 0.0 && place.max_y() <= 576.0
+        };
+        let targets: Vec<_> = controls.iter().filter(is_target).collect();
+        let (_, name, target) = targets.get((step * 37 + 5) % targets.len().max(1)).ok_or("Nothing to click")?;
+        let shapes = controls.iter().map(|(_, _, place)| (*place, 160)).collect();
+        Ok(Step { name: (*name).into(), target: *target, shapes, list: list.clone() })
+    };
+    files.iter().enumerate().map(step).collect()
+}
+
+/// The role, name and place in a line of a list.
+fn control(line: &str) -> Option<(&str, &str, Rect2D)> {
+    let (line, place) = line.trim().strip_suffix(')')?.rsplit_once(" @(")?;
+    let numbers: Vec<f64> = place.split([',', ' ', 'x']).filter_map(|number| number.parse().ok()).collect();
+    let [x, y, width, height] = numbers[..] else { return None };
+    let (role, rest) = line.split_once("] ")?.1.split_once(" \"")?;
+    Some((role, rest.split_once('"')?.0, Rect2D::new(x - width / 2.0, y - height / 2.0, width, height)))
+}
+
 struct Score {
-    size: Size,
-    tells_changes: bool,
+    window: String,
+    way: Way,
     step: usize,
     is_right: bool,
     first_token: f64,
@@ -137,25 +245,31 @@ struct Score {
 pub async fn run(options: Options) -> Result<(), Failure> {
     trace::collect();
     println!("load before {}", crate::load()?);
-    let kinds: Vec<(Size, bool)> = options.windows.iter().flat_map(|size| [(*size, false), (*size, true)]).collect();
+    let mut windows = Vec::new();
+    for folder in &options.lists {
+        windows.push((folder.file_name().unwrap_or_default().to_string_lossy().into_owned(), recorded(folder)?));
+    }
+    if windows.is_empty() {
+        windows.extend(options.windows.iter().map(|size| (format!("{size:?}"), size.steps())));
+    }
+    let kinds: Vec<_> = windows.iter().flat_map(|window| options.ways.iter().map(move |way| (window, *way))).collect();
     let mut scores = Vec::new();
     for round in 0..options.rounds {
         // In turns, and in another order each time, since the service is faster at some times.
         for place in 0..kinds.len() {
-            let (size, tells_changes) = kinds[(place + round) % kinds.len()];
-            scores.extend(conversation(size, tells_changes, &options).await?);
+            let ((window, steps), way) = kinds[(place + round) % kinds.len()];
+            scores.extend(conversation(window, steps, way, &options).await?);
         }
     }
     println!("\nWithout the first question of each conversation, medians (p90), milliseconds from the request:");
-    for (size, tells_changes) in kinds {
-        let own: Vec<&Score> = scores.iter().filter(|score| (score.size, score.tells_changes) == (size, tells_changes)).collect();
+    for ((window, _), way) in kinds {
+        let own: Vec<&Score> = scores.iter().filter(|score| (&score.window, score.way) == (window, way)).collect();
         let later = |value: fn(&Score) -> Option<f64>| {
             let values: Vec<f64> = own.iter().filter(|score| score.step > 0).filter_map(|score| value(score)).collect();
             format!("{:.0} ({:.0})", percentile(&values, 0.5), percentile(&values, 0.9))
         };
         println!(
-            "{size:?} {}: first token {}, first action {}, new tokens {}, cached tokens {}, {} of {} clicks right",
-            way(tells_changes),
+            "{window} {way:?}: first token {}, first action {}, new tokens {}, cached tokens {}, {} of {} clicks right",
             later(|score| Some(score.first_token)),
             later(|score| score.first_action),
             later(|score| Some(score.new as f64)),
@@ -168,67 +282,63 @@ pub async fn run(options: Options) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Prints how much shorter the message of a step gets, for lists that `outline --show` read in a real window.
-pub fn compare(before: &Path, after: &Path) -> Result<(), Failure> {
+/// Prints how much shorter the message of a step gets, and the message if it `shows` it, for lists that `outline --show` read in a real window.
+pub fn compare(before: &Path, after: &Path, shows: bool) -> Result<(), Failure> {
     let (before, after) = (std::fs::read_to_string(before)?, std::fs::read_to_string(after)?);
     let step = |ax_summary: String| TurnContext::new("", ScreenFrame { ax_summary, ..ScreenFrame::default() });
-    let (known, now) = (prompt::controls(&step(before)), step(after));
-    let length = |text: String| text.chars().count();
-    let rest = length(prompt::for_step(&step(String::new())));
-    let whole = length(prompt::for_step(&now)) - rest;
-    let told = length(prompt::for_next_step(&now, Some(&known))) - rest;
-    println!("{whole} characters whole, {told} told");
+    let now = step(after);
+    let length =
+        |tells: Controls, context: &TurnContext| prompt::for_next_step(context, tells, Some(&before)).text.chars().count();
+    let rest = length(Controls::Whole, &step(String::new()));
+    let [whole, changes, moves] = [Controls::Whole, Controls::Changes, Controls::Moves].map(|tells| length(tells, &now) - rest);
+    println!("{whole} characters whole, {changes} as changes, {moves} with moves");
+    if shows {
+        println!("{}", prompt::for_next_step(&now, Controls::Moves, Some(&before)).text);
+    }
     Ok(())
 }
 
-fn way(tells_changes: bool) -> &'static str {
-    if tells_changes { "changes" } else { "whole" }
-}
-
-async fn conversation(size: Size, tells_changes: bool, options: &Options) -> Result<Vec<Score>, Failure> {
+async fn conversation(window: &str, steps: &[Step], way: Way, options: &Options) -> Result<Vec<Score>, Failure> {
     let claude = Claude::new(Program("claude".into()), options.model.as_deref());
-    let provider = CliProvider::telling_changes(claude, tells_changes);
+    let provider = CliProvider::telling(claude, way.into());
     provider.warm_up().await;
-    let mut scene = size.scene();
     let mut scores = Vec::new();
-    for (step, name) in size.clicks().iter().enumerate() {
-        size.prepare(&mut scene, step);
-        let context = context(&scene, size.clicks(), step, options.no_picture);
+    for (index, step) in steps.iter().enumerate() {
+        let context = context(steps, index, options.no_picture);
         trace::take();
         let answer = provider.decide(&context, &|_| {}, &CancellationToken::new()).await?;
         let marks = trace::take();
         let at = |stage: Stage| marks.iter().find(|mark| mark.stage == stage).map(|mark| mark.at_ms);
         let sent = at(Stage::RequestSent).unwrap_or(f64::NAN);
         let click = answer.actions.first().filter(|action| action.kind == Kind::Click);
-        let point = click.and_then(|click| Some(Point2D::new(click.x? / SCALE, click.y? / SCALE)));
+        let point = click.and_then(|click| Some(Point2D::new(click.x?, click.y?)));
         let usage = answer.usage.unwrap_or_default();
         let score = Score {
-            size,
-            tells_changes,
-            step,
-            is_right: point.is_some_and(|point| scene.part(name).place.contains(point)),
+            window: window.into(),
+            way,
+            step: index,
+            is_right: point.is_some_and(|point| step.target.contains(point)),
             first_token: at(Stage::FirstToken).unwrap_or(f64::NAN) - sent,
             first_action: at(Stage::FirstActionParsed).map(|at| at - sent),
             new: usage.input_tokens + usage.written_input_tokens,
             cached: usage.cached_input_tokens,
         };
         println!(
-            "{} {size:?} {} {:>2} {name:<15} first token {:>5.0}, first action {:>5.0}, new {:>5}, cached {:>6}, written {:>4}, list {:>5} characters",
+            "{} {window} {way:?} {:>2} {:<15} first token {:>5.0}, first action {:>5.0}, new {:>5}, cached {:>6}, written {:>4}, list {:>5} characters",
             if score.is_right { "right" } else { "WRONG" },
-            way(tells_changes),
-            step + 1,
+            index + 1,
+            step.name,
             score.first_token,
             score.first_action.unwrap_or(f64::NAN),
             score.new,
             score.cached,
             usage.output_tokens,
-            context.frame.ax_summary.chars().count(),
+            step.list.chars().count(),
         );
         if !score.is_right {
-            println!("      Aimed at {point:?}, did {:?}, said {:?}", answer.actions, answer.spoken_reply);
+            println!("      Aimed at {point:?} for {:?}, did {:?}, said {:?}", step.target, answer.actions, answer.spoken_reply);
         }
         scores.push(score);
-        click_on(&mut scene, name);
     }
     provider.shutdown().await;
     Ok(scores)
@@ -251,18 +361,23 @@ fn click_on(scene: &mut Scene, name: &str) {
     scene.parts.iter_mut().filter(|part| shows.contains(&part.name)).for_each(|part| part.is_shown = true);
 }
 
-fn context(scene: &Scene, clicks: &[&str], step: usize, no_picture: bool) -> TurnContext {
-    let bounds = Rect2D::new(0.0, 0.0, 1920.0, 1080.0);
+fn display() -> DisplayDescriptor {
+    DisplayDescriptor { id: 0, bounds: Rect2D::new(0.0, 0.0, 1920.0, 1080.0), scale_factor: 1.0 }
+}
+
+/// Every picture is as large as Skyplane makes one of this display.
+fn mapping(display: &DisplayDescriptor) -> ImageMapping<'_> {
+    ImageMapping { image_width: 1024, image_height: 576, display }
+}
+
+fn context(steps: &[Step], index: usize, no_picture: bool) -> TurnContext {
+    let step = &steps[index];
     let mut canvas = Canvas::screen(1920, 1080);
-    for part in scene.parts.iter().filter(|part| part.is_shown) {
-        let Rect2D { x, y, width, height } = part.place;
-        canvas.fill([x / 1920.0, y / 1080.0, width / 1920.0, height / 1080.0], if part.role == "dialog" { 245 } else { 160 });
+    for (Rect2D { x, y, width, height }, brightness) in &step.shapes {
+        canvas.fill([x / 1024.0, y / 576.0, width / 1024.0, height / 576.0], *brightness);
     }
     let picture = Picture::new(canvas.raw(), monotonic_ms()).expect("a full picture");
-    let display = DisplayDescriptor { id: 0, bounds, scale_factor: 1.0 };
-    let mapping = ImageMapping { image_width: picture.width, image_height: picture.height, display: &display };
-    let ax_summary = format!("[Open Apps] KWrite\n{}", outline(scene, mapping));
-    let clicked = |name: &&str| ActionOutcome {
+    let clicked = |name: &str| ActionOutcome {
         action_id: new_id(),
         kind: Kind::Click,
         reason: format!("Click {name}"),
@@ -274,29 +389,29 @@ fn context(scene: &Scene, clicks: &[&str], step: usize, no_picture: bool) -> Tur
         safe_to_replan: false,
         advice: None,
     };
-    let instruction = format!("Click {}", clicks[step]);
+    let instruction = format!("Click {}", step.name);
     let frame = ScreenFrame {
-        sequence: step as u64 + 1,
+        sequence: index as u64 + 1,
         monotonic_ms: monotonic_ms(),
         image_width: picture.width,
         image_height: picture.height,
-        display,
+        display: display(),
         jpeg: picture.jpeg().into(),
         frontmost_app: "KWrite".into(),
         frontmost_app_id: "org.kde.kwrite".into(),
         window_title: "Draft".into(),
-        ax_summary,
+        ax_summary: step.list.clone(),
         is_described: no_picture,
         ..ScreenFrame::default()
     };
     TurnContext {
         task_id: 1,
         task_title: "Work on the draft".into(),
-        previous_outcomes: clicks[..step].last().iter().copied().map(clicked).collect(),
-        step_index: step,
+        previous_outcomes: steps[..index].last().iter().map(|step| clicked(&step.name)).collect(),
+        step_index: index,
         max_steps: 14,
-        display_changed_since_last_step: step > 0,
-        ms_since_last_action: (step > 0).then_some(900.0),
+        display_changed_since_last_step: index > 0,
+        ms_since_last_action: (index > 0).then_some(900.0),
         leaves_out_picture: no_picture,
         ..TurnContext::new(instruction, frame)
     }

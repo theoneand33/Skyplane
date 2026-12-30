@@ -5,7 +5,7 @@ mod changes;
 use cg_core::key_chord::Modifier;
 use cg_core::models::{ActionOutcome, MAX_SUMMARY_CHARS, TurnContext};
 use cg_core::system;
-use changes::changes;
+use changes::{Changes, changes};
 use std::fmt::Write;
 use std::sync::LazyLock;
 
@@ -31,19 +31,31 @@ const MAX_OUTCOMES: usize = 8;
 /// Until then an application may not have shown what an action did.
 const EFFECT_MS: f64 = 2_000.0;
 
-/// The part of the list of controls that the model is told.
-pub fn controls(context: &TurnContext) -> String {
-    context.frame.ax_summary.chars().take(MAX_SUMMARY_CHARS).collect()
+/// How a conversation that still has the message before is told the list of controls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Controls {
+    /// All of them again.
+    #[default]
+    Whole,
+    /// Only what changed, if that is much shorter.
+    Changes,
+    /// The same, and what moved together, such as a scrolled page, as one move.
+    Moves,
+}
+
+pub struct Message {
+    pub text: String,
+    /// The controls that the model knows after this message, for the next one.
+    pub known: String,
 }
 
 /// The message for one step of a turn.
 pub fn for_step(context: &TurnContext) -> String {
-    for_next_step(context, None)
+    for_next_step(context, Controls::Whole, None).text
 }
 
-/// The same for a conversation that still has the message before. `known` are the [`controls`] at that message:
-/// the model is told only what changed since then, if that is much shorter.
-pub fn for_next_step(context: &TurnContext, known: Option<&str>) -> String {
+/// The same for a conversation that still has the message before, which left the controls `known`.
+pub fn for_next_step(context: &TurnContext, tells: Controls, known: Option<&str>) -> Message {
     let frame = &context.frame;
     let mut text = format!("User instruction: {}\n", context.user_instruction);
     let mut line = |args: std::fmt::Arguments| {
@@ -87,21 +99,23 @@ pub fn for_next_step(context: &TurnContext, known: Option<&str>) -> String {
             outcomes(context)
         ));
     }
-    let controls = controls(context);
-    match known.and_then(|known| changes(known, &controls)) {
+    let controls: String = frame.ax_summary.chars().take(MAX_SUMMARY_CHARS).collect();
+    let known = known.filter(|_| tells != Controls::Whole && !controls.is_empty());
+    let changes = known.and_then(|known| changes(known, &controls, tells == Controls::Moves));
+    match &changes {
         _ if controls.is_empty() => {}
-        Some(same) if same.is_empty() => {
+        Some(Changes { text, .. }) if text.is_empty() => {
             line(format_args!(
                 "\nVisible UI elements (Accessibility summary): exactly those of the message before, at the same places."
             ));
         }
-        Some(changes) => line(format_args!(
-            "\nVisible UI elements (Accessibility summary): those of the message before, at the same places, except for these changes:\n{changes}"
+        Some(Changes { text, .. }) => line(format_args!(
+            "\nVisible UI elements (Accessibility summary): those of the message before, at the same places, except for these changes:\n{text}"
         )),
         None => line(format_args!("\nVisible UI elements (Accessibility summary):\n{controls}")),
     }
     text.push_str("\nReply with ONLY the JSON object. Think first only if it is unclear which control is meant.");
-    text
+    Message { text, known: changes.map_or(controls, |changes| changes.known) }
 }
 
 /// The last things that were said, one in each line.

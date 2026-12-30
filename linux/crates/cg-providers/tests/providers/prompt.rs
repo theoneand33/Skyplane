@@ -1,6 +1,6 @@
 use crate::support::context;
 use cg_core::models::{ActionOutcome, ConversationMessage, DesktopAction, DesktopActionKind as Kind, TurnContext};
-use cg_providers::prompt::{INSTRUCTIONS, for_next_step, for_step};
+use cg_providers::prompt::{Controls, INSTRUCTIONS, Message, for_next_step, for_step};
 
 #[test]
 fn the_instructions_describe_this_desktop() {
@@ -144,7 +144,7 @@ fn a_known_list_of_controls_is_not_repeated() {
     let told = |now: &str| {
         let mut step = context();
         step.frame.ax_summary = now.into();
-        for_next_step(&step, Some(&list))
+        for_next_step(&step, Controls::Changes, Some(&list)).text
     };
     let same = told(&list);
     assert!(same.contains("exactly those of the message before") && !same.contains("push button"), "{same}");
@@ -162,6 +162,75 @@ fn a_known_list_of_controls_is_not_repeated() {
     assert!(focused.contains("changes:\nnow: entry \"Name of the document\" focused @(70,10 20x20)\n"), "{focused}");
 
     let whole = "Visible UI elements (Accessibility summary):\n[";
-    assert!(told(&list.replace("(10,80", "(10,90")).contains(whole), "which of the two rows moved?");
+    let row = told(&list.replace("(10,80", "(10,90"));
+    let expected = "changes:\nnew: list item \"Row\" @(10,90 90x20)\ngone: list item \"Row\", the one that was @(10,80 90x20)\n";
+    assert!(row.contains(expected), "{row}");
     assert!(told(r#"[0] dialog "Open" @(1,2 3x4)"#).contains(whole), "another window");
+}
+
+/// A tool bar and the rows `first` to `last` of a page, the first of them at `top`. Every row has the same button.
+fn page(first: u32, last: u32, top: f64, pitch: f64) -> String {
+    let row = |row: u32| {
+        let y = top + f64::from(row - first) * pitch;
+        format!("[7] link \"Row {row}\" @(100,{y:.0} 90x20)\n  [8] push button \"Open\" @(300,{y:.0} 40x20)\n")
+    };
+    "[0] push button \"Save\" @(100,10 20x20)\n[1] push button \"Print\" @(300,10 20x20)\n".to_owned()
+        + &(first..=last).map(row).collect::<String>()
+}
+
+fn message(now: &str, tells: Controls, known: &str) -> Message {
+    let mut step = context();
+    step.frame.ax_summary = now.trim_end().into();
+    for_next_step(&step, tells, Some(known.trim_end()))
+}
+
+#[test]
+fn a_scrolled_page_is_told_as_one_move() {
+    let before = page(1, 20, 50.0, 20.0);
+    let now = page(4, 21, 50.0, 20.0).replace("\"Print\"", "\"Print\" disabled");
+    let text = message(&now, Controls::Moves, &before).text;
+    let expected = "changes:
+moved: every control whose middle was at x 100 to 300 and y 110 to 430 is now 60 higher, so add (0,-60) to its place
+out of view: the 6 controls whose middle was at x 100 to 300 and y 50 to 90
+now: push button \"Print\" disabled @(300,10 20x20)
+new: link \"Row 21\" @(100,390 90x20)
+new: push button \"Open\" @(300,390 40x20)
+";
+    assert!(text.contains(expected), "{text}");
+    let whole = "Visible UI elements (Accessibility summary):\n[";
+    assert!(message(&now, Controls::Changes, &before).text.contains(whole));
+    assert!(message(&page(31, 50, 50.0, 20.0), Controls::Moves, &before).text.contains(whole), "nothing is left of the page");
+}
+
+#[test]
+fn a_new_line_pushes_down_what_is_below_it() {
+    let before = page(1, 20, 50.0, 20.0);
+    let above = before.split_once("[7] link \"Row 9\"").unwrap().0;
+    let below = page(9, 20, 232.0, 20.0).split_once("[7]").map(|(_, rows)| format!("[7]{rows}")).unwrap();
+    let now = format!("{above}[7] label \"Hello\" @(100,211 90x20)\n{below}");
+    let text = message(&now, Controls::Moves, &before).text;
+    let expected = "changes:
+moved: every control whose middle was at x 100 to 300 and y 210 to 430 is now 22 lower, so add (0,22) to its place
+new: label \"Hello\" @(100,211 90x20)
+";
+    assert!(text.contains(expected) && !text.contains("out of view") && !text.contains("gone"), "{text}");
+}
+
+/// Places are whole pixels of a picture that is smaller than the screen, so not everything moves equally far.
+#[test]
+fn rounded_places_do_not_drift() {
+    let list = |step: u32| page(1, 40, 900.0 - f64::from(step) * 14.4, 21.3);
+    let mut known = list(0);
+    for step in 1..=10 {
+        let message = message(&list(step), Controls::Moves, &known);
+        assert!(message.text.contains("moved: ") && !message.text.contains("gone: "), "{}", message.text);
+        known = message.known;
+        let places = |list: &str| -> Vec<i32> {
+            let middle = |line: &str| line.rsplit_once(',')?.1.split_once(' ')?.0.parse().ok();
+            list.lines().filter_map(middle).collect()
+        };
+        let (known, real) = (places(&known), places(&list(step)));
+        assert_eq!(known.len(), 82);
+        assert!(known.iter().zip(&real).all(|(known, real)| (known - real).abs() <= 1), "{known:?} {real:?}");
+    }
 }

@@ -15,7 +15,7 @@ pub use process::Program;
 pub use subscription::{SUBSCRIPTIONS, Subscription};
 
 use crate::decision::{self, Answer, DecisionStream};
-use crate::prompt;
+use crate::prompt::{self, Controls};
 use async_trait::async_trait;
 use cg_core::capabilities::{ProviderCapabilities, ProviderHealth};
 use cg_core::models::{ModelDecision, TurnContext};
@@ -76,8 +76,8 @@ pub struct CliProvider<A: Agent>(Arc<Inner<A>>);
 
 struct Inner<A: Agent> {
     agent: A,
-    /// Whether a kept conversation is told only what changed in the list of controls.
-    tells_changes: bool,
+    /// How a kept conversation is told the controls.
+    tells: Controls,
     warm: Mutex<Option<Warm<A::Session>>>,
 }
 
@@ -90,12 +90,12 @@ struct Warm<S> {
 
 impl<A: Agent> CliProvider<A> {
     pub fn new(agent: A) -> Self {
-        Self::telling_changes(agent, false)
+        Self::telling(agent, Controls::Whole)
     }
 
-    /// If `tells_changes`, a kept conversation gets the whole list of controls once, and then what changed in it.
-    pub fn telling_changes(agent: A, tells_changes: bool) -> Self {
-        Self(Arc::new(Inner { agent, tells_changes, warm: Mutex::new(None) }))
+    /// Every conversation gets the whole list of controls once, and then as `tells` says.
+    pub fn telling(agent: A, tells: Controls) -> Self {
+        Self(Arc::new(Inner { agent, tells, warm: Mutex::new(None) }))
     }
 }
 
@@ -136,11 +136,12 @@ impl<A: Agent> Inner<A> {
         // One that is stopped stays in the conversation too.
         current.turns += 1;
         let known = current.known.take();
-        let question = Question { text: prompt::for_next_step(context, known.as_deref()), jpeg: context.picture() };
+        let message = prompt::for_next_step(context, self.tells, known.as_deref());
+        let question = Question { text: message.text, jpeg: context.picture() };
         let ask = timeout(TURN_LIMIT, self.agent.ask(&mut current.session, &question, on_text));
         match cancel.run_until_cancelled(ask).await {
             Some(Ok(Ok(answer))) => {
-                current.known = self.tells_changes.then(|| prompt::controls(context));
+                current.known = Some(message.known);
                 Ok(answer)
             }
             Some(Ok(Err(error))) => {

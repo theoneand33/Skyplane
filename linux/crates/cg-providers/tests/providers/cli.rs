@@ -6,7 +6,7 @@ use cg_providers::cli::acp::{self, Acp, Profile};
 use cg_providers::cli::claude::Claude;
 use cg_providers::cli::codex::Codex;
 use cg_providers::cli::{CliProvider, Program, Subscription};
-use cg_providers::prompt::INSTRUCTIONS;
+use cg_providers::prompt::{Controls, INSTRUCTIONS};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -435,7 +435,7 @@ async fn signing_in_is_left_to_the_command() {
 #[tokio::test]
 async fn a_conversation_gets_the_whole_list_of_controls_unless_it_has_it() {
     let mock = Mock::new(json!({"hangs_at": 3}));
-    let claude = CliProvider::telling_changes(Claude::new(mock.program(), None), true);
+    let claude = CliProvider::telling(Claude::new(mock.program(), None), Controls::Moves);
     let whole = || {
         let messages = mock.log().into_iter().filter(|entry| entry["type"] == "user");
         messages.map(|entry| !entry.to_string().contains("those of the message before")).collect::<Vec<_>>()

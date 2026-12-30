@@ -5,6 +5,7 @@ use crate::cli::acp::{Acp, Profile};
 use crate::cli::claude::{self, Claude};
 use crate::cli::codex::{self, Codex};
 use crate::cli::{CliProvider, SUBSCRIPTIONS, Subscription};
+use crate::prompt::Controls;
 use crate::skydive::{self, Skydive};
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::keys::{KeyError, KeyStore};
@@ -120,17 +121,12 @@ impl Registry {
     /// `key` is only for a service.
     fn make(&self, id: &str, model: Option<&str>, key: Result<String, String>) -> Option<Arc<dyn ModelProvider>> {
         let model = model.map(str::trim).filter(|model| !model.is_empty());
-        let tells_changes = (self.environment)(TREE_CHANGES).is_some_and(|value| value == "1");
-        let agent = |profile| {
-            Some(Arc::new(CliProvider::telling_changes(Acp::new(profile, model), tells_changes)) as Arc<dyn ModelProvider>)
-        };
+        let is_set = (self.environment)(TREE_CHANGES).is_some_and(|value| value == "1");
+        let tells = if is_set { Controls::Moves } else { Controls::Whole };
+        let agent = |profile| Some(Arc::new(CliProvider::telling(Acp::new(profile, model), tells)) as Arc<dyn ModelProvider>);
         match id {
-            codex::ID => {
-                Some(Arc::new(CliProvider::telling_changes(Codex::new(Subscription::find(id)?.program(), model), tells_changes)))
-            }
-            claude::ID => {
-                Some(Arc::new(CliProvider::telling_changes(Claude::new(Subscription::find(id)?.program(), model), tells_changes)))
-            }
+            codex::ID => Some(Arc::new(CliProvider::telling(Codex::new(Subscription::find(id)?.program(), model), tells))),
+            claude::ID => Some(Arc::new(CliProvider::telling(Claude::new(Subscription::find(id)?.program(), model), tells))),
             skydive::ID => {
                 let sign_in = skydive::sign_in_file((self.environment)("CODEX_HOME"));
                 Some(Arc::new(Skydive::new(model, sign_in, self.transport.clone())))
