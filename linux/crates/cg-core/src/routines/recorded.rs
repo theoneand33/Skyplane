@@ -1,13 +1,14 @@
 //! What exactly was done for a step of a routine, so that it could be done again without the model.
 //!
 //! It goes into the database. So it holds no title of a window, nothing that is written in a field and no place on the
-//! screen, and a text only if the user said it word for word when they taught the step.
+//! screen, and a text only if the user said it word for word when they taught the step. The label of a link or a list item
+//! is often content, so that has to be said too.
 
 use crate::desktop_control::DesktopControl;
 use crate::desktop_request::websites_in;
 use crate::models::DesktopActionKind as Kind;
 use crate::secrets;
-use crate::text::contains_phrase;
+use crate::text::{contains_phrase, fold_words};
 use serde::{Deserialize, Serialize};
 
 /// One action, as it is saved.
@@ -62,7 +63,7 @@ pub enum Why {
     SeveralAlike,
     /// It is not known whether the switch was on or off after it.
     SwitchUnclear,
-    /// The user did not say this text or address word for word.
+    /// The user did not say this text or address word for word, or not the label of this link or list item.
     NotSaid,
     /// It would tell something that has to stay private.
     Private,
@@ -112,7 +113,11 @@ impl Deed {
             _ => contains_phrase(instruction, words) || websites_in(instruction).contains(words),
         };
         let without = |why| Recorded { does: Does::NotRepeatable(why), ..self.recorded.clone() };
-        if !self.words.as_ref().is_none_or(is_said) {
+        let is_unsaid_content = match &self.recorded.does {
+            Does::Control { role, label, .. } => CONTENT.contains(&role.as_str()) && !names(instruction, label),
+            _ => false,
+        };
+        if is_unsaid_content || !self.words.as_ref().is_none_or(is_said) {
             return without(Why::NotSaid);
         }
         // One secret, such as in a label, would keep the whole routine from being saved.
@@ -121,6 +126,15 @@ impl Deed {
         }
         self.recorded.clone()
     }
+}
+
+/// Roles whose label is often content, such as the subject of an email.
+const CONTENT: &[&str] = &["link", "list item"];
+
+/// Whether `instruction` has all of `label` in it. Nobody says its capitals and punctuation.
+fn names(instruction: &str, label: &str) -> bool {
+    let label = fold_words(label);
+    !label.is_empty() && contains_phrase(&fold_words(instruction), &label)
 }
 
 /// A later version may describe actions in ways that this one does not know. The routine works without them.
