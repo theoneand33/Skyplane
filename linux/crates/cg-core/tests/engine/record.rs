@@ -223,7 +223,7 @@ async fn the_label_of_a_link_or_list_item_is_told_only_if_the_user_said_it() {
         let screen = with_controls(vec![control(role, label, 100.0, 100.0)]);
         let (_, result) = world(one_by_one(vec![click(120.0, 110.0)])).showing(screen).run("Go").await;
         let kept = control_of(role, label, None);
-        assert_eq!(does(&result, "Open the one called re dinner friday"), [kept.clone()], "{role}");
+        assert_eq!(does(&result, "Open the one called re dinner friday"), std::slice::from_ref(&kept), "{role}");
         for unsaid in ["Open the newest one", "Open the one about dinner"] {
             let expected = if is_content { Does::NotRepeatable(Why::NotSaid) } else { kept.clone() };
             assert_eq!(does(&result, unsaid), [expected], "{role}");
