@@ -34,6 +34,8 @@ pub(super) struct Goal<'a> {
     pub steps: &'a [Step],
     /// The words that the model expects to come up.
     pub shows: Option<&'a str>,
+    /// The application that the last step was to bring to the front. Then nothing else counts.
+    pub front: Option<&'a str>,
 }
 
 /// What shows that a goal is reached.
@@ -52,6 +54,9 @@ impl Goal<'_> {
 
     fn evidence(&self, now: &ScreenFrame) -> Option<Evidence> {
         let (first, last) = self.steps.first().zip(self.steps.last())?;
+        if let Some(front) = self.front {
+            return is_in_front(front, last, now).then_some(Evidence::Effect);
+        }
         let after = self.steps.iter().skip(1).map(|next| (Some(&next.action), &next.on));
         let came_up = |words| last.tier.needs_no_answer() && came_up(words, &last.on, now);
         if !self.steps.iter().zip(after).all(|(step, (next, after))| took_effect(step, next, after)) {
@@ -83,7 +88,7 @@ impl<'a> Watch<'a> {
 
     /// How long the application may take.
     pub fn limit(&self) -> Duration {
-        if self.goal.shows.is_some() { LIMIT.max(self.config.settle) } else { self.config.settle }
+        if self.goal.shows.is_some() || self.goal.front.is_some() { LIMIT.max(self.config.settle) } else { self.config.settle }
     }
 
     /// Whether the goal is reached `now`, or something else came up and stayed.
@@ -91,6 +96,8 @@ impl<'a> Watch<'a> {
         let patience_ms = match self.goal.evidence(now) {
             Some(Evidence::Effect) => return true,
             Some(Evidence::DialogClosed) => millis(self.config.settle),
+            // The window from before can change too while the new one is on its way.
+            None if self.goal.front.is_some() => return false,
             None => ELSEWHERE_MS,
         };
         let is_like = |other: &ScreenFrame| is_unchanged(other, now, self.config.max_hash_delta);
@@ -123,6 +130,15 @@ fn came_up(words: &str, on: &ScreenFrame, now: &ScreenFrame) -> bool {
     };
     let is_labelled = || labels(on).zip(labels(now)).is_some_and(|(before, after)| after > before);
     !words.is_empty() && (is_titled(now) && !is_titled(on) || is_labelled())
+}
+
+/// Whether `opening` has brought `front` to the front. If that is the browser, and it was there before, only another title
+/// or window shows that it went to the page.
+fn is_in_front(front: &str, opening: &Step, now: &ScreenFrame) -> bool {
+    let Step { action, on, .. } = opening;
+    let window = |frame: &ScreenFrame| frame.ground.as_ref().map(|ground| ground.window.clone());
+    let is_meant = action.app_name.as_deref() == Some(front);
+    now.frontmost_app == front && (is_meant || !same_window(on, now) || window(on) != window(now))
 }
 
 /// Whether what `last` was meant to do can be seen `now`, so that the application needs no more time for it.

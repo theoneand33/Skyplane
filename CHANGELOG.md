@@ -4,6 +4,10 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ## Unreleased
 
+### Changed
+
+- Routines run faster: a step that only opens or switches to an app or website no longer waits for the model. The next step starts once the app or website is in front. If it doesn't show up in time, the model takes over.
+
 ## [0.2.1](https://github.com/theoneand33/Skyplane/releases/tag/v0.2.1) · 2026-12-30
 
 ### Fixed
