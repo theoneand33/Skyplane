@@ -1,6 +1,6 @@
 # What Skyplane can do
 
-These features are available in Skyplane 0.2.0. A feature works on Linux, macOS and Windows unless its line says otherwise. Links lead to the details.
+These features are available in Skyplane 0.2.1. A feature works on Linux, macOS and Windows unless its line says otherwise. Links lead to the details.
 
 ## Give instructions
 

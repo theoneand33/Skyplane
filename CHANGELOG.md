@@ -4,6 +4,8 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ## Unreleased
 
+## [0.2.1](https://github.com/theoneand33/Skyplane/releases/tag/v0.2.1) · 2026-12-30
+
 ### Fixed
 
 - Notes, unfinished work and conversations no longer keep AWS, Slack, GitLab, Groq and other access tokens. Before, only the history left them out.

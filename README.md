@@ -284,7 +284,7 @@ Requires macOS 14+ on Apple Silicon, the Xcode command line tools, [Rust](https:
 ./scripts/build-dmg.sh
 ```
 
-For official distribution, set `SKYPLANE_DESKTOP_NOTARY_PROFILE` to an existing notarytool profile when building the DMG. Then run `./scripts/verify-release.sh 0.2.0`. This checks the checksum, bundle, Apple Silicon binary, Developer ID, secure timestamps, stapled ticket and Gatekeeper assessment. A local development build may fail these distribution checks.
+For official distribution, set `SKYPLANE_DESKTOP_NOTARY_PROFILE` to an existing notarytool profile when building the DMG. Then run `./scripts/verify-release.sh 0.2.1`. This checks the checksum, bundle, Apple Silicon binary, Developer ID, secure timestamps, stapled ticket and Gatekeeper assessment. A local development build may fail these distribution checks.
 
 ### On Windows
 
@@ -292,7 +292,7 @@ Requires [Rust](https://rustup.rs) with the C++ build tools of Visual Studio, [B
 
 ```sh
 bun scripts/windows/build-setup.ts
-bun scripts/windows/check-setup.ts dist/skyplane-desktop-0.2.0-windows-x86_64-setup.exe
+bun scripts/windows/check-setup.ts dist/skyplane-desktop-0.2.1-windows-x86_64-setup.exe
 ```
 
 The second command types on your desktop, and removes the Skyplane you have installed.
