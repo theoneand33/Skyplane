@@ -5,7 +5,7 @@ import QtQuick.Controls.Basic
 Window {
     id: win
     width: 700; height: 640; visible: true; title: "Replace"
-    readonly property string old: "old words"
+    readonly property string old: Qt.application.arguments[1]
     readonly property var fields: [first, second, area, late30, late100, late200, kept, moves, movesLate, opens]
 
     property var heard: ({})

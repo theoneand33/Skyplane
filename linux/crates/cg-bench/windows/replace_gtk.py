@@ -1,10 +1,10 @@
 # argv: version. What each field does with Ctrl+A is told in ../src/stages/replace.rs. F9 tells what is in them,
 # and under "*" which signals saw that, F10 puts all back.
-import gi, json, sys
+import gi, json, os, sys
 gi.require_version('Gtk', sys.argv[1]); gi.require_version('Gdk', sys.argv[1])
 from gi.repository import Gdk, Gtk, GLib
 V4 = sys.argv[1] == '4.0'
-OLD = 'old words'
+OLD = os.environ.get('OLD', 'old words')
 win = Gtk.Window(title='Replace'); win.set_default_size(700, 600)
 col = Gtk.Box(orientation=1, spacing=6)
 add = col.append if V4 else (lambda w: col.pack_start(w, False, False, 0))

@@ -224,12 +224,12 @@ impl Inspector for Timed {
         self.inspector.selection().await
     }
 
-    async fn replace_text(&self, field: &str, text: &str) -> bool {
+    async fn replace_text(&self, field: &str, text: &str, only_over: Option<&str>) -> Option<String> {
         let from_ms = monotonic_ms();
-        let is_there = self.inspector.replace_text(field, text).await;
-        let set = Set { from_ms, to_ms: monotonic_ms(), is_there };
+        let old = self.inspector.replace_text(field, text, only_over).await;
+        let set = Set { from_ms, to_ms: monotonic_ms(), is_there: old.is_some() };
         self.desk.0.set.lock().unwrap_or_else(PoisonError::into_inner).push(set);
-        is_there
+        old
     }
 }
 

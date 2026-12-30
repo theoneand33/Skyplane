@@ -226,14 +226,11 @@ impl DesktopExecutor for SharedDesktop {
         }
     }
 
-    async fn replace_text(&self, text: &str, frame: &ScreenFrame) -> bool {
+    async fn replace_text(&self, text: &str, only_over: Option<&str>, frame: &ScreenFrame) -> Option<String> {
         // Only what reads the fields can reach one without the keyboard.
-        let Some(open) = self.open() else { return false };
-        let is_replaced = open.capture.replace_text(text, frame).await;
-        if is_replaced {
-            trace::mark(Stage::InputDispatched);
-        }
-        is_replaced
+        let old = self.open()?.capture.replace_text(text, only_over, frame).await?;
+        trace::mark(Stage::InputDispatched);
+        Some(old)
     }
 
     fn scrolls_short(&self) -> bool {

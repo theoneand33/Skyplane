@@ -275,10 +275,11 @@ impl ScreenCapture for Capture {
 
 impl Capture {
     /// See [`DesktopExecutor::replace_text`](cg_core::ports::DesktopExecutor::replace_text).
-    pub(crate) async fn replace_text(&self, text: &str, frame: &ScreenFrame) -> bool {
-        let Some(Ground { window, field: Some(field), .. }) = &frame.ground else { return false };
-        let Ok((now, _)) = self.look(|desktop| self.display(desktop)).await else { return false };
-        now.front().is_some_and(|front| front.id == *window) && self.inspector.replace_text(&field.id, text).await
+    pub(crate) async fn replace_text(&self, text: &str, only_over: Option<&str>, frame: &ScreenFrame) -> Option<String> {
+        let Some(Ground { window, field: Some(field), .. }) = &frame.ground else { return None };
+        let (now, _) = self.look(|desktop| self.display(desktop)).await.ok()?;
+        now.front().filter(|front| front.id == *window)?;
+        self.inspector.replace_text(&field.id, text, only_over).await
     }
 }
 

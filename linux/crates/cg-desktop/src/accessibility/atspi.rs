@@ -445,12 +445,9 @@ impl Inspector for AtSpi {
         is_same.then_some((id(&field)?, is_selected?))
     }
 
-    async fn replace_text(&self, field: &str, text: &str) -> bool {
-        let Some(object) = lock(&self.focused).clone().filter(|object| id(object).as_deref() == Some(field)) else {
-            return false;
-        };
-        let replaced = replace_text(self.connection.connection(), &object, text);
-        timeout(SET_LIMIT, replaced).await.ok().flatten().is_some()
+    async fn replace_text(&self, field: &str, text: &str, only_over: Option<&str>) -> Option<String> {
+        let object = lock(&self.focused).clone().filter(|object| id(object).as_deref() == Some(field))?;
+        timeout(SET_LIMIT, replace_text(self.connection.connection(), &object, text, only_over)).await.ok().flatten()
     }
 }
 
@@ -525,13 +522,22 @@ async fn is_selected(connection: &Connection, object: &ObjectRefOwned) -> Option
     Some(start.min(end) == 0 && start.max(end) >= count)
 }
 
-/// Puts `new` in place of all that is in the field, with the cursor at its end. `None` if the field does not have it
-/// then. It goes on asking, since an application may need a moment.
-async fn replace_text(connection: &Connection, object: &ObjectRefOwned, new: &str) -> Option<()> {
-    let states = object.as_accessible_proxy(connection).await.ok()?.get_state().await.ok()?;
+/// Puts `new` in place of all that is in the field, with the cursor at its end, and returns what was in it. `None` if the
+/// field does not have it then, or if it held something else than `only_over`. It goes on asking, since an application may
+/// need a moment.
+async fn replace_text(connection: &Connection, object: &ObjectRefOwned, new: &str, only_over: Option<&str>) -> Option<String> {
+    let states = async { object.as_accessible_proxy(connection).await.ok()?.get_state().await.ok() };
+    // All of it, since it may have to be put back.
+    let (states, old) = tokio::join!(states, text(connection, object, -1));
+    let (states, old) = (states?, old?);
+    if only_over.is_some_and(|expected| expected != old) {
+        return None;
+    }
     // Typed, these are keys: in a single line Return sends it, and Tab goes to the next field.
     let is_plain = |c: char| !c.is_control() || c == '\n' && states.contains(State::MultiLine);
-    if !states.contains(State::Focused) || !new.chars().all(is_plain) {
+    // A picture in the text, which this letter stands for, could not be put back.
+    let can_be_put_back = old.chars().all(|c| is_plain(c) && c != '\u{fffc}');
+    if !states.contains(State::Focused) || !new.chars().all(is_plain) || !can_be_put_back {
         return None;
     }
     let field =
@@ -547,7 +553,7 @@ async fn replace_text(connection: &Connection, object: &ObjectRefOwned, new: &st
     // GTK leaves it at the beginning. The text is right wherever it is.
     let end = i32::try_from(new.chars().count()).ok()?;
     let _ = text_proxy(connection, object).await?.set_caret_offset(end).await;
-    Some(())
+    Some(old)
 }
 
 async fn text_proxy<'a>(connection: &Connection, object: &ObjectRefOwned) -> Option<TextProxy<'a>> {

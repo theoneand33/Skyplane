@@ -289,6 +289,11 @@ impl Turn {
         self.show(AssistantState::Thinking { label })?;
         let frame = self.observe().await?;
         let early = Early::new(&self.hand);
+        if let Some((decision, ran)) = self.put_back(&frame).await? {
+            self.present(&decision, &frame, &early)?;
+            let acted = self.act(&decision, &frame, [ran].into(), Vec::new(), None).await?;
+            return self.conclude(&decision, acted, None).await;
+        }
         if let Some((decision, ran)) = self.opened().await? {
             self.present(&decision, &frame, &early)?;
             self.hand.announce(&ran.action, &ran.on, &decision.status_label)?;
@@ -392,6 +397,25 @@ impl Turn {
         let ran = self.hand.cancel.run_until_cancelled(opening.ran()).await.flatten();
         self.hand.live()?;
         Ok(ran.map(|ran| (decision, ran)))
+    }
+
+    /// Gives a field its old text back, if the user asks to take that back and the last step replaced it without the keyboard.
+    async fn put_back(&mut self, frame: &ScreenFrame) -> Step<Option<(ModelDecision, Ran)>> {
+        // Whoever taught it saw another screen.
+        if !self.hand.is_undoing || self.rounds > 0 || self.taught.is_some() {
+            return Ok(None);
+        }
+        let old = self.hand.shared.state().steps.last().and_then(|last| undo::old_text(last, frame));
+        let Some((replaced, old)) = old else { return Ok(None) };
+        self.hand.sleep(self.hand.user_quiet_left()).await?;
+        if self.hand.shared.check_frame(frame, None, true, false).await.is_err() {
+            return Ok(None);
+        }
+        let Some(ran) = self.hand.put_back(old, &replaced, frame).await? else { return Ok(None) };
+        self.is_direct = true;
+        // The field has told that it holds just the old text, so there is nothing left to prove.
+        let actions = vec![ran.action.clone()];
+        Ok(Some((ModelDecision { status_label: "Undoing".into(), actions, done: true, ..ModelDecision::default() }, ran)))
     }
 
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early) -> Step<ModelDecision> {

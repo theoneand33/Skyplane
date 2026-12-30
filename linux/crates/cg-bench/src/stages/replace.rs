@@ -12,6 +12,7 @@ use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError, ScreenCapture, 
 use cg_desktop::paused::PausedApps;
 use cg_desktop::session::SharedDesktop;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::time::sleep;
@@ -44,7 +45,10 @@ const END: Duration = Duration::from_millis(250);
 
 /// Gives one answer with all actions, then says that it is done.
 #[derive(Default)]
-struct Model(Mutex<Vec<DesktopAction>>);
+struct Model {
+    answer: Mutex<Vec<DesktopAction>>,
+    asked: AtomicUsize,
+}
 
 /// How the text gets into the field.
 #[derive(Debug, Clone, Copy, PartialEq, clap::ValueEnum)]
@@ -76,6 +80,20 @@ struct Seen {
     cut: Vec<String>,
     /// What the fields held instead, with the name of each that changed.
     wrong: Vec<String>,
+    undone: Undone,
+}
+
+/// What became of "undo that", which is said after each text that is right.
+#[derive(Default)]
+struct Undone {
+    /// All fields were as before the text.
+    right: usize,
+    wrong: Vec<String>,
+    /// In how many runs the model had to look, which takes no time here.
+    asked: usize,
+    /// From the first key or the text to the end of the last.
+    done: Vec<f64>,
+    turns: Vec<f64>,
 }
 
 /// In all fields, or `only` in some.
@@ -98,7 +116,7 @@ pub async fn replace(runs: usize, only: &[String], ways: &[Way]) -> Result<(), F
     println!("load {}", crate::load()?);
     println!(
         "{runs} runs each way. right, held back, cut short, wrong; set, set in vain; median ms from \"select all\" to the first letter \
-         and to the last, and of the turn"
+         and to the last, and of the turn. After \"undo that\": right, wrong, model asked; median ms of the input and of the turn"
     );
     let mut seen: Vec<Vec<Seen>> = fields.iter().map(|_| ways.iter().map(|_| Seen::default()).collect()).collect();
     for round in 0..runs {
@@ -113,7 +131,7 @@ pub async fn replace(runs: usize, only: &[String], ways: &[Way]) -> Result<(), F
     for ((field, about), seen) in fields.iter().zip(&seen) {
         for (way, seen) in ways.iter().zip(seen) {
             let name = format!("{way:?}").to_lowercase();
-            let Seen { pauses, done, set, in_vain, heard, turns, right, held_back, cut, wrong } = seen;
+            let Seen { pauses, done, set, in_vain, heard, turns, right, held_back, cut, wrong, undone } = seen;
             if turns.is_empty() {
                 println!("{field:<9}{name:<6}is not in this window");
                 continue;
@@ -124,7 +142,10 @@ pub async fn replace(runs: usize, only: &[String], ways: &[Way]) -> Result<(), F
                 cut.len(),
                 wrong.len()
             );
-            for example in [cut.first(), wrong.first()].into_iter().flatten() {
+            let [done, turn] = [&undone.done, &undone.turns].map(|times| percentile(times, 0.5));
+            let Undone { right, wrong: not_undone, asked, .. } = undone;
+            println!("{:<15}undone {right:>4}{:>4}{asked:>4}{done:>8.0}{turn:>8.0}", "", not_undone.len());
+            for example in [cut.first(), wrong.first(), not_undone.first()].into_iter().flatten() {
                 println!("{:<15}such as {example}", "");
             }
         }
@@ -160,7 +181,7 @@ async fn run(
     let (image_width, image_height, display) = (frame.image_width, frame.image_height, &frame.display);
     let place = ImageMapping { image_width, image_height, display }.rect_from_screen(place);
     let at = place.ok_or("The field is not on the screen.")?.center();
-    *lock(&model.0) = vec![
+    *lock(&model.answer) = vec![
         DesktopAction { x: Some(at.x), y: Some(at.y), ..DesktopAction::new(Kind::Click) },
         DesktopAction {
             key: Some("a".into()),
@@ -198,12 +219,40 @@ async fn run(
     let only = changed_to.get(field).filter(|_| changed_to.len() == 1);
     if only.is_some_and(|text| text == TEXT) {
         seen.right += 1;
+        undo(engine, model, desk, &mut seen.undone).await?;
     } else if changed_to.is_empty() && !has_typed {
         seen.held_back += 1;
     } else if !has_typed && only.is_some_and(|text| TEXT.starts_with(text.as_str())) {
         seen.cut.push(changed.to_owned());
     } else {
         seen.wrong.push(changed.to_owned());
+    }
+    Ok(())
+}
+
+/// Says "undo that" after a text, and looks at what is in the fields then.
+async fn undo(engine: &TurnEngine, model: &Model, desk: &X11, undone: &mut Undone) -> Result<(), Failure> {
+    // The window has just changed its title. A frame from the middle of that does not tell which field has the keyboard, and
+    // the engine takes one that is up to 250 ms old.
+    sleep(END * 2).await;
+    desk.strokes();
+    desk.set();
+    let asked = model.asked.load(Ordering::Relaxed);
+    let started = Instant::now();
+    engine.submit("undo that").await;
+    undone.turns.push(started.elapsed().as_secs_f64() * 1_000.0);
+    undone.asked += usize::from(model.asked.load(Ordering::Relaxed) > asked);
+    undone.done.extend(done(&desk.strokes(), &desk.set()));
+    sleep(END).await;
+    desk.press(TELL)?;
+    // The title told of the text before.
+    sleep(END).await;
+    let told = title(desk, |title| title.starts_with(&format!("{TITLE} "))).await?;
+    let changed = told.trim_start_matches(TITLE).trim();
+    if changed == "{}" {
+        undone.right += 1;
+    } else {
+        undone.wrong.push(changed.to_owned());
     }
     Ok(())
 }
@@ -248,7 +297,8 @@ impl ModelProvider for Model {
     }
 
     async fn decide(&self, _: &TurnContext, _: ChunkHandler<'_>, _: &CancellationToken) -> Result<ModelDecision, ProviderError> {
-        let actions = std::mem::take(&mut *lock(&self.0));
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        let actions = std::mem::take(&mut *lock(&self.answer));
         Ok(ModelDecision { needs_verification: !actions.is_empty(), actions, done: true, ..Default::default() })
     }
 }

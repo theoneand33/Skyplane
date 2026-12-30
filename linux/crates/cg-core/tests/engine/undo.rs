@@ -4,7 +4,7 @@ use crate::support::*;
 use cg_core::controls::Control;
 use cg_core::engine::{TurnEnd, TurnResult};
 use cg_core::key_chord::Modifier;
-use cg_core::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, ScreenFrame};
+use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, ModelDecision, ScreenFrame};
 use cg_core::ports::DecisionChunk;
 use std::sync::Arc;
 
@@ -61,6 +61,53 @@ async fn a_typed_text_is_undone_by_the_application_without_the_model() {
     assert_eq!(result.end, TurnEnd::Failed);
     assert!(result.reply.contains("no step of mine"), "{}", result.reply);
     assert_eq!(world.desktop.count(Kind::PressKey), 1, "what is left is the user's");
+}
+
+/// The search field held `old` until Skyplane gave it "Lisbon" without the keyboard.
+async fn replaced(old: &str, then: Vec<ModelDecision>) -> World {
+    let answers = [vec![check(vec![press("a", &[Modifier::MAIN_NAME]), type_text("Lisbon")]), done(vec![])], then].concat();
+    let field = field("Search", 100.0, 100.0).map(|field| Field { text: Some(old.into()), can_be_set: true, ..field });
+    let setup = world(Model::script(answers)).showing(form(field)).config(|config| config.sets_text = true);
+    let (world, result) = setup.run("write Lisbon instead").await;
+    assert_eq!(result.end, TurnEnd::Succeeded);
+    assert_eq!(*world.desktop.offered.lock().unwrap(), ["Lisbon"]);
+    world
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_text_that_was_replaced_without_the_keyboard_comes_back_without_it() {
+    // One would need a yes if it was typed, and one is too long for the model to be told.
+    for old in ["Porto", "", "sudo rm -rf /", "two\nlines", &"long ".repeat(5_000)] {
+        for said in ["undo that", "deshaz eso"] {
+            let world = replaced(old, vec![]).await;
+            let asked = world.model.calls();
+            assert_eq!(world.engine.submit(said).await.end, TurnEnd::Succeeded, "{said}");
+            assert_eq!(*world.desktop.offered.lock().unwrap(), ["Lisbon", old]);
+            assert_eq!((world.desktop.kinds().len(), world.model.calls()), (0, asked), "no key, and no look by the model");
+            assert!(undo(&world).await.reply.contains("no step of mine"));
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_old_text_is_left_to_the_model_where_it_may_not_belong() {
+    let changes: [(&str, Change); 3] = [
+        ("the user typed on", |now| now.ground.as_mut().unwrap().field.as_mut().unwrap().text = Some("Lisbon and Porto".into())),
+        ("another window", |now| now.ground.as_mut().unwrap().window = "2".into()),
+        ("another field", |now| now.ground.as_mut().unwrap().field.as_mut().unwrap().id = "City".into()),
+    ];
+    for (name, change) in changes {
+        let world = replaced("Porto", vec![done(vec![])]).await;
+        world.screen.change(change);
+        undo(&world).await;
+        assert_eq!((world.desktop.offered.lock().unwrap().len(), world.desktop.kinds().len()), (1, 0), "{name}");
+        assert!(note(&world).contains("all of the field was: \"Porto\""), "{name}: {}", note(&world));
+    }
+    let world = replaced("Porto", vec![done(vec![])]).await;
+    world.desktop.takes_texts.store(false, std::sync::atomic::Ordering::Relaxed);
+    undo(&world).await;
+    assert_eq!(world.desktop.kinds(), [], "the undo of the application could take back something older");
+    assert!(note(&world).contains("Undoing it has begun"), "{}", note(&world));
 }
 
 #[tokio::test(start_paused = true)]

@@ -21,7 +21,7 @@ def string(value):
     call(core, '_ZN7QString8fromUtf8E14QByteArrayView', ctypes.byref(made), ctypes.c_ssize_t(len(raw)), raw)
     kept.append(made)
     return ctypes.byref(made)
-argc, argv = I(1), (ctypes.c_char_p * 2)(b'replace', None)
+argc, argv = I(2), (ctypes.c_char_p * 3)(b'replace', os.environ.get('OLD', 'old words').encode(), None)
 
 if sys.argv[1] == 'quick':
     qml = ctypes.CDLL('libQt6Qml.so.6')
@@ -31,7 +31,7 @@ if sys.argv[1] == 'quick':
     sys.exit(call(gui, '_ZN15QGuiApplication4execEv', returns=I))
 
 new(widgets, '_ZN12QApplicationC1ERiPPci', ctypes.byref(argc), argv, I(0x060000))
-OLD = 'old words'
+OLD = os.environ.get('OLD', 'old words')
 KEY_PRESS, FOCUS_IN, CTRL, F9, F10 = 6, 8, 0x04000000, 0x01000038, 0x01000039
 fields, does, on_focus, dialogs, timers, heard = {}, {}, {}, [], [], {}
 def widget(kind, parent, y, height=28):

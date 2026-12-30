@@ -356,18 +356,22 @@ impl DesktopExecutor for Desktop {
         (all.chars().count(), end)
     }
 
-    async fn replace_text(&self, text: &str, _: &ScreenFrame) -> bool {
+    async fn replace_text(&self, text: &str, only_over: Option<&str>, frame: &ScreenFrame) -> Option<String> {
+        let held = frame.ground.as_ref()?.field.as_ref()?.text.as_deref();
+        if only_over.is_some_and(|expected| held != Some(expected)) {
+            return None;
+        }
         self.offered.lock().unwrap().push(text.into());
         self.note("replace".into());
-        let is_taken = self.takes_texts.load(Ordering::Relaxed);
-        if is_taken {
+        let mut old = None;
+        if self.takes_texts.load(Ordering::Relaxed) {
             self.screen.change(|now| {
                 if let Some(field) = now.ground.as_mut().and_then(|ground| ground.field.as_mut()) {
-                    field.text = Some(text.into());
+                    old = field.text.replace(text.into());
                 }
             });
         }
-        is_taken
+        old
     }
 
     fn scrolls_short(&self) -> bool {

@@ -34,6 +34,8 @@ pub(super) struct Done {
     on: ScreenFrame,
     /// Whether all of it is known to have happened.
     is_whole: bool,
+    /// All that was in the field, if the text replaced it without the keyboard. The application may not be able to undo that.
+    replaced: Option<String>,
     /// Whether taking it back has begun, so that a part of it may be undone.
     is_tried: bool,
     /// Whether the user did something after it, or may have while the screen was not shared.
@@ -71,7 +73,15 @@ impl Steps {
             self.0.pop_front();
         }
         let on = ScreenFrame { jpeg: Arc::from([]), shades: None, ..on.clone() };
-        self.0.push_back(Done { action: action.clone(), on, is_whole: false, is_tried: false, is_followed: false });
+        let action = action.clone();
+        self.0.push_back(Done { action, on, is_whole: false, replaced: None, is_tried: false, is_followed: false });
+    }
+
+    /// What began under `id` worked, without the keyboard and in place of the text `old`.
+    pub fn replaced(&mut self, id: &str, old: String) {
+        if let Some(done) = self.0.iter_mut().rfind(|done| done.action.id == id) {
+            (done.replaced, done.is_whole) = (Some(old), true);
+        }
     }
 
     /// What began under `id` worked. It is `action`, of which only a part may have been known then.
@@ -127,9 +137,18 @@ fn is_beginning(part: &DesktopAction, whole: &DesktopAction) -> bool {
     (part.kind, whole.kind) == (Kind::TypeText, Kind::TypeText) && text.starts_with(part_text.as_str())
 }
 
+/// What `last` did without the keyboard and the text that it replaced, if the same field still has the keyboard `now`.
+/// Whether it still holds just the new text is up to the field, which knows better than the screen.
+pub(super) fn old_text(last: &Done, now: &ScreenFrame) -> Option<(DesktopAction, String)> {
+    let Done { action, on, is_whole, replaced, is_tried, is_followed } = last;
+    let is_certain = *is_whole && !is_tried && !is_followed;
+    let is_there = join::other_window(on, now).is_none() && join::keeps_field(on, now);
+    if is_certain && is_there { Some((action.clone(), replaced.clone()?)) } else { None }
+}
+
 /// How to take back `last` without the model. `None` if it is not certain.
 pub(super) fn plan(last: Option<&Done>, now: &ScreenFrame) -> Option<Direct> {
-    let Some(Done { action, on, is_whole, is_tried, is_followed }) = last else {
+    let Some(Done { action, on, is_whole, replaced, is_tried, is_followed }) = last else {
         let reply = ModelDecision { spoken_reply: NOTHING_LEFT.into(), ..ModelDecision::default() };
         return Some(Direct { decision: reply, target: None });
     };
@@ -143,8 +162,13 @@ pub(super) fn plan(last: Option<&Done>, now: &ScreenFrame) -> Option<Direct> {
     let (status, back) = match action.kind {
         // A line break can send something. After a key or a shortcut nobody knows whether it changed anything, so that is
         // left to the model: taking back what never happened would be a step of its own.
+        // What went to the field without the keyboard is not for the application to undo, see [`old_text`].
         Kind::TypeText
-            if is_there && join::stays_in_field(action) && join::keeps_field(on, now) && holds_only(action, on, now) =>
+            if replaced.is_none()
+                && is_there
+                && join::stays_in_field(action)
+                && join::keeps_field(on, now)
+                && holds_only(action, on, now) =>
         {
             let (status, modifiers, key) = keys(Shortcut::Undo);
             (status.to_owned(), press(modifiers, key))
@@ -218,7 +242,7 @@ impl Shared {
 }
 
 fn render(last: &Done) -> String {
-    let Done { action, on, is_whole, is_tried, is_followed } = last;
+    let Done { action, on, is_whole, replaced, is_tried, is_followed } = last;
     let detail = |name: &str, value: Option<&str>| value.map(|value| format!(", {name}: {}", shorten(value))).unwrap_or_default();
     let keys = action.key.as_ref().map(|key| [&action.modifiers[..], std::slice::from_ref(key)].concat().join("+"));
     let what = [
@@ -232,9 +256,19 @@ fn render(last: &Done) -> String {
     .concat();
     let whole = if *is_whole { "" } else { " It was cut off or failed, so it may have happened only in part, or not at all." };
     let tried = if *is_tried { " Undoing it has begun, so look first at how much of it is still there." } else { "" };
+    let replaced = replaced.as_deref().map(|old| {
+        let told = shorten(old);
+        let before = match old {
+            "" => "The field was empty before".into(),
+            _ if told == old.trim_end() => format!("Before it, all of the field was: {told:?}"),
+            _ => "What was in the field before cannot be told here, so do not make it up".into(),
+        };
+        format!(" The text went into the field without the keyboard, so the application's undo may take back something older. {before}.")
+    });
+    let replaced = replaced.unwrap_or_default();
     let followed = if *is_followed { " The user may have done something since, which has to stay." } else { "" };
     format!(
-        "[Undo]\nThe user wants you to take back the last step that Skyplane did, and nothing else. It was: {what}.{whole}{tried}{followed}\n\
+        "[Undo]\nThe user wants you to take back the last step that Skyplane did, and nothing else. It was: {what}.{whole}{replaced}{tried}{followed}\n\
          Use what the application has for it: its undo ({}+Z) after a change to its content, the opposite action, an Undo button, \
          or closing what the step opened. What the user or an earlier step did has to stay. Once the screen shows that the step is \
          undone, return actions: [], done: true, needsVerification: false. If it cannot be undone, such as a message that was \

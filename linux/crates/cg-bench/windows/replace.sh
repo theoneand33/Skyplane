@@ -1,7 +1,8 @@
 #!/bin/bash
 # Replaces the text of fields in real windows in several ways, each on an Xvfb display of its own:
 #   replace.sh BENCH RUNS [WINDOW...]
-# BENCH is the built skyplane-desktop-bench. FIELDS=MovesLate,Moves tries only these fields, and WAYS=pause,poll,set these ways. Windows: chromium electron gtk3 gtk4 qt-widgets qt-quick. Needs Xvfb, openbox,
+# BENCH is the built skyplane-desktop-bench. FIELDS=MovesLate,Moves tries only these fields, and WAYS=pause,poll,set these ways.
+# OLD is the text that is in the fields of GTK and Qt first. Windows: chromium electron gtk3 gtk4 qt-widgets qt-quick. Needs Xvfb, openbox,
 # xdotool, at-spi2-core and PyGObject, the libraries of Qt 6, and the program of Electron in ELECTRON.
 set -u
 # Electron dies with its session, and its dump would take many gigabytes.

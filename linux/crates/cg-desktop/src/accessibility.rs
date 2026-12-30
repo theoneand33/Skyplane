@@ -42,9 +42,10 @@ pub trait Inspector: Send + Sync {
         None
     }
     /// Puts `text` in place of all that is in the text field with this [`Field::id`], if that has the keyboard. Returns
-    /// whether the field then told that it holds just that.
-    async fn replace_text(&self, _field: &str, _text: &str) -> bool {
-        false
+    /// all that was in it, once the field told that it holds just that. With `only_over`, nothing happens unless it held
+    /// just that before.
+    async fn replace_text(&self, _field: &str, _text: &str, _only_over: Option<&str>) -> Option<String> {
+        None
     }
 }
 

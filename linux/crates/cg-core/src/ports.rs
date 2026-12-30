@@ -204,9 +204,10 @@ pub trait DesktopExecutor: Send + Sync {
     }
 
     /// Gives `text` to the field that has the keyboard on `frame`, in place of all that is in it and without the keyboard.
-    /// Returns whether the field then told that it holds just that. If not, nobody knows what is in it.
-    async fn replace_text(&self, _text: &str, _frame: &ScreenFrame) -> bool {
-        false
+    /// Returns all that was in it, once the field told that it holds just `text`. If it does not, nobody knows what is in
+    /// it. The same call can give back what it returned. With `only_over`, nothing happens unless the field holds just that.
+    async fn replace_text(&self, _text: &str, _only_over: Option<&str>, _frame: &ScreenFrame) -> Option<String> {
+        None
     }
 
     /// Whether some applications go a shorter way for a scroll than it says, so that the rest has to follow.

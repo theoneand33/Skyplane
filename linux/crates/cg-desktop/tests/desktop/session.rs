@@ -31,8 +31,8 @@ impl Inspector for Dark {
         Outline::default()
     }
 
-    async fn replace_text(&self, field: &str, _: &str) -> bool {
-        field == "Name"
+    async fn replace_text(&self, field: &str, _: &str, _: Option<&str>) -> Option<String> {
+        (field == "Name").then(|| "old".into())
     }
 }
 
@@ -138,13 +138,13 @@ async fn a_field_gets_a_text_only_while_its_window_is_in_front_and_shared() {
         let field = field.map(|id| Field { id: id.into(), place: None, text: None, is_selected: false, can_be_set: true });
         ScreenFrame { ground: Some(Ground { window: "1".into(), field, ..Ground::default() }), ..frame() }
     };
-    assert!(!desktop.replace_text("new", &on(Some("Name"))).await);
+    assert_eq!(desktop.replace_text("new", None, &on(Some("Name"))).await, None);
     desktop.start().await.unwrap();
-    assert!(desktop.replace_text("new", &on(Some("Name"))).await);
-    assert!(!desktop.replace_text("new", &on(Some("City"))).await);
-    assert!(!desktop.replace_text("new", &on(None)).await);
+    assert_eq!(desktop.replace_text("new", None, &on(Some("Name"))).await.as_deref(), Some("old"));
+    assert_eq!(desktop.replace_text("new", None, &on(Some("City"))).await, None);
+    assert_eq!(desktop.replace_text("new", None, &on(None)).await, None);
     desk.show("2", "org.kde.dolphin");
-    assert!(!desktop.replace_text("new", &on(Some("Name"))).await);
+    assert_eq!(desktop.replace_text("new", None, &on(Some("Name"))).await, None);
 }
 
 #[tokio::test(start_paused = true)]

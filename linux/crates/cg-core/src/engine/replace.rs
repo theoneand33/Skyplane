@@ -3,6 +3,8 @@
 //! An answer does that with "select all" and a text. Many fields take a text from outside too, at once and wherever the
 //! keyboard goes meanwhile. So "select all" waits until the text after it is known, and if the field takes that, neither
 //! is typed. If not, both are, as if nothing had been tried: "select all" also covers what a failed try left there.
+//!
+//! Many applications cannot undo that, so the old text is kept with the step, and "undo that" gives it back in the same way.
 
 use super::early::Ran;
 use super::hand::{Cancelled, Hand};
@@ -26,35 +28,57 @@ impl Hand {
         typing: &DesktopAction,
         on: &ScreenFrame,
     ) -> Result<Option<[Ran; 2]>, Cancelled> {
-        // As the executor types them.
-        let text = typing.text.as_deref().unwrap_or_default().replace("\r\n", "\n");
+        let text = as_typed(typing);
         let is_harmless = |action| self.assess(action, on).tier.needs_no_answer();
         if typing.kind != Kind::TypeText || text.is_empty() || !is_harmless(select) || !is_harmless(typing) {
             return Ok(None);
         }
+        let detail = format!("Replaced all of the field with {} chars", text.chars().count());
+        let Some((old, typed)) = self.give(typing, &text, None, on, detail).await? else { return Ok(None) };
+        self.shared.state().steps.replaced(&typing.id, old);
+        let detail = "Not pressed, since the text replaced all of the field without it";
+        let selected = Ran { action: select.clone(), performed: ActionOutcome::success(select, detail).into(), ..typed.clone() };
+        Ok(Some([selected, typed]))
+    }
+
+    /// Gives the field on this screen the text `old` back, which `replaced` took the place of. That needs no yes, whatever it
+    /// says: no key is pressed, and it was there before. `None` if the field did not take it, or holds something else by now.
+    pub async fn put_back(&self, old: String, replaced: &DesktopAction, on: &ScreenFrame) -> Result<Option<Ran>, Cancelled> {
+        let reason = "Put the old text back".into();
+        let typing = DesktopAction { text: Some(old.clone()), reason, ..DesktopAction::new(Kind::TypeText) };
+        Ok(self
+            .give(&typing, &old, Some(&as_typed(replaced)), on, "Put back what was in the field before".into())
+            .await?
+            .map(|(_, ran)| ran))
+    }
+
+    /// Does `typing` by giving its `text` to the field itself. Returns what was in it, too, or `None` if it is not done.
+    async fn give(
+        &self,
+        typing: &DesktopAction,
+        text: &str,
+        only_over: Option<&str>,
+        on: &ScreenFrame,
+        detail: String,
+    ) -> Result<Option<(String, Ran)>, Cancelled> {
         let shared = &self.shared;
         let _in_use = shared.desktop_in_use.lock().await;
         self.announce(typing, on, typing.kind.as_str())?;
         let started = monotonic_ms();
         // Not cut off by a stop: it is over in a moment, and nobody would know what is in the field.
-        if !shared.desktop.replace_text(&text, on).await {
+        let Some(old) = shared.desktop.replace_text(text, only_over, on).await else {
             shared.state().steps.drop(typing);
             self.live()?;
             return Ok(None);
-        }
+        };
         shared.log(typing, on, None);
         let ended_ms = monotonic_ms();
-        let ran = |action: &DesktopAction, detail: String, took_ms| Ran {
-            action: action.clone(),
-            on: on.clone(),
-            performed: ActionOutcome::success(action, detail).took(took_ms).into(),
-            part: None,
-            ended_ms,
-        };
-        let count = text.chars().count();
-        Ok(Some([
-            ran(select, "Not pressed, since the text replaced all of the field without it".into(), 0.0),
-            ran(typing, format!("Replaced all of the field with {count} chars"), ended_ms - started),
-        ]))
+        let performed = ActionOutcome::success(typing, detail).took(ended_ms - started).into();
+        Ok(Some((old, Ran { action: typing.clone(), on: on.clone(), performed, part: None, ended_ms })))
     }
+}
+
+/// The text of `typing` as the executor types it.
+fn as_typed(typing: &DesktopAction) -> String {
+    typing.text.as_deref().unwrap_or_default().replace("\r\n", "\n")
 }

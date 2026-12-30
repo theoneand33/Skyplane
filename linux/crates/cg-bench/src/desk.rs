@@ -508,15 +508,19 @@ impl Inspector for Desk {
         Some((field.into(), is_told))
     }
 
-    async fn replace_text(&self, field: &str, text: &str) -> bool {
+    async fn replace_text(&self, field: &str, text: &str, only_over: Option<&str>) -> Option<String> {
         delays::take(SET_TEXT).await;
-        let Some(part) = lock(&self.0.scene).focused.filter(|part| *part == field) else { return false };
+        let part = lock(&self.0.scene).focused.filter(|part| *part == field)?;
+        let old = self.text_in(part);
+        if only_over.is_some_and(|expected| expected != old) {
+            return None;
+        }
         self.empty(part);
         lock(&self.0.typed).push((part, text.into()));
         self.note(Did::Replaced(part, text.into()));
         self.0.repaint();
         self.0.damaged.notify_one();
-        true
+        Some(old)
     }
 }
 

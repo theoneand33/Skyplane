@@ -854,7 +854,7 @@ and Qt, and 16 of 16 held back in Chromium and Electron.
 
 `textEdited` is what an application listens to if it wants to hear of the user's changes only. One that does misses the new text.
 
-**Undo gets worse**, which is the main reason to leave the setting off. A probe pressed Ctrl+Z after `SetTextContents`:
+**Ctrl+Z gets worse** for a user who presses it. A probe did that after `SetTextContents`:
 
 | Field | After Ctrl+Z |
 |---|---|
@@ -864,7 +864,7 @@ and Qt, and 16 of 16 held back in Chromium and Electron.
 | GTK 4 | nothing happens. After typing, Ctrl+Z goes back in steps |
 | GTK 3 | nothing happens, also after typing |
 
-"Undo that" in Skyplane presses Ctrl+Z too, so it does not bring the old text back there. It would have to give the old text back directly.
+"Undo that" no longer presses Ctrl+Z after such a text, see the next section. "Undo" alone still does.
 `DeleteText` and `InsertText` keep the undo of a GTK 4 text view, but not of the one-line fields.
 
 **Stand-in**, two rounds of 5 runs each way in turns, one run at a time. Medians of each round in milliseconds. To give a text takes an
@@ -884,6 +884,52 @@ Not covered: Firefox and LibreOffice, which were not measured, and fields that c
 ```sh
 ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8
 FIELDS=MovesLate WAYS=pause,poll,set ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8
+```
+
+### "Undo that" after a text given directly
+
+Part of the same setting. All of the old text is read right before the field gets the new one, and is kept with the step. "Undo that" gives
+it back with the same call, without the model, if the same field in the same window still has the keyboard, the user did nothing since and
+the field still holds just the new text. If not, the model gets the request, with the old text if that is short and holds no secret. A field
+whose old text could not be put back is typed into as before, such as one with a tab or a picture in it. After a typed text, "undo that"
+still presses Ctrl+Z.
+
+**Real** windows as above, 8 runs each way for each field, the four toolkits side by side, load 5 at the start and 2 at the end. The fields are
+two of one line, one of several, the one that selects 100 ms late and the one that moves the keyboard late. "Undone" means that every field
+of the window held its old text again. The last two columns leave out the field that moves the keyboard, which is never typed into. Times are the range of the medians of the fields, in milliseconds.
+
+| Window | Undone after typing | after a text given directly | "Undo that" after typing | after a text given directly | of that, until the field has it | Turn that replaces, typed | given directly |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| GTK 3 | 0 of 32 | **40 of 40** | 388–402 | 149–170 | 1–2 | 934–964 | 484–504 |
+| GTK 4 | 0 of 32 | **40 of 40** | 367–405 | 146–168 | 1–2 | 876–952 | 456–502 |
+| Qt Widgets, one line | 24 of 24 | **32 of 32** | 407–417 | 165–199 | 4–6 | 949–995 | 530–543 |
+| Qt Quick | 24 of 32 | **40 of 40** | 391–401 (*) | 145–158 | 1–2 | 939–1150 | 493–719 |
+
+(*) Without the text area, where the 8 failures are: there Skyplane pressed nothing and asked the model, since it reads one line end too many.
+In GTK 4 one Ctrl+Z took back only the last word. The model, which would go on from there, does nothing in this benchmark, so the times
+after typing leave out its look. After a text given directly it was never asked.
+
+The turns that replace a text are 385 to 496 ms shorter, with a median of 443 over the 15 fields that both ways fill, so reading the old text
+costs nothing that shows. In Qt Widgets the text area is still no text field for Skyplane, and neither way fills it. No text was wrong.
+
+Chromium and Electron still type, and "undo that" presses Ctrl+Z there: 48 of 48 undone, 24 with the setting and 24 without.
+
+Other old texts, 4 runs in a one-line field and a text area: an empty field was emptied again in 28 of 28 runs, and 27 500 letters came back in 20
+of 20, 15 to 31 ms after the question. GTK 3 is missing from the second, because the window of the benchmark gets too wide for it.
+
+**Stand-in**, two rounds of 4 runs each way in turns, one run at a time, load 1 to 2. All 32 runs did what was asked.
+
+| Scenario | Until the last input, off | on | Whole request, off | on |
+|---|---:|---:|---:|---:|
+| replace, one field | 1725, 1740 | 1442, 1415 | 1829, 1859 | 1538, 1530 |
+| replace-two, a form | 2619, 2594 | 1996, 2029 | 2714, 2705 | 2098, 2143 |
+
+What is still worse than typing: Ctrl+Z pressed by the user, and `textEdited` in Qt Widgets. Formatted text loses its format, which was not
+measured.
+
+```sh
+FIELDS=First,Second,Area,Late100,MovesLate crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8 gtk3 gtk4 qt-widgets qt-quick
+OLD= FIELDS=First,Area WAYS=set crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 4 gtk3 gtk4 qt-widgets qt-quick
 ```
 
 ## To confirm on a Plasma laptop
