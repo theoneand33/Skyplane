@@ -437,3 +437,20 @@ async fn a_step_that_was_stopped_twice_keeps_all_of_its_parts() {
     notice(&user, "Saved").await;
     assert_eq!(recorded(&user), ["Notes", "Firefox", "Mail"].map(|name| Does::Open(name.into())));
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_instruction_that_is_stopped_before_it_begins_is_not_carried_out() {
+    for ends in [Order::Stop, Order::Submit("Cancel the routine".into())] {
+        let user = user(world(report_model()));
+        user.order(Order::Submit("Teach a routine".into()));
+        notice(&user, "Teach me one step").await;
+        user.order(Order::Submit("One".into()));
+        notice(&user, "Learned step 1").await;
+        user.order(Order::Submit("Two".into()));
+        // The window that the user came from does not have the keyboard back yet.
+        tokio::time::sleep(ms(50)).await;
+        user.order(ends);
+        tokio::time::sleep(ms(1_000)).await;
+        assert_eq!((asked(&user), user.world.desktop.count(Kind::Click)), (vec!["One".to_owned()], 1));
+    }
+}

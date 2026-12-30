@@ -8,7 +8,7 @@ use crate::models::{DesktopActionKind as Kind, TurnEvent};
 use crate::phrases::{adds_nothing, goes_on};
 use crate::trace::{self, Stage};
 use std::time::Duration;
-use tokio::sync::oneshot;
+use tokio::sync::oneshot::{self, error::TryRecvError};
 
 /// Time for the window the user came from to get the keyboard back.
 const FOCUS_RETURN: Duration = Duration::from_millis(120);
@@ -154,12 +154,19 @@ impl Actor {
             if !work.origin.is_spoken() {
                 tokio::time::sleep(FOCUS_RETURN).await;
             }
+            // Stopped during these waits, it must not begin.
+            if !matches!(stopped.try_recv(), Err(TryRecvError::Empty)) {
+                let _ = messages.send(Message::Interrupted);
+                return;
+            }
             let mut events = engine.subscribe();
             let turn = engine.submit_begun(&work.text, begun);
             tokio::pin!(turn);
             let result = loop {
                 tokio::select! {
                     biased;
+                    // First, so that a stop always finds the turn begun and can end it.
+                    result = &mut turn => break result,
                     reason = &mut stopped => {
                         engine.interrupt(reason.unwrap_or("Stopped")).await;
                         let _ = messages.send(Message::Interrupted);
@@ -172,7 +179,6 @@ impl Actor {
                     Some(event) = events.recv() => {
                         let _ = messages.send(Message::Turn(id, event));
                     }
-                    result = &mut turn => break result,
                 }
             };
             while let Ok(event) = events.try_recv() {
