@@ -18,6 +18,7 @@ use cg_core::ports::{
     CaptureError, DesktopError, DesktopExecutor, Download, Installed, Pieces, ScreenCapture, Selection, Sharing, SharingError,
     SharingEvent, WayBack,
 };
+use cg_core::trace::{self, Stage};
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -223,6 +224,16 @@ impl DesktopExecutor for SharedDesktop {
             Ok(open) => open.executor.type_pieces(pieces, frame, cancel).await,
             Err(error) => (0, Err(error)),
         }
+    }
+
+    async fn replace_text(&self, text: &str, frame: &ScreenFrame) -> bool {
+        // Only what reads the fields can reach one without the keyboard.
+        let Some(open) = self.open() else { return false };
+        let is_replaced = open.capture.replace_text(text, frame).await;
+        if is_replaced {
+            trace::mark(Stage::InputDispatched);
+        }
+        is_replaced
     }
 
     fn scrolls_short(&self) -> bool {

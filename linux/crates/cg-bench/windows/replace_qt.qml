@@ -8,16 +8,22 @@ Window {
     readonly property string old: "old words"
     readonly property var fields: [first, second, area, late30, late100, late200, kept, moves, movesLate, opens]
 
+    property var heard: ({})
+
     function reset() {
         dialog.visible = false
         filter.text = ""
         for (const field of fields) field.text = old
+        heard = {}
         rest.forceActiveFocus()
         win.title = "Replace"
     }
     function tell() {
         const changed = {}
         for (const field of fields) if (field.text !== old) changed[field.Accessible.name] = field.text
+        const saw = ["textChanged", "textEdited"].filter(name =>
+            fields.some(field => field.Accessible.name in changed && heard[field.Accessible.name + name] === field.text))
+        if (saw.length) changed["*"] = saw.join(" ")
         if (filter.text) changed.Filter = filter.text
         win.title = dialog.title = "Replace " + JSON.stringify(changed)
     }
@@ -39,6 +45,8 @@ Window {
         id: line
         property var own: null
         width: 500; selectByMouse: true
+        onTextChanged: win.heard[Accessible.name + "textChanged"] = text
+        onTextEdited: win.heard[Accessible.name + "textEdited"] = text
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: event => win.handle(event, line, own)
     }
@@ -55,6 +63,7 @@ Window {
         TextArea {
             id: area
             width: 500; height: 60; Accessible.name: "Area"
+            onTextChanged: win.heard["AreatextChanged"] = text
             Keys.priority: Keys.BeforeItem
             Keys.onPressed: event => win.handle(event, area, null)
         }

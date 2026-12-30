@@ -1,5 +1,5 @@
-# argv: version. What each field does with Ctrl+A is told in ../src/stages/replace.rs. F9 tells what is in them, F10
-# puts all back.
+# argv: version. What each field does with Ctrl+A is told in ../src/stages/replace.rs. F9 tells what is in them,
+# and under "*" which signals saw that, F10 puts all back.
 import gi, json, sys
 gi.require_version('Gtk', sys.argv[1]); gi.require_version('Gdk', sys.argv[1])
 from gi.repository import Gdk, Gtk, GLib
@@ -8,7 +8,7 @@ OLD = 'old words'
 win = Gtk.Window(title='Replace'); win.set_default_size(700, 600)
 col = Gtk.Box(orientation=1, spacing=6)
 add = col.append if V4 else (lambda w: col.pack_start(w, False, False, 0))
-fields, dialogs = {}, []
+fields, dialogs, heard = {}, [], {}
 def name(widget, label):
     if V4: widget.update_property([Gtk.AccessibleProperty.LABEL], [label])
     else: widget.get_accessible().set_name(label)
@@ -26,6 +26,7 @@ def on_keys(widget, do):
         widget.connect('key-press-event', lambda _, e: do(Gdk.keyval_name(e.keyval), bool(e.state & Gdk.ModifierType.CONTROL_MASK)))
 def field(label, own=None, widget=None):
     f = widget or Gtk.Entry(); name(f, label); put(f, OLD); fields[label] = f; add(f)
+    (f if isinstance(f, Gtk.Entry) else f.get_buffer()).connect('changed', lambda _: heard.update({label: text(f)}))
     if own: on_keys(f, lambda key, ctrl: ctrl and key == 'a' and (own(f), True)[1])
 def on_focus(widget, do):
     if V4:
@@ -43,6 +44,7 @@ def opens(_):
 def control(key, _):
     if key == 'F9':
         changed = {label: text(f) for label, f in fields.items() if text(f) != OLD}
+        if any(heard.get(label) == now for label, now in changed.items()): changed['*'] = 'changed'
         for d in dialogs:
             if text(d.filter): changed['Filter'] = text(d.filter)
             d.set_title('Replace ' + json.dumps(changed))
@@ -50,7 +52,7 @@ def control(key, _):
     elif key == 'F10':
         while dialogs: dialogs.pop().destroy()
         for f in fields.values(): put(f, OLD)
-        rest.grab_focus(); win.set_title('Replace')
+        heard.clear(); rest.grab_focus(); win.set_title('Replace')
     else: return False
     return True
 rest = Gtk.Button(label='Rest'); add(rest)

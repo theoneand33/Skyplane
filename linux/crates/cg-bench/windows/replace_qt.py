@@ -1,5 +1,5 @@
 # argv: widgets or quick. What each field does with Ctrl+A is told in ../src/stages/replace.rs. F9 tells what is in them,
-# F10 puts all back. Calls the C++ libraries of Qt 6 directly (x86-64 and ARM64), so it needs no headers and no bindings.
+# and under "*" which signals saw that, F10 puts all back. Calls the C++ libraries of Qt 6 directly (x86-64 and ARM64), so it needs no headers and no bindings.
 import ctypes, json, os, signal, sys, time
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 core, gui, widgets = (ctypes.CDLL(f'libQt6{name}.so.6', ctypes.RTLD_GLOBAL) for name in ('Core', 'Gui', 'Widgets'))
@@ -33,7 +33,7 @@ if sys.argv[1] == 'quick':
 new(widgets, '_ZN12QApplicationC1ERiPPci', ctypes.byref(argc), argv, I(0x060000))
 OLD = 'old words'
 KEY_PRESS, FOCUS_IN, CTRL, F9, F10 = 6, 8, 0x04000000, 0x01000038, 0x01000039
-fields, does, on_focus, dialogs, timers = {}, {}, {}, [], []
+fields, does, on_focus, dialogs, timers, heard = {}, {}, {}, [], [], {}
 def widget(kind, parent, y, height=28):
     made = new(widgets, f'_ZN{kind}C1EP7QWidget', parent)
     call(widgets, '_ZN7QWidget11setGeometryERK5QRect', made, (I * 4)(10, y, 509, y + height - 1))
@@ -55,6 +55,15 @@ def put(of, value, area=False):
 def after(ms, do): timers.append((time.monotonic() + ms / 1000, do))
 def later(ms): return lambda f: after(ms, lambda: select(f))
 def moves_late(f): select(f); after(100, lambda: focus(fields['Second']))
+def hears(line):
+    """A hidden line for each signal of `line`, which gets the text that the signal tells."""
+    made = {}
+    for signal_name in ('textChanged', 'textEdited'):
+        made[signal_name] = new(widgets, '_ZN9QLineEditC1EP7QWidget', None)
+        connection = ctypes.create_string_buffer(16)
+        call(core, '_ZN7QObject7connectEPKS_PKcS1_S3_N2Qt14ConnectionTypeE', connection, line, f'2{signal_name}(QString)'.encode(),
+             made[signal_name], b'1setText(QString)', I(0))
+    return made
 def window(width, height, parent=None):
     made = new(widgets, '_ZN7QDialogC1EP7QWidget6QFlagsIN2Qt10WindowTypeEE', parent, I(0))
     call(widgets, '_ZN7QWidget11setGeometryERK5QRect', made, (I * 4)(100, 60, 99 + width, 59 + height))
@@ -67,10 +76,14 @@ def tell():
     changed = {label: text(f, is_area(label)) for label, f in fields.items()}
     changed = {label: now for label, now in changed.items() if now != OLD}
     changed.update({'Filter': text(line) for _, line in dialogs if text(line)})
+    saw = [name for name in ('textChanged', 'textEdited') if any(label in heard and text(heard[label][name]) == now for label, now in changed.items())]
+    if saw: changed['*'] = ' '.join(saw)
     for each in [win, *(dialog for dialog, _ in dialogs)]: title(each, 'Replace ' + json.dumps(changed))
 def reset():
     while dialogs: call(widgets, '_ZN7QWidget4hideEv', dialogs.pop()[0])
     for label, f in fields.items(): put(f, OLD, is_area(label))
+    for lines in heard.values():
+        for line in lines.values(): put(line, '')
     focus(rest); title(win, 'Replace')
 
 @ctypes.CFUNCTYPE(ctypes.c_bool, P, P, P)
@@ -102,6 +115,7 @@ for label, own in [('First', None), ('Second', None), ('Area', None), ('Late30',
     height = 60 if is_area(label) else 28
     f = fields[label] = widget('14QPlainTextEdit' if is_area(label) else '9QLineEdit', win, y, height)
     name(f, label); listen(f); y += height + 8
+    if not is_area(label): heard[label] = hears(f)
     if own: does[f.value] = own
 on_focus[fields['Kept'].value] = later(20)
 reset()

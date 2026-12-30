@@ -24,6 +24,7 @@ mod perform;
 mod progress;
 mod proof;
 mod repeats;
+mod replace;
 mod scrolling;
 mod turn;
 mod undo;
@@ -70,6 +71,9 @@ pub struct EngineConfig {
     /// without the rest of that pause and without a look. Until the pause would have ended, the field is asked before each
     /// letter whether it still has the keyboard, and the text stops if not. An experiment, off by default.
     pub types_over_once_selected: bool,
+    /// Whether a text that follows on "select all" of the same answer is given to the field itself, without either of
+    /// them being typed. Where the field does not take it, both are typed as ever. An experiment, off by default.
+    pub sets_text: bool,
     /// How long the user must leave mouse and keyboard alone before Skyplane uses them.
     pub user_quiet: Duration,
     /// A streamed frame younger than this starts a turn without a new capture.
@@ -106,6 +110,7 @@ impl Default for EngineConfig {
             max_steps: 14,
             settle: Duration::from_millis(220),
             types_over_once_selected: false,
+            sets_text: false,
             user_quiet: Duration::from_millis(1_200),
             max_first_frame_age: Duration::from_millis(250),
             max_wait: Duration::from_secs(300),

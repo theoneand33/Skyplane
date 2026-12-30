@@ -1,5 +1,5 @@
 <!doctype html><title>Replace</title>
-<!-- What each field does with Ctrl+A is told in ../src/stages/replace.rs. F9 tells what is in them, F10 puts all back. -->
+<!-- What each field does with Ctrl+A is told in ../src/stages/replace.rs. F9 tells what is in them, and under "*" which events saw that, F10 puts all back. -->
 <style>body{font:16px sans-serif}.f{display:block;margin:4px;padding:4px;width:500px;border:1px solid #999;height:24px;overflow:auto;box-sizing:content-box}</style>
 <input class=f aria-label=First><input class=f aria-label=Second><textarea class=f aria-label=Area></textarea>
 <textarea class=f aria-label=Long></textarea><div class=f contenteditable role=textbox aria-label=Editable></div>
@@ -10,9 +10,12 @@
 const all=[...document.querySelectorAll('.f')],name=f=>f.ariaLabel,field=n=>all.find(f=>name(f)===n)
 const old=f=>name(f)==='Long'?'old words '.repeat(5000):'old words'
 const get=f=>f.value??f.textContent
-const reset=()=>{dlg.close();filter.value='';for(const f of all)'value'in f?f.value=old(f):f.textContent=old(f);document.activeElement.blur();document.title='Replace'}
+let heard={}
+for(const f of all)for(const type of['beforeinput','input','change'])f.addEventListener(type,()=>heard[name(f)+' '+type]=type==='beforeinput'||get(f))
+const reset=()=>{dlg.close();filter.value='';for(const f of all)'value'in f?f.value=old(f):f.textContent=old(f);document.activeElement.blur();heard={};document.title='Replace'}
 const tell=()=>{const changed={};for(const f of all)if(get(f)!==old(f))changed[name(f)]=get(f).length>60?`${get(f).length} letters`:get(f)
-if(filter.value)changed.Filter=filter.value;document.title='Replace '+JSON.stringify(changed)}
+const saw=['beforeinput','input','change'].filter(type=>all.some(f=>name(f)in changed&&[true,get(f)].includes(heard[name(f)+' '+type])))
+if(filter.value)changed.Filter=filter.value;if(saw.length)changed['*']=saw.join(' ');document.title='Replace '+JSON.stringify(changed)}
 const does={
 Busy:()=>{const end=performance.now()+150;while(performance.now()<end);return false},
 Late30:f=>setTimeout(()=>f.select(),30),Late100:f=>setTimeout(()=>f.select(),100),Late200:f=>setTimeout(()=>f.select(),200),Kept:f=>setTimeout(()=>f.select(),100),

@@ -12,10 +12,11 @@ use ::atspi::object_ref::ObjectRefOwned;
 use ::atspi::proxy::accessible::{AccessibleProxy, ObjectRefExt};
 use ::atspi::proxy::collection::CollectionProxy;
 use ::atspi::proxy::component::ComponentProxy;
+use ::atspi::proxy::editable_text::EditableTextProxy;
 use ::atspi::proxy::text::TextProxy;
 use ::atspi::{
-    AccessibilityConnection, AtspiError, CoordType, Event, InterfaceSet, MatchType, ObjectEvents, ObjectMatchRule, Role,
-    SortOrder, State, StateSet,
+    AccessibilityConnection, AtspiError, CoordType, Event, Interface, InterfaceSet, MatchType, ObjectEvents, ObjectMatchRule,
+    Role, SortOrder, State, StateSet,
 };
 use around::closest;
 use async_trait::async_trait;
@@ -30,7 +31,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::task::JoinHandle;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 // AT-SPI's crate has its own version of the D-Bus library.
 use ::atspi::zbus::{Connection, fdo::DBusProxy, names::BusName, proxy::CacheProperties};
 
@@ -40,6 +41,9 @@ const WHOLE: i32 = 20_000;
 /// A slow application must not hold up the model.
 const OUTLINE_LIMIT: Duration = Duration::from_millis(400);
 const FOCUS_LIMIT: Duration = Duration::from_millis(100);
+/// How long a field may take to have a new text, and how often it is asked for it.
+const SET_LIMIT: Duration = Duration::from_millis(250);
+const SET_POLL: Duration = Duration::from_millis(5);
 
 /// Watches the keyboard focus and reads windows.
 pub struct AtSpi {
@@ -297,13 +301,22 @@ impl AtSpi {
             return None;
         }
         let bus = self.connection.connection();
-        let (name, description, text, is_selected) =
-            tokio::join!(proxy.name(), proxy.description(), text(bus, object, WHOLE), is_selected(bus, object));
+        let (name, description, text, is_selected, interfaces) = tokio::join!(
+            proxy.name(),
+            proxy.description(),
+            text(bus, object, WHOLE),
+            is_selected(bus, object),
+            proxy.get_interfaces()
+        );
+        let can_be_set = interfaces.is_ok_and(|interfaces| interfaces.contains(Interface::EditableText));
         let labels = [name.ok()?, description.ok()?];
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let is_private = is_credential(role.name(), &labels, text.as_deref().unwrap_or_default())
             || is_embedded_terminal(role.name(), &labels);
-        if is_private { None } else { Some(Field { id: id(object)?, place: None, text, is_selected: is_selected == Some(true) }) }
+        if is_private {
+            return None;
+        }
+        Some(Field { id: id(object)?, place: None, text, is_selected: is_selected == Some(true), can_be_set })
     }
 
     /// The accessible object of `window`. Nothing connects the two for certain, so it is the one
@@ -431,6 +444,14 @@ impl Inspector for AtSpi {
         let is_same = lock(&self.focused).as_ref() == Some(&field) && states?.contains(State::Focused);
         is_same.then_some((id(&field)?, is_selected?))
     }
+
+    async fn replace_text(&self, field: &str, text: &str) -> bool {
+        let Some(object) = lock(&self.focused).clone().filter(|object| id(object).as_deref() == Some(field)) else {
+            return false;
+        };
+        let replaced = replace_text(self.connection.connection(), &object, text);
+        timeout(SET_LIMIT, replaced).await.ok().flatten().is_some()
+    }
 }
 
 impl Tree {
@@ -502,6 +523,31 @@ async fn is_selected(connection: &Connection, object: &ObjectRefOwned) -> Option
     }
     let (start, end) = text.get_selection(0).await.ok()?;
     Some(start.min(end) == 0 && start.max(end) >= count)
+}
+
+/// Puts `new` in place of all that is in the field, with the cursor at its end. `None` if the field does not have it
+/// then. It goes on asking, since an application may need a moment.
+async fn replace_text(connection: &Connection, object: &ObjectRefOwned, new: &str) -> Option<()> {
+    let states = object.as_accessible_proxy(connection).await.ok()?.get_state().await.ok()?;
+    // Typed, these are keys: in a single line Return sends it, and Tab goes to the next field.
+    let is_plain = |c: char| !c.is_control() || c == '\n' && states.contains(State::MultiLine);
+    if !states.contains(State::Focused) || !new.chars().all(is_plain) {
+        return None;
+    }
+    let field =
+        EditableTextProxy::builder(connection).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
+    let is_taken = field.cache_properties(CacheProperties::No).build().await.ok()?.set_text_contents(new).await.ok()?;
+    if !is_taken {
+        return None;
+    }
+    // All of it. Asked for one letter too many, Qt adds a line end to a text of several lines.
+    while text(connection, object, -1).await? != new {
+        sleep(SET_POLL).await;
+    }
+    // GTK leaves it at the beginning. The text is right wherever it is.
+    let end = i32::try_from(new.chars().count()).ok()?;
+    let _ = text_proxy(connection, object).await?.set_caret_offset(end).await;
+    Some(())
 }
 
 async fn text_proxy<'a>(connection: &Connection, object: &ObjectRefOwned) -> Option<TextProxy<'a>> {

@@ -1,4 +1,4 @@
-use super::x11::{Stroke, X11};
+use super::x11::{Set, Stroke, X11};
 use crate::Failure;
 use async_trait::async_trait;
 use cg_bench::report::percentile;
@@ -11,7 +11,7 @@ use cg_core::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, T
 use cg_core::ports::{ChunkHandler, ModelProvider, ProviderError, ScreenCapture, Sharing};
 use cg_desktop::paused::PausedApps;
 use cg_desktop::session::SharedDesktop;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::time::sleep;
@@ -46,10 +46,28 @@ const END: Duration = Duration::from_millis(250);
 #[derive(Default)]
 struct Model(Mutex<Vec<DesktopAction>>);
 
+/// How the text gets into the field.
+#[derive(Debug, Clone, Copy, PartialEq, clap::ValueEnum)]
+pub enum Way {
+    /// By keys, after the usual pause.
+    Pause,
+    /// By keys, once the field tells that all of it is selected.
+    Poll,
+    /// Without keys, where the field takes it.
+    Set,
+}
+
 /// What became of the runs in a field.
 #[derive(Default)]
 struct Seen {
+    /// From "select all", or from what came in its place, to the first letter and to the last.
     pauses: Vec<f64>,
+    done: Vec<f64>,
+    /// How many texts went to the field itself, and in how many runs that was tried in vain.
+    set: usize,
+    in_vain: usize,
+    /// How often the application heard of the new text through each of its events.
+    heard: BTreeMap<String, usize>,
     turns: Vec<f64>,
     right: usize,
     /// The engine saw that something was wrong, and typed nothing.
@@ -61,7 +79,7 @@ struct Seen {
 }
 
 /// In all fields, or `only` in some.
-pub async fn replace(runs: usize, only: &[String]) -> Result<(), Failure> {
+pub async fn replace(runs: usize, only: &[String], ways: &[Way]) -> Result<(), Failure> {
     let fields: Vec<_> = FIELDS.iter().filter(|(field, _)| only.is_empty() || only.iter().any(|name| name == field)).collect();
     let desk = X11::open()?;
     let desktop = Arc::new(SharedDesktop::new(desk.clone(), PausedApps::default()));
@@ -70,35 +88,39 @@ pub async fn replace(runs: usize, only: &[String]) -> Result<(), Failure> {
     desktop.fresh_frame().await?;
     sleep(Duration::from_secs(1)).await;
     let model = Arc::new(Model::default());
-    let engine = |types_over_once_selected| {
-        let config = EngineConfig { types_over_once_selected, ..EngineConfig::default() };
+    let engine = |way: &Way| {
+        let (types_over_once_selected, sets_text) = (*way == Way::Poll, *way == Way::Set);
+        let config = EngineConfig { types_over_once_selected, sets_text, ..EngineConfig::default() };
         let memory = Arc::new(MemoryStore::in_memory()?);
         Ok::<_, Failure>(TurnEngine::new(model.clone(), desktop.clone(), desktop.clone(), memory, config))
     };
-    let engines = [engine(false)?, engine(true)?];
+    let engines = ways.iter().map(engine).collect::<Result<Vec<_>, _>>()?;
     println!("load {}", crate::load()?);
     println!(
-        "{runs} runs each way. right, held back, cut short, wrong; median ms from \"select all\" to the first letter, and of the turn"
+        "{runs} runs each way. right, held back, cut short, wrong; set, set in vain; median ms from \"select all\" to the first letter \
+         and to the last, and of the turn"
     );
-    let mut seen: Vec<[Seen; 2]> = fields.iter().map(|_| Default::default()).collect();
+    let mut seen: Vec<Vec<Seen>> = fields.iter().map(|_| ways.iter().map(|_| Seen::default()).collect()).collect();
     for round in 0..runs {
         for ((field, _), seen) in fields.iter().zip(&mut seen) {
             // Each way comes first equally often.
-            for way in if round % 2 == 0 { [0, 1] } else { [1, 0] } {
+            for turn in 0..ways.len() {
+                let way = (round + turn) % ways.len();
                 run(field, &engines[way], &model, &desk, &desktop, &mut seen[way]).await?;
             }
         }
     }
-    for ((field, about), ways) in fields.iter().zip(&seen) {
-        for (name, seen) in ["pause", "poll"].iter().zip(ways) {
-            let Seen { pauses, turns, right, held_back, cut, wrong } = seen;
+    for ((field, about), seen) in fields.iter().zip(&seen) {
+        for (way, seen) in ways.iter().zip(seen) {
+            let name = format!("{way:?}").to_lowercase();
+            let Seen { pauses, done, set, in_vain, heard, turns, right, held_back, cut, wrong } = seen;
             if turns.is_empty() {
                 println!("{field:<9}{name:<6}is not in this window");
                 continue;
             }
-            let (pause, turn) = (percentile(pauses, 0.5), percentile(turns, 0.5));
+            let [pause, done, turn] = [pauses, done, turns].map(|times| percentile(times, 0.5));
             println!(
-                "{field:<9}{name:<6}{right:>4}{held_back:>4}{:>4}{:>4}{pause:>8.0}{turn:>8.0}  {about}",
+                "{field:<9}{name:<6}{right:>4}{held_back:>4}{:>4}{:>4}{set:>4}{in_vain:>4}{pause:>8.0}{done:>8.0}{turn:>8.0}  {about}. Heard: {heard:?}",
                 cut.len(),
                 wrong.len()
             );
@@ -148,22 +170,35 @@ async fn run(
         DesktopAction { text: Some(TEXT.into()), ..DesktopAction::new(Kind::TypeText) },
     ];
     desk.strokes();
+    desk.set();
     let started = Instant::now();
     let result = engine.submit("Carry out the next part of the measurement").await;
     let took = started.elapsed();
-    let strokes = desk.strokes();
+    let (strokes, set) = (desk.strokes(), desk.set());
     sleep(END).await;
     desk.press(TELL)?;
     let told = title(desk, |title| title.starts_with(&format!("{TITLE} "))).await?;
     let changed = told.trim_start_matches(TITLE).trim();
     seen.turns.push(took.as_secs_f64() * 1_000.0);
-    seen.pauses.extend(pause(&strokes));
+    let is_set = set.iter().any(|set| set.is_there);
+    (seen.set, seen.in_vain) = (seen.set + usize::from(is_set), seen.in_vain + usize::from(!is_set && !set.is_empty()));
+    if is_set {
+        seen.pauses.push(0.0);
+    } else {
+        seen.pauses.extend(pause(&strokes));
+    }
     let has_typed = result.outcomes.iter().any(|outcome| outcome.succeeded && outcome.kind == Kind::TypeText);
-    let changed_to: HashMap<String, String> = serde_json::from_str(changed)?;
+    if has_typed {
+        seen.done.extend(done(&strokes, &set));
+    }
+    let mut changed_to: HashMap<String, String> = serde_json::from_str(changed)?;
+    for event in changed_to.remove("*").unwrap_or_default().split_whitespace() {
+        *seen.heard.entry(event.to_owned()).or_default() += 1;
+    }
     let only = changed_to.get(field).filter(|_| changed_to.len() == 1);
     if only.is_some_and(|text| text == TEXT) {
         seen.right += 1;
-    } else if changed == "{}" && !has_typed {
+    } else if changed_to.is_empty() && !has_typed {
         seen.held_back += 1;
     } else if !has_typed && only.is_some_and(|text| TEXT.starts_with(text.as_str())) {
         seen.cut.push(changed.to_owned());
@@ -178,6 +213,13 @@ fn pause(strokes: &[Stroke]) -> Option<f64> {
     let released = strokes.iter().position(|stroke| stroke.is_control && !stroke.pressed)?;
     let next = strokes[released..].iter().find(|stroke| stroke.pressed)?;
     Some(next.at_ms - strokes[released].at_ms)
+}
+
+/// The time from the first key or text to the end of the last.
+fn done(strokes: &[Stroke], set: &[Set]) -> Option<f64> {
+    let from = strokes.iter().map(|stroke| stroke.at_ms).chain(set.iter().map(|set| set.from_ms)).reduce(f64::min)?;
+    let to = strokes.iter().map(|stroke| stroke.at_ms).chain(set.iter().map(|set| set.to_ms)).reduce(f64::max)?;
+    Some(to - from)
 }
 
 /// The title of the window in front, once it is right.

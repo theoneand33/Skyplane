@@ -3,10 +3,11 @@
 use crate::Failure;
 use async_trait::async_trait;
 use cg_core::clock::monotonic_ms;
+use cg_core::coordinates::ImageMapping;
 use cg_core::key_chord::{KeyChord, Modifier};
 use cg_core::models::{Point2D, Rect2D};
 use cg_core::ports::SharingError;
-use cg_desktop::accessibility::AtSpi;
+use cg_desktop::accessibility::{AtSpi, Inspector, Outline};
 use cg_desktop::apps::System;
 use cg_desktop::capture::{PICTURES_PER_SECOND, Picture, Pictures, PixelOrder, RawPicture, Screen};
 use cg_desktop::input::{Input, InputError, LEFT_BUTTON, TextUse};
@@ -33,6 +34,15 @@ pub struct Stroke {
     pub is_control: bool,
 }
 
+/// A text that was given to a field without the keyboard.
+#[derive(Clone, Copy)]
+pub struct Set {
+    pub from_ms: f64,
+    pub to_ms: f64,
+    /// Whether the field told that it has it.
+    pub is_there: bool,
+}
+
 #[derive(Clone)]
 pub struct X11(Arc<Inner>);
 
@@ -47,6 +57,7 @@ struct Inner {
     pointer: watch::Sender<Option<PointerPosition>>,
     pictures: watch::Sender<Option<Arc<Picture>>>,
     strokes: Mutex<Vec<Stroke>>,
+    set: Mutex<Vec<Set>>,
 }
 
 impl X11 {
@@ -68,6 +79,7 @@ impl X11 {
             pointer: watch::Sender::default(),
             pictures: watch::Sender::default(),
             strokes: Mutex::default(),
+            set: Mutex::default(),
         };
         inner.desktop.send_replace(inner.look()?);
         let desk = Self(Arc::new(inner));
@@ -81,6 +93,11 @@ impl X11 {
     /// The keys since the last call.
     pub fn strokes(&self) -> Vec<Stroke> {
         std::mem::take(&mut *self.0.strokes.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The same for texts without the keyboard.
+    pub fn set(&self) -> Vec<Set> {
+        std::mem::take(&mut *self.0.set.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     pub fn title(&self) -> String {
@@ -178,12 +195,41 @@ impl Gate for X11 {
             pointer: self.0.pointer.subscribe(),
             input: Arc::new(self.clone()),
             screen: Arc::new(self.clone()),
-            inspector: Arc::new(inspector),
+            inspector: Arc::new(Timed { inspector, desk: self.clone() }),
             programs: Arc::new(System::default()),
             media: None,
             user_input: None,
             grant: Box::new(Always),
         })
+    }
+}
+
+/// Notes when a field gets a text.
+struct Timed {
+    inspector: AtSpi,
+    desk: X11,
+}
+
+#[async_trait]
+impl Inspector for Timed {
+    async fn password_has_focus(&self) -> bool {
+        self.inspector.password_has_focus().await
+    }
+
+    async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline {
+        self.inspector.outline(window, picture).await
+    }
+
+    async fn selection(&self) -> Option<(String, bool)> {
+        self.inspector.selection().await
+    }
+
+    async fn replace_text(&self, field: &str, text: &str) -> bool {
+        let from_ms = monotonic_ms();
+        let is_there = self.inspector.replace_text(field, text).await;
+        let set = Set { from_ms, to_ms: monotonic_ms(), is_there };
+        self.desk.0.set.lock().unwrap_or_else(PoisonError::into_inner).push(set);
+        is_there
     }
 }
 

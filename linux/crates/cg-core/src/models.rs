@@ -130,6 +130,8 @@ pub struct Field {
     pub text: Option<String>,
     /// Whether all of that is known to be selected.
     pub is_selected: bool,
+    /// Whether it takes a new text without the keyboard.
+    pub can_be_set: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

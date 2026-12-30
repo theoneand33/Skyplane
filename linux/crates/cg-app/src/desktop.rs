@@ -41,6 +41,8 @@ use tokio::time::timeout;
 
 /// Set to 1, a text follows on "select all" of the same answer once the field is selected. An experiment.
 const TYPES_OVER_ONCE_SELECTED: &str = "SKYPLANE_DESKTOP_TYPES_OVER_ONCE_SELECTED";
+/// Set to 1, such a text goes to the field itself where that takes it. An experiment.
+const SETS_TEXT: &str = "SKYPLANE_DESKTOP_SETS_TEXT";
 /// How long letting go of the desktop may take.
 const CLOSE_LIMIT: Duration = Duration::from_secs(5);
 
@@ -86,8 +88,9 @@ async fn start(settings: Arc<SettingsFile>, updater: Arc<Updater>) -> Result<(Li
 
     // The setup puts the user's own in its place before anything is asked of it.
     let any_provider = registry.provider(SUBSCRIPTIONS[0].id, None).await.ok_or("There is no model provider.")?;
-    let types_over_once_selected = std::env::var_os(TYPES_OVER_ONCE_SELECTED).is_some_and(|value| value == "1");
-    let config = EngineConfig { types_over_once_selected, ..EngineConfig::default() };
+    let is_on = |name| std::env::var_os(name).is_some_and(|value| value == "1");
+    let (types_over_once_selected, sets_text) = (is_on(TYPES_OVER_ONCE_SELECTED), is_on(SETS_TEXT));
+    let config = EngineConfig { types_over_once_selected, sets_text, ..EngineConfig::default() };
     let engine = TurnEngine::new(any_provider, desktop.clone(), desktop.clone(), memory.clone(), config);
     let engine = Arc::new(engine);
     engine.resume_last_task();

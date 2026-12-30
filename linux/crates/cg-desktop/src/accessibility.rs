@@ -41,6 +41,11 @@ pub trait Inspector: Send + Sync {
     async fn selection(&self) -> Option<(String, bool)> {
         None
     }
+    /// Puts `text` in place of all that is in the text field with this [`Field::id`], if that has the keyboard. Returns
+    /// whether the field then told that it holds just that.
+    async fn replace_text(&self, _field: &str, _text: &str) -> bool {
+        false
+    }
 }
 
 /// What a window consists of.

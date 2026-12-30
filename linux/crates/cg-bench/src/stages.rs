@@ -10,7 +10,7 @@ mod x11;
 #[cfg(target_os = "linux")]
 pub use outline::outline;
 #[cfg(target_os = "linux")]
-pub use replace::replace;
+pub use replace::{Way, replace};
 
 use crate::Failure;
 use cg_bench::picture::Canvas;

@@ -203,6 +203,12 @@ pub trait DesktopExecutor: Send + Sync {
         (0, Ok(()))
     }
 
+    /// Gives `text` to the field that has the keyboard on `frame`, in place of all that is in it and without the keyboard.
+    /// Returns whether the field then told that it holds just that. If not, nobody knows what is in it.
+    async fn replace_text(&self, _text: &str, _frame: &ScreenFrame) -> bool {
+        false
+    }
+
     /// Whether some applications go a shorter way for a scroll than it says, so that the rest has to follow.
     fn scrolls_short(&self) -> bool {
         false

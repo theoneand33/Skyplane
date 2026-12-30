@@ -2,7 +2,8 @@
 //! faster than asked for, and the pointer is reported a moment after it moved.
 
 use crate::delays::{
-    self, ANIMATION, OUTLINE, PASSWORD_CHECK, PLAYER, POINTER_REPORT, REACTION, SELECTED, SELECTION_CHECK, VOLUME, WINDOW_CHANGE,
+    self, ANIMATION, OUTLINE, PASSWORD_CHECK, PLAYER, POINTER_REPORT, REACTION, SELECTED, SELECTION_CHECK, SET_TEXT, VOLUME,
+    WINDOW_CHANGE,
 };
 use crate::picture::Canvas;
 use crate::scene::{Cause, Did, Part, Scene, WINDOW};
@@ -479,7 +480,13 @@ impl Inspector for Desk {
         let field = focused.filter(|part| part.takes_text() && part.role != "password text");
         let field = field.map(|part| {
             let text = elements.iter().find(|element| element.label == part.name).map(|element| element.value.clone());
-            Field { id: part.name.into(), place: Some(part.place), text, is_selected: *lock(&self.0.is_selected) }
+            Field {
+                id: part.name.into(),
+                place: Some(part.place),
+                text,
+                is_selected: *lock(&self.0.is_selected),
+                can_be_set: true,
+            }
         });
         let controls = Controls {
             window: WINDOW,
@@ -499,6 +506,17 @@ impl Inspector for Desk {
         let field = lock(&self.0.scene).focused?;
         let is_told = lock(&self.0.selected_at).is_some_and(|at| monotonic_ms() - at >= SELECTED.as_secs_f64() * 1_000.0);
         Some((field.into(), is_told))
+    }
+
+    async fn replace_text(&self, field: &str, text: &str) -> bool {
+        delays::take(SET_TEXT).await;
+        let Some(part) = lock(&self.0.scene).focused.filter(|part| *part == field) else { return false };
+        self.empty(part);
+        lock(&self.0.typed).push((part, text.into()));
+        self.note(Did::Replaced(part, text.into()));
+        self.0.repaint();
+        self.0.damaged.notify_one();
+        true
     }
 }
 
