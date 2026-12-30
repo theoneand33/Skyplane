@@ -17,7 +17,7 @@ use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
 /// What the fields of the window do with Ctrl+A. Not every window has all of them.
-const FIELDS: [(&str, &str); 12] = [
+const FIELDS: [(&str, &str); 13] = [
     ("First", "one line"),
     ("Second", "another one"),
     ("Area", "several lines"),
@@ -29,6 +29,7 @@ const FIELDS: [(&str, &str); 12] = [
     ("Late200", "the same after 200 ms"),
     ("Kept", "all selected by the click already, and again 100 ms after Ctrl+A"),
     ("Moves", "gives the keyboard to Second instead"),
+    ("MovesLate", "selects at once, and gives the keyboard to Second 100 ms later"),
     ("Opens", "opens a dialog with a field instead"),
 ];
 const TEXT: &str = "new words from the model";

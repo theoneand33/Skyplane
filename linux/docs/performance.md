@@ -736,8 +736,32 @@ A long text gains little in the end, since the model is still writing it.
 Before this, the text followed at once, without asking (commit `9526e7d`). That was as quick, but of the runs with fields that act by
 themselves 92 of 96 lost text and 64 of 64 typed into the wrong field.
 
-Not covered: a field that selects its text at once and moves the keyboard only later, an application other than these four, such as
-one with Qt, and a selection that only looks whole over AT-SPI. How common fields with a Ctrl+A of their own are was not measured.
+**Qt, and a field that moves the keyboard late.** Measured in the same way later: Qt Widgets and Qt Quick 6.11 side by side, load 5
+at the start and 1 at the end, then the other four windows, load 1 to 4. 8 runs each way for each field.
+
+| Field | Runs each way | Wrong, off | on | "Select all" to first letter, off | on | Turn, off | on |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Qt, ordinary: one line, and several in Qt Quick | 40 | 0 | 0 | 282–305 | 2–4 | 923–1127 | 650–880 |
+| Qt Widgets, several lines (*) | 8 | 0 | 0 | none typed | none typed | 1709 | 1722 |
+| Qt, selects by itself 30 ms after Ctrl+A | 16 | 0 | 0 | 300–307 | 13–16 | 971–983 | 696–713 |
+| Qt, the same after 100 ms | 16 | 0 | 0 | 293–304 | 87–89 | 973–976 | 741–773 |
+| Qt, the same after 200 ms | 16 | 0 | 0 | 292–304 | 185 | 970–985 | 866–879 |
+| Qt, all selected by the click, and again 100 ms after Ctrl+A | 16 | 0 | 0 | 285–304 | 295–302 | 962–994 | 979–983 |
+| Qt, Ctrl+A gives the keyboard to another field, or opens a dialog with one | 32 | 0 | 0 | none typed | none typed | 747–812 | 758–801 |
+| **Selects at once, and gives the keyboard to another field 100 ms later:** Qt | 16 | 0 | **16** | none typed | 1–3 | 762–769 | 866–885 |
+| The same in Chromium, Electron, GTK 3 and GTK 4 | 32 | 0 | **30** | none typed | 2 | 714–785 | 890–923 |
+
+(*) `QPlainTextEdit` and its inner part both say over AT-SPI that they have the keyboard. Skyplane takes the inner one, which is no
+text field, so the text waits for a new look with and without the setting.
+
+In the last two rows typing starts while the first field is still selected, and its 24 letters are not all out when the keyboard moves:
+the first 10 to 20 replace the text of the right field, and the rest goes into the other one. The usual pause sees the move and types
+nothing. In 2 of 48 runs the text was out before the move. The other fields of the four older windows were right again in all 336 runs
+each way. In a trial round before, on a busier machine (load 11), one run without the setting lost text in Electron, in the field that
+selects 30 ms late.
+
+Not covered: Firefox, which was not installed, and a selection that only looks whole over AT-SPI. How common fields with a Ctrl+A of
+their own are was not measured.
 
 ```sh
 ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8

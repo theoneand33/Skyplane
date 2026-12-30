@@ -1,8 +1,8 @@
 #!/bin/bash
 # Replaces the text of fields in real windows with and without a pause after "select all", each on an Xvfb display of its own:
 #   replace.sh BENCH RUNS [WINDOW...]
-# BENCH is the built skyplane-desktop-bench. Windows: chromium electron gtk3 gtk4. Needs Xvfb, openbox, xdotool,
-# at-spi2-core and PyGObject, and the program of Electron in ELECTRON.
+# BENCH is the built skyplane-desktop-bench. Windows: chromium electron gtk3 gtk4 qt-widgets qt-quick. Needs Xvfb, openbox,
+# xdotool, at-spi2-core and PyGObject, the libraries of Qt 6, and the program of Electron in ELECTRON.
 set -u
 # Electron dies with its session, and its dump would take many gigabytes.
 ulimit -c 0
@@ -10,7 +10,7 @@ here=$(dirname "$(realpath "$0")")
 
 if [ "${1:-}" != --inside ]; then
   bench=$(realpath "$1") runs=$2; shift 2
-  [ $# -gt 0 ] || set -- chromium electron gtk3 gtk4
+  [ $# -gt 0 ] || set -- chromium electron gtk3 gtk4 qt-widgets qt-quick
   work=$(mktemp -d); number=${DISPLAY_FROM:-90}
   for window in "$@"; do
     number=$((number + 1)); mkdir -p "$work/$window"/{home,run}; chmod 700 "$work/$window/run"
@@ -43,6 +43,7 @@ case $window in
   electron) "$ELECTRON" --no-sandbox --disable-gpu "$here/replace_electron" & ;;
   gtk3) python3 "$here/replace_gtk.py" 3.0 & ;;
   gtk4) python3 "$here/replace_gtk.py" 4.0 & ;;
+  qt-*) QT_QPA_PLATFORM=xcb python3 "$here/replace_qt.py" "${window#qt-}" & ;;
 esac >&2
 until_true xdotool search --onlyvisible --name '^Replace'
 xdotool windowactivate --sync "$(xdotool search --onlyvisible --name '^Replace' | tail -1)"; sleep 1.5
