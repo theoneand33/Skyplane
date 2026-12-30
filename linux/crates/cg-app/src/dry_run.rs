@@ -26,13 +26,14 @@ fn report(runs: &[DryRun]) -> String {
 fn routine(name: &str, runs: &[&DryRun]) -> String {
     let (mut same, mut not_found) = (0, 0);
     let mut rules: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut different = Vec::new();
+    let (mut different, mut more) = (Vec::new(), Vec::new());
     for (run, compared) in runs.iter().flat_map(|run| run.compared.iter().map(move |compared| (run, compared))) {
         match &compared.verdict {
             Verdict::Same => same += 1,
             Verdict::NotFound => not_found += 1,
             Verdict::Left { rule } => *rules.entry(rule).or_default() += 1,
             Verdict::Different { model } => different.push((run, compared, model)),
+            Verdict::More { model } => more.push((run, compared, model)),
         }
     }
     let left: usize = rules.values().sum();
@@ -42,14 +43,21 @@ fn routine(name: &str, runs: &[&DryRun]) -> String {
     let count = if runs.len() == 1 { "1 run".to_owned() } else { format!("{} runs", runs.len()) };
     let mut out = format!("{name}: {count}\n");
     // Writing to a string cannot fail.
-    for (what, count) in [("same", same), ("different", different.len()), ("not found", not_found), ("left to the model", left)] {
+    for (what, count) in [
+        ("same", same),
+        ("different", different.len()),
+        ("the model did more", more.len()),
+        ("not found", not_found),
+        ("left to the model", left),
+    ] {
         let _ = writeln!(out, "  {count:>5}  {what}");
     }
     for (rule, count) in rules {
         let _ = writeln!(out, "         {count:>5}  {rule}");
     }
-    for (run, compared, model) in different {
-        let _ = writeln!(out, "\n  Different on {}, step {}, action {}", run.at, compared.step, compared.action);
+    let different = different.into_iter().map(|row| ("Different", row));
+    for (what, (run, compared, model)) in different.chain(more.into_iter().map(|row| ("The model did more", row))) {
+        let _ = writeln!(out, "\n  {what} on {}, step {}, action {}", run.at, compared.step, compared.action);
         let _ = writeln!(out, "    replay: {}\n    model:  {model}", compared.replay);
     }
     out
@@ -79,18 +87,20 @@ mod tests {
         let runs = [
             run("Report", vec![Verdict::Same, other, left("rule one")]),
             run("Morning", vec![Verdict::NotFound]),
-            run("Report", vec![Verdict::Same, left("rule two"), left("rule two")]),
+            run("Report", vec![Verdict::Same, left("rule two"), left("rule two"), Verdict::More { model: "press tab".into() }]),
         ];
         let expected = "\
 Morning: 1 run
       0  same
       0  different
+      0  the model did more
       1  not found
       0  left to the model
 
 Report: 2 runs
       2  same
       1  different
+      1  the model did more
       0  not found
       3  left to the model
              2  rule two
@@ -99,6 +109,10 @@ Report: 2 runs
   Different on 2026-12-30 14:05, step 2, action 2
     replay: click the push button “Save”
     model:  click the push button “Save as”
+
+  The model did more on 2026-12-30 14:05, step 2, action 4
+    replay: click the push button “Save”
+    model:  press tab
 ";
         assert_eq!(report(&runs), expected);
     }

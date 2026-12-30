@@ -32,12 +32,12 @@ pub struct DryRun {
     pub compared: Vec<Compared>,
 }
 
-/// One recorded action, next to what the model did.
+/// One recorded action, or the end of a step, next to what the model did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Compared {
     /// The step of the routine, from 1.
     pub step: usize,
-    /// The recorded action of that step, from 1.
+    /// The recorded action of that step, from 1. One more than there are for [`Verdict::More`].
     pub action: usize,
     /// What is recorded, in words.
     pub replay: String,
@@ -50,6 +50,8 @@ pub enum Verdict {
     Same,
     /// Replay would have acted, and the model did something else.
     Different { model: String },
+    /// Nothing more is recorded for the step, and the model went on. Replay would have left it unfinished.
+    More { model: String },
     /// The control is not on the screen.
     NotFound,
     /// Replay would have asked the model, because of this rule.
@@ -61,6 +63,7 @@ impl Verdict {
         match self {
             Self::Same => ("same", ""),
             Self::Different { model } => ("different", model),
+            Self::More { model } => ("more", model),
             Self::NotFound => ("not found", ""),
             Self::Left { rule } => ("left", rule),
         }
@@ -106,6 +109,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<(i64, DryRun)> {
     let verdict = match row.get_ref(6)?.as_str()? {
         "same" => Verdict::Same,
         "different" => Verdict::Different { model: detail },
+        "more" => Verdict::More { model: detail },
         "not found" => Verdict::NotFound,
         _ => Verdict::Left { rule: detail },
     };

@@ -9,6 +9,8 @@
 //! - If the model did just that, on the screen it did it on.
 //! - If the model did something else, on that screen. Then the model may still come to it, or go on with a later one.
 //! - If the model never came to it, on the first screen where it was due, or on the one that the step ended on.
+//!
+//! What the model did after the last recorded action is told too, since replay would have stopped before it.
 
 mod lasting;
 mod plan;
@@ -23,6 +25,8 @@ use plan::{Plan, Rule};
 
 /// What the model did when there was nothing left to do for it.
 const FINISHED: &str = "nothing more in this step";
+/// What replay does after the last recorded action.
+const STOPPED: &str = "nothing more is recorded";
 
 /// A step of a routine that was done again.
 pub(super) struct Played {
@@ -71,6 +75,7 @@ fn compare(step: &Played) -> Vec<Compared> {
         left_alone: Vec::new(),
         next: 0,
         typed: None,
+        more: None,
     };
     for done in &step.done {
         comparison.model_did(done);
@@ -78,11 +83,17 @@ fn compare(step: &Played) -> Vec<Compared> {
     if let Some(end) = &step.end {
         comparison.catch_up(count, end, FINISHED);
     }
+    let more = comparison.more.map(|model| Compared {
+        step: step.step,
+        action: count + 1,
+        replay: STOPPED.into(),
+        verdict: Verdict::More { model },
+    });
     let verdicts = comparison.verdicts.into_iter().zip(&step.recorded).enumerate();
     let compared = verdicts.filter_map(|(at, (verdict, recorded))| {
         Some(Compared { step: step.step, action: at + 1, replay: wording::told(recorded), verdict: verdict? })
     });
-    compared.collect()
+    compared.chain(more).collect()
 }
 
 struct Comparison<'p> {
@@ -97,6 +108,8 @@ struct Comparison<'p> {
     next: usize,
     /// The recorded text that the model has just typed, and the screen before it.
     typed: Option<(usize, &'p ScreenFrame)>,
+    /// The first thing that the model did after the last recorded action.
+    more: Option<String>,
 }
 
 impl<'p> Comparison<'p> {
@@ -120,7 +133,15 @@ impl<'p> Comparison<'p> {
             self.typed = None;
             return;
         }
-        if touches_nothing(done.action.kind) || self.next == recorded.len() {
+        if touches_nothing(done.action.kind) {
+            return;
+        }
+        if self.next == recorded.len() {
+            // If the last one was left to the model, it finishes the step in replay too.
+            let is_over = matches!(self.verdicts.last(), Some(Some(Verdict::Same | Verdict::Different { .. })));
+            if is_over && self.more.is_none() {
+                self.more = Some(model);
+            }
             return;
         }
         let was_due = self.verdicts[self.next].is_some();

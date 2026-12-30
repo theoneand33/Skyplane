@@ -134,6 +134,19 @@ async fn what_the_model_did_instead_is_told_by_name() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn what_the_model_did_after_the_last_recorded_action_is_told_once() {
+    let more = || Verdict::More { model: "click the push button “Two”".into() };
+    for (recorded, actions, expected) in [
+        (button("One"), vec![one(), two(), three()], vec![Verdict::Same, more()]),
+        (button("One"), vec![one(), DesktopAction { kind: Kind::Move, ..two() }], vec![Verdict::Same]),
+        // The model does the rest of this step anyway.
+        (pressed("return"), vec![press("Enter", &[]), two()], vec![left(AFTER_TEXT)]),
+    ] {
+        assert_eq!(verdicts(buttons(), "Go", vec![recorded], actions.clone()).await, expected, "{actions:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_click_needs_the_one_control_in_a_window_that_was_read_completely() {
     let other = ScreenFrame { frontmost_app_id: "org.kde.kate".into(), ..buttons() };
     let change = |change: fn(&mut cg_core::controls::Controls)| {

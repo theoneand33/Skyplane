@@ -127,6 +127,7 @@ fn runs_of_a_routine_are_kept_until_the_routine_or_the_history_is_deleted() {
     let verdicts = [
         Verdict::Same,
         Verdict::Different { model: "press tab".into() },
+        Verdict::More { model: "press tab".into() },
         Verdict::NotFound,
         Verdict::Left { rule: "another app was in front".into() },
     ];
@@ -138,12 +139,12 @@ fn runs_of_a_routine_are_kept_until_the_routine_or_the_history_is_deleted() {
     }
     let runs = store.dry_runs().unwrap();
     let kept: Vec<_> = runs.iter().filter(|run| run.routine == "Morning").map(|run| run.compared[0].verdict.clone()).collect();
-    assert_eq!((runs.len(), kept), (8, verdicts.to_vec()));
+    assert_eq!((runs.len(), kept), (10, verdicts.to_vec()));
 
     let morning = store.notes(Some(MemoryScope::Routine)).unwrap().into_iter().find(|note| note.key == "Morning").unwrap();
     store.forget_note(&morning.id).unwrap();
     let runs = store.dry_runs().unwrap();
-    assert!(runs.len() == 4 && runs.iter().all(|run| run.routine == "Evening"));
+    assert!(runs.len() == 5 && runs.iter().all(|run| run.routine == "Evening"));
     store.log_dry_run("Evening", &[compared("open sk-abcdefghijklmnopqrstuvwx", Verdict::Same)]).unwrap();
     assert!(!format!("{:?}", store.dry_runs().unwrap()).contains("sk-"));
     store.clear_action_log().unwrap();
