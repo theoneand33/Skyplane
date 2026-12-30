@@ -4,10 +4,6 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ## Unreleased
 
-### Added
-
-- `skyplane-desktop dry-run` shows how well your saved routines would work without the model. Each time a routine runs, the model still does every step, and Skyplane notes what it would have done by itself from the recorded actions. The command prints the totals for each routine and every action where the two differ. Routines saved with 0.2.1 or earlier have to be taught again first.
-
 ## [0.2.1](https://github.com/theoneand33/Skyplane/releases/tag/v0.2.1) · 2026-12-30
 
 ### Fixed
