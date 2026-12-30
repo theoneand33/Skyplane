@@ -9,18 +9,22 @@ use cg_bench::picture::Canvas;
 use cg_bench::report::percentile;
 use cg_bench::scene::{Cause, Part, Scene, part};
 use cg_bench::script::SCALE;
+use cg_core::capabilities::{ProviderCapabilities, ProviderHealth};
 use cg_core::clock::monotonic_ms;
 use cg_core::coordinates::ImageMapping;
 use cg_core::models::{ActionOutcome, DesktopActionKind as Kind, DisplayDescriptor, Point2D, Rect2D};
 use cg_core::models::{ScreenFrame, TurnContext, new_id};
 use cg_core::ports::ModelProvider;
+use cg_core::ports::ProviderError;
 use cg_core::trace::{self, Stage};
 use cg_desktop::capture::Picture;
 use cg_providers::cli::claude::Claude;
-use cg_providers::cli::{CliProvider, Program};
-use cg_providers::prompt::{self, Controls};
+use cg_providers::cli::{Agent, CliProvider, Program, Question, TextHandler};
+use cg_providers::decision;
+use cg_providers::prompt::{self, Controls, Known};
 use clap::{Args, ValueEnum};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -31,6 +35,8 @@ enum Size {
     Large,
     /// The same with a page of 760 links, of which 190 are in view. It scrolls before most clicks.
     Scrolled,
+    /// The same with 380 links, each with a link "Open" next to it. Those are clicked.
+    Rows,
 }
 
 /// See [`Controls`].
@@ -39,6 +45,7 @@ enum Way {
     Whole,
     Changes,
     Moves,
+    Ids,
 }
 
 impl From<Way> for Controls {
@@ -47,6 +54,7 @@ impl From<Way> for Controls {
             Way::Whole => Self::Whole,
             Way::Changes => Self::Changes,
             Way::Moves => Self::Moves,
+            Way::Ids => Self::Ids,
         }
     }
 }
@@ -56,13 +64,13 @@ pub struct Options {
     /// Conversations of each kind.
     #[arg(long, default_value_t = 3)]
     rounds: usize,
-    #[arg(long, value_enum, value_delimiter = ',', default_value = "small,large,scrolled")]
+    #[arg(long, value_enum, value_delimiter = ',', default_value = "small,large,scrolled,rows")]
     windows: Vec<Size>,
     /// Folders with the lists of a real window after each action, in the order of their names. They take the place of
     /// the made-up windows.
     #[arg(long, value_delimiter = ',')]
     lists: Vec<PathBuf>,
-    #[arg(long, value_enum, value_delimiter = ',', default_value = "whole,changes,moves")]
+    #[arg(long, value_enum, value_delimiter = ',', default_value = "whole,changes,moves,ids")]
     ways: Vec<Way>,
     /// Leaves out the picture, as the engine does if the list describes the window whole.
     #[arg(long)]
@@ -115,6 +123,7 @@ const MOVED_BY: f64 = 22.0;
 
 /// How far the scrolled page moves before each click. The fifth time a line of 22 pixels comes in above it.
 const SCROLLS: [f64; 12] = [0.0, -120.0, -200.0, 0.0, 22.0, -120.0, -160.0, 200.0, -120.0, -400.0, 160.0, -240.0];
+const OPEN: &str = "Open";
 /// The page in the window.
 const VIEW: std::ops::Range<f64> = 180.0..940.0;
 
@@ -141,7 +150,14 @@ impl Size {
             let shapes = shown.map(|part| (in_picture(part.place), if part.role == "dialog" { 245 } else { 160 })).collect();
             let display = display();
             let list = format!("[Open Apps] KWrite\n{}", outline(&scene, mapping(&display)));
-            let made = Step { name: name.into(), target: in_picture(scene.part(name).place), list, shapes };
+            let place = scene.part(name).place;
+            let opens = scene.parts.iter().filter(|part| part.name == OPEN && part.place.y == place.y && part.place.x > place.x);
+            let open = opens.map(|part| part.place).min_by(|a, b| a.x.total_cmp(&b.x));
+            let (name_told, target) = match open {
+                Some(open) if self == Self::Rows => (format!("{OPEN} next to {name}"), open),
+                _ => (name.into(), place),
+            };
+            let made = Step { name: name_told, target: in_picture(target), list, shapes };
             click_on(&mut scene, name);
             made
         };
@@ -153,9 +169,10 @@ impl Size {
             Self::Small => SMALL[step],
             Self::Large => LARGE[step],
             // Now and then something that stays where it is.
-            Self::Scrolled if step % 4 == 3 => ["Bold", "Italic", "Export"][step / 4],
-            Self::Scrolled => {
-                let links: Vec<&Part> = scene.parts.iter().filter(|part| part.role == "link" && part.is_shown).collect();
+            Self::Scrolled | Self::Rows if step % 4 == 3 => ["Bold", "Italic", "Export"][step / 4],
+            Self::Scrolled | Self::Rows => {
+                let is_link = |part: &&Part| part.role == "link" && part.is_shown && part.name != OPEN;
+                let links: Vec<&Part> = scene.parts.iter().filter(is_link).collect();
                 links[(step * 37 + 5) % links.len()].name
             }
         }
@@ -165,11 +182,13 @@ impl Size {
         let mut scene = Scene::export();
         if self != Self::Small {
             // The scrolled page goes on with the same towns under other names.
-            let pages = if self == Self::Scrolled { &["", "New ", "Old ", "Upper "][..] } else { &[""] };
+            let pages = if matches!(self, Self::Scrolled | Self::Rows) { &["", "New ", "Old ", "Upper "][..] } else { &[""] };
             let towns = pages.iter().flat_map(|page| CITIES.iter().map(move |city| format!("{page}{city}")));
             let links = towns.enumerate().flat_map(|(row, town)| {
                 TOPICS.iter().enumerate().map(move |(column, topic)| {
-                    let name = format!("{topic} in {town}").leak();
+                    // In rows, every other column is the link next to the one before it.
+                    let is_open = self == Self::Rows && column % 2 == 1;
+                    let name = if is_open { OPEN } else { format!("{topic} in {town}").leak() };
                     part("link", name, 460.0 + column as f64 * 134.0, 180.0 + row as f64 * 40.0, 130.0, 36.0)
                 })
             });
@@ -186,9 +205,9 @@ impl Size {
             Self::Large => {
                 part.role == "link" && (step == PAGE_MOVES_AT || step == COLUMN_MOVES_AT && part.name.starts_with(TOPICS[0]))
             }
-            Self::Scrolled => part.role == "link",
+            Self::Scrolled | Self::Rows => part.role == "link",
         };
-        let by = if self == Self::Scrolled { SCROLLS[step] } else { MOVED_BY };
+        let by = if matches!(self, Self::Scrolled | Self::Rows) { SCROLLS[step] } else { MOVED_BY };
         scene.parts.iter_mut().filter(|part| moves(part)).for_each(|part| part.place.y += by);
         scene.parts.iter_mut().for_each(show_in_view);
     }
@@ -227,6 +246,49 @@ fn control(line: &str) -> Option<(&str, &str, Rect2D)> {
     let [x, y, width, height] = numbers[..] else { return None };
     let (role, rest) = line.split_once("] ")?.1.split_once(" \"")?;
     Some((role, rest.split_once('"')?.0, Rect2D::new(x - width / 2.0, y - height / 2.0, width, height)))
+}
+
+/// Claude Code, and the text of its last answer.
+struct Heard(Claude, Arc<Mutex<String>>);
+
+#[async_trait::async_trait]
+impl Agent for Heard {
+    type Session = <Claude as Agent>::Session;
+
+    fn capabilities(&self) -> ProviderCapabilities {
+        self.0.capabilities()
+    }
+
+    async fn health(&self) -> ProviderHealth {
+        self.0.health().await
+    }
+
+    async fn start(&self) -> Result<Self::Session, ProviderError> {
+        self.0.start().await
+    }
+
+    async fn renew(&self, session: Self::Session) -> Result<Self::Session, ProviderError> {
+        self.0.renew(session).await
+    }
+
+    fn is_usable(&self, session: &mut Self::Session) -> bool {
+        self.0.is_usable(session)
+    }
+
+    async fn ask(
+        &self,
+        session: &mut Self::Session,
+        question: &Question,
+        on_text: TextHandler<'_>,
+    ) -> Result<decision::Answer, ProviderError> {
+        let answer = self.0.ask(session, question, on_text).await?;
+        *self.1.lock().unwrap_or_else(PoisonError::into_inner) = answer.text.clone();
+        Ok(answer)
+    }
+
+    async fn interrupt(&self, session: &mut Self::Session) -> bool {
+        self.0.interrupt(session).await
+    }
 }
 
 struct Score {
@@ -286,21 +348,22 @@ pub async fn run(options: Options) -> Result<(), Failure> {
 pub fn compare(before: &Path, after: &Path, shows: bool) -> Result<(), Failure> {
     let (before, after) = (std::fs::read_to_string(before)?, std::fs::read_to_string(after)?);
     let step = |ax_summary: String| TurnContext::new("", ScreenFrame { ax_summary, ..ScreenFrame::default() });
-    let now = step(after);
-    let length =
-        |tells: Controls, context: &TurnContext| prompt::for_next_step(context, tells, Some(&before)).text.chars().count();
+    let (known, now) = (Known::from(before), step(after));
+    let length = |tells: Controls, context: &TurnContext| prompt::for_next_step(context, tells, &known).text.chars().count();
     let rest = length(Controls::Whole, &step(String::new()));
-    let [whole, changes, moves] = [Controls::Whole, Controls::Changes, Controls::Moves].map(|tells| length(tells, &now) - rest);
-    println!("{whole} characters whole, {changes} as changes, {moves} with moves");
+    let ways = [Controls::Whole, Controls::Changes, Controls::Moves, Controls::Ids];
+    let [whole, changes, moves, ids] = ways.map(|tells| length(tells, &now) - rest);
+    println!("{whole} characters whole, {changes} as changes, {moves} with moves, {ids} with ids");
     if shows {
-        println!("{}", prompt::for_next_step(&now, Controls::Moves, Some(&before)).text);
+        println!("{}", prompt::for_next_step(&now, Controls::Ids, &known).text);
     }
     Ok(())
 }
 
 async fn conversation(window: &str, steps: &[Step], way: Way, options: &Options) -> Result<Vec<Score>, Failure> {
     let claude = Claude::new(Program("claude".into()), options.model.as_deref());
-    let provider = CliProvider::telling(claude, way.into());
+    let said = Arc::new(Mutex::new(String::new()));
+    let provider = CliProvider::telling(Heard(claude, said.clone()), way.into());
     provider.warm_up().await;
     let mut scores = Vec::new();
     for (index, step) in steps.iter().enumerate() {
@@ -323,8 +386,10 @@ async fn conversation(window: &str, steps: &[Step], way: Way, options: &Options)
             new: usage.input_tokens + usage.written_input_tokens,
             cached: usage.cached_input_tokens,
         };
+        let said = said.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let by_id = if said.contains("\"#") { ", by id" } else { "" };
         println!(
-            "{} {window} {way:?} {:>2} {:<15} first token {:>5.0}, first action {:>5.0}, new {:>5}, cached {:>6}, written {:>4}, list {:>5} characters",
+            "{} {window} {way:?} {:>2} {:<15} first token {:>5.0}, first action {:>5.0}, new {:>5}, cached {:>6}, written {:>4}, list {:>5} characters{by_id}",
             if score.is_right { "right" } else { "WRONG" },
             index + 1,
             step.name,
@@ -336,7 +401,7 @@ async fn conversation(window: &str, steps: &[Step], way: Way, options: &Options)
             step.list.chars().count(),
         );
         if !score.is_right {
-            println!("      Aimed at {point:?} for {:?}, did {:?}, said {:?}", step.target, answer.actions, answer.spoken_reply);
+            println!("      Aimed at {point:?} for {:?}, answered {said}", step.target);
         }
         scores.push(score);
     }

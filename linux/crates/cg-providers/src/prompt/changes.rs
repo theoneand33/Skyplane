@@ -20,18 +20,18 @@ pub(super) struct Changes {
 /// that it took out of view as their number. There is no answer if it stays unclear which control is meant, or if the
 /// whole list is not much longer.
 pub(super) fn changes(before: &str, now: &str, tells_moves: bool) -> Option<Changes> {
-    let (old, new) = (entries(before), entries(now));
-    let still = differences(&old, &new, None);
-    let moved = tells_moves.then(|| Move::between(&old, &new)).flatten().and_then(|by| differences(&old, &new, Some(&by)));
+    let still = Matches::new(entries(before), entries(now), None).tell();
+    let moved = tells_moves.then(|| Matches::moved(before, now)).filter(|matches| matches.by.is_some());
+    let moved = moved.and_then(|matches| matches.tell());
     let shortest = still.into_iter().chain(moved).min_by_key(|changes| changes.text.len())?;
     (shortest.text.len() * 2 < now.len()).then_some(shortest)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Place {
+pub(super) struct Place {
     /// The middle.
-    x: i32,
-    y: i32,
+    pub x: i32,
+    pub y: i32,
     width: i32,
     height: i32,
 }
@@ -51,13 +51,13 @@ impl Place {
 
 /// A line of a list.
 #[derive(Clone, Copy)]
-struct Entry<'a> {
+pub(super) struct Entry<'a> {
     line: &'a str,
     /// The role and name.
     name: &'a str,
     /// The line without its number, which is only its place in the list, and without where the control is.
     told: &'a str,
-    place: Option<Place>,
+    pub place: Option<Place>,
 }
 
 impl<'a> Entry<'a> {
@@ -81,8 +81,17 @@ impl<'a> Entry<'a> {
         self.told == other.told && is_there
     }
 
-    fn describe(&self) -> String {
+    pub fn describe(&self) -> String {
         self.told.to_owned() + &at(self.place)
+    }
+
+    /// The spaces before it, which tell what it is a part of.
+    pub fn indent(&self) -> &'a str {
+        &self.line[..self.line.len() - self.line.trim_start().len()]
+    }
+
+    fn before_place(&self) -> Option<&'a str> {
+        if self.place.is_none() { Some(self.line) } else { Some(&self.line[..self.line.rfind(" @(")?]) }
     }
 }
 
@@ -90,7 +99,7 @@ fn at(place: Option<Place>) -> String {
     place.map_or(String::new(), |Place { x, y, width, height }| format!(" @({x},{y} {width}x{height})"))
 }
 
-fn entries(list: &str) -> Vec<Entry<'_>> {
+pub(super) fn entries(list: &str) -> Vec<Entry<'_>> {
     list.lines().map(Entry::new).collect()
 }
 
@@ -212,42 +221,163 @@ fn out_of_view((x, y): (i32, i32), from: &Area, gone: Vec<Place>, stayed: Vec<Pl
     Some((Area::around(&out)?, out.len()))
 }
 
-/// The control where it would be if nothing but the move had happened.
-fn expected<'a>(entry: &Entry<'a>, by: Option<&Move>) -> Entry<'a> {
-    let place = entry.place.map(|place| by.and_then(|by| by.apply(place)).unwrap_or(place));
-    Entry { place, ..*entry }
+/// Which control of an old list each one of a new list is.
+pub(super) struct Matches<'a> {
+    pub old: Vec<Entry<'a>>,
+    pub new: Vec<Entry<'a>>,
+    by: Option<Move>,
+    /// For each new control, which old one it is, if it was there before.
+    pub from: Vec<Option<usize>>,
+    /// The old ones that no new one is.
+    gone: Vec<usize>,
 }
 
-fn differences(old: &[Entry], new: &[Entry], by: Option<&Move>) -> Option<Changes> {
-    let is_out = |entry: &Entry| by.is_some_and(|by| entry.place.is_some_and(|place| by.apply(place).is_none()));
-    let (before, now) = (by_name(old), by_name(new));
-    let mut lines = Vec::from_iter(by.map(Move::describe));
-    let mut known: Vec<Option<Place>> = new.iter().map(|entry| entry.place).collect();
-    let mut is_told = vec![false; old.len()];
-    for (index, entry) in new.iter().enumerate() {
-        let namesakes = before.get(entry.name).map_or(&[][..], Vec::as_slice);
-        let same =
-            namesakes.iter().find(|was| !is_told[**was] && !is_out(&old[**was]) && expected(&old[**was], by).is_same(entry));
-        if let Some(was) = same {
-            is_told[*was] = true;
-            known[index] = expected(&old[*was], by).place;
-        } else if let ([was], [_]) = (namesakes, &now[entry.name][..]) {
-            is_told[*was] = true;
-            lines.push(format!("now: {}", entry.describe()));
-        } else {
-            lines.push(format!("new: {}", entry.describe()));
+impl<'a> Matches<'a> {
+    /// The controls matched with what moved together taken into account, if anything did.
+    pub fn moved(before: &'a str, now: &'a str) -> Self {
+        let (old, new) = (entries(before), entries(now));
+        let by = Move::between(&old, &new);
+        Self::new(old, new, by)
+    }
+
+    /// The same, but of several controls with one name each is known by the ones around it, not by its place: after a
+    /// move another one can be where it was. One that this does not make certain counts as gone and new.
+    pub fn in_context(before: &'a str, now: &'a str) -> Self {
+        let (old, new) = (entries(before), entries(now));
+        let by = Move::between(&old, &new);
+        let (names, names_now) = (by_name(&old), by_name(&new));
+        let (around, around_now) = (surroundings(&old, &names), surroundings(&new, &names_now));
+        let was = |index: usize| {
+            let name = new[index].name;
+            let namesakes = names.get(name)?;
+            if let ([was], [_]) = (&namesakes[..], &names_now[name][..]) {
+                return Some(*was);
+            }
+            // At the end of the list there is none after it.
+            let is_it = |around_it: &Around, of: &Around| of.0.is_some() && around_it == of;
+            namesakes.iter().copied().find(|was| is_it(&around[*was], &around_now[index]))
+        };
+        let from = (0..new.len()).map(was).collect();
+        Self::matched(old, new, by, from)
+    }
+
+    fn matched(old: Vec<Entry<'a>>, new: Vec<Entry<'a>>, by: Option<Move>, from: Vec<Option<usize>>) -> Self {
+        let found: HashSet<usize> = from.iter().flatten().copied().collect();
+        let gone = (0..old.len()).filter(|index| !found.contains(index)).collect();
+        Self { old, new, by, from, gone }
+    }
+
+    fn new(old: Vec<Entry<'a>>, new: Vec<Entry<'a>>, by: Option<Move>) -> Self {
+        let matches = Self::matched(old, new, by, Vec::new());
+        let mut from = Vec::new();
+        let (before, now) = (by_name(&matches.old), by_name(&matches.new));
+        let mut is_found = vec![false; matches.old.len()];
+        for entry in &matches.new {
+            let namesakes = before.get(entry.name).map_or(&[][..], Vec::as_slice);
+            let is_it = |was: &usize| !is_found[*was] && !matches.is_out(*was) && matches.expected(*was).is_same(entry);
+            let only = match (namesakes, &now[entry.name][..]) {
+                ([was], [_]) => Some(*was),
+                _ => None,
+            };
+            let was = namesakes.iter().copied().find(is_it).or(only);
+            if let Some(was) = was {
+                is_found[was] = true;
+            }
+            from.push(was);
         }
+        Self::matched(matches.old, matches.new, matches.by, from)
     }
-    for (index, entry) in old.iter().enumerate().filter(|(index, entry)| !is_told[*index] && !is_out(entry)) {
-        let is_only = before[entry.name].len() == 1 && !now.contains_key(entry.name);
-        // One of several without a place could be any of them.
-        let was = if is_only { String::new() } else { format!(", the one that was{}", at(Some(old[index].place?))) };
-        lines.push(format!("gone: {}{was}", entry.name));
+
+    /// The old control where it would be if nothing but the move had happened.
+    fn expected(&self, was: usize) -> Entry<'a> {
+        let entry = self.old[was];
+        let place = entry.place.map(|place| self.by.as_ref().and_then(|by| by.apply(place)).unwrap_or(place));
+        Entry { place, ..entry }
     }
-    let known = new.iter().zip(known).map(|(entry, place)| {
-        let start = entry.line.len() - entry.line.trim_start().len();
-        let end = if entry.place.is_some() { entry.line.rfind(" @(")? } else { entry.line.len() };
-        Some(format!("{}{}{}", &entry.line[..start], &entry.line[start..end], at(place)))
-    });
-    Some(Changes { text: lines.join("\n"), known: known.collect::<Option<Vec<_>>>()?.join("\n") })
+
+    /// Whether the move took the old control out of view.
+    fn is_out(&self, was: usize) -> bool {
+        self.by.as_ref().is_some_and(|by| self.old[was].place.is_some_and(|place| by.apply(place).is_none()))
+    }
+
+    /// Whether the new control is an old one, and nothing but the move happened to it.
+    pub fn is_same(&self, index: usize) -> bool {
+        self.from[index].is_some_and(|was| !self.is_out(was) && self.expected(was).is_same(&self.new[index]))
+    }
+
+    /// How many controls did nothing but move.
+    fn moved_count(&self) -> usize {
+        let has_moved = |index: usize, was: usize| match (self.old[was].place, self.new[index].place) {
+            (Some(was), Some(is)) => !was.is_near(is),
+            _ => false,
+        };
+        let froms = self.from.iter().enumerate().filter_map(|(index, was)| Some((index, (*was)?)));
+        froms.filter(|(index, was)| self.is_same(*index) && has_moved(*index, *was)).count()
+    }
+
+    /// What changed, for a model that is told places. There is no answer if it stays unclear which control is meant.
+    fn tell(&self) -> Option<Changes> {
+        let (before, now) = (by_name(&self.old), by_name(&self.new));
+        let mut lines = Vec::from_iter(self.by.as_ref().map(Move::describe));
+        let mut known = Vec::new();
+        for (index, entry) in self.new.iter().enumerate() {
+            let mut place = entry.place;
+            match self.from[index] {
+                Some(was) if self.is_same(index) => place = self.expected(was).place,
+                Some(_) => lines.push(format!("now: {}", entry.describe())),
+                None => lines.push(format!("new: {}", entry.describe())),
+            }
+            known.push(format!("{}{}", entry.before_place()?, at(place)));
+        }
+        for entry in self.gone.iter().filter(|was| !self.is_out(**was)).map(|was| &self.old[*was]) {
+            let is_only = before[entry.name].len() == 1 && !now.contains_key(entry.name);
+            // One of several without a place could be any of them.
+            let was = if is_only { String::new() } else { format!(", the one that was{}", at(Some(entry.place?))) };
+            lines.push(format!("gone: {}{was}", entry.name));
+        }
+        Some(Changes { text: lines.join("\n"), known: known.join("\n") })
+    }
+
+    /// The same for a model that names a control by its id: `before` has those of the old controls, `now` those of
+    /// the new ones. It is not told where to what moved together went, since it need not know.
+    pub fn tell_ids(&self, before: &[u32], now: &[u32]) -> String {
+        let moved = self.moved_count();
+        let mut lines = Vec::new();
+        if moved > 0 {
+            lines.push(format!("moved: {moved} controls are at other places now, so give them by id only"));
+        }
+        for (index, entry) in self.new.iter().enumerate().filter(|(index, _)| !self.is_same(*index)) {
+            let what = if self.from[index].is_some() { "now" } else { "new" };
+            lines.push(format!("{what}: #{} {}", now[index], entry.describe()));
+        }
+        if !self.gone.is_empty() {
+            lines.push(format!("gone: {}", ranges(self.gone.iter().map(|was| before[*was]).collect())));
+        }
+        lines.join("\n")
+    }
+}
+
+/// The nearest controls before and after one whose names are there only once, and how many lines away they are.
+type Around<'a> = (Option<(&'a str, usize)>, Option<(&'a str, usize)>);
+
+fn surroundings<'a>(entries: &[Entry<'a>], names: &HashMap<&'a str, Vec<usize>>) -> Vec<Around<'a>> {
+    let only: Vec<usize> = (0..entries.len()).filter(|index| names[entries[*index].name].len() == 1).collect();
+    let around = |index: usize| {
+        let before = only[..only.partition_point(|other| *other < index)].last();
+        let after = only.get(only.partition_point(|other| *other <= index));
+        let told = |other: &usize| (entries[*other].name, other.abs_diff(index));
+        (before.map(told), after.map(told))
+    };
+    (0..entries.len()).map(around).collect()
+}
+
+/// Such as `#3, #5-#9`.
+fn ranges(mut ids: Vec<u32>) -> String {
+    ids.sort_unstable();
+    let runs = ids.chunk_by(|id, next| id + 1 == *next);
+    let run = |run: &[u32]| match run {
+        [first, .., last] => format!("#{first}-#{last}"),
+        _ => format!("#{}", run[0]),
+    };
+    runs.map(run).collect::<Vec<_>>().join(", ")
 }

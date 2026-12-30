@@ -1,7 +1,7 @@
 use crate::support::{Chunks, decision_json};
 use cg_core::models::{AnnotationKind, DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D};
 use cg_core::ports::{DecisionChunk, ProviderError};
-use cg_providers::decision::{self, Answer, DecisionStream};
+use cg_providers::decision::{self, Answer, DecisionStream, Places};
 use serde_json::json;
 
 fn parse(text: &str) -> Result<ModelDecision, ProviderError> {
@@ -324,4 +324,48 @@ fn a_short_action_with_anything_missing_or_out_of_place_is_none() {
         let acts = DecisionStream::default().feed(&answer).iter().any(|chunk| matches!(chunk, DecisionChunk::Action { .. }));
         assert!(!acts, "{broken}");
     }
+}
+
+#[test]
+fn a_control_can_be_given_by_id() {
+    let places = Places::from([(12, Point2D::new(40.0, 50.0)), (3, Point2D::new(7.0, 8.0))]);
+    let actions = |actions: &str| {
+        let text = format!(r#"{{"actions":[{actions}],"done":true}}"#);
+        let mut stream = DecisionStream::placed(places.clone());
+        let chunks = stream.feed(&text).into_iter();
+        let streamed: Vec<_> = chunks
+            .filter_map(|chunk| if let DecisionChunk::Action { action, .. } = chunk { Some(action) } else { None })
+            .collect();
+        let decision = decision::parse_placed(Answer { text, usage: None }, &places).unwrap();
+        let ends = |action: &DesktopAction| [action.x, action.y, action.to_x, action.to_y];
+        assert_eq!(streamed.iter().map(ends).collect::<Vec<_>>(), decision.actions.iter().map(ends).collect::<Vec<_>>());
+        (decision.actions, decision.is_cut)
+    };
+    for (written, place) in [
+        (r##"["click","#12","Click Save"]"##, [Some(40.0), Some(50.0), None, None]),
+        (r##"["drag","#12","#3","Move it"]"##, [Some(40.0), Some(50.0), Some(7.0), Some(8.0)]),
+        (r##"["drag","#12",1,2,"Move it"]"##, [Some(40.0), Some(50.0), Some(1.0), Some(2.0)]),
+        (r##"["scroll","#3",-100,"Scroll"]"##, [Some(7.0), Some(8.0), None, None]),
+        (r##"{"kind":"click","id":"#12","reason":"Click Save"}"##, [Some(40.0), Some(50.0), None, None]),
+        (r##"{"kind":"click","x":"#12","reason":"Click Save"}"##, [Some(40.0), Some(50.0), None, None]),
+    ] {
+        let (found, is_cut) = actions(written);
+        assert_eq!((found.len(), is_cut), (1, false), "{written}");
+        assert_eq!([found[0].x, found[0].y, found[0].to_x, found[0].to_y], place, "{written}");
+    }
+    let (typed, _) = actions(r##"["typeText","#12","Type it"]"##);
+    assert_eq!(typed[0].text.as_deref(), Some("#12"));
+    let (none, is_cut) = actions(r##"["click","#99","Click Save"],["click",1,2,"Click it"]"##);
+    assert!(none.is_empty() && is_cut, "nobody knows what #99 is");
+}
+
+#[test]
+fn the_pointer_moves_as_soon_as_the_id_is_written() {
+    let mut stream = DecisionStream::placed(Places::from([(12, Point2D::new(40.0, 50.0))]));
+    assert!(stream.feed(r##"{"actions":[["click","#1"##).is_empty());
+    let chunks = stream.feed(r##"2","##);
+    assert!(
+        matches!(&chunks[..], [DecisionChunk::Aim(action)] if (action.x, action.y) == (Some(40.0), Some(50.0))),
+        "{chunks:?}"
+    );
 }

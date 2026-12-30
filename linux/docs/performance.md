@@ -21,7 +21,7 @@ CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- outline --pid PID --title TITLE
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- model     # asks your Claude Code
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 37 questions to it, right or wrong
-CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- tree      # 324 clicks by it, with all controls, only what changed, or moves as well
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- tree      # 576 clicks by it, with all controls, only what changed, moves as well, or ids
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- skydive   # 18 whole tasks for Skydive
 SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the stages of your own requests
 ```
@@ -725,7 +725,7 @@ in each conversation, which always has the whole list. Not measured: Codex and A
 
 ### What moved together, as one move
 
-With the setting, a scrolled page or what a new line pushes down is now told as one move: the part of the picture where the
+Only `tree --ways moves` still does this; the setting now uses [ids](#ids-instead-of-places). A scrolled page or what a new line pushes down is told as one move: the part of the picture where the
 controls were, how far they went, and how many of them went out of view. Only what is new, different or gone besides is
 listed. **It sends fewer tokens but is slower than the whole list**, since Claude thinks before it adds the distance.
 The numbers above are of the setting without moves, which `tree --ways changes` still measures.
@@ -770,6 +770,70 @@ In the scrolled window a click on a tool that stays where it is took 1581 ms wit
 2115 and 1704, and Claude wrote 97 tokens instead of 43 for it: it thinks first. Telling it to add in its head without thinking first did
 not help: -315 ms (-415 to -193) scrolled, -114 (-273 to 56) on the real lists. The one wrong answer scrolled to a row instead of clicking
 it. Of the first questions, which always have the whole list, 5 of 99 were not answered with a click, because the picture shows no window.
+
+### Ids instead of places
+
+What the setting does now. Each control has an id for the whole conversation, Claude answers `["click","#12",reason]`, and
+Skyplane puts in the place from the newest list, the one read for this question. What moved together is told only as a number of controls.
+**The time that moves cost is gone, and the tokens stay low.** Against the whole list the gain is certain only in the window with rows.
+
+**Real** Claude Code 2.1.358 (Sonnet), nine processes at once, load 1 to 8, the four ways in turns and each first equally often.
+The windows are those above, with the real lists recorded anew. "Rows" is a new **stand-in**: 380 links that scroll, each next to
+a link called "Open", and those are clicked. Medians without the first question of each conversation, p90 in brackets, milliseconds.
+
+| Window | List | New input tokens, median (mean) | First token | First action | Clicks right |
+|---|---|---:|---:|---:|---:|
+| Small, 33 clicks each | whole | 1885 (1902) | 1447 (1894) | 1584 (2032) | 33 of 33 |
+| | changes | 1182 (1243) | 1380 (1961) | 1518 (2098) | 33 of 33 |
+| | moves | 1182 (1182) | 1456 (2040) | 1592 (2174) | 33 of 33 |
+| | ids | 1166 (1529) | 1422 (2018) | 1556 (2155) | 33 of 33 |
+| Large, 66 each | whole | 6741 (6926) | 977 (1496) | 1211 (1705) | 66 of 66 |
+| | changes | 1193 (1702) | 1024 (1513) | 1243 (1746) | 66 of 66 |
+| | moves | 1198 (1205) | 1089 (1900) | 1270 (2008) | 66 of 66 |
+| | ids | 1176 (1446) | 1028 (1562) | 1248 (1734) | 66 of 66 |
+| Scrolled, 66 each | whole | 6865 (6913) | 1339 (1830) | 1514 (2001) | 66 of 66 |
+| | changes | 6865 (6396) | 1263 (1879) | 1425 (2029) | 66 of 66 |
+| | moves | 2388 (2865) | 1629 (2316) | 1760 (2464) | 66 of 66 |
+| | ids | 2370 (2371) | 1345 (1910) | 1474 (1975) | 66 of 66 |
+| Rows, 66 each | whole | 6336 (6604) | 1474 (1897) | 1609 (2032) | 66 of 66 |
+| | changes | 6345 (5904) | 1398 (1861) | 1539 (1971) | 66 of 66 |
+| | moves | 2308 (2498) | 1733 (2698) | 1841 (2805) | 66 of 66 |
+| | ids | 2284 (2285) | 1207 (1721) | 1343 (1862) | 66 of 66 |
+| Real lists, 180 each | whole | 2241 (3083) | 1667 (2192) | 1800 (2328) | 180 of 180 |
+| | changes | 2221 (2342) | 1719 (2208) | 1842 (2325) | 180 of 180 |
+| | moves | 1350 (1567) | 1829 (2514) | 1934 (2626) | 178 of 180 |
+| | ids | 1291 (2001) | 1590 (2176) | 1723 (2339) | 180 of 180 |
+
+Saved by ids until the first action, with the 95 % interval from drawing whole conversations again:
+
+| Window | Against whole | Against changes | Against moves |
+|---|---:|---:|---:|
+| Small | 28 (-185 to 138) | -38 (-208 to 72) | 36 (-142 to 172) |
+| Large | -37 (-98 to 52) | -5 (-54 to 113) | 22 (-51 to 102) |
+| Scrolled | 40 (-107 to 121) | -49 (-176 to 8) | **286 (159 to 375)** |
+| Rows | **266 (173 to 399)** | **196 (96 to 336)** | **498 (397 to 676)** |
+| Real lists | 77 (-21 to 179) | **119 (10 to 210)** | **211 (124 to 340)** |
+
+Until the first token, against whole: 25 (-187 to 133), -51 (-138 to 91), -6 (-143 to 95), 267 (150 to 403) and 77 (-36 to 175).
+Against moves: 34 (-142 to 185), 61 (-33 to 197), 284 (166 to 387), 526 (371 to 677) and 239 (132 to 346).
+
+A click on a link that scrolled takes 1481 ms with ids, 1520 with the whole list and 1865 with moves, and Claude writes 55, 43 and 97
+tokens for it. The large window's gain by changes above (194 and 146 ms) did not come again. Of the 83 real actions 80 are told as less than the whole list, 78 with moves. No id was unknown. In 27 of 411 answers
+Claude gave a place although it had ids, only in the small and large windows, and all were right. The two wrong answers with moves scrolled
+to a row instead of clicking it.
+
+**Where the lookup can go wrong.** Matching same-named controls by their place, as moves do, gave ids to the button of another row: with
+the row numbers taken off the "Open 12" buttons of the real lists, 34 of 314 ids that stayed meant another row in Chromium and 4 of 458 in GTK 3, some of them without a
+word to the model. The clicks above would not have shown it, since every real target has a name of its own. So one of several
+namesakes keeps its id only if the nearest controls with a name of their own, before and after it, are the same and as far
+away. Then 0 of 2,191 were wrong. What this leaves:
+
+- A button at the edge of what scrolls, or next to a renamed row, gets a new id though it is the same. That costs tokens, not a wrong click.
+- Namesakes without such neighbours, or between the same ones while their contents change, cannot be told apart. If only their order tells them apart, an id can go to another one.
+- A name that is there once before and once after counts as the same control. If it moved otherwise than the rest, the model is told its new place.
+- An id that nobody has makes no action, and Skyplane asks again with a new screen.
+- The place is that of the list read for the question. If the window moves while Claude answers, only the usual check before a click helps, as with places.
+- For what moved, the model no longer knows the place in numbers. For a ring around it or a drag between two places it has to go by the picture. Not measured.
 
 ## Scripts
 

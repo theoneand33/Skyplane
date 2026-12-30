@@ -18,7 +18,8 @@ pub use crate::cli::acp::CUSTOM;
 /// Settings from outside the app, by the name of the environment variable.
 pub type Environment = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
-/// Set to 1, it has the command-line tools told only what changed in the list of controls since the message before.
+/// Set to 1, it has the command-line tools told only what changed in the list of controls since the message before,
+/// and has the model name a control by an id.
 const TREE_CHANGES: &str = "SKYPLANE_DESKTOP_TREE_CHANGES";
 
 pub struct Registry {
@@ -122,7 +123,7 @@ impl Registry {
     fn make(&self, id: &str, model: Option<&str>, key: Result<String, String>) -> Option<Arc<dyn ModelProvider>> {
         let model = model.map(str::trim).filter(|model| !model.is_empty());
         let is_set = (self.environment)(TREE_CHANGES).is_some_and(|value| value == "1");
-        let tells = if is_set { Controls::Moves } else { Controls::Whole };
+        let tells = if is_set { Controls::Ids } else { Controls::Whole };
         let agent = |profile| Some(Arc::new(CliProvider::telling(Acp::new(profile, model), tells)) as Arc<dyn ModelProvider>);
         match id {
             codex::ID => Some(Arc::new(CliProvider::telling(Codex::new(Subscription::find(id)?.program(), model), tells))),

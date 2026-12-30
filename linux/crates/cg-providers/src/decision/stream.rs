@@ -1,6 +1,6 @@
 //! Finds the finished parts of an answer that is still being written.
 
-use super::{action, annotation};
+use super::{Places, action, annotation, place_of};
 use cg_core::models::{DesktopAction, DesktopActionKind};
 use cg_core::ports::DecisionChunk;
 use cg_core::trace::{self, Stage};
@@ -18,6 +18,8 @@ pub struct DecisionStream {
     /// How much of the unfinished action's text was reported.
     typed: usize,
     has_aimed: bool,
+    /// Where the controls are that it can give by id.
+    places: Places,
 }
 
 impl Default for DecisionStream {
@@ -29,11 +31,22 @@ impl Default for DecisionStream {
             status_label: Some(Key::named("statusLabel")),
             typed: 0,
             has_aimed: false,
+            places: Places::default(),
         }
     }
 }
 
 impl DecisionStream {
+    /// For an answer to a message that gave the controls ids.
+    pub fn placed(places: Places) -> Self {
+        Self { places, ..Self::default() }
+    }
+
+    /// Whether any of the answer has come.
+    pub fn has_begun(&self) -> bool {
+        !self.text.is_empty()
+    }
+
     /// Adds the next piece of the answer and returns the parts that it completes.
     pub fn feed(&mut self, delta: &str) -> Vec<DecisionChunk> {
         if self.text.is_empty() && !delta.is_empty() {
@@ -42,7 +55,7 @@ impl DecisionStream {
         self.text.push_str(delta);
         let mut chunks = Vec::new();
         while let Some(item) = self.actions.next(&self.text) {
-            let Some(action) = action(&item) else {
+            let Some(action) = action(&item, &self.places) else {
                 // What follows may rest on it, so nothing after it counts. The finished decision ends there too.
                 self.actions.ended = true;
                 break;
@@ -57,7 +70,7 @@ impl DecisionStream {
         // Only the first one: the pointer moves for the others once the one before them is done.
         if !self.has_aimed
             && self.actions.used == 0
-            && let Some(action) = self.actions.unfinished(&self.text).and_then(aim)
+            && let Some(action) = self.actions.unfinished(&self.text).and_then(|item| aim(item, &self.places))
         {
             self.has_aimed = true;
             chunks.push(DecisionChunk::Aim(action));
@@ -169,8 +182,8 @@ fn after<'t>(item: &'t str, start: &[&str]) -> Option<&'t str> {
     start.iter().try_fold(item, |rest, expected| rest.trim_start().strip_prefix(expected))
 }
 
-/// A click whose place is written already. `None` unless it begins with its kind and both coordinates.
-fn aim(item: &str) -> Option<DesktopAction> {
+/// A click whose place is written already. `None` unless it begins with its kind and both coordinates, or an id.
+fn aim(item: &str, places: &Places) -> Option<DesktopAction> {
     let is_short = item.starts_with('[');
     let mut rest = item.strip_prefix(['{', '['])?;
     let mut value = |name: &str| {
@@ -186,7 +199,11 @@ fn aim(item: &str) -> Option<DesktopAction> {
         "\"rightClick\"" => DesktopActionKind::RightClick,
         _ => return None,
     };
-    let (x, y): (f64, f64) = (value("\"x\"")?.parse().ok()?, value("\"y\"")?.parse().ok()?);
+    let x = value("\"x\"")?;
+    let (x, y): (f64, f64) = match place_of(&serde_json::from_str(x).ok()?, places) {
+        Some(place) => place.map(|place| (place.x, place.y))?,
+        None => (x.parse().ok()?, value("\"y\"")?.parse().ok()?),
+    };
     (x.is_finite() && y.is_finite()).then(|| DesktopAction { x: Some(x), y: Some(y), ..DesktopAction::new(kind) })
 }
 

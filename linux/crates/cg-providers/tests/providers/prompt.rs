@@ -1,6 +1,6 @@
 use crate::support::context;
 use cg_core::models::{ActionOutcome, ConversationMessage, DesktopAction, DesktopActionKind as Kind, TurnContext};
-use cg_providers::prompt::{Controls, INSTRUCTIONS, Message, for_next_step, for_step};
+use cg_providers::prompt::{Controls, INSTRUCTIONS, Known, Message, for_next_step, for_step};
 
 #[test]
 fn the_instructions_describe_this_desktop() {
@@ -144,7 +144,7 @@ fn a_known_list_of_controls_is_not_repeated() {
     let told = |now: &str| {
         let mut step = context();
         step.frame.ax_summary = now.into();
-        for_next_step(&step, Controls::Changes, Some(&list)).text
+        for_next_step(&step, Controls::Changes, &Known::from(list.clone())).text
     };
     let same = told(&list);
     assert!(same.contains("exactly those of the message before") && !same.contains("push button"), "{same}");
@@ -179,9 +179,13 @@ fn page(first: u32, last: u32, top: f64, pitch: f64) -> String {
 }
 
 fn message(now: &str, tells: Controls, known: &str) -> Message {
+    next_message(now, tells, &Known::from(known.trim_end().to_owned()))
+}
+
+fn next_message(now: &str, tells: Controls, known: &Known) -> Message {
     let mut step = context();
     step.frame.ax_summary = now.trim_end().into();
-    for_next_step(&step, tells, Some(known.trim_end()))
+    for_next_step(&step, tells, known)
 }
 
 #[test]
@@ -220,17 +224,76 @@ new: label \"Hello\" @(100,211 90x20)
 #[test]
 fn rounded_places_do_not_drift() {
     let list = |step: u32| page(1, 40, 900.0 - f64::from(step) * 14.4, 21.3);
-    let mut known = list(0);
+    let mut known = Known::from(list(0));
     for step in 1..=10 {
-        let message = message(&list(step), Controls::Moves, &known);
+        let message = next_message(&list(step), Controls::Moves, &known);
         assert!(message.text.contains("moved: ") && !message.text.contains("gone: "), "{}", message.text);
         known = message.known;
         let places = |list: &str| -> Vec<i32> {
             let middle = |line: &str| line.rsplit_once(',')?.1.split_once(' ')?.0.parse().ok();
             list.lines().filter_map(middle).collect()
         };
-        let (known, real) = (places(&known), places(&list(step)));
+        let (known, real) = (places(known.list()), places(&list(step)));
         assert_eq!(known.len(), 82);
         assert!(known.iter().zip(&real).all(|(known, real)| (known - real).abs() <= 1), "{known:?} {real:?}");
     }
+}
+
+#[test]
+fn a_control_keeps_its_id_while_the_page_scrolls() {
+    let first = next_message(&page(1, 20, 50.0, 20.0), Controls::Ids, &Known::default());
+    assert!(first.text.contains("finds its place:\n#1 push button \"Save\" @(100,10 20x20)\n#2 "), "{}", first.text);
+    assert!(first.text.contains("\n#3 link \"Row 1\" @(100,50 90x20)\n  #4 push button \"Open\" @(300,50 40x20)\n"));
+
+    let now = page(4, 21, 50.0, 20.0).replace("\"Print\"", "\"Print\" disabled");
+    let second = next_message(&now, Controls::Ids, &first.known);
+    let expected = "changes:
+moved: 33 controls are at other places now, so give them by id only
+now: #2 push button \"Print\" disabled @(300,10 20x20)
+new: #43 push button \"Open\" @(300,370 40x20)
+new: #44 link \"Row 21\" @(100,390 90x20)
+new: #45 push button \"Open\" @(300,390 40x20)
+gone: #3-#8, #42
+";
+    assert!(second.text.contains(expected), "{}", second.text);
+    // "Row 4" and the button next to it, and not what was at their places before.
+    let place = |id: u32| second.places.get(&id).map(|place| (place.x, place.y));
+    assert_eq!((place(9), place(10), place(3)), (Some((100.0, 50.0)), Some((300.0, 50.0)), None));
+
+    let same = next_message(&now, Controls::Ids, &second.known);
+    assert!(same.text.contains("exactly those of the message before"), "{}", same.text);
+}
+
+/// The rows are 20 pixels high and move by 20, so every button is where another one was.
+#[test]
+fn an_id_does_not_go_to_the_button_of_another_row() {
+    let before = next_message(&page(1, 20, 50.0, 20.0), Controls::Ids, &Known::default());
+    let now = page(1, 20, 50.0, 20.0).replace("link \"Row 3\"", "link \"Row 3 b\"");
+    let renamed = next_message(&now, Controls::Ids, &before.known);
+    assert!(renamed.text.contains("gone: #6-#8\n"), "the button of row 3 and the one before it: {}", renamed.text);
+
+    let rows = page(1, 20, 50.0, 20.0);
+    let (above, rest) = rows.split_once("[7] link \"Row 9\"").unwrap();
+    let now = format!(
+        "{above}[7] link \"Row 8 b\" @(100,210 90x20)\n  [8] push button \"Open\" @(300,210 40x20)\n{}",
+        page(9, 20, 230.0, 20.0).split_once("[7]").map(|(_, rows)| format!("[7]{rows}")).unwrap()
+    );
+    assert!(rest.contains("Row 10"));
+    let added = next_message(&now, Controls::Ids, &before.known);
+    let place = |id: u32| added.places.get(&id).map(|place| place.y);
+    assert_eq!(
+        [place(19), place(20), place(21), place(22)],
+        [Some(210.0 + 20.0), Some(230.0), Some(250.0), Some(250.0)],
+        "{}",
+        added.text
+    );
+}
+
+#[test]
+fn an_id_never_gets_a_second_meaning_in_a_conversation() {
+    let first = next_message(&page(1, 20, 50.0, 20.0), Controls::Ids, &Known::default());
+    let other = next_message(&page(31, 50, 50.0, 20.0), Controls::Ids, &first.known);
+    assert!(other.text.contains("#1 push button \"Save\"") && other.text.contains("#43 link \"Row 31\""), "{}", other.text);
+    let after_stop = next_message(&page(1, 20, 50.0, 20.0), Controls::Ids, &first.known.forgotten());
+    assert!(after_stop.text.contains("#43 push button \"Save\"") && !after_stop.places.contains_key(&1), "{}", after_stop.text);
 }

@@ -83,7 +83,7 @@ enum Task {
     #[cfg(target_os = "linux")]
     Skydive(skydive::Options),
     /// Twelve clicks in one conversation with your Claude Code, with the whole list of controls each time, only
-    /// what changed in it, or that and what moved together as one move. Every click counts as one question against your subscription.
+    /// what changed in it, that and what moved together as one move, or that with ids instead of places. Every click counts as one question against your subscription.
     Tree(tree::Options),
     /// How long the whole list of controls is, and what changed in it, for two lists in files.
     Changes {

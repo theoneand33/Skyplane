@@ -10,8 +10,12 @@ use cg_core::models::{
 use cg_core::ports::ProviderError;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 
 type Fields = Map<String, Value>;
+
+/// The middle of each control that an answer can give by its id, as in `"#12"`, instead of x and y.
+pub type Places = HashMap<u32, Point2D>;
 
 /// A model's answer to one step.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,10 +30,15 @@ pub(crate) fn invalid(what: &str) -> ProviderError {
 
 /// Reads the first JSON object in the answer, so code fences and remarks around it do no harm.
 pub fn parse(answer: Answer) -> Result<ModelDecision, ProviderError> {
+    parse_placed(answer, &Places::default())
+}
+
+/// The same for an answer to a message that gave the controls ids.
+pub fn parse_placed(answer: Answer, places: &Places) -> Result<ModelDecision, ProviderError> {
     let fields = first_object(&answer.text).ok_or_else(|| invalid("no JSON object"))?;
     let proposed = fields.get("actions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     // What follows an action that cannot be understood may rest on it.
-    let actions: Vec<_> = proposed.iter().map_while(action).collect();
+    let actions: Vec<_> = proposed.iter().map_while(|item| action(item, places)).collect();
     let is_cut = actions.len() < proposed.len();
     let needs_verification = flag(&fields, "needsVerification").unwrap_or(false);
     let needs_picture = proposed.is_empty() && flag(&fields, "needsPicture").unwrap_or(false);
@@ -77,14 +86,16 @@ fn short_form(kind: &str) -> Option<&'static [&'static str]> {
 }
 
 /// An action as `{"kind": "click", "x": 1, "y": 2, "reason": "Click Save"}` or as
-/// `["click", 1, 2, "Click Save"]`. The short form counts only with exactly its values and a reason.
-fn action(item: &Value) -> Option<DesktopAction> {
+/// `["click", 1, 2, "Click Save"]`. The short form counts only with exactly its values and a reason. An id that
+/// `places` does not have makes no action, since there is no telling what was meant.
+fn action(item: &Value, places: &Places) -> Option<DesktopAction> {
     let items = match item {
-        Value::Object(fields) => return long_action(fields),
+        Value::Object(fields) => return long_action(&fields_placed(fields, places)?),
         Value::Array(items) => items,
         _ => return None,
     };
     let names = short_form(items.first()?.as_str()?)?;
+    let items = &items_placed(items, names, places)?;
     let is_right = |(name, value): (&&str, &Value)| match *name {
         "text" | "key" | "appName" => value.is_string(),
         "modifiers" => value.is_array(),
@@ -96,6 +107,37 @@ fn action(item: &Value) -> Option<DesktopAction> {
     }
     let named = ["kind"].iter().chain(names).chain(&["reason"]).zip(items);
     long_action(&named.map(|(name, value)| ((*name).to_owned(), value.clone())).collect())
+}
+
+/// The place of the control with this id. `None` if it is not an id, and `Some(None)` if no control has it.
+fn place_of(value: &Value, places: &Places) -> Option<Option<Point2D>> {
+    let id = value.as_str()?.strip_prefix('#')?;
+    Some(id.parse().ok().and_then(|id: u32| places.get(&id)).copied())
+}
+
+/// A short action with x and y in place of each id.
+fn items_placed(items: &[Value], names: &[&str], places: &Places) -> Option<Vec<Value>> {
+    let mut placed = Vec::from_iter(items.first().cloned());
+    for item in &items[1..] {
+        let is_place = matches!(names.get(placed.len() - 1), Some(&("x" | "toX")));
+        match place_of(item, places).filter(|_| is_place) {
+            Some(place) => placed.extend(place.map(|place| [place.x.into(), place.y.into()])?),
+            None => placed.push(item.clone()),
+        }
+    }
+    Some(placed)
+}
+
+/// The same for a long one, which has an id as `x` or `toX`, or as `id`.
+fn fields_placed(fields: &Fields, places: &Places) -> Option<Fields> {
+    let mut placed = fields.clone();
+    for (name, x, y) in [("id", "x", "y"), ("x", "x", "y"), ("toX", "toX", "toY")] {
+        if let Some(place) = fields.get(name).and_then(|value| place_of(value, places)) {
+            let place = place?;
+            placed.extend([(x.to_owned(), place.x.into()), (y.to_owned(), place.y.into())]);
+        }
+    }
+    Some(placed)
 }
 
 /// `None` for an unknown kind, and for one that would become a different action: a key without its malformed list of

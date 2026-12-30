@@ -435,7 +435,7 @@ async fn signing_in_is_left_to_the_command() {
 #[tokio::test]
 async fn a_conversation_gets_the_whole_list_of_controls_unless_it_has_it() {
     let mock = Mock::new(json!({"hangs_at": 3}));
-    let claude = CliProvider::telling(Claude::new(mock.program(), None), Controls::Moves);
+    let claude = CliProvider::telling(Claude::new(mock.program(), None), Controls::Ids);
     let whole = || {
         let messages = mock.log().into_iter().filter(|entry| entry["type"] == "user");
         messages.map(|entry| !entry.to_string().contains("those of the message before")).collect::<Vec<_>>()
