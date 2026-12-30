@@ -128,6 +128,7 @@ API keys are in the system keyring, such as KWallet or GNOME Keyring. Without th
 ```sh
 skyplane-desktop ask "What is the capital of New Zealand?"
 skyplane-desktop providers
+skyplane-desktop dry-run
 skyplane-desktop voice models
 skyplane-desktop voice download <model>
 skyplane-desktop voice transcribe speech.wav

@@ -1,5 +1,6 @@
-//! Keeps what exactly a turn did, for a routine that is being taught. What of it may be saved is decided in
-//! [`routines`](crate::routines), which knows all that the user said for the step.
+//! Keeps what exactly a turn did, for a routine that is being taught, and for the comparison with what was taught when
+//! it runs again. What of it may be saved is decided in [`routines`](crate::routines), which knows all that the user said
+//! for the step.
 
 use super::join;
 use crate::controls::Control;
@@ -8,13 +9,47 @@ use crate::live_observation::is_private;
 use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Effect, ScreenFrame};
 use crate::routines::{Change, Deed, Does, Recorded, Shown, Why};
 use crate::text::{contains_phrase, fold_words};
+use std::sync::Arc;
 
 #[derive(Default)]
 pub(super) struct Record {
-    deeds: Vec<Deed>,
+    /// Whether any of it was decided without the model.
+    pub has_direct: bool,
+    done: Vec<Done>,
+    /// The last look at the screen.
+    latest: Option<ScreenFrame>,
     last: Option<Last>,
     /// Which of them is the beginning of a text whose end is still to come.
     beginning: Option<usize>,
+}
+
+/// An action, and the screen it was done on.
+pub(super) struct Done {
+    pub action: DesktopAction,
+    /// Without the picture.
+    pub on: ScreenFrame,
+    deed: Deed,
+}
+
+impl Done {
+    /// What may be written down of it, for a step that the user taught with `instruction`.
+    pub fn told(&self, instruction: &str) -> Recorded {
+        let told = self.deed.told(instruction);
+        // Such a control has a name, only not one that is enough to find it again. A tab can be called like the window.
+        let target = join::control_at(&self.on, &self.action).filter(|target| target.role != "page tab");
+        match (&told.does, target) {
+            (Does::NotRepeatable(Why::SeveralAlike | Why::SwitchUnclear), Some(target)) => {
+                let does = Does::Control {
+                    role: target.role.clone(),
+                    label: target.label.clone(),
+                    is_on: None,
+                    held: held(&self.action),
+                };
+                Deed { recorded: Recorded { does, ..told }, words: None }.told(instruction)
+            }
+            _ => told,
+        }
+    }
 }
 
 /// The last action, until the next one: what came of it can show late.
@@ -68,14 +103,14 @@ impl Record {
     /// Only the beginning of the text of `action` was typed.
     pub fn begun_text(&mut self, action: &DesktopAction, on: &ScreenFrame, ended_ms: f64) {
         self.cut_off(action, on, ended_ms);
-        self.beginning = self.deeds.len().checked_sub(1);
+        self.beginning = self.done.len().checked_sub(1);
     }
 
     /// The rest of the text is there now too, and all of it is one action.
     pub fn completed_text(&mut self) {
         if let Some(at) = self.beginning.take() {
-            self.deeds.remove(at);
-            if at == self.deeds.len() {
+            self.done.remove(at);
+            if at == self.done.len() {
                 self.last = None;
             }
         }
@@ -83,7 +118,10 @@ impl Record {
 
     /// The screen is like this `now`, before anything else was done.
     pub fn seen(&mut self, now: &ScreenFrame) {
-        let (Some(last), Some(deed)) = (&mut self.last, self.deeds.last_mut()) else { return };
+        if self.latest.as_ref().is_none_or(|latest| latest.monotonic_ms <= now.monotonic_ms) {
+            self.latest = Some(without_picture(now));
+        }
+        let (Some(last), Some(Done { deed, .. })) = (&mut self.last, self.done.last_mut()) else { return };
         if now.monotonic_ms < last.ended_ms {
             return;
         }
@@ -102,7 +140,12 @@ impl Record {
     }
 
     pub fn into_deeds(self) -> Vec<Deed> {
-        self.deeds
+        self.done.into_iter().map(|done| done.deed).collect()
+    }
+
+    /// All actions, and the last look at the screen.
+    pub fn into_done(self) -> (Vec<Done>, Option<ScreenFrame>) {
+        (self.done, self.latest)
     }
 
     fn push(
@@ -117,9 +160,14 @@ impl Record {
         self.seen(on);
         let does = does.unwrap_or_else(Does::NotRepeatable);
         let recorded = Recorded { kind: action.kind, app: on.frontmost_app_id.clone(), does, shown: None };
-        self.deeds.push(Deed { recorded, words });
+        self.done.push(Done { action: action.clone(), on: without_picture(on), deed: Deed { recorded, words } });
         self.last = Some(Last { action: action.clone(), on: on.clone(), ended_ms, target });
     }
+}
+
+/// Many of these are kept, and pictures are large.
+fn without_picture(frame: &ScreenFrame) -> ScreenFrame {
+    ScreenFrame { jpeg: Arc::default(), shades: None, ..frame.clone() }
 }
 
 /// Whether it is only right for the application in front.
@@ -157,8 +205,12 @@ fn pointed(action: &DesktopAction, target: &Control, on: &ScreenFrame, now: Opti
         }
         _ => None,
     };
-    let held = action.modifiers.iter().filter_map(|name| Modifier::parse(name)).map(|held| held.name().to_owned()).collect();
-    Ok(Does::Control { role: target.role.clone(), label: target.label.clone(), is_on, held })
+    Ok(Does::Control { role: target.role.clone(), label: target.label.clone(), is_on, held: held(action) })
+}
+
+/// The modifier keys that are held meanwhile, by their names.
+fn held(action: &DesktopAction) -> Vec<String> {
+    action.modifiers.iter().filter_map(|name| Modifier::parse(name)).map(|held| held.name().to_owned()).collect()
 }
 
 /// Whether the switch that `action` hit is on `now`.

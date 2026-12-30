@@ -4,6 +4,7 @@ mod ahead;
 mod confirmation;
 mod controls;
 mod direct;
+mod dry_run;
 mod early;
 mod fence;
 mod interruption;

@@ -40,3 +40,4 @@ Without a Swift file: `phrases` knows every phrase that means something to Skypl
 - Another model needs consent of its own to see the screen, unless the user chose to share always. Listening goes on.
 - Interrupting while nothing runs leaves the task as it is.
 - While a routine is taught, `engine/record` keeps what exactly a turn did. `routines/recorded` is the form in which that is saved, and decides what of it may be.
+- When a routine has run, `engine/dry_run` compares its recorded actions with what the model did. `dry_run/plan` holds the rules for what may be done without the model, and `dry_run/lasting` the words for sending, deleting, paying and signing out. `memory/dry_runs` keeps the results, which `skyplane-desktop dry-run` prints.

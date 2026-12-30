@@ -7,7 +7,9 @@
 use super::{Step, Stop, Turn};
 use crate::engine::Fault;
 use crate::engine::HeadStart;
+use crate::engine::dry_run::Played;
 use crate::engine::hand::Hand;
+use crate::engine::record::Record;
 use crate::engine::undo;
 use crate::memory::{TaskRecord, TaskState};
 use crate::models::{ActionOutcome, DesktopAction, ScreenFrame};
@@ -78,6 +80,7 @@ impl Turn {
             within.push(name);
             let task = self.hand.shared.routine_task(&routine);
             let steps = routine.steps.len();
+            let (mut played, mut stopped) = (Vec::new(), None);
             for (index, step) in routine.steps.iter().enumerate() {
                 let allowed_by = if is_asked_for { step.instruction.clone() } else { String::new() };
                 let taught = Taught {
@@ -88,10 +91,17 @@ impl Turn {
                     actions: step.actions.clone(),
                     within: within.clone(),
                 };
-                if let Err(stop) = self.repeat(taught, allowed_by, task.clone()).await {
+                let (end, record) = self.repeat(taught, allowed_by, task.clone()).await;
+                played.push(Played::new(index + 1, step, record, end.is_ok()));
+                if let Err(stop) = end {
                     self.leave_off(action, &routine, index);
-                    return Err(stop);
+                    stopped = Some(stop);
+                    break;
                 }
+            }
+            self.hand.shared.compare_later(&routine.name, played);
+            if let Some(stop) = stopped {
+                return Err(stop);
             }
             // Whatever was typed before, the cursor may be anywhere by now.
             self.typed = self.typed.take().and_then(|before| before.after(action, frame, ""));
@@ -114,7 +124,8 @@ impl Turn {
         let _ = self.hand.with_state(|state| shared.step_ends(&mut state.progress, &outcome));
     }
 
-    async fn repeat(&mut self, taught: Taught, allowed_by: String, task: TaskRecord) -> Step<()> {
+    /// Does one step. Also returns what was done for it.
+    async fn repeat(&mut self, taught: Taught, allowed_by: String, task: TaskRecord) -> (Step<()>, Record) {
         let shared = &self.hand.shared;
         shared.remember(shared.memory.append_history(task.id, "user", &taught.instruction));
         let is_undoing = undo::is_asked_for(&taught.instruction);
@@ -123,16 +134,20 @@ impl Turn {
         // The application may still be busy with the step before.
         part.last_action_ms = self.last_action_ms;
         let end = part.rounds().await;
+        if let Some(result) = &part.result {
+            part.record.seen(result);
+        }
         self.decisions += part.decisions;
         self.last_action_ms = part.last_action_ms;
         self.ended_ms = self.ended_ms.max(part.ended_ms);
         if !part.reply.is_empty() {
             self.reply = part.reply;
         }
-        match (end, &part.taught) {
+        let end = match (end, &part.taught) {
             (Err(stop), Some(taught)) => Err(stop.at(taught)),
             (end, _) => end,
-        }
+        };
+        (end, part.record)
     }
 }
 

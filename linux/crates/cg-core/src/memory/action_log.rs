@@ -83,13 +83,14 @@ impl MemoryStore {
         collect(&self.db(), sql, [], read)
     }
 
+    /// Also deletes what is known of routines that ran.
     pub fn clear_action_log(&self) -> Result<()> {
         // Until the checkpoint the texts are still in the file of the latest changes.
-        Ok(self.db().execute_batch("DELETE FROM action_log; PRAGMA wal_checkpoint(TRUNCATE);")?)
+        Ok(self.db().execute_batch("DELETE FROM action_log; DELETE FROM dry_runs; PRAGMA wal_checkpoint(TRUNCATE);")?)
     }
 }
 
-fn short(text: &str) -> String {
+pub(super) fn short(text: &str) -> String {
     if secrets::names_key_file(text) {
         return "not shown, because it names a file with keys".into();
     }
