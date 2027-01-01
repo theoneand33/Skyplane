@@ -29,9 +29,6 @@ struct Cli {
 /// Experiments of the engine, each off without its option.
 #[derive(clap::Args, Clone, Copy)]
 struct Tries {
-    /// With `EngineConfig::types_over_once_selected`.
-    #[arg(long)]
-    types_over_once_selected: bool,
     /// With `EngineConfig::sets_text`.
     #[arg(long)]
     sets_text: bool,
@@ -39,14 +36,12 @@ struct Tries {
 
 impl Tries {
     fn config(self) -> EngineConfig {
-        let Self { types_over_once_selected, sets_text } = self;
-        EngineConfig { types_over_once_selected, sets_text, ..EngineConfig::default() }
+        EngineConfig { sets_text: self.sets_text, ..EngineConfig::default() }
     }
 
     /// The same for another process.
     fn options(self) -> impl Iterator<Item = &'static str> {
-        let all = [(self.types_over_once_selected, "--types-over-once-selected"), (self.sets_text, "--sets-text")];
-        all.into_iter().filter_map(|(is_on, option)| is_on.then_some(option))
+        self.sets_text.then_some("--sets-text").into_iter()
     }
 }
 
@@ -82,7 +77,7 @@ enum Task {
         /// Only these fields, with commas between them.
         #[arg(long, value_delimiter = ',')]
         field: Vec<String>,
-        /// In which ways, with commas between them: pause, poll or set.
+        /// In which ways, with commas between them: pause or set.
         #[arg(long, value_delimiter = ',', default_value = "pause,set")]
         way: Vec<stages::Way>,
     },
@@ -229,11 +224,6 @@ async fn all(runs: usize, only: &[String], at_once: usize, tries: Tries) -> Resu
         println!("\n{}: {}. {bad} of {} did something else than asked.", scenario.name, scenario.about, runs.len());
         let asked: Vec<f64> = runs.iter().map(|run| run.asked as f64).collect();
         println!("  The model was asked {} times (median).", percentile(&asked, 0.5));
-        let pairs: Vec<f64> = runs.iter().flat_map(|run| run.typed_over_after.clone()).collect();
-        if !pairs.is_empty() {
-            let (median, p90) = (percentile(&pairs, 0.5), percentile(&pairs, 0.9));
-            println!("  From \"select all\" to the first letter: {median:.0} ms (median of {}, p90 {p90:.0}).", pairs.len());
-        }
         print!("{}", table(&runs));
     }
     println!("\nload after {}", load()?);

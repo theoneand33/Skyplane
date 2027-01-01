@@ -36,11 +36,6 @@ pub trait Inspector: Send + Sync {
     async fn password_has_focus(&self) -> bool;
     /// `picture` is what the model gets to see with it.
     async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline;
-    /// The [`Field::id`] of the text field that has the keyboard, and whether all of its text is selected. `None` if
-    /// that is not known.
-    async fn selection(&self) -> Option<(String, bool)> {
-        None
-    }
     /// Puts `text` in place of all that is in the text field with this [`Field::id`], if that has the keyboard. Returns
     /// all that was in it, once the field told that it holds just that. With `only_over`, nothing happens unless it held
     /// just that before.

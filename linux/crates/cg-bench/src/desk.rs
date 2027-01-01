@@ -2,8 +2,7 @@
 //! faster than asked for, and the pointer is reported a moment after it moved.
 
 use crate::delays::{
-    self, ANIMATION, OUTLINE, PASSWORD_CHECK, PLAYER, POINTER_REPORT, REACTION, SELECTED, SELECTION_CHECK, SET_TEXT, VOLUME,
-    WINDOW_CHANGE,
+    self, ANIMATION, OUTLINE, PASSWORD_CHECK, PLAYER, POINTER_REPORT, REACTION, SET_TEXT, VOLUME, WINDOW_CHANGE,
 };
 use crate::picture::Canvas;
 use crate::scene::{Cause, Did, Part, Scene, WINDOW};
@@ -59,10 +58,6 @@ struct Inner {
     chords: Mutex<Vec<String>>,
     did: Mutex<Vec<Did>>,
     last_input_at: Mutex<Option<f64>>,
-    /// When all of a field was selected, until something is typed over it.
-    selected_at: Mutex<Option<f64>>,
-    /// How long each of those texts came after that.
-    typed_over_after: Mutex<Vec<f64>>,
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -113,8 +108,6 @@ impl Desk {
             chords: Mutex::default(),
             did: Mutex::default(),
             last_input_at: Mutex::default(),
-            selected_at: Mutex::default(),
-            typed_over_after: Mutex::default(),
         }));
         desk.0.repaint();
         desk.0.damaged.notify_one();
@@ -152,11 +145,6 @@ impl Desk {
         *lock(&self.0.last_input_at)
     }
 
-    /// The times from the end of each "select all" to the first letter over it.
-    pub fn typed_over_after(&self) -> Vec<f64> {
-        lock(&self.0.typed_over_after).clone()
-    }
-
     fn note(&self, new: Did) {
         *lock(&self.0.last_input_at) = Some(monotonic_ms());
         lock(&self.0.did).push(new);
@@ -165,9 +153,6 @@ impl Desk {
     /// Letters that follow each other into the same part are one text.
     fn note_text(&self, text: &str) {
         let into = lock(&self.0.scene).focused;
-        if let Some(selected_at) = lock(&self.0.selected_at).take() {
-            lock(&self.0.typed_over_after).push(monotonic_ms() - selected_at);
-        }
         *lock(&self.0.last_input_at) = Some(monotonic_ms());
         if let Some(part) = into {
             if std::mem::take(&mut *lock(&self.0.is_selected)) {
@@ -480,13 +465,7 @@ impl Inspector for Desk {
         let field = focused.filter(|part| part.takes_text() && part.role != "password text");
         let field = field.map(|part| {
             let text = elements.iter().find(|element| element.label == part.name).map(|element| element.value.clone());
-            Field {
-                id: part.name.into(),
-                place: Some(part.place),
-                text,
-                is_selected: *lock(&self.0.is_selected),
-                can_be_set: true,
-            }
+            Field { id: part.name.into(), place: Some(part.place), text, can_be_set: true }
         });
         let controls = Controls {
             window: WINDOW,
@@ -499,13 +478,6 @@ impl Inspector for Desk {
         let (popups, lists) = (accessibility::popups(&elements), accessibility::lists(&elements));
         let told = accessibility::told(&elements, WINDOW);
         Outline { text: accessibility::outline(&elements, picture), told, controls: Some(controls), popups, lists, field }
-    }
-
-    async fn selection(&self) -> Option<(String, bool)> {
-        delays::take(SELECTION_CHECK).await;
-        let field = lock(&self.0.scene).focused?;
-        let is_told = lock(&self.0.selected_at).is_some_and(|at| monotonic_ms() - at >= SELECTED.as_secs_f64() * 1_000.0);
-        Some((field.into(), is_told))
     }
 
     async fn replace_text(&self, field: &str, text: &str, only_over: Option<&str>) -> Option<String> {
@@ -637,7 +609,6 @@ impl Input for Desk {
             self.edit(&chord);
             self.note(Did::Key(chord));
         } else {
-            *lock(&self.0.selected_at) = (chord == "ctrl+a").then(monotonic_ms);
             let effects = lock(&self.0.scene).effects.clone();
             let does = effects.iter().map(|effect| effect.on).find(|on| matches!(on, Cause::Key(key) if *key == chord));
             self.answer(does);

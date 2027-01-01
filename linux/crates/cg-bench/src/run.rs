@@ -229,8 +229,6 @@ pub struct Run {
     pub last_input_at: Option<f64>,
     /// Whether exactly the right input reached the desktop.
     pub is_right: bool,
-    /// The times from the end of each "select all" to the first letter over it.
-    pub typed_over_after: Vec<f64>,
 }
 
 impl Scenario {
@@ -328,13 +326,7 @@ impl Scenario {
         if !is_right {
             eprintln!("{}: instead of {wants:?} it did {did:?}", self.name);
         }
-        let run = Run {
-            marks,
-            delays: delays::drain(),
-            last_input_at: desk.last_input_at(),
-            is_right,
-            typed_over_after: desk.typed_over_after(),
-        };
+        let run = Run { marks, delays: delays::drain(), last_input_at: desk.last_input_at(), is_right };
         assistant.close().await;
         provider.shutdown().await;
         run

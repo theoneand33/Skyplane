@@ -135,7 +135,7 @@ async fn a_program_that_starts_late_goes_behind_also_when_sharing_has_ended() {
 async fn a_field_gets_a_text_only_while_its_window_is_in_front_and_shared() {
     let (desk, _, desktop) = desktop(true);
     let on = |field: Option<&str>| {
-        let field = field.map(|id| Field { id: id.into(), place: None, text: None, is_selected: false, can_be_set: true });
+        let field = field.map(|id| Field { id: id.into(), place: None, text: None, can_be_set: true });
         ScreenFrame { ground: Some(Ground { window: "1".into(), field, ..Ground::default() }), ..frame() }
     };
     assert_eq!(desktop.replace_text("new", None, &on(Some("Name"))).await, None);

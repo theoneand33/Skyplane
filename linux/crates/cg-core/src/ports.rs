@@ -67,27 +67,12 @@ pub trait ModelProvider: Send + Sync {
 #[error("{0}")]
 pub struct CaptureError(pub String);
 
-/// The text field that has the keyboard, and whether a text would replace all that is in it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Selection {
-    /// The window in front, by the desktop's own id.
-    pub window: String,
-    /// See [`Field::id`](crate::models::Field::id).
-    pub field: String,
-    /// Whether all of its text is selected. Never for an empty field.
-    pub is_whole: bool,
-}
-
 #[async_trait]
 pub trait ScreenCapture: Send + Sync {
     /// The most recent frame of the running stream.
     async fn latest_frame(&self) -> Result<ScreenFrame, CaptureError>;
     /// A frame captured after this call.
     async fn fresh_frame(&self) -> Result<ScreenFrame, CaptureError>;
-    /// What is selected now, much quicker than a frame. `None` if the application or the desktop does not tell.
-    async fn selection(&self) -> Option<Selection> {
-        None
-    }
 }
 
 /// The screen as it goes on, for a model that watches it. What must stay private is refused here as everywhere.

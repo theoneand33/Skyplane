@@ -66,13 +66,7 @@ pub fn partly_read(mut screen: ScreenFrame, unread: usize) -> ScreenFrame {
 
 /// A field at (x, y) that has the keyboard.
 pub fn field(name: &str, x: f64, y: f64) -> Option<Field> {
-    Some(Field {
-        id: name.into(),
-        place: Some(Rect2D::new(x, y, 80.0, 24.0)),
-        text: Some(String::new()),
-        is_selected: false,
-        can_be_set: false,
-    })
+    Some(Field { id: name.into(), place: Some(Rect2D::new(x, y, 80.0, 24.0)), text: Some(String::new()), can_be_set: false })
 }
 
 /// A window with a search field, a second field and a button, in which `focused` has the keyboard.
@@ -153,8 +147,6 @@ pub struct Screen {
     pub latest: Mutex<VecDeque<Capture>>,
     pub fresh: Mutex<VecDeque<Capture>>,
     pub fresh_calls: Mutex<usize>,
-    /// What the field with the keyboard tells one time after the other, and the last of it from then on.
-    pub selections: Mutex<VecDeque<Option<Selection>>>,
 }
 
 impl Screen {
@@ -181,11 +173,6 @@ impl ScreenCapture for Screen {
         *self.fresh_calls.lock().unwrap() += 1;
         let scripted = self.fresh.lock().unwrap().pop_front();
         scripted.unwrap_or_else(|| Ok(self.capture()))
-    }
-
-    async fn selection(&self) -> Option<Selection> {
-        let mut told = self.selections.lock().unwrap();
-        if told.len() > 1 { told.pop_front()? } else { told.front()?.clone() }
     }
 }
 
@@ -612,7 +599,6 @@ impl Setup {
             latest: Mutex::default(),
             fresh: Mutex::default(),
             fresh_calls: Mutex::default(),
-            selections: Mutex::default(),
         });
         let desktop = Arc::new(Desktop {
             screen: screen.clone(),

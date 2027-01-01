@@ -234,7 +234,7 @@ impl Automation {
             }
             let own = element.place.filter(|own| own.overlaps(place))?;
             let text = Some(value(&focused, WHOLE));
-            Some(Field { id: self.id(&focused).ok()?, place: Some(own), text, is_selected: false, can_be_set: false })
+            Some(Field { id: self.id(&focused).ok()?, place: Some(own), text, can_be_set: false })
         }
     }
 

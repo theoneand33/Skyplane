@@ -220,10 +220,6 @@ impl Inspector for Timed {
         self.inspector.outline(window, picture).await
     }
 
-    async fn selection(&self) -> Option<(String, bool)> {
-        self.inspector.selection().await
-    }
-
     async fn replace_text(&self, field: &str, text: &str, only_over: Option<&str>) -> Option<String> {
         let from_ms = monotonic_ms();
         let old = self.inspector.replace_text(field, text, only_over).await;

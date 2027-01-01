@@ -694,135 +694,20 @@ Hits on a target of 60 px that moves and bounces off the edges, 20 s each:
 | 466 px/s | no | 36 of 114 |
 | 933 px/s | yes | 78 of 108 |
 
-## Typing over a selected text
-
-An experiment, off by default: `EngineConfig::types_over_once_selected`, in the app `SKYPLANE_DESKTOP_TYPES_OVER_ONCE_SELECTED=1`,
-in the benchmark `loop --types-over-once-selected`. If one answer selects all of a field and then types, the field is asked over
-AT-SPI every 10 ms what is selected in it. The text follows without a look once all of it is selected, in the field and window that
-had the keyboard before. After the usual 220 ms, or at once if the field does not tell, everything goes on as without the setting.
-The same goes for an empty field, and for one that was all selected before Ctrl+A: there nothing shows when the application is done.
-macOS and Windows do not tell yet, so nothing changes there.
-
-**Real** windows, input, pictures and controls under Xvfb, with a scripted answer that is there at once: Chromium, Electron, GTK 3
-and GTK 4 side by side, 8 runs each way for each field in turns, load 15 at the start and 4 to 7 at the end. Ranges are the
-medians of the fields in each window, in milliseconds. The fields that act by themselves are made up.
-
-| Field | Runs each way | Wrong, off | on | "Select all" to first letter, off | on | Turn, off | on |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Ordinary: one line, several, 50 000 letters, an editable part of a page | 128 | 0 | 0 | 281–296 | 1–3 | 912–992 | 622–693 |
-| A page that is busy for 150 ms | 16 | 0 | 0 | 283–285 | 130–133 | 924–977 | 778–806 |
-| Selects by itself 30 ms after Ctrl+A | 32 | 0 | 0 | 282–285 | 13–14 | 854–975 | 661–687 |
-| The same after 100 ms | 32 | 0 | 0 | 282–283 | 82–84 | 907–970 | 716–772 |
-| The same after 200 ms | 32 | 0 | 0 | 282–283 | 181–187 | 895–962 | 817–874 |
-| All selected by the click, and again 100 ms after Ctrl+A | 32 | 0 | 0 | 283–286 | 281–286 | 872–987 | 911–950 |
-| Ctrl+A gives the keyboard to another field, or opens a dialog with one | 64 | 0 | 0 | none typed | none typed | 639–754 | 675–762 |
-
-The time counts from the release of Ctrl, about 20 ms after the application got Ctrl+A.
-
-**Stand-in** desktop and model, two rounds of 5 runs each way in turns, one run at a time, load 2 to 9 from other work. Medians of
-each round in milliseconds. The made-up field tells of its selection 2 ms after the end of Ctrl+A, as the real ordinary ones did, and
-each question takes an assumed 1 ms. All 100 runs did what was asked.
-
-| Scenario | "Select all" to first letter, off | on | Until the last input, off | on | Whole request, off | on |
-|---|---:|---:|---:|---:|---:|---:|
-| replace, one field | 253, 256 | 7, 7 | 1729, 1765 | 1423, 1430 | 1827, 1886 | 1482, 1489 |
-| replace-two, a form | 255, 255 | 7, 7 | 2631, 2574 | 2039, 2059 | 2734, 2671 | 2110, 2127 |
-| rewrite, 120 words | 256, 277 | 7, 7 | 2630, 2629 | 2520, 2541 | 2854, 2829 | 2818, 2836 |
-| form, without the pair | | | 1597, 1650 | 1592, 1596 | 1655, 1707 | 1651, 1652 |
-| one-screen, without the pair | | | 3278, 3239 | 3232, 3238 | 3482, 3417 | 3407, 3414 |
-
-A long text gains little in the end, since the model is still writing it.
-
-Before this, the text followed at once, without asking (commit `9526e7d`). That was as quick, but of the runs with fields that act by
-themselves 92 of 96 lost text and 64 of 64 typed into the wrong field.
-
-**Qt, and a field that moves the keyboard late.** Measured in the same way later: Qt Widgets and Qt Quick 6.11 side by side, load 5
-at the start and 1 at the end, then the other four windows, load 1 to 4. 8 runs each way for each field.
-
-| Field | Runs each way | Wrong, off | on | "Select all" to first letter, off | on | Turn, off | on |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Qt, ordinary: one line, and several in Qt Quick | 40 | 0 | 0 | 282–305 | 2–4 | 923–1127 | 650–880 |
-| Qt Widgets, several lines (*) | 8 | 0 | 0 | none typed | none typed | 1709 | 1722 |
-| Qt, selects by itself 30 ms after Ctrl+A | 16 | 0 | 0 | 300–307 | 13–16 | 971–983 | 696–713 |
-| Qt, the same after 100 ms | 16 | 0 | 0 | 293–304 | 87–89 | 973–976 | 741–773 |
-| Qt, the same after 200 ms | 16 | 0 | 0 | 292–304 | 185 | 970–985 | 866–879 |
-| Qt, all selected by the click, and again 100 ms after Ctrl+A | 16 | 0 | 0 | 285–304 | 295–302 | 962–994 | 979–983 |
-| Qt, Ctrl+A gives the keyboard to another field, or opens a dialog with one | 32 | 0 | 0 | none typed | none typed | 747–812 | 758–801 |
-| **Selects at once, and gives the keyboard to another field 100 ms later:** Qt | 16 | 0 | **16** | none typed | 1–3 | 762–769 | 866–885 |
-| The same in Chromium, Electron, GTK 3 and GTK 4 | 32 | 0 | **30** | none typed | 2 | 714–785 | 890–923 |
-
-(*) `QPlainTextEdit` and its inner part both say over AT-SPI that they have the keyboard. Skyplane takes the inner one, which is no
-text field, so the text waits for a new look with and without the setting.
-
-In the last two rows typing starts while the first field is still selected, and its 24 letters are not all out when the keyboard moves:
-the first 10 to 20 replace the text of the right field, and the rest goes into the other one. The usual pause sees the move and types
-nothing. In 2 of 48 runs the text was out before the move. The other fields of the four older windows were right again in all 336 runs
-each way. In a trial round before, on a busier machine (load 11), one run without the setting lost text in Electron, in the field that
-selects 30 ms late.
-
-**A guard on the keyboard.** The setting now also asks before each letter whether the same field and window still have the keyboard,
-until the usual 220 ms after Ctrl+A are over (`engine/watched`). If not, or if the field does not tell, the text stops there, and
-the model hears how much was typed. This is stricter than to listen for focus events or to ask between chunks. **It is not enough: 21 of
-48 runs in the field that moves the keyboard late were still wrong**, after 46 of 48 without it. The setting stays off.
-
-All six windows side by side, 8 runs each way for each field, load 6 at the start, up to 8, and 2 at the end. "Cut short" means that the
-right field holds only the beginning of the new text, no other field changed, and the engine knows it. The old text is lost then, while
-the pause leaves it as it was.
-
-| Field | Runs each way | Wrong, off | on | Cut short, on | "Select all" to first letter, off | on | Turn, off | on |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Ordinary: one line, several, 50 000 letters, an editable part of a page | 168 | 0 | 0 | 0 | 283–321 | 2–10 | 945–1196 | 670–922 |
-| Qt Widgets, several lines (as above) | 8 | 0 | 0 | 0 | none typed | none typed | 1713 | 1700 |
-| A page that is busy for 150 ms | 16 | 0 | 0 | 0 | 294–298 | 133–137 | 959–976 | 788–881 |
-| Selects by itself 30 ms after Ctrl+A | 48 | 0 | 0 | 0 | 288–302 | 14–21 | 931–1031 | 690–824 |
-| The same after 100 ms | 48 | 0 | 0 | 0 | 284–301 | 85–91 | 959–1029 | 770–889 |
-| The same after 200 ms | 48 | 0 | 0 | 0 | 282–305 | 180–195 | 950–1058 | 808–932 |
-| All selected by the click, and again 100 ms after Ctrl+A | 48 | 0 | 0 | 0 | 283–298 | 285–305 | 928–1019 | 932–1053 |
-| Ctrl+A gives the keyboard to another field, or opens a dialog with one | 96 | 0 | 0 | 0 | none typed | none typed | 697–821 | 716–815 |
-| **Moves the keyboard after 100 ms:** GTK 3 and GTK 4 | 16 | 0 | **0** | 16 | none typed | 3–4 | 704–735 | 820–829 |
-| The same in Qt Widgets and Qt Quick | 16 | 0 | **5** | 11 | none typed | 7–11 | 769–789 | 834–891 |
-| The same in Chromium and Electron | 16 | 0 | **16** | 0 | none typed | 3–5 | 753–773 | 881–902 |
-
-A round of 16 runs in each window with only the last field, before that and with the same code: wrong in 32 of 32 runs in Chromium and
-Electron, 10 of 32 in Qt and 3 of 32 in GTK. So the 0 for GTK above is luck in part.
-
-Two things remain. In GTK and Qt one letter goes astray if the keyboard moves between the answer and the key. In Chromium and Electron
-two to four do, since they tell of the move only some letters later. No question before a key can close the first gap, and to wait until
-each letter shows in the field could at best bring the second down to one letter. A text that is given to the field itself over AT-SPI,
-and not to whatever has the keyboard, would have no such gap. See the next section.
-
-**Stand-in**, two rounds of 5 runs each way, one run at a time, load 5 to 1. Medians of each round in milliseconds. All 40 runs did what
-was asked. A question takes an assumed 1 ms here, too.
-
-| Scenario | "Select all" to first letter, off | on | Until the last input, off | on | Whole request, off | on |
-|---|---:|---:|---:|---:|---:|---:|
-| replace, one field | 276, 256 | 12, 12 | 1725, 1736 | 1547, 1533 | 1821, 1793 | 1624, 1607 |
-| replace-two, a form | 276, 279 | 11, 11 | 2682, 2638 | 2207, 2215 | 2785, 2759 | 2270, 2270 |
-
-So the first letter still comes about 280 to 310 ms sooner in ordinary real fields, and 245 to 270 here. The questions make the typing itself
-slower: the real turns there end 164 to 304 ms sooner, with a median of 272.
-
-Not covered: Firefox, which was not installed, and a selection that only looks whole over AT-SPI. How common fields with a Ctrl+A of
-their own are was not measured.
-
-```sh
-ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8
-# Only the field that moves the keyboard late:
-FIELDS=MovesLate ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 16
-```
-
 ## Giving a field its new text directly
 
-An experiment, off by default: `EngineConfig::sets_text`, in the app `SKYPLANE_DESKTOP_SETS_TEXT=1`, in the benchmark
-`loop --sets-text`. If one answer selects all of a field and then types, "select all" waits until the text is written whole. The field
-then gets it over AT-SPI (`EditableText.SetTextContents`), is asked for its text until it is the new one, and neither Ctrl+A nor a letter
-is pressed (`engine/replace`). Both are typed as without the setting if the field has no `EditableText`, does not take the text or does
-not hold just that within 250 ms, if the text needs the user's yes, or if it has a tab, or a line break for a single line. The field is
-the one that had the keyboard at the last look. It does not matter where the keyboard goes after that. macOS and Windows always type.
+**Off by default**, because it can lose a text of the user, see "Why it is off" below: `EngineConfig::sets_text`, in the app
+`SKYPLANE_DESKTOP_SETS_TEXT=1`, in the benchmark `loop --sets-text`. If one answer selects all of a field and then types, "select all"
+waits until the text is written whole. The field then gets it over AT-SPI (`EditableText.SetTextContents`), is asked for its text until it
+is the new one, and neither Ctrl+A nor a letter is pressed (`engine/replace`). Both are typed as without the setting if the field has no
+`EditableText`, does not take the text or does not hold just that within 250 ms, if the text needs the user's yes, or if it has a tab, or
+a line break for a single line. The field is the one that had the keyboard at the last look. It does not matter where the keyboard goes
+after that. macOS and Windows always type.
 
-**Real** windows as above, all six side by side, 8 runs each way for each field in turns, load 2 at the start, up to 6, and 2 at the end.
-Ranges are the medians of the fields in each window, in milliseconds. "Until done" counts from the first key of Ctrl+A to the last
-letter, or from the question to the field until it told that it has the text.
+**Real** windows, input, pictures and controls under Xvfb, with a scripted answer that is there at once (`windows/replace.sh`): Chromium,
+Electron, GTK 3, GTK 4, Qt Widgets and Qt Quick side by side. The fields that act by themselves are made up. 8 runs each way for each
+field in turns, load 2 at the start, up to 6, and 2 at the end. Ranges are the medians of the fields in each window, in milliseconds.
+"Until done" counts from the first key of Ctrl+A to the last letter, or from the question to the field until it told that it has the text.
 
 | Field | Runs each way | Wrong, off | on | Given directly | Until done, off | on | Turn, off | on |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -831,16 +716,16 @@ letter, or from the question to the field until it told that it has the text.
 | All selected by the click, and again 100 ms after Ctrl+A | 32 | 0 | 0 | 32 | 448–474 | 2–5 | 932–995 | 479–539 |
 | Ctrl+A gives the keyboard to another field, or opens a dialog with one | 64 | 0 | 0 | 64 | none typed | 2–8 | 719–845 | 508–607 |
 | **Moves the keyboard 100 ms after Ctrl+A** | 32 | 0 | 0 | 32 | none typed | 2–6 | 674–776 | 474–583 |
-| Qt Widgets, several lines (no text field for Skyplane, as above) | 8 | 0 | 0 | 0 | none typed | none typed | 1744 | 1705 |
+| Qt Widgets, several lines (*) | 8 | 0 | 0 | 0 | none typed | none typed | 1744 | 1705 |
 | **Chromium and Electron**, every field that keeps the keyboard | 160 | 0 | 0 | 0 | 428–483 | 420–476 | 942–1046 | 949–1029 |
 | The same, fields that move it, at once or late, or open a dialog | 48 | 0 | 0 | 0 | none typed | none typed | 766–810 | 771–813 |
 
-**Chromium 159 and Electron 38 always fall back.** None of their fields has `EditableText`: not an input, a text area or an editable part
-of a page. So nothing changes there, for better or worse. The turn that types nothing leaves the field as it was, and the model looks again.
+(*) `QPlainTextEdit` and its inner part both say over AT-SPI that they have the keyboard. Skyplane takes the inner one, which is no text
+field, so the text waits for a new look either way.
 
-The field that moves the keyboard late once more, 8 runs in each window with all three ways in turns: with the guard above 24 of 48 were
-wrong and 24 cut short. Without the setting 48 of 48 were held back. With the text given directly none was wrong: 32 of 32 right in GTK
-and Qt, and 16 of 16 held back in Chromium and Electron.
+**Chromium 159 and Electron 38 always fall back.** None of their fields has `EditableText`: not an input, a text area or an editable part
+of a page. So nothing changes there, for better or worse. The turn that types nothing leaves the field as it was, and the model looks
+again.
 
 **What the application hears.** Checked in each run that a handler saw the new text:
 
@@ -854,18 +739,8 @@ and Qt, and 16 of 16 held back in Chromium and Electron.
 
 `textEdited` is what an application listens to if it wants to hear of the user's changes only. One that does misses the new text.
 
-**Ctrl+Z gets worse** for a user who presses it. A probe did that after `SetTextContents`:
-
-| Field | After Ctrl+Z |
-|---|---|
-| Qt Quick, one line | the old text, as after typing |
-| Qt, several lines | empty, and the old text after a second Ctrl+Z |
-| `QLineEdit` | nothing happens, the old text is lost. After typing it comes back |
-| GTK 4 | nothing happens. After typing, Ctrl+Z goes back in steps |
-| GTK 3 | nothing happens, also after typing |
-
-"Undo that" no longer presses Ctrl+Z after such a text, see the next section. "Undo" alone still does.
-`DeleteText` and `InsertText` keep the undo of a GTK 4 text view, but not of the one-line fields.
+**Ctrl+Z gets worse** for a user who presses it, see "Why it is off". "Undo that" no longer presses it after such a text, see the next
+section. `DeleteText` and `InsertText` keep the undo of a GTK 4 text view, but not of the one-line fields.
 
 **Stand-in**, two rounds of 5 runs each way in turns, one run at a time. Medians of each round in milliseconds. To give a text takes an
 assumed 6 ms.
@@ -883,20 +758,21 @@ Not covered: Firefox and LibreOffice, which were not measured, and fields that c
 
 ```sh
 ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8
-FIELDS=MovesLate WAYS=pause,poll,set ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8
+FIELDS=MovesLate WAYS=pause,set ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8
 ```
 
 ### "Undo that" after a text given directly
 
-Part of the same setting. All of the old text is read right before the field gets the new one, and is kept with the step. "Undo that" gives
-it back with the same call, without the model, if the same field in the same window still has the keyboard, the user did nothing since and
-the field still holds just the new text. If not, the model gets the request, with the old text if that is short and holds no secret. A field
-whose old text could not be put back is typed into as before, such as one with a tab or a picture in it. After a typed text, "undo that"
-still presses Ctrl+Z.
+Part of the same setting. All of the old text is read right before the field gets the new one, and is kept with the step. "Undo that"
+gives it back with the same call, without the model, if the same field in the same window still has the keyboard, the user did nothing
+since and the field still holds just the new text. If not, the model gets the request, with the old text if that is short and holds no
+secret. A field whose old text could not be put back is typed into as before, such as one with a tab or a picture in it. After a typed
+text, "undo that" still presses Ctrl+Z.
 
-**Real** windows as above, 8 runs each way for each field, the four toolkits side by side, load 5 at the start and 2 at the end. The fields are
-two of one line, one of several, the one that selects 100 ms late and the one that moves the keyboard late. "Undone" means that every field
-of the window held its old text again. The last two columns leave out the field that moves the keyboard, which is never typed into. Times are the range of the medians of the fields, in milliseconds.
+**Real** windows as above, 8 runs each way for each field, the four toolkits side by side, load 5 at the start and 2 at the end. The
+fields are two of one line, one of several, the one that selects 100 ms late and the one that moves the keyboard late. "Undone" means that
+every field of the window held its old text again. The last two columns leave out the field that moves the keyboard, which is never typed
+into. Times are the range of the medians of the fields, in milliseconds.
 
 | Window | Undone after typing | after a text given directly | "Undo that" after typing | after a text given directly | of that, until the field has it | Turn that replaces, typed | given directly |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -905,17 +781,19 @@ of the window held its old text again. The last two columns leave out the field 
 | Qt Widgets, one line | 24 of 24 | **32 of 32** | 407–417 | 165–199 | 4–6 | 949–995 | 530–543 |
 | Qt Quick | 24 of 32 | **40 of 40** | 391–401 (*) | 145–158 | 1–2 | 939–1150 | 493–719 |
 
-(*) Without the text area, where the 8 failures are: there Skyplane pressed nothing and asked the model, since it reads one line end too many.
-In GTK 4 one Ctrl+Z took back only the last word. The model, which would go on from there, does nothing in this benchmark, so the times
-after typing leave out its look. After a text given directly it was never asked.
+(*) Without the text area, where the 8 failures are: there Skyplane pressed nothing and asked the model, since it reads one line end too
+many. In GTK 4 one Ctrl+Z took back only the last word. The model, which would go on from there, does nothing in this benchmark, so the
+times after typing leave out its look. After a text given directly it was never asked.
 
-The turns that replace a text are 385 to 496 ms shorter, with a median of 443 over the 15 fields that both ways fill, so reading the old text
-costs nothing that shows. In Qt Widgets the text area is still no text field for Skyplane, and neither way fills it. No text was wrong.
+The turns that replace a text are 385 to 496 ms shorter, with a median of 443 over the 15 fields that both ways fill, so reading the old
+text costs nothing that shows. In Qt Widgets the text area is still no text field for Skyplane, and neither way fills it. No text was
+wrong.
 
 Chromium and Electron still type, and "undo that" presses Ctrl+Z there: 48 of 48 undone, 24 with the setting and 24 without.
 
-Other old texts, 4 runs in a one-line field and a text area: an empty field was emptied again in 28 of 28 runs, and 27 500 letters came back in 20
-of 20, 15 to 31 ms after the question. GTK 3 is missing from the second, because the window of the benchmark gets too wide for it.
+Other old texts, 4 runs in a one-line field and a text area: an empty field was emptied again in 28 of 28 runs, and 27 500 letters came
+back in 20 of 20, 15 to 31 ms after the question. GTK 3 is missing from the second, because the window of the benchmark gets too wide for
+it.
 
 **Stand-in**, two rounds of 4 runs each way in turns, one run at a time, load 1 to 2. All 32 runs did what was asked.
 
@@ -924,13 +802,39 @@ of 20, 15 to 31 ms after the question. GTK 3 is missing from the second, because
 | replace, one field | 1725, 1740 | 1442, 1415 | 1829, 1859 | 1538, 1530 |
 | replace-two, a form | 2619, 2594 | 1996, 2029 | 2714, 2705 | 2098, 2143 |
 
-What is still worse than typing: Ctrl+Z pressed by the user, and `textEdited` in Qt Widgets. Formatted text loses its format, which was not
-measured.
+Formatted text loses its format, which was not measured.
 
 ```sh
 FIELDS=First,Second,Area,Late100,MovesLate crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8 gtk3 gtk4 qt-widgets qt-quick
 OLD= FIELDS=First,Area WAYS=set crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 4 gtk3 gtk4 qt-widgets qt-quick
 ```
+
+### Why it is off
+
+A user can lose a text in two ways. A probe typed `my own long draft` into a field as a user, replaced it with `new words`, and then
+pressed Ctrl+Z as a user. One run of each.
+
+| Field | Ctrl+Z after typing over the draft | after a text given directly |
+|---|---|---|
+| GTK 4, one line and several | the draft, after 3 presses | **never the draft**, nothing happens |
+| Qt Widgets, one line | the draft | **never the draft**, nothing happens |
+| Qt Quick, one line | the draft | **never the draft**: what was there before it comes back |
+| Qt, several lines | the draft | empty, then the draft |
+| GTK 3 | nothing happens | nothing happens |
+
+So a user who goes for Ctrl+Z has lost the draft, unless they say "undo that" before they do anything else. Up to then it is only in
+Skyplane's memory.
+
+A second probe did the same with the draft `my own draft`, and then left the field. An application with a `QLineEdit` that keeps what
+`textEdited` tells has the wrong text, while the screen shows the right one:
+
+| What happened | The field shows | `textChanged` told last | `textEdited` told last |
+|---|---|---|---|
+| The draft, and the new text typed over it | `new words` | `new words` | `new words` |
+| The draft, and the new text given directly | `new words` | `new words` | **`my own draft`** |
+| Only the new text given directly | `new words` | `new words` | **nothing** |
+
+It would save that, and neither the user nor Skyplane could see it. `editingFinished` came in each case when the field was left.
 
 ## To confirm on a Plasma laptop
 

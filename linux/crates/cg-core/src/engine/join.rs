@@ -29,8 +29,7 @@ use super::fence::{difference, same_geometry};
 use crate::controls::{Control, Controls, Focused};
 use crate::coordinates::{ImageMapping, hash_distance};
 use crate::key_chord::{KeyChord, Modifier};
-use crate::models::{DesktopAction, DesktopActionKind as Kind, Field, Ground, ScreenFrame};
-use crate::ports::Selection;
+use crate::models::{DesktopAction, DesktopActionKind as Kind, Field, ScreenFrame};
 
 /// Roles that a click opens something with, perhaps only after the look between two actions.
 const OPENERS: &[&str] = &["combo box", "link", "list item", "menu", "menu item", "page tab", "push button menu"];
@@ -171,25 +170,6 @@ pub(super) fn selects_all(press: &DesktopAction) -> bool {
 /// Whether it is this key with Ctrl, or Cmd on macOS.
 fn is_main(press: &DesktopAction, key: &str) -> bool {
     chord(press).is_some_and(|chord| chord.key == key && chord.modifiers == [Modifier::MAIN].into())
-}
-
-/// Whether `next` is a text that replaces all of the field which had the keyboard before `last` selected it. Not if all of
-/// it was selected before: then nothing would show when the application has carried out `last`.
-pub(super) fn types_over(last: Step<'_>, next: &DesktopAction) -> bool {
-    let is_pair = last.action.kind == Kind::PressKey && selects_all(last.action) && next.kind == Kind::TypeText;
-    is_pair && focused(last.on).is_some_and(|field| !field.is_selected)
-}
-
-/// Whether all of the field that had the keyboard on `then` is selected, and it still has the keyboard.
-pub(super) fn is_selected(then: &ScreenFrame, now: &Selection) -> bool {
-    now.is_whole && has_keys(then, now)
-}
-
-/// Whether the field that had the keyboard on `then` still has it, whatever is selected there.
-pub(super) fn has_keys(then: &ScreenFrame, now: &Selection) -> bool {
-    let is_there =
-        |ground: &Ground| ground.window == now.window && ground.field.as_ref().is_some_and(|field| field.id == now.field);
-    then.ground.as_ref().is_some_and(is_there)
 }
 
 pub(super) fn undoes(press: &DesktopAction) -> bool {

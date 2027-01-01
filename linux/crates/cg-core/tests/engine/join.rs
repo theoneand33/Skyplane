@@ -5,7 +5,7 @@ use cg_core::controls::{Control, Controls, Focused, Page};
 use cg_core::engine::TurnEnd;
 use cg_core::key_chord::Modifier;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, Ground, ModelDecision, Rect2D, ScreenFrame};
-use cg_core::ports::{DecisionChunk, Selection};
+use cg_core::ports::DecisionChunk;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn search() -> Option<Field> {
@@ -455,10 +455,7 @@ fn click_on_page(action: &DesktopAction, screen: &mut ScreenFrame) {
         row => focus("Page", "document web", row),
     };
     let writes = given.as_ref().is_some_and(|given| given.role == "entry");
-    set_focus(
-        screen,
-        writes.then(|| Field { id: "Name".into(), place: None, text: None, is_selected: false, can_be_set: false }),
-    );
+    set_focus(screen, writes.then(|| Field { id: "Name".into(), place: None, text: None, can_be_set: false }));
     change_page(screen, |page| page.as_mut().unwrap().focused = given);
 }
 
@@ -905,116 +902,6 @@ async fn a_key_of_an_earlier_answer_is_not_pressed_again_after_a_wait() {
     let model = Model::script(vec![paste(), paste(), done(vec![])]);
     let (world, result) = world(model).showing(filled("old")).run("Paste it").await;
     assert_eq!(world.desktop.count(Kind::PressKey), 1, "{:?}", result.outcomes);
-}
-
-/// What the field tells of itself.
-fn told(window: &str, field: &str, is_whole: bool) -> Option<Selection> {
-    Some(Selection { window: window.into(), field: field.into(), is_whole })
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_text_replaces_another_once_that_is_selected_and_else_after_the_usual_pause() {
-    let (not_yet, whole) = (|| told("1", "Search", false), || told("1", "Search", true));
-    let late = |looks: usize| [vec![not_yet(); looks], vec![whole()]].concat();
-    let text = || type_text("report");
-    let cases = [
-        ("switched off", false, text(), vec![whole()], ms(400)),
-        ("at once", true, text(), vec![whole()], ms(0)),
-        ("30 ms late", true, text(), late(3), ms(30)),
-        ("200 ms late", true, text(), late(20), ms(200)),
-        ("too late", true, text(), late(60), ms(400)),
-        ("never", true, text(), vec![not_yet()], ms(400)),
-        ("does not tell", true, text(), vec![None], ms(400)),
-        ("another field", true, text(), vec![told("1", "City", true)], ms(400)),
-        ("another window", true, text(), vec![told("2", "Search", true)], ms(400)),
-        ("no text", true, press("BackSpace", &[]), vec![whole()], ms(400)),
-    ];
-    for (name, is_on, second, selections, pause) in cases {
-        let times = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let noted = times.clone();
-        let actions = vec![click_search(), press("a", &[Modifier::MAIN_NAME]), second.clone()];
-        let setup = world(Model::script(vec![check(actions), done(vec![])])).showing(form(None));
-        let setup = setup.config(|config| (config.settle, config.types_over_once_selected) = (ms(400), is_on));
-        let world = setup
-            .on_action(move |action, screen| {
-                noted.lock().unwrap().push(tokio::time::Instant::now());
-                click_focuses(action, screen);
-            })
-            .start();
-        *world.screen.selections.lock().unwrap() = selections.into();
-        world.engine.submit("Replace it").await;
-        let mut kinds = world.desktop.kinds();
-        // Until the usual pause is over each letter goes by itself.
-        kinds.dedup_by(|a, b| *a == Kind::TypeText && a == b);
-        assert_eq!(kinds, [Kind::Click, Kind::PressKey, second.kind], "{name}");
-        assert_eq!(world.desktop.typed(), second.text.as_deref().unwrap_or_default(), "{name}");
-        let times = times.lock().unwrap();
-        let waited = times[2] - times[1];
-        assert!(waited >= pause && waited < pause + ms(40), "{name}: {waited:?}");
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_text_that_is_written_after_select_all_is_typed_without_a_look_once_that_is_selected() {
-    let text = "a text that is long enough to be typed while it is written";
-    let select = press("a", &[Modifier::MAIN_NAME]);
-    let answer = check(vec![select.clone(), type_text(text)]);
-    let parts = vec![
-        (ms(0), DecisionChunk::Action { action: select, index: 0 }),
-        (ms(0), DecisionChunk::Text { text: text[..30].into(), index: 1 }),
-        (ms(0), DecisionChunk::Action { action: type_text(text), index: 1 }),
-    ];
-    let mut looks = Vec::new();
-    // The last one was selected before, so that nothing tells when the application has done it.
-    for (is_on, is_selected) in [(false, false), (true, false), (true, true)] {
-        let model = Model::script(vec![answer.clone(), done(vec![])]).writing(parts.clone());
-        let field = search().map(|field| Field { is_selected, ..field });
-        let world = world(model).showing(form(field)).config(|config| config.types_over_once_selected = is_on).start();
-        *world.screen.selections.lock().unwrap() = [told("1", "Search", true)].into();
-        world.engine.submit("Write it").await;
-        assert_eq!(world.desktop.typed(), text);
-        looks.push(*world.screen.fresh_calls.lock().unwrap());
-    }
-    assert!(looks[1] < looks[0] && looks[2] == looks[0], "{looks:?}");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_text_over_a_selected_one_stops_where_the_field_loses_the_keyboard() {
-    let text = "a text that is long enough to be typed while it is written";
-    let select = press("a", &[Modifier::MAIN_NAME]);
-    let written = vec![
-        (ms(0), DecisionChunk::Action { action: select.clone(), index: 0 }),
-        (ms(0), DecisionChunk::Text { text: text[..30].into(), index: 1 }),
-        (ms(0), DecisionChunk::Action { action: type_text(text), index: 1 }),
-    ];
-    let elsewhere =
-        [("another field", told("1", "City", false)), ("another window", told("2", "Search", false)), ("silence", None)];
-    for (name, lost) in elsewhere {
-        for parts in [vec![], written.clone()] {
-            let name = format!("{name}, {} parts", parts.len());
-            let model = Model::script(vec![check(vec![select.clone(), type_text(text)]), done(vec![])]).writing(parts);
-            // The keyboard is elsewhere for good, also when the screen is looked at again.
-            let screen = form(search());
-            let world = world(model).showing(screen);
-            let world = world.config(|config| (config.settle, config.types_over_once_selected) = (ms(400), true));
-            let world = world
-                .on_action(|action, screen| {
-                    if action.kind == Kind::TypeText {
-                        screen.ground.as_mut().unwrap().field = None;
-                    }
-                })
-                .start();
-            // Long enough for the questions before the first letter, of which there are one or two.
-            let there = vec![told("1", "Search", true); 6];
-            *world.screen.selections.lock().unwrap() = [there, vec![lost.clone()]].concat().into();
-            let result = world.engine.submit("Write it").await;
-            let typed = world.desktop.typed();
-            assert!(!typed.is_empty() && typed.len() < 6 && text.starts_with(&typed), "{name}: {typed:?} {:?}", result.outcomes);
-            let outcome = result.outcomes.iter().find(|outcome| outcome.kind == Kind::TypeText).unwrap();
-            assert!(outcome.skipped_due_to_stale_frame && outcome.advice.is_some(), "{name}: {outcome:?}");
-            assert!(outcome.detail.contains(&format!("first {} characters", typed.len())), "{name}: {outcome:?}");
-        }
-    }
 }
 
 /// "Select all" and then a text, in a field that takes one without the keyboard or not, and written piece by piece or at once.

@@ -170,17 +170,8 @@ impl Turn {
                             return Ok(acted);
                         }
                     };
-                    let last = acted.steps.last().map(|last| join::Step { action: &last.action, on: &last.on });
-                    let watched_until_ms = last
-                        .filter(|_| typed.is_empty())
-                        .and_then(|last| self.hand.watched_until(last, self.ended_ms, &action, &frame));
-                    let performed =
-                        self.dispatch(&action, &typed, &frame, &decision.status_label, footing, watched_until_ms).await?;
-                    if let Some(text) = performed.part.clone() {
-                        self.typed = Some(Beginning { text, on: frame.clone(), has_moved: false });
-                        self.last_action_ms = Some(monotonic_ms());
-                        (acted.did_something, acted.used_desktop) = (true, true);
-                    } else if !performed.outcome.skipped_due_to_stale_frame {
+                    let performed = self.dispatch(&action, &typed, &frame, &decision.status_label, footing).await?;
+                    if !performed.outcome.skipped_due_to_stale_frame {
                         self.typed = self.typed.take().and_then(|before| before.after(&action, &frame, &typed));
                     }
                     (performed, monotonic_ms())
@@ -345,7 +336,7 @@ impl Turn {
     }
 
     /// Checks one action against the screen, the safety rules and the user, then runs it. `typed` is the
-    /// beginning of its text that is there already, and `watched_until_ms` is for [`Lead`].
+    /// beginning of its text that is there already.
     async fn dispatch(
         &mut self,
         action: &DesktopAction,
@@ -353,7 +344,6 @@ impl Turn {
         frame: &ScreenFrame,
         status: &str,
         footing: Footing,
-        watched_until_ms: Option<f64>,
     ) -> Step<Performed> {
         if action.kind != Kind::Wait {
             self.hand.sleep(self.hand.user_quiet_left()).await?;
@@ -423,7 +413,7 @@ impl Turn {
             _ if aims || risky => Check::Always,
             _ => Check::Never,
         };
-        let lead = Lead { approach, check, target, keeps_field, approved: risky, watched_until_ms };
+        let lead = Lead { approach, check, target, keeps_field, approved: risky };
         if typed.is_empty() {
             return Ok(self.hand.shared.perform(action, frame, lead, &self.hand.cancel).await);
         }
@@ -441,7 +431,7 @@ impl Turn {
 
     /// Records what an action did. `false` means the model has to look again before anything else.
     fn accept(&mut self, performed: Performed) -> Step<bool> {
-        let Performed { outcome, expired, .. } = performed;
+        let Performed { outcome, expired } = performed;
         self.record_outcome(outcome.clone())?;
         if outcome.cancelled {
             return Err(Stop::Cancelled);

@@ -301,13 +301,8 @@ impl AtSpi {
             return None;
         }
         let bus = self.connection.connection();
-        let (name, description, text, is_selected, interfaces) = tokio::join!(
-            proxy.name(),
-            proxy.description(),
-            text(bus, object, WHOLE),
-            is_selected(bus, object),
-            proxy.get_interfaces()
-        );
+        let (name, description, text, interfaces) =
+            tokio::join!(proxy.name(), proxy.description(), text(bus, object, WHOLE), proxy.get_interfaces());
         let can_be_set = interfaces.is_ok_and(|interfaces| interfaces.contains(Interface::EditableText));
         let labels = [name.ok()?, description.ok()?];
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -316,7 +311,7 @@ impl AtSpi {
         if is_private {
             return None;
         }
-        Some(Field { id: id(object)?, place: None, text, is_selected: is_selected == Some(true), can_be_set })
+        Some(Field { id: id(object)?, place: None, text, can_be_set })
     }
 
     /// The accessible object of `window`. Nothing connects the two for certain, so it is the one
@@ -433,18 +428,6 @@ impl Inspector for AtSpi {
         Outline { text: outline(&tree.elements, picture), told, controls, popups: count(popups), lists: count(lists), field }
     }
 
-    async fn selection(&self) -> Option<(String, bool)> {
-        let field = lock(&self.focused).clone()?;
-        let bus = self.connection.connection();
-        let states = async { field.as_accessible_proxy(bus).await.ok()?.get_state().await.ok() };
-        // The keyboard comes last, since a letter may follow on the answer and has to go where it is by then.
-        let told = async { (is_selected(bus, &field).await, states.await) };
-        let (is_selected, states) = timeout(FOCUS_LIMIT, told).await.ok()?;
-        // Another one may have it by now.
-        let is_same = lock(&self.focused).as_ref() == Some(&field) && states?.contains(State::Focused);
-        is_same.then_some((id(&field)?, is_selected?))
-    }
-
     async fn replace_text(&self, field: &str, text: &str, only_over: Option<&str>) -> Option<String> {
         let object = lock(&self.focused).clone().filter(|object| id(object).as_deref() == Some(field))?;
         timeout(SET_LIMIT, replace_text(self.connection.connection(), &object, text, only_over)).await.ok().flatten()
@@ -511,17 +494,6 @@ async fn text(connection: &Connection, object: &ObjectRefOwned, limit: i32) -> O
     text_proxy(connection, object).await?.get_text(0, limit).await.ok()
 }
 
-/// Whether the text is selected from the first to the last character. Not if there is none.
-async fn is_selected(connection: &Connection, object: &ObjectRefOwned) -> Option<bool> {
-    let text = text_proxy(connection, object).await?;
-    let (count, selections) = tokio::try_join!(text.character_count(), text.get_n_selections()).ok()?;
-    if count == 0 || selections != 1 {
-        return Some(false);
-    }
-    let (start, end) = text.get_selection(0).await.ok()?;
-    Some(start.min(end) == 0 && start.max(end) >= count)
-}
-
 /// Puts `new` in place of all that is in the field, with the cursor at its end, and returns what was in it. `None` if the
 /// field does not have it then, or if it held something else than `only_over`. It goes on asking, since an application may
 /// need a moment.
@@ -558,7 +530,7 @@ async fn replace_text(connection: &Connection, object: &ObjectRefOwned, new: &st
 
 async fn text_proxy<'a>(connection: &Connection, object: &ObjectRefOwned) -> Option<TextProxy<'a>> {
     let text = TextProxy::builder(connection).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
-    // What was selected before must not be taken for what is now.
+    // The text changes between two questions.
     text.cache_properties(CacheProperties::No).build().await.ok()
 }
 

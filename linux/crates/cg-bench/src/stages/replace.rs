@@ -55,8 +55,6 @@ struct Model {
 pub enum Way {
     /// By keys, after the usual pause.
     Pause,
-    /// By keys, once the field tells that all of it is selected.
-    Poll,
     /// Without keys, where the field takes it.
     Set,
 }
@@ -107,8 +105,7 @@ pub async fn replace(runs: usize, only: &[String], ways: &[Way]) -> Result<(), F
     sleep(Duration::from_secs(1)).await;
     let model = Arc::new(Model::default());
     let engine = |way: &Way| {
-        let (types_over_once_selected, sets_text) = (*way == Way::Poll, *way == Way::Set);
-        let config = EngineConfig { types_over_once_selected, sets_text, ..EngineConfig::default() };
+        let config = EngineConfig { sets_text: *way == Way::Set, ..EngineConfig::default() };
         let memory = Arc::new(MemoryStore::in_memory()?);
         Ok::<_, Failure>(TurnEngine::new(model.clone(), desktop.clone(), desktop.clone(), memory, config))
     };

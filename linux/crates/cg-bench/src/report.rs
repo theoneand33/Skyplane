@@ -23,14 +23,12 @@ pub struct Measured {
     pub asked: usize,
     /// Whether exactly the right input reached the desktop.
     pub is_right: bool,
-    /// See [`Run::typed_over_after`].
-    pub typed_over_after: Vec<f64>,
 }
 
 impl From<&Run> for Measured {
     fn from(run: &Run) -> Self {
         let asked = run.marks.iter().filter(|mark| mark.stage == Stage::RequestSent).count();
-        Self { parts: parts(run), asked, is_right: run.is_right, typed_over_after: run.typed_over_after.clone() }
+        Self { parts: parts(run), asked, is_right: run.is_right }
     }
 }
 
@@ -212,7 +210,7 @@ mod tests {
 
     fn run(marks: &[(Stage, f64)], delays: &[(f64, f64)]) -> Run {
         let marks = marks.iter().map(|&(stage, at_ms)| Mark { stage, at_ms, took_ms: None }).collect();
-        Run { marks, delays: delays.to_vec(), last_input_at: None, is_right: true, typed_over_after: Vec::new() }
+        Run { marks, delays: delays.to_vec(), last_input_at: None, is_right: true }
     }
 
     #[test]
