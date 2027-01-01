@@ -34,6 +34,8 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 const UNVERIFIED_REPLY: &str = "Could not verify the task in this turn.";
+const NOT_IN_FRONT: &str = "This was opened already, but it is not seen in front yet, so look at whether it is there or still \
+                            loading before you open anything again";
 const NOT_UNDERSTOOD: &str = "An action of your answer could not be understood. Neither it nor anything after it was done. Files cannot be \
                               dropped by their path: use the application's file picker.";
 const NOTHING_MOVED_REPLY: &str = "Nothing moved. This may be the end of it.";
@@ -75,6 +77,8 @@ pub(super) struct Turn {
     result: Option<ScreenFrame>,
     /// The control this round's click was matched to by its label, without the model.
     target: Option<Control>,
+    /// The application that this round's step of a routine opens without the model.
+    opens: Option<String>,
     /// This round's decision is not the model's.
     is_direct: bool,
     /// The model said that it cannot do without.
@@ -169,6 +173,7 @@ impl Turn {
             ended_ms: 0.0,
             result: None,
             target: None,
+            opens: None,
             is_direct: false,
             needs_picture: false,
             acted_on: None,
@@ -370,12 +375,17 @@ impl Turn {
     /// Looks at what the round's actions did, and tells how it ended.
     async fn conclude(&mut self, decision: &ModelDecision, acted: Acted, waiting_since: Option<f64>) -> Step<Round> {
         self.hand.live()?;
-        let goal = proof::Goal { steps: &acted.steps, shows: decision.shows.as_deref() };
+        let opens = self.opens.take();
+        let goal = proof::Goal { steps: &acted.steps, shows: decision.shows.as_deref(), front: opens.as_deref() };
         // An answer that broke off between two actions did so on a new look.
         if acted.used_desktop && self.result.is_none() {
             // Without an end that anybody has to see there is nothing to wait for.
             let is_last = acted.complete && decision.done && self.scrolled.is_none();
             let shared = self.hand.shared.clone();
+            if goal.front.is_some() {
+                // The next step looks at it, so it also gets the time to draw itself.
+                self.hand.sleep(shared.config.settle).await?;
+            }
             let mut watch = proof::Watch::new(goal, &shared.config);
             let limit = if is_last && decision.needs_verification { watch.limit() } else { shared.config.settle };
             let mut has_answered = |now: &ScreenFrame| !decision.needs_verification || watch.is_over(now);
@@ -399,6 +409,13 @@ impl Turn {
             })
         };
         let is_done = acted.complete && decision.done && !is_stuck && (!decision.needs_verification || is_shown());
+        if goal.front.is_some()
+            && acted.complete
+            && !is_done
+            && let Some(outcome) = self.outcomes.last_mut()
+        {
+            outcome.detail = format!("{}. {NOT_IN_FRONT}", outcome.detail);
+        }
         Ok(if is_done { Round::Done } else { round })
     }
 
@@ -427,8 +444,14 @@ impl Turn {
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early) -> Step<ModelDecision> {
         let desktop = &*self.hand.shared.desktop;
         let (last_scroll, last_step) = self.hand.shared.what_was_last();
-        let direct = match self.taught {
-            // Whoever taught it saw that the screen was right for it. Now the model has to.
+        let direct = match &self.taught {
+            // Whoever taught it saw that the screen was right for it. Now the model has to, unless any screen is.
+            Some(taught) if self.rounds == 0 => {
+                super::direct::taught_opening(&taught.instruction, desktop).await.map(|(decision, front)| {
+                    self.opens = Some(front);
+                    super::direct::Direct { decision, target: None }
+                })
+            }
             Some(_) => None,
             None => {
                 let routines = self.routines();

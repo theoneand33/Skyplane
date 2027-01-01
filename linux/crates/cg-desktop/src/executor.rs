@@ -374,6 +374,10 @@ impl DesktopExecutor for Executor {
         self.programs.installed(name).await
     }
 
+    async fn browser(&self) -> Option<String> {
+        self.programs.browser().await.map(|app| app.name().to_owned())
+    }
+
     async fn can(&self, control: DesktopControl) -> bool {
         self.can_control(control).await
     }

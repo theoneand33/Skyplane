@@ -1,7 +1,8 @@
 //! Does a saved routine again, as one action of a turn.
 //!
 //! Each step is a turn of its own within the running one: it looks at the screen, lets the model judge it, and
-//! passes every check that an instruction does. The first step that does not work ends the whole turn, so that
+//! passes every check that an instruction does. Only a step that just opens something needs no model, since it fits any
+//! screen; it is done once what it opened is in front. The first step that does not work ends the whole turn, so that
 //! nothing rests on it and no earlier step is done twice.
 
 use super::{Step, Stop, Turn};

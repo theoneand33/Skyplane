@@ -6,6 +6,7 @@ use cg_core::desktop_control::{DesktopControl, WindowChange};
 use cg_core::engine::TurnEnd;
 use cg_core::memory::{Compared, Verdict};
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, Ground, ModelDecision, ScreenFrame};
+use cg_core::ports::Installed;
 use cg_core::routines::{Does, Recorded, Routine, Step, Why};
 use std::sync::Arc;
 
@@ -112,6 +113,32 @@ async fn the_same_actions_are_the_same_and_the_model_does_what_it_would_without_
     };
     assert_eq!(told(&plain), told(&compared_world));
     assert!(plain.memory.dry_runs().unwrap().is_empty(), "nothing was recorded");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_step_that_ran_without_the_model_is_not_compared() {
+    let world = world(Model::script(vec![done(vec![one()])]))
+        .installed(|name| Installed::One(name.into()))
+        .showing(buttons())
+        .on_action(|action, screen| {
+            if action.kind.opens() {
+                screen.frontmost_app = "Notes".into();
+            }
+        })
+        .start();
+    let open = recorded(Kind::OpenApp, Does::Open("Notes".into()));
+    let steps = [("open Notes", open), ("Go", button("One"))].map(|(instruction, recorded)| Step {
+        instruction: instruction.into(),
+        recorded: vec![recorded],
+        ..Step::default()
+    });
+    Routine { name: "Report".into(), steps: steps.into() }.save(&world.memory).unwrap();
+    assert_eq!(world.engine.submit("Report").await.end, TurnEnd::Succeeded);
+    until(|| !world.memory.dry_runs().unwrap().is_empty()).await;
+    let run = world.memory.dry_runs().unwrap().remove(0);
+    assert_eq!(world.model.calls(), 1, "the model was not asked to open Notes");
+    let compared: Vec<_> = run.compared.iter().map(|compared| (compared.step, &compared.verdict)).collect();
+    assert_eq!(compared, [(2, &Verdict::Same)]);
 }
 
 #[tokio::test(start_paused = true)]

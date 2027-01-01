@@ -152,6 +152,7 @@ fn result(message: &Value) -> Result<Answer, ProviderError> {
     let usage = usage.is_object().then(|| TokenUsage {
         input_tokens: count("input_tokens"),
         cached_input_tokens: count("cache_read_input_tokens"),
+        written_input_tokens: count("cache_creation_input_tokens"),
         output_tokens: count("output_tokens"),
         estimated_cost_usd: message["total_cost_usd"].as_f64(),
     });
