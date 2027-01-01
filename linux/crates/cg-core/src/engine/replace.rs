@@ -39,7 +39,8 @@ impl Hand {
         self.announce(typing, on, typing.kind.as_str())?;
         let Some((old, typed)) = self.give(typing, &text, None, on, detail).await else {
             self.shared.state().steps.drop(typing);
-            self.live()?;
+            // It is announced again when it is typed.
+            self.with_state(|state| self.shared.step_withdrawn(&mut state.progress, typing))?;
             return Ok(None);
         };
         self.shared.state().steps.replaced(&typing.id, old);

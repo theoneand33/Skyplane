@@ -4,8 +4,9 @@ use crate::support::*;
 use cg_core::engine::{CONTINUE, TurnEnd, TurnResult};
 use cg_core::key_chord::Modifier;
 use cg_core::memory::TaskState;
-use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ModelDecision};
+use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Field, ModelDecision};
 use cg_core::ports::ProviderError;
+use std::sync::atomic::Ordering;
 
 fn named(action: DesktopAction, reason: &str) -> DesktopAction {
     DesktopAction { reason: reason.into(), ..action }
@@ -65,6 +66,28 @@ async fn an_action_in_the_middle_of_which_it_was_stopped_is_uncertain() {
     turn.await.unwrap();
     world.engine.submit(CONTINUE).await;
     assert!(told(&world).contains("(Open Notes): was cut off, so it may or may not have happened"), "{}", told(&world));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_text_that_a_field_refused_and_that_was_typed_then_is_not_uncertain() {
+    for is_taken in [true, false] {
+        let model = Model::answering(|context| {
+            let replace = || vec![press("a", &[Modifier::MAIN_NAME]), named(type_text("Lisbon"), "Fill in the city")];
+            Ok(match (context.user_instruction.as_str(), context.step_index) {
+                ("Fill in the form", 0) => check(replace()),
+                ("Fill in the form", _) => check(vec![wait(5_000)]),
+                _ => done(vec![]),
+            })
+        });
+        let field = field("Search", 100.0, 100.0).map(|field| Field { text: Some("Porto".into()), can_be_set: true, ..field });
+        let world = world(model).showing(crate::support::form(field)).config(|config| config.sets_text = true).start();
+        world.desktop.takes_texts.store(is_taken, Ordering::Relaxed);
+        cut_off(&world).await;
+        assert_eq!(world.desktop.typed(), if is_taken { "" } else { "Lisbon" });
+        world.engine.submit(CONTINUE).await;
+        let told = told(&world);
+        assert!(told.contains("(Fill in the city): ") && !told.contains("may or may not have happened"), "{is_taken}: {told}");
+    }
 }
 
 #[tokio::test(start_paused = true)]
