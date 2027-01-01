@@ -9,6 +9,7 @@ mod tree;
 
 use cg_bench::report::{Measured, percentile, table};
 use cg_bench::run::{SCENARIOS, Scenario};
+use cg_core::engine::EngineConfig;
 use clap::{Parser, Subcommand};
 use std::collections::HashMap;
 use std::process::{ExitCode, Stdio};
@@ -26,6 +27,25 @@ struct Cli {
     command: Task,
 }
 
+/// Parts of the engine that can be left out.
+#[derive(clap::Args, Clone, Copy)]
+struct Tries {
+    /// Without `EngineConfig::sets_text`.
+    #[arg(long)]
+    types_all: bool,
+}
+
+impl Tries {
+    fn config(self) -> EngineConfig {
+        EngineConfig { sets_text: !self.types_all, ..EngineConfig::default() }
+    }
+
+    /// The same for another process.
+    fn options(self) -> impl Iterator<Item = &'static str> {
+        self.types_all.then_some("--types-all").into_iter()
+    }
+}
+
 #[derive(Subcommand)]
 enum Task {
     /// Whole requests against a scripted model and desktop with fixed delays.
@@ -33,17 +53,35 @@ enum Task {
         /// How often each scenario runs.
         #[arg(long, default_value_t = 20)]
         runs: usize,
-        /// Only this scenario.
-        #[arg(long)]
-        scenario: Option<String>,
+        /// Only these scenarios, with commas between them.
+        #[arg(long, value_delimiter = ',')]
+        scenario: Vec<String>,
         /// How many runs may be under way at once. More than one is for a quick look only: they
         /// compete for the processor, which makes Skyplane's own part longer.
         #[arg(long, default_value_t = 1)]
         at_once: usize,
+        #[command(flatten)]
+        tries: Tries,
     },
     /// One run of a scenario, as data. `loop` starts these.
     #[command(hide = true)]
-    Run { scenario: String },
+    Run {
+        scenario: String,
+        #[command(flatten)]
+        tries: Tries,
+    },
+    /// Replaces the text of the fields in the window of `windows/replace.sh`, in one way after the other.
+    #[cfg(target_os = "linux")]
+    Replace {
+        #[arg(long, default_value_t = 10)]
+        runs: usize,
+        /// Only these fields, with commas between them.
+        #[arg(long, value_delimiter = ',')]
+        field: Vec<String>,
+        /// In which ways, with commas between them: pause or set.
+        #[arg(long, value_delimiter = ',', default_value = "pause,set")]
+        way: Vec<stages::Way>,
+    },
     /// Stages that do not need a desktop: pictures and speech recognition.
     Stages {
         #[arg(long, default_value_t = 20)]
@@ -106,10 +144,12 @@ enum Task {
 
 fn main() -> ExitCode {
     let done = match Cli::parse().command {
-        Task::Loop { runs, scenario, at_once } => {
-            runtime().and_then(|runtime| runtime.block_on(all(runs, scenario.as_deref(), at_once.max(1))))
+        Task::Loop { runs, scenario, at_once, tries } => {
+            runtime().and_then(|runtime| runtime.block_on(all(runs, &scenario, at_once.max(1), tries)))
         }
-        Task::Run { scenario } => runtime().and_then(|runtime| runtime.block_on(one(&scenario))),
+        Task::Run { scenario, tries } => runtime().and_then(|runtime| runtime.block_on(one(&scenario, tries))),
+        #[cfg(target_os = "linux")]
+        Task::Replace { runs, field, way } => runtime().and_then(|runtime| runtime.block_on(stages::replace(runs, &field, &way))),
         Task::Stages { runs } => runtime().and_then(|runtime| runtime.block_on(stages::run(runs))),
         #[cfg(target_os = "linux")]
         Task::Outline { pid, title, runs, show, small } => {
@@ -155,14 +195,18 @@ fn load() -> std::io::Result<String> {
 }
 
 /// Every run in a process of its own: they mostly wait, and a trace belongs to one request.
-async fn all(runs: usize, only: Option<&str>, at_once: usize) -> Result<(), Failure> {
-    let wanted = SCENARIOS.iter().filter(|scenario| only.is_none_or(|name| name == scenario.name));
+async fn all(runs: usize, only: &[String], at_once: usize, tries: Tries) -> Result<(), Failure> {
+    let wanted = SCENARIOS.iter().filter(|scenario| only.is_empty() || only.iter().any(|name| name == scenario.name));
     let (scenarios, impossible): (Vec<&Scenario>, Vec<&Scenario>) = wanted.partition(|scenario| scenario.is_possible());
     for scenario in impossible {
         println!("Left out {}: SKYPLANE_DESKTOP_MODELS_DIR does not name a folder with the voice model.", scenario.name);
     }
     if scenarios.is_empty() {
-        return Err(format!("There is nothing to run for {}.", only.unwrap_or("this machine")).into());
+        return Err(format!(
+            "There is nothing to run for {}.",
+            if only.is_empty() { "this machine".into() } else { only.join(", ") }
+        )
+        .into());
     }
     let how = if at_once == 1 { "one at a time".into() } else { format!("QUICK CHECK, {at_once} at once") };
     println!("{runs} runs each, {how}, load before {}", load()?);
@@ -172,7 +216,12 @@ async fn all(runs: usize, only: Option<&str>, at_once: usize) -> Result<(), Fail
         let (program, free) = (program.clone(), free.clone());
         started.spawn(async move {
             let _turn = free.acquire_owned().await?;
-            let output = Command::new(program).args(["run", scenario.name]).stderr(Stdio::inherit()).output().await?;
+            let output = Command::new(program)
+                .args(["run", scenario.name])
+                .args(tries.options())
+                .stderr(Stdio::inherit())
+                .output()
+                .await?;
             let run: Measured =
                 serde_json::from_slice(&output.stdout).map_err(|_| format!("{}: a run broke off", scenario.name))?;
             Ok::<_, Failure>((scenario.name, run))
@@ -198,9 +247,9 @@ async fn all(runs: usize, only: Option<&str>, at_once: usize) -> Result<(), Fail
 }
 
 /// One run, for [`all`].
-async fn one(name: &str) -> Result<(), Failure> {
+async fn one(name: &str, tries: Tries) -> Result<(), Failure> {
     let scenario = Scenario::find(name).ok_or_else(|| format!("There is no scenario called {name}."))?;
-    let run = scenario.run(std::env::current_exe()?.with_file_name("scripted-claude")).await;
+    let run = scenario.run(std::env::current_exe()?.with_file_name("scripted-claude"), tries.config()).await;
     println!("{}", serde_json::to_string(&Measured::from(&run))?);
     Ok(())
 }

@@ -151,6 +151,15 @@ impl Scene {
         scene
     }
 
+    /// The same, with a text in each of them already.
+    pub fn filled() -> Self {
+        let mut scene = Self::fields();
+        for (name, value) in [("Author", "Unknown author"), ("City", "Paris"), ("Document", "An old draft.")] {
+            scene.parts.iter_mut().filter(|part| part.name == name).for_each(|part| part.value = value);
+        }
+        scene
+    }
+
     /// The editor, whose window with files takes a second to open.
     pub fn slow() -> Self {
         let mut scene = Self::editor();
@@ -465,6 +474,8 @@ pub enum Did {
     /// Keys that write, and the part that got them.
     Text(Option<&'static str>, String),
     Key(String),
+    /// A part got a text in place of its own, without a key.
+    Replaced(&'static str, String),
     Open(String),
 }
 
@@ -484,6 +495,11 @@ pub enum Want {
 
 /// How many of the wanted inputs there were, in this order, or `None` if there was any other.
 pub fn progress(scene: &Scene, wants: &[Want], did: &[Did]) -> Option<usize> {
+    let as_keys = |did: &Did| match did {
+        Did::Replaced(part, text) => vec![Did::Key("ctrl+a".into()), Did::Text(Some(*part), text.clone())],
+        other => vec![other.clone()],
+    };
+    let did: Vec<Did> = did.iter().flat_map(as_keys).collect();
     let mut did = did.iter().peekable();
     for (count, want) in wants.iter().enumerate() {
         let Some(first) = did.next() else { return Some(count) };

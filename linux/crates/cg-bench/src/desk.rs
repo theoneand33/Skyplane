@@ -1,7 +1,9 @@
 //! A desktop with one window. It answers like KWin: pictures come when something changes and no
 //! faster than asked for, and the pointer is reported a moment after it moved.
 
-use crate::delays::{self, ANIMATION, OUTLINE, PASSWORD_CHECK, PLAYER, POINTER_REPORT, REACTION, VOLUME, WINDOW_CHANGE};
+use crate::delays::{
+    self, ANIMATION, OUTLINE, PASSWORD_CHECK, PLAYER, POINTER_REPORT, REACTION, SET_TEXT, VOLUME, WINDOW_CHANGE,
+};
 use crate::picture::Canvas;
 use crate::scene::{Cause, Did, Part, Scene, WINDOW};
 use ab_glyph::FontVec;
@@ -463,7 +465,7 @@ impl Inspector for Desk {
         let field = focused.filter(|part| part.takes_text() && part.role != "password text");
         let field = field.map(|part| {
             let text = elements.iter().find(|element| element.label == part.name).map(|element| element.value.clone());
-            Field { id: part.name.into(), place: Some(part.place), text }
+            Field { id: part.name.into(), place: Some(part.place), text, can_be_set: true }
         });
         let controls = Controls {
             window: WINDOW,
@@ -476,6 +478,21 @@ impl Inspector for Desk {
         let (popups, lists) = (accessibility::popups(&elements), accessibility::lists(&elements));
         let told = accessibility::told(&elements, WINDOW);
         Outline { text: accessibility::outline(&elements, picture), told, controls: Some(controls), popups, lists, field }
+    }
+
+    async fn replace_text(&self, field: &str, text: &str, only_over: Option<&str>) -> Option<String> {
+        delays::take(SET_TEXT).await;
+        let part = lock(&self.0.scene).focused.filter(|part| *part == field)?;
+        let old = self.text_in(part);
+        if only_over.is_some_and(|expected| expected != old) {
+            return None;
+        }
+        self.empty(part);
+        lock(&self.0.typed).push((part, text.into()));
+        self.note(Did::Replaced(part, text.into()));
+        self.0.repaint();
+        self.0.damaged.notify_one();
+        Some(old)
     }
 }
 

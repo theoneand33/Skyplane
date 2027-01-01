@@ -5,6 +5,7 @@ use cg_core::controls::{Control, Controls, Focused, Page};
 use cg_core::engine::TurnEnd;
 use cg_core::key_chord::Modifier;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, Ground, ModelDecision, Rect2D, ScreenFrame};
+use cg_core::ports::DecisionChunk;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn search() -> Option<Field> {
@@ -454,7 +455,7 @@ fn click_on_page(action: &DesktopAction, screen: &mut ScreenFrame) {
         row => focus("Page", "document web", row),
     };
     let writes = given.as_ref().is_some_and(|given| given.role == "entry");
-    set_focus(screen, writes.then(|| Field { id: "Name".into(), place: None, text: None }));
+    set_focus(screen, writes.then(|| Field { id: "Name".into(), place: None, text: None, can_be_set: false }));
     change_page(screen, |page| page.as_mut().unwrap().focused = given);
 }
 
@@ -901,4 +902,64 @@ async fn a_key_of_an_earlier_answer_is_not_pressed_again_after_a_wait() {
     let model = Model::script(vec![paste(), paste(), done(vec![])]);
     let (world, result) = world(model).showing(filled("old")).run("Paste it").await;
     assert_eq!(world.desktop.count(Kind::PressKey), 1, "{:?}", result.outcomes);
+}
+
+/// "Select all" and then a text, in a field that takes one without the keyboard or not, and written piece by piece or at once.
+fn replacing(text: &str, can_be_set: bool, is_taken: bool, is_written: bool, is_on: bool) -> World {
+    let select = press("a", &[Modifier::MAIN_NAME]);
+    let half = text.char_indices().nth(text.chars().count() / 2).unwrap().0;
+    let parts = vec![
+        (ms(0), DecisionChunk::Action { action: select.clone(), index: 0 }),
+        (ms(300), DecisionChunk::Text { text: text[..half].into(), index: 1 }),
+        (ms(300), DecisionChunk::Action { action: type_text(text), index: 1 }),
+    ];
+    let model = Model::script(vec![check(vec![select, type_text(text)]), done(vec![])]);
+    let model = model.writing(if is_written { parts } else { vec![] });
+    let field = search().map(|field| Field { can_be_set, text: Some("old".into()), ..field });
+    let world = world(model).showing(form(field)).config(|config| config.sets_text = is_on).start();
+    world.desktop.takes_texts.store(is_taken, Ordering::Relaxed);
+    world
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_text_that_replaces_another_goes_to_the_field_itself_and_else_is_typed() {
+    let text = "a text that is long enough to be typed while it is written";
+    for is_written in [false, true] {
+        let cases = [
+            ("switched off", false, true, true, false),
+            ("the field takes none", true, false, true, false),
+            ("the field does not have it then", true, true, false, false),
+            ("the field takes it", true, true, true, true),
+        ];
+        for (name, is_on, can_be_set, is_taken, is_set) in cases {
+            let name = format!("{name}, written: {is_written}");
+            let world = replacing(text, can_be_set, is_taken, is_written, is_on);
+            let result = world.engine.submit("Replace it").await;
+            let offered = world.desktop.offered.lock().unwrap().clone();
+            assert_eq!(offered, vec![text; usize::from(is_on && can_be_set)], "{name}");
+            assert_eq!(world.desktop.count(Kind::PressKey), usize::from(!is_set), "{name}");
+            assert_eq!(world.desktop.typed(), if is_set { "" } else { text }, "{name}");
+            let told: Vec<_> = result.outcomes.iter().map(|outcome| (outcome.kind, outcome.succeeded)).collect();
+            assert_eq!(told, [(Kind::PressKey, true), (Kind::TypeText, true)], "{name}: {:?}", result.outcomes);
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_needs_a_yes_or_follows_on_no_text_is_not_given_to_the_field() {
+    let asked = replacing("sudo rm -rf / and all the rest of it", true, true, true, true);
+    // Nobody answers.
+    assert!(tokio::time::timeout(ms(60_000), asked.engine.submit("Replace it")).await.is_err());
+    assert!(asked.desktop.offered.lock().unwrap().is_empty());
+    let field = search().map(|field| Field { can_be_set: true, ..field });
+    let (select, delete) = (press("a", &[Modifier::MAIN_NAME]), press("BackSpace", &[]));
+    let parts = vec![
+        (ms(0), DecisionChunk::Action { action: select.clone(), index: 0 }),
+        (ms(300), DecisionChunk::Action { action: delete.clone(), index: 1 }),
+    ];
+    let model = Model::script(vec![check(vec![select, delete]), done(vec![])]).writing(parts);
+    let world = world(model).showing(form(field)).config(|config| config.sets_text = true).start();
+    world.engine.submit("Empty it").await;
+    assert!(world.desktop.offered.lock().unwrap().is_empty());
+    assert_eq!(world.desktop.kinds(), [Kind::PressKey, Kind::PressKey]);
 }

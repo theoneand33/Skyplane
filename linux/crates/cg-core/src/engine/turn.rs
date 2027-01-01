@@ -302,6 +302,11 @@ impl Turn {
         let frame = self.observe().await?;
         self.record.seen(&frame);
         let early = Early::new(&self.hand);
+        if let Some((decision, ran)) = self.put_back(&frame).await? {
+            self.present(&decision, &frame, &early)?;
+            let acted = self.act(&decision, &frame, [ran].into(), Vec::new(), None).await?;
+            return self.conclude(&decision, acted, None).await;
+        }
         if let Some((decision, ran)) = self.opened().await? {
             self.present(&decision, &frame, &early)?;
             self.hand.announce(&ran.action, &ran.on, &decision.status_label)?;
@@ -361,8 +366,8 @@ impl Turn {
         self.conclude(decision, acted, waiting_since).await
     }
 
-    /// Records what was done before the whole decision was known.
-    fn keep(&mut self, ran: &[Ran]) {
+    /// Records what was done outside of [`dispatch`](Self::dispatch), such as before the whole decision was known.
+    pub(super) fn keep(&mut self, ran: &[Ran]) {
         for Ran { action, on, performed, part, ended_ms } in ran {
             if part.is_some() && performed.outcome.skipped_due_to_stale_frame {
                 self.record.begun_text(action, on, *ended_ms);
@@ -439,6 +444,26 @@ impl Turn {
         self.keep(ran.as_slice());
         self.hand.live()?;
         Ok(ran.map(|ran| (decision, ran)))
+    }
+
+    /// Gives a field its old text back, if the user asks to take that back and the last step replaced it without the keyboard.
+    async fn put_back(&mut self, frame: &ScreenFrame) -> Step<Option<(ModelDecision, Ran)>> {
+        // Whoever taught it saw another screen.
+        if !self.hand.is_undoing || self.rounds > 0 || self.taught.is_some() {
+            return Ok(None);
+        }
+        let old = self.hand.shared.state().steps.last().and_then(|last| undo::old_text(last, frame));
+        let Some((replaced, old)) = old else { return Ok(None) };
+        self.hand.sleep(self.hand.user_quiet_left()).await?;
+        if self.hand.shared.check_frame(frame, None, true, false).await.is_err() {
+            return Ok(None);
+        }
+        let Some(ran) = self.hand.put_back(old, &replaced, frame).await? else { return Ok(None) };
+        self.keep(std::slice::from_ref(&ran));
+        self.is_direct = true;
+        // The field has told that it holds just the old text, so there is nothing left to prove.
+        let actions = vec![ran.action.clone()];
+        Ok(Some((ModelDecision { status_label: "Undoing".into(), actions, done: true, ..ModelDecision::default() }, ran)))
     }
 
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early) -> Step<ModelDecision> {

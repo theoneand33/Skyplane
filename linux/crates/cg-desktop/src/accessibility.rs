@@ -36,6 +36,12 @@ pub trait Inspector: Send + Sync {
     async fn password_has_focus(&self) -> bool;
     /// `picture` is what the model gets to see with it.
     async fn outline(&self, window: &Window, picture: ImageMapping<'_>) -> Outline;
+    /// Puts `text` in place of all that is in the text field with this [`Field::id`], if that has the keyboard. Returns
+    /// all that was in it, once the field told that it holds just that. If it does not, it gets its old text back. With `only_over`, nothing happens unless it held
+    /// just that before.
+    async fn replace_text(&self, _field: &str, _text: &str, _only_over: Option<&str>) -> Option<String> {
+        None
+    }
 }
 
 /// What a window consists of.

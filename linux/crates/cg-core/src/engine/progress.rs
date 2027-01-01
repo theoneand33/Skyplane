@@ -37,6 +37,11 @@ impl Progress {
         }
     }
 
+    /// The action with this id did not happen after all.
+    fn withdraw(&mut self, id: &str) {
+        self.begun.retain(|(begun, _)| begun != id);
+    }
+
     fn end(&mut self, outcome: &ActionOutcome) {
         let Some(at) = self.begun.iter().position(|(id, _)| *id == outcome.action_id) else { return };
         let (_, what) = self.begun.remove(at);
@@ -95,6 +100,10 @@ impl Shared {
 
     pub(super) fn step_begins(&self, progress: &mut Option<Progress>, action: &DesktopAction) {
         self.record(progress, |progress| progress.begin(action));
+    }
+
+    pub(super) fn step_withdrawn(&self, progress: &mut Option<Progress>, action: &DesktopAction) {
+        self.record(progress, |progress| progress.withdraw(&action.id));
     }
 
     pub(super) fn step_ends(&self, progress: &mut Option<Progress>, outcome: &ActionOutcome) {

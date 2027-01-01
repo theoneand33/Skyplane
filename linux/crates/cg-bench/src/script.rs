@@ -13,6 +13,9 @@ pub const ONE_CLICK: &str = "click Save";
 pub const SCROLL: &str = "scroll down";
 pub const SEARCH: &str = "search for quarterly report, then switch on Bold";
 pub const FORM: &str = "enter the author Ada Lovelace and the city London";
+pub const REPLACE: &str = "the author is Ada Lovelace, correct that";
+pub const REPLACE_TWO: &str = "the author is Ada Lovelace and the city London, correct both";
+pub const REWRITE: &str = "write the paragraph about the garden instead of the draft";
 pub const LONG_TEXT: &str = "write the paragraph about the garden";
 pub const SLOW: &str = "import a file, browse for it";
 pub const EXPORT: &str = "export the document under the name notes";
@@ -88,6 +91,16 @@ fn plan(instruction: &str) -> Vec<Step> {
             joined(Click("City")),
             joined(Text("City", "London")),
         ],
+        REPLACE => vec![step(Click("Author")), joined(Key("ctrl+a")), joined(Text("Author", "Ada Lovelace"))],
+        REPLACE_TWO => vec![
+            step(Click("Author")),
+            joined(Key("ctrl+a")),
+            joined(Text("Author", "Ada Lovelace")),
+            joined(Click("City")),
+            joined(Key("ctrl+a")),
+            joined(Text("City", "London")),
+        ],
+        REWRITE => vec![step(Key("ctrl+a")), joined(Text("Document", PARAGRAPH))],
         LONG_TEXT => vec![step(Text("Document", PARAGRAPH))],
         SLOW | VERY_SLOW => vec![step(Click("Import")), opened("Browse files")],
         EXPORT => vec![
@@ -120,6 +133,7 @@ pub fn wants(instruction: &str) -> Vec<Want> {
 pub fn scene(instruction: &str) -> Scene {
     match instruction {
         SEARCH | FORM | LONG_TEXT | DRAW => Scene::fields(),
+        REPLACE | REPLACE_TWO | REWRITE => Scene::filled(),
         EXPORT | MENU | TWO_NAMES => Scene::export(),
         PAUSE_MUSIC | VOLUME_UP | MAXIMIZE => Scene::player(),
         SLOW => Scene::slow(),
@@ -186,7 +200,7 @@ pub fn answer(instruction: &str, message: &str, instructions: &str) -> String {
 
 /// The keys in the order that the instructions ask for.
 fn ordered(action: &Value) -> String {
-    const ORDER: [&str; 8] = ["kind", "x", "y", "points", "deltaY", "text", "key", "durationMs"];
+    const ORDER: [&str; 9] = ["kind", "x", "y", "points", "deltaY", "text", "key", "modifiers", "durationMs"];
     let keys = ORDER.iter().chain(&["reason"]).filter(|key| !action[**key].is_null());
     let pairs: Vec<String> = keys.map(|key| format!("\"{key}\":{}", action[*key])).collect();
     format!("{{{}}}", pairs.join(","))
@@ -202,8 +216,7 @@ fn short(action: &Value) -> String {
         Some("typeText" | "clickNamed") => &["kind", "text", "reason"],
         Some("openApp") => &["kind", "appName", "reason"],
         Some("wait") => &["kind", "durationMs", "reason"],
-        // Without a modifier.
-        _ => return format!(r#"["pressKey",{},[],{}]"#, action["key"], action["reason"]),
+        _ => return format!(r#"["pressKey",{},{},{}]"#, action["key"], action["modifiers"], action["reason"]),
     };
     format!("[{}]", names.iter().map(|name| action[*name].to_string()).collect::<Vec<_>>().join(","))
 }
@@ -223,7 +236,11 @@ fn action(scene: &Scene, want: Want) -> Value {
         }
         Want::ScrollDown => json!({"kind": "scroll", "x": 512, "y": 300, "deltaY": -420, "reason": "Scroll down"}),
         Want::Text(into, text) => json!({"kind": "typeText", "text": text, "reason": format!("Fill in {into}")}),
-        Want::Key(key) => json!({"kind": "pressKey", "key": key, "reason": format!("Press {key}")}),
+        Want::Key(chord) => {
+            let mut keys: Vec<&str> = chord.split('+').collect();
+            let key = keys.pop();
+            json!({"kind": "pressKey", "key": key, "modifiers": keys, "reason": format!("Press {chord}")})
+        }
         Want::Open(name) => json!({"kind": "openApp", "appName": name, "reason": format!("Open {name}")}),
     }
 }

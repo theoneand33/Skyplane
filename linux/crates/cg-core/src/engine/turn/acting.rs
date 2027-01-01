@@ -85,6 +85,12 @@ impl Turn {
                     action.duration_ms = Some(fits_ms);
                 }
             }
+            if ran.is_empty()
+                && let Some(next) = decision.actions.get(index + 1)
+                && let Some(both) = self.replace(&action, next, &frame, footing).await?
+            {
+                ran.extend(both);
+            }
             let begun = ran.pop_front();
             if action.named.is_some() && action.start().is_none() {
                 if let Some(ran) = &begun {
@@ -236,6 +242,39 @@ impl Turn {
         // A wait cut short by the budget proves nothing about what it waited for.
         acted.complete = !(waiting_since.is_some() && self.budget.has_cut_a_wait());
         Ok(acted)
+    }
+
+    /// Replaces all of a field with the text `next` after `select`, see [`Hand::replace`](crate::engine::hand::Hand).
+    async fn replace(
+        &mut self,
+        select: &DesktopAction,
+        next: &DesktopAction,
+        frame: &ScreenFrame,
+        footing: Footing,
+    ) -> Step<Option<[Ran; 2]>> {
+        if !self.hand.may_replace(select, frame) || next.kind != Kind::TypeText {
+            return Ok(None);
+        }
+        let max_hash_delta = self.hand.shared.config.max_hash_delta;
+        let is_repeated = |action| {
+            let seen = Fingerprint::new(action, frame);
+            self.repeats.objection(action, &seen, frame, max_hash_delta).is_some()
+        };
+        if is_repeated(select) || is_repeated(next) {
+            return Ok(None);
+        }
+        self.hand.sleep(self.hand.user_quiet_left()).await?;
+        // What is wrong shows again when they are typed.
+        if footing == Footing::Seen && self.hand.shared.check_frame(frame, self.target.as_ref(), true, false).await.is_err() {
+            return Ok(None);
+        }
+        let both = self.hand.replace(select, next, frame).await?;
+        if let Some(both) = &both {
+            self.keep(both);
+            // The beginning of an earlier text is gone.
+            (self.typed, self.target) = (None, None);
+        }
+        Ok(both)
     }
 
     /// How much of a wait is left. The application went on while the model was thinking about the picture.

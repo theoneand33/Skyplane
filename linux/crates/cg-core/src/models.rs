@@ -128,6 +128,8 @@ pub struct Field {
     pub place: Option<Rect2D>,
     /// All that is written in it. Of a very long text only the beginning, and `None` if it is not known.
     pub text: Option<String>,
+    /// Whether it takes a new text without the keyboard, and nothing gets lost by that.
+    pub can_be_set: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -2,9 +2,15 @@
 
 #[cfg(target_os = "linux")]
 mod outline;
+#[cfg(target_os = "linux")]
+mod replace;
+#[cfg(target_os = "linux")]
+mod x11;
 
 #[cfg(target_os = "linux")]
 pub use outline::outline;
+#[cfg(target_os = "linux")]
+pub use replace::{Way, replace};
 
 use crate::Failure;
 use cg_bench::picture::Canvas;

@@ -1,7 +1,7 @@
 use crate::support::{Desk, Sent, frame};
 use async_trait::async_trait;
 use cg_core::coordinates::ImageMapping;
-use cg_core::models::{DesktopAction, DesktopActionKind, Point2D, Rect2D};
+use cg_core::models::{DesktopAction, DesktopActionKind, Field, Ground, Point2D, Rect2D, ScreenFrame};
 use cg_core::ports::{DesktopExecutor, ScreenCapture, Sharing, SharingError, SharingEvent};
 use cg_desktop::accessibility::{Inspector, Outline};
 use cg_desktop::capture::{Pictures, Screen};
@@ -29,6 +29,10 @@ impl Inspector for Dark {
 
     async fn outline(&self, _: &Window, _: ImageMapping<'_>) -> Outline {
         Outline::default()
+    }
+
+    async fn replace_text(&self, field: &str, _: &str, _: Option<&str>) -> Option<String> {
+        (field == "Name").then(|| "old".into())
     }
 }
 
@@ -125,6 +129,22 @@ async fn a_program_that_starts_late_goes_behind_also_when_sharing_has_ended() {
     desktop.execute(&open, &frame(), &CancellationToken::new()).await.unwrap();
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(desk.desktop.borrow().front.as_deref(), Some("late"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_field_gets_a_text_only_while_its_window_is_in_front_and_shared() {
+    let (desk, _, desktop) = desktop(true);
+    let on = |field: Option<&str>| {
+        let field = field.map(|id| Field { id: id.into(), place: None, text: None, can_be_set: true });
+        ScreenFrame { ground: Some(Ground { window: "1".into(), field, ..Ground::default() }), ..frame() }
+    };
+    assert_eq!(desktop.replace_text("new", None, &on(Some("Name"))).await, None);
+    desktop.start().await.unwrap();
+    assert_eq!(desktop.replace_text("new", None, &on(Some("Name"))).await.as_deref(), Some("old"));
+    assert_eq!(desktop.replace_text("new", None, &on(Some("City"))).await, None);
+    assert_eq!(desktop.replace_text("new", None, &on(None)).await, None);
+    desk.show("2", "org.kde.dolphin");
+    assert_eq!(desktop.replace_text("new", None, &on(Some("Name"))).await, None);
 }
 
 #[tokio::test(start_paused = true)]

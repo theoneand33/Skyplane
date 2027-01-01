@@ -8,6 +8,7 @@ use cg_core::memory::{MemoryStore, TaskState};
 use cg_core::models::*;
 use cg_core::ports::*;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -65,7 +66,7 @@ pub fn partly_read(mut screen: ScreenFrame, unread: usize) -> ScreenFrame {
 
 /// A field at (x, y) that has the keyboard.
 pub fn field(name: &str, x: f64, y: f64) -> Option<Field> {
-    Some(Field { id: name.into(), place: Some(Rect2D::new(x, y, 80.0, 24.0)), text: Some(String::new()) })
+    Some(Field { id: name.into(), place: Some(Rect2D::new(x, y, 80.0, 24.0)), text: Some(String::new()), can_be_set: false })
 }
 
 /// A window with a search field, a second field and a button, in which `focused` has the keyboard.
@@ -194,6 +195,9 @@ pub struct Desktop {
     /// Every character that reached the desktop.
     pub typed: Mutex<String>,
     pub released: Mutex<usize>,
+    /// Whether a field takes a text without the keyboard, and what each got that way or was offered.
+    pub takes_texts: AtomicBool,
+    pub offered: Mutex<Vec<String>>,
     pub downloads: Mutex<Vec<Download>>,
     installed: fn(&str) -> Installed,
     can: fn(DesktopControl) -> bool,
@@ -341,6 +345,24 @@ impl DesktopExecutor for Desktop {
             self.screen.change(|now| (self.effect)(&action, now));
         }
         (all.chars().count(), end)
+    }
+
+    async fn replace_text(&self, text: &str, only_over: Option<&str>, frame: &ScreenFrame) -> Option<String> {
+        let held = frame.ground.as_ref()?.field.as_ref()?.text.as_deref();
+        if only_over.is_some_and(|expected| held != Some(expected)) {
+            return None;
+        }
+        self.offered.lock().unwrap().push(text.into());
+        self.note("replace".into());
+        let mut old = None;
+        if self.takes_texts.load(Ordering::Relaxed) {
+            self.screen.change(|now| {
+                if let Some(field) = now.ground.as_mut().and_then(|ground| ground.field.as_mut()) {
+                    old = field.text.replace(text.into());
+                }
+            });
+        }
+        old
     }
 
     fn scrolls_short(&self) -> bool {
@@ -592,6 +614,8 @@ impl Setup {
             executed: Mutex::default(),
             typed: Mutex::default(),
             released: Mutex::default(),
+            takes_texts: AtomicBool::new(true),
+            offered: Mutex::default(),
             downloads: Mutex::default(),
             installed: self.installed,
             can: self.can,

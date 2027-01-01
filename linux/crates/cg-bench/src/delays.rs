@@ -18,6 +18,8 @@ pub const TOKEN_CHARS: usize = 3;
 pub const TRANSCRIPTION: Duration = Duration::from_millis(240);
 /// Reading the controls of a window.
 pub const OUTLINE: Duration = Duration::from_millis(6);
+/// Giving a field a new text and asking for it again. Measured, see `performance.md`.
+pub const SET_TEXT: Duration = Duration::from_millis(6);
 /// Asking a password field whether it has the keyboard.
 pub const PASSWORD_CHECK: Duration = Duration::ZERO;
 /// From an event to KWin's report of the pointer.

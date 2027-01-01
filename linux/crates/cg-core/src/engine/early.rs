@@ -17,6 +17,7 @@ use crate::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, Rea
 use crate::ports::{DecisionChunk, DesktopError};
 use crate::safety;
 use crate::trace::{self, Stage};
+use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -64,6 +65,46 @@ struct Part {
     action: DesktopAction,
     /// Its text is still being written.
     is_open: bool,
+}
+
+/// What was written and is not carried out yet.
+struct Inbox {
+    /// What was looked at ahead of its turn, and comes again.
+    returned: VecDeque<Written>,
+    written: mpsc::UnboundedReceiver<Written>,
+}
+
+impl Inbox {
+    async fn recv(&mut self) -> Option<Written> {
+        match self.returned.pop_front() {
+            Some(returned) => Some(returned),
+            None => self.written.recv().await,
+        }
+    }
+
+    /// The text that is action `index`, once all of it is written. `None` if that is something else. Everything
+    /// comes again all the same.
+    async fn text_ahead(&mut self, index: usize) -> Option<DesktopAction> {
+        let mut seen = VecDeque::new();
+        let text = loop {
+            let next = self.recv().await;
+            let text = match &next {
+                Some(Written::Part(part)) if part.index == index && part.action.kind == Kind::TypeText => {
+                    Some((part.action.clone(), part.is_open))
+                }
+                _ => None,
+            };
+            seen.extend(next);
+            match text {
+                Some((_, true)) => {}
+                Some((text, false)) => break Some(text),
+                None => break None,
+            }
+        };
+        seen.append(&mut self.returned);
+        self.returned = seen;
+        text
+    }
 }
 
 impl Slot {
@@ -151,7 +192,8 @@ struct Worker {
 }
 
 impl Worker {
-    async fn run(mut self, mut written: mpsc::UnboundedReceiver<Written>) -> Vec<Ran> {
+    async fn run(mut self, written: mpsc::UnboundedReceiver<Written>) -> Vec<Ran> {
+        let mut written = Inbox { returned: VecDeque::new(), written };
         while let Some(next) = written.recv().await {
             let part = match next {
                 Written::Part(part) => part,
@@ -168,6 +210,14 @@ impl Worker {
             }
             let Some((on, action)) = self.ground(&part.action).await else { break };
             let part = Part { action, ..part };
+            if !part.is_open
+                && let Some(both) = self.replace(&part, &mut written, &on).await
+            {
+                for ran in both {
+                    self.record(ran);
+                }
+                continue;
+            }
             let ran = if part.is_open {
                 self.type_along(part, &mut written, on).await
             } else if self.may_run(&part.action, &on) {
@@ -177,14 +227,32 @@ impl Worker {
             };
             let Some(ran) = ran else { break };
             let goes_on = ran.performed.outcome.succeeded && ran.part.is_none();
-            let seen = Fingerprint::new(&ran.action, &ran.on);
-            self.repeats.record(&ran.action, seen, &ran.on);
-            self.ran.push(ran);
+            self.record(ran);
             if !goes_on {
                 break;
             }
         }
         self.ran
+    }
+
+    fn record(&mut self, ran: Ran) {
+        let seen = Fingerprint::new(&ran.action, &ran.on);
+        self.repeats.record(&ran.action, seen, &ran.on);
+        self.ran.push(ran);
+    }
+
+    /// Replaces all of a field with the text after `select`, see [`Hand::replace`]. That text may have been written
+    /// already; then `written` skips it by its index.
+    async fn replace(&self, select: &Part, written: &mut Inbox, on: &ScreenFrame) -> Option<[Ran; 2]> {
+        if !self.hand.may_replace(&select.action, on) || !self.may_run(&select.action, on) {
+            return None;
+        }
+        let typing = self.hand.cancel.run_until_cancelled(written.text_ahead(select.index + 1)).await.flatten()?;
+        // The text can have taken seconds.
+        if !self.may_run(&typing, on) || self.changed(on, false).await.is_some() {
+            return None;
+        }
+        self.hand.replace(&select.action, &typing, on).await.ok().flatten()
     }
 
     /// Brings the pointer to where a click will be, whose reason is not known yet. It presses nothing.
@@ -249,7 +317,7 @@ impl Worker {
     }
 
     /// Types a text while it is being written. `None` if nothing of it was typed.
-    async fn type_along(&self, part: Part, parts: &mut mpsc::UnboundedReceiver<Written>, on: ScreenFrame) -> Option<Ran> {
+    async fn type_along(&self, part: Part, parts: &mut Inbox, on: ScreenFrame) -> Option<Ran> {
         let shared = &self.hand.shared;
         let _in_use = shared.desktop_in_use.lock().await;
         let started = monotonic_ms();
@@ -289,13 +357,7 @@ impl Worker {
     }
 
     /// Hands on what may be typed of a text that is still being written.
-    async fn feed(
-        &self,
-        first: Part,
-        parts: &mut mpsc::UnboundedReceiver<Written>,
-        on: &ScreenFrame,
-        pieces: mpsc::UnboundedSender<String>,
-    ) -> Fed {
+    async fn feed(&self, first: Part, parts: &mut Inbox, on: &ScreenFrame, pieces: mpsc::UnboundedSender<String>) -> Fed {
         let Part { index, mut action, mut is_open } = first;
         let (mut given, mut looked_ms) = (0, None);
         loop {

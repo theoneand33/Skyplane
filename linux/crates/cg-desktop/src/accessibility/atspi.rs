@@ -10,12 +10,14 @@ use ::atspi::connection::set_session_accessibility;
 use ::atspi::events::object::StateChangedEvent;
 use ::atspi::object_ref::ObjectRefOwned;
 use ::atspi::proxy::accessible::{AccessibleProxy, ObjectRefExt};
+use ::atspi::proxy::application::ApplicationProxy;
 use ::atspi::proxy::collection::CollectionProxy;
 use ::atspi::proxy::component::ComponentProxy;
+use ::atspi::proxy::editable_text::EditableTextProxy;
 use ::atspi::proxy::text::TextProxy;
 use ::atspi::{
-    AccessibilityConnection, AtspiError, CoordType, Event, InterfaceSet, MatchType, ObjectEvents, ObjectMatchRule, Role,
-    SortOrder, State, StateSet,
+    AccessibilityConnection, AtspiError, CoordType, Event, Interface, InterfaceSet, MatchType, ObjectEvents, ObjectMatchRule,
+    Role, SortOrder, State, StateSet,
 };
 use around::closest;
 use async_trait::async_trait;
@@ -30,9 +32,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::task::JoinHandle;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 // AT-SPI's crate has its own version of the D-Bus library.
-use ::atspi::zbus::{Connection, fdo::DBusProxy, names::BusName};
+use ::atspi::zbus::{Connection, fdo::DBusProxy, names::BusName, proxy::CacheProperties};
 
 /// How many characters are read of what is in a field: for the model, and in the one that has the keyboard.
 const BEGINNING: i32 = 60;
@@ -40,6 +42,9 @@ const WHOLE: i32 = 20_000;
 /// A slow application must not hold up the model.
 const OUTLINE_LIMIT: Duration = Duration::from_millis(400);
 const FOCUS_LIMIT: Duration = Duration::from_millis(100);
+/// How long a field may take to have a new text, and how often it is asked for it.
+const SET_LIMIT: Duration = Duration::from_millis(250);
+const SET_POLL: Duration = Duration::from_millis(5);
 
 /// Watches the keyboard focus and reads windows.
 pub struct AtSpi {
@@ -296,13 +301,24 @@ impl AtSpi {
         if !takes_text || role == Role::PasswordText {
             return None;
         }
-        let (name, description, text) =
-            tokio::join!(proxy.name(), proxy.description(), text(self.connection.connection(), object, WHOLE));
+        let bus = self.connection.connection();
+        let (name, description, text, interfaces, toolkit) = tokio::join!(
+            proxy.name(),
+            proxy.description(),
+            text(bus, object, WHOLE),
+            proxy.get_interfaces(),
+            toolkit(bus, &proxy)
+        );
+        let can_be_set = interfaces.is_ok_and(|interfaces| interfaces.contains(Interface::EditableText))
+            && toolkit.is_some_and(|(name, version)| loses_nothing(&name, &version));
         let labels = [name.ok()?, description.ok()?];
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let is_private = is_credential(role.name(), &labels, text.as_deref().unwrap_or_default())
             || is_embedded_terminal(role.name(), &labels);
-        if is_private { None } else { Some(Field { id: id(object)?, place: None, text }) }
+        if is_private {
+            return None;
+        }
+        Some(Field { id: id(object)?, place: None, text, can_be_set })
     }
 
     /// The accessible object of `window`. Nothing connects the two for certain, so it is the one
@@ -418,6 +434,11 @@ impl Inspector for AtSpi {
         let told = whole.and_then(|controls| told(&tree.elements, controls.window));
         Outline { text: outline(&tree.elements, picture), told, controls, popups: count(popups), lists: count(lists), field }
     }
+
+    async fn replace_text(&self, field: &str, text: &str, only_over: Option<&str>) -> Option<String> {
+        let object = lock(&self.focused).clone().filter(|object| id(object).as_deref() == Some(field))?;
+        replace_text(self.connection.connection(), &object, text, only_over).await
+    }
 }
 
 impl Tree {
@@ -477,8 +498,90 @@ async fn value(connection: &Connection, object: &ObjectRefOwned, role: Role, sta
 }
 
 async fn text(connection: &Connection, object: &ObjectRefOwned, limit: i32) -> Option<String> {
+    text_proxy(connection, object).await?.get_text(0, limit).await.ok()
+}
+
+/// The name and the version of the toolkit that the application of `object` was made with.
+async fn toolkit(connection: &Connection, object: &AccessibleProxy<'_>) -> Option<(String, String)> {
+    let root = object.get_application().await.ok()?;
+    let application = ApplicationProxy::builder(connection).destination(root.name()?.clone()).ok()?;
+    let application = application.path(root.path().clone()).ok()?.cache_properties(CacheProperties::No).build().await.ok()?;
+    tokio::try_join!(application.toolkit_name(), application.version()).ok()
+}
+
+/// Whether the fields of this toolkit can get a text without the keyboard. Only those of GTK 3: in GTK 4 and Qt, Ctrl+Z then
+/// does not bring back what the user had typed, or the application does not hear of the change and keeps the old text. See
+/// `docs/performance.md`.
+fn loses_nothing(toolkit: &str, version: &str) -> bool {
+    // GTK 4 calls itself "GTK".
+    toolkit == "gtk" && version.starts_with("3.")
+}
+
+/// Whether all of the text, which has `count` letters, is of one kind that the user can change. Typing leaves alone what an
+/// application protects, and a new text would not.
+async fn is_uniform(connection: &Connection, object: &ObjectRefOwned, count: usize) -> Option<bool> {
+    let (attributes, start, end) = text_proxy(connection, object).await?.get_attribute_run(0, false).await.ok()?;
+    let is_protected = attributes.get("editable").is_some_and(|value| value == "false");
+    Some(!is_protected && start == 0 && usize::try_from(end).ok()? >= count)
+}
+
+/// Puts `new` in place of all that is in the field, with the cursor at its end, and returns what was in it. `None` if it held
+/// something else than `only_over`, or if the field does not have the new text then, such as one that takes only a few
+/// letters. That one gets its old text back, which nothing else may be able to do.
+async fn replace_text(connection: &Connection, object: &ObjectRefOwned, new: &str, only_over: Option<&str>) -> Option<String> {
+    let states = async { object.as_accessible_proxy(connection).await.ok()?.get_state().await.ok() };
+    // All of it, since it may have to be put back.
+    let asked = async { tokio::join!(states, text(connection, object, -1)) };
+    let (states, old) = timeout(SET_LIMIT, asked).await.ok()?;
+    let (states, old) = (states?, old?);
+    match only_over {
+        Some(expected) if expected != old => return None,
+        // The text came from here. What the application has marked in it since, such as a misspelled word, may go.
+        Some(_) => {}
+        None => timeout(SET_LIMIT, is_uniform(connection, object, old.chars().count())).await.ok()??.then_some(())?,
+    }
+    // Typed, these are keys: in a single line Return sends it, and Tab goes to the next field.
+    let is_plain = |c: char| !c.is_control() || c == '\n' && states.contains(State::MultiLine);
+    // A picture in the text, which this letter stands for, could not be put back.
+    let can_be_put_back = old.chars().all(|c| is_plain(c) && c != '\u{fffc}');
+    if !states.contains(State::Focused) || !new.chars().all(is_plain) || !can_be_put_back {
+        return None;
+    }
+    let field =
+        EditableTextProxy::builder(connection).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
+    let field = field.cache_properties(CacheProperties::No).build().await.ok()?;
+    let is_there = async {
+        if !field.set_text_contents(new).await.is_ok_and(|is_taken| is_taken) {
+            return false;
+        }
+        // It goes on asking, since an application may need a moment. All of it: asked for one letter too many, Qt adds a line
+        // end to a text of several lines.
+        loop {
+            match text(connection, object, -1).await {
+                Some(now) if now == new => return true,
+                Some(_) => sleep(SET_POLL).await,
+                None => return false,
+            }
+        }
+    };
+    if !timeout(SET_LIMIT, is_there).await.unwrap_or(false) {
+        // Also if the application is only slow: it takes one after the other.
+        let _ = timeout(SET_LIMIT, field.set_text_contents(&old)).await;
+        return None;
+    }
+    // GTK leaves it at the beginning. The text is right wherever it is.
+    let to_end = async {
+        let end = i32::try_from(new.chars().count()).ok()?;
+        text_proxy(connection, object).await?.set_caret_offset(end).await.ok()
+    };
+    let _ = timeout(SET_LIMIT, to_end).await;
+    Some(old)
+}
+
+async fn text_proxy<'a>(connection: &Connection, object: &ObjectRefOwned) -> Option<TextProxy<'a>> {
     let text = TextProxy::builder(connection).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
-    text.build().await.ok()?.get_text(0, limit).await.ok()
+    // The text changes between two questions.
+    text.cache_properties(CacheProperties::No).build().await.ok()
 }
 
 /// Chromium takes 200 ms to list the 3000 rows of a table, so of many children only the first are asked for.
@@ -544,5 +647,19 @@ async fn follow_focus(
         };
         let is_password = timeout(FOCUS_LIMIT, role).await.ok().flatten() == Some(Role::PasswordText);
         *lock(&password) = is_password.then(|| change.item.clone());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loses_nothing;
+
+    #[test]
+    fn only_what_is_certainly_gtk_3_gets_a_text_without_the_keyboard() {
+        assert!(loses_nothing("gtk", "3.24.52"));
+        let others = [("GTK", "4.22.5"), ("gtk", "4.0.0"), ("Qt", "6.11.3"), ("Qt", "3.3"), ("gtk", ""), ("", "3.24.52")];
+        for (name, version) in others {
+            assert!(!loses_nothing(name, version), "{name} {version}");
+        }
     }
 }

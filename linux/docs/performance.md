@@ -757,6 +757,177 @@ Hits on a target of 60 px that moves and bounces off the edges, 20 s each:
 | 466 px/s | no | 36 of 114 |
 | 933 px/s | yes | 78 of 108 |
 
+## Giving a field its new text directly
+
+**Only in GTK 3**, where nothing gets lost by it, see "Why only GTK 3" below. `SKYPLANE_DESKTOP_SETS_TEXT=0` turns it off
+(`EngineConfig::sets_text`), as does `loop --types-all` in the benchmark. If one answer selects all of a field and then types, "select
+all" waits until the text is written whole. The field then gets it over AT-SPI (`EditableText.SetTextContents`), is asked for its text
+until it is the new one, and neither Ctrl+A nor a letter is pressed (`engine/replace`). Both are typed in every other case:
+
+- The application does not say that its toolkit is `gtk` of a version 3.
+- The field has no `EditableText`, or a part of its text is protected or looks different from the rest.
+- The old or the new text has a tab, or a line break for a single line, or the old one a picture.
+- The new text needs the user's yes.
+- The field does not take the text or does not hold just that within 250 ms. It gets its old text back first.
+
+The field is the one that had the keyboard at the last look. It does not matter where the keyboard goes after that. macOS and Windows
+always type.
+
+**As it is now**, in real windows, input, pictures and controls under Xvfb, with a scripted answer that is there at once
+(`windows/replace.sh`). GTK 3 alone, 8 runs each way for each field in turns, load 14 from other work. Ranges are the medians of the
+fields, in milliseconds. The last row is not part of the others.
+
+| GTK 3 | Runs each way | Wrong, off | on | Given directly | Turn, off | on | "Undo that" restored the text, off | on | It took, off | on |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Two fields of one line, one of several, one that selects 100 ms late | 32 | 0 | 0 | 32 | 951–1056 | 476–542 | 0 | 32 | 425–444 | 164–213 |
+| Moves the keyboard 100 ms after Ctrl+A | 8 | 0 | 0 | 8 | 791, none typed | 540 | | 8 | | 214 |
+
+The turns are 409 to 529 ms shorter, with a median of 487. An empty field was filled and emptied again in 8 of 8 runs, and 27 500 letters
+were replaced in 4 of 4. A text with a protected part was typed into in 2 of 2, and kept that part. In GTK 4, Qt Widgets, Qt Quick,
+Chromium and Electron, 3 runs each way in a field of one line and one of several: no text was given directly, and every result was the
+same as with the setting off.
+
+**Before it was narrowed**, every toolkit got its text directly. The rest of this section is from then, and shows what the others would
+gain and lose.
+
+**Real** windows as above: Chromium, Electron, GTK 3, GTK 4, Qt Widgets and Qt Quick side by side. The fields that act by themselves are
+made up. 8 runs each way for each field in turns, load 2 at the start, up to 6, and 2 at the end. Ranges are the medians of the fields in
+each window, in milliseconds. "Until done" counts from the first key of Ctrl+A to the last letter, or from the question to the field until
+it told that it has the text.
+
+| Field | Runs each way | Wrong, off | on | Given directly | Until done, off | on | Turn, off | on |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **GTK 3 and 4, Qt Widgets and Quick**, ordinary: one line, several | 88 | 0 | 0 | 88 | 429–489 | 1–8 | 925–1206 | 482–728 |
+| Selects by itself 30, 100 or 200 ms after Ctrl+A | 96 | 0 | 0 | 96 | 441–496 | 2–6 | 945–1044 | 491–585 |
+| All selected by the click, and again 100 ms after Ctrl+A | 32 | 0 | 0 | 32 | 448–474 | 2–5 | 932–995 | 479–539 |
+| Ctrl+A gives the keyboard to another field, or opens a dialog with one | 64 | 0 | 0 | 64 | none typed | 2–8 | 719–845 | 508–607 |
+| **Moves the keyboard 100 ms after Ctrl+A** | 32 | 0 | 0 | 32 | none typed | 2–6 | 674–776 | 474–583 |
+| Qt Widgets, several lines (*) | 8 | 0 | 0 | 0 | none typed | none typed | 1744 | 1705 |
+| **Chromium and Electron**, every field that keeps the keyboard | 160 | 0 | 0 | 0 | 428–483 | 420–476 | 942–1046 | 949–1029 |
+| The same, fields that move it, at once or late, or open a dialog | 48 | 0 | 0 | 0 | none typed | none typed | 766–810 | 771–813 |
+
+(*) `QPlainTextEdit` and its inner part both say over AT-SPI that they have the keyboard. Skyplane takes the inner one, which is no text
+field, so the text waits for a new look either way.
+
+**Chromium 159 and Electron 38 always fall back.** None of their fields has `EditableText`: not an input, a text area or an editable part
+of a page. So nothing changes there, for better or worse. The turn that types nothing leaves the field as it was, and the model looks
+again.
+
+**What the application hears.** Checked in each run that a handler saw the new text:
+
+| Window | Typed | Given directly |
+|---|---|---|
+| Chromium, Electron | `beforeinput`, `input` | never given; typed, so the same |
+| GTK 3 and 4 | `changed` | `changed` |
+| Qt Quick, one line | `textChanged`, `textEdited` | `textChanged`, `textEdited` |
+| Qt Quick, several lines | `textChanged`, `textEdited` (from Qt 6.9) | **only `textChanged`** |
+| Qt Widgets, `QLineEdit` | `textChanged`, `textEdited` | **only `textChanged`** |
+
+`textEdited` is what an application listens to if it wants to hear of the user's changes only. One that does misses the new text.
+
+**Ctrl+Z gets worse** for a user who presses it, see "Why only GTK 3". "Undo that" no longer presses it after such a text, see the next
+section. `DeleteText` and `InsertText` keep the undo of a GTK 4 text view, but not of the one-line fields.
+
+**Stand-in**, two rounds of 5 runs each way in turns, one run at a time. Medians of each round in milliseconds. To give a text takes an
+assumed 6 ms.
+
+| Scenario | Until the last input, off | on | Whole request, off | on |
+|---|---:|---:|---:|---:|
+| replace, one field | 1721, 1766 | 1431, 1440 | 1836, 1884 | 1546, 1544 |
+| replace-two, a form | 2694, 2710 | 2063, 2053 | 2816, 2830 | 2183, 2174 |
+| rewrite, 120 words | 2702, 2641 | 2605, 2617 | 2890, 2864 | 2875, 2872 |
+
+All 60 runs did what was asked. A long text gains nothing, and it shows only once all of it is written: the first change on the screen
+comes about 1.3 s later than when it is typed along.
+
+Not covered: Firefox and LibreOffice, which were not measured, and fields that change a text after they took it.
+
+```sh
+ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8
+FIELDS=MovesLate WAYS=pause,set ELECTRON=/path/to/electron crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8
+```
+
+### "Undo that" after a text given directly
+
+All of the old text is read right before the field gets the new one, and is kept with the step. "Undo that" gives it back with the same
+call, without the model, if the same field in the same window still has the keyboard, the user did nothing since and the field still holds
+just the new text. If not, the model gets the request, with the old text if that is short and holds no secret. A field whose old text
+could not be put back is typed into as before, such as one with a tab or a picture in it. After a typed text, "undo that" still presses
+Ctrl+Z.
+
+**Real** windows as above, 8 runs each way for each field, the four toolkits side by side, load 5 at the start and 2 at the end. The
+fields are two of one line, one of several, the one that selects 100 ms late and the one that moves the keyboard late. "Undone" means that
+every field of the window held its old text again. The last two columns leave out the field that moves the keyboard, which is never typed
+into. Times are the range of the medians of the fields, in milliseconds.
+
+| Window | Undone after typing | after a text given directly | "Undo that" after typing | after a text given directly | of that, until the field has it | Turn that replaces, typed | given directly |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| GTK 3 | 0 of 32 | **40 of 40** | 388–402 | 149–170 | 1–2 | 934–964 | 484–504 |
+| GTK 4 | 0 of 32 | **40 of 40** | 367–405 | 146–168 | 1–2 | 876–952 | 456–502 |
+| Qt Widgets, one line | 24 of 24 | **32 of 32** | 407–417 | 165–199 | 4–6 | 949–995 | 530–543 |
+| Qt Quick | 24 of 32 | **40 of 40** | 391–401 (*) | 145–158 | 1–2 | 939–1150 | 493–719 |
+
+(*) Without the text area, where the 8 failures are: there Skyplane pressed nothing and asked the model, since it reads one line end too
+many. In GTK 4 one Ctrl+Z took back only the last word. The model, which would go on from there, does nothing in this benchmark, so the
+times after typing leave out its look. After a text given directly it was never asked.
+
+The turns that replace a text are 385 to 496 ms shorter, with a median of 443 over the 15 fields that both ways fill, so reading the old
+text costs nothing that shows. In Qt Widgets the text area is still no text field for Skyplane, and neither way fills it. No text was
+wrong.
+
+Chromium and Electron still type, and "undo that" presses Ctrl+Z there: 48 of 48 undone, 24 with the setting and 24 without.
+
+Other old texts, 4 runs in a one-line field and a text area: an empty field was emptied again in 28 of 28 runs, and 27 500 letters came
+back in 20 of 20, 15 to 31 ms after the question. GTK 3 is missing from the second, because the window of the benchmark gets too wide for
+it.
+
+**Stand-in**, two rounds of 4 runs each way in turns, one run at a time, load 1 to 2. All 32 runs did what was asked.
+
+| Scenario | Until the last input, off | on | Whole request, off | on |
+|---|---:|---:|---:|---:|
+| replace, one field | 1725, 1740 | 1442, 1415 | 1829, 1859 | 1538, 1530 |
+| replace-two, a form | 2619, 2594 | 1996, 2029 | 2714, 2705 | 2098, 2143 |
+
+```sh
+FIELDS=First,Second,Area,Late100,MovesLate crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 8 gtk3
+OLD= FIELDS=First,Area WAYS=set crates/cg-bench/windows/replace.sh target/release/skyplane-desktop-bench 4 gtk3
+```
+
+### Why only GTK 3
+
+A user can lose a text in two ways. A probe typed `my own long draft` into a field as a user, replaced it with `new words`, and then
+pressed Ctrl+Z as a user. One run of each.
+
+| Field | Ctrl+Z after typing over the draft | after a text given directly |
+|---|---|---|
+| GTK 4, one line and several | the draft, after 3 presses | **never the draft**, nothing happens |
+| Qt Widgets, one line | the draft | **never the draft**, nothing happens |
+| Qt Quick, one line | the draft | **never the draft**: what was there before it comes back |
+| Qt, several lines | the draft | empty, then the draft |
+| GTK 3, one line and several | nothing happens | nothing happens |
+| GTK 3, `GtkSourceView` 3 and 4, as in editors | the draft, after 3 presses | empty, then the draft |
+
+So a user who goes for Ctrl+Z has lost the draft, unless they say "undo that" before they do anything else. Up to then it is only in
+Skyplane's memory.
+
+A second probe did the same with the draft `my own draft`, and then left the field. An application that keeps what `textEdited` tells of a
+field of Qt has the wrong text, while the screen shows the right one:
+
+| What happened | The field shows | `textChanged` told last | `textEdited` told last |
+|---|---|---|---|
+| The draft, and the new text typed over it | `new words` | `new words` | `new words` |
+| The draft, and the new text given directly: `QLineEdit`, and `TextArea` of Qt Quick | `new words` | `new words` | **`my own draft`** |
+| Only the new text given directly | `new words` | `new words` | **nothing** |
+
+It would save that, and neither the user nor Skyplane could see it. So fields of several lines in Qt are left out too, although Ctrl+Z
+works there. `TextArea` does not even say over AT-SPI that it has several lines.
+
+GTK has only `changed`, which comes either way. But in GTK 3 an application can protect a part of a text. Typing over all of `Signed: Ada.
+my own draft` left the protected `Signed: Ada. `, and a text given directly wiped it out. That is why such a text is typed.
+
+Not covered: what a GTK 3 application does that listens to keys instead of `changed`, and Firefox and LibreOffice, which name another
+toolkit as far as is known, so they are typed into.
+
 ## To confirm on a Plasma laptop
 
 `SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop` prints the stages of every request when it ends.
