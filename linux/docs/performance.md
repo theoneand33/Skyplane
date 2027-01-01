@@ -712,7 +712,10 @@ Saved, with the 95 % interval from drawing whole conversations again:
 | Scrolled | -82 (-183 to 299) | -16 (-149 to 280) |
 | Rows | **278 (185 to 394)** | **267 (178 to 342)** |
 
-**So only rows of buttons with the same name are quicker for certain. Everywhere the messages are shorter.** In 38 of 308 answers, only in the small and large
+After that, the lines that are not about a control lost their ids. Rows once more, with five processes at once: 1594 ms until the first
+action with the whole list and 1411 with the changes, so 184 saved (139 to 254), and 110 of 110 clicks right each way.
+
+**So only rows of buttons with the same name are quicker for certain, by about 180 to 270 ms. Everywhere the messages are shorter.** In 38 of 308 answers, only in the small and large
 windows, Claude gave a place although it had ids, and all were right. No id was unknown.
 
 **When an id stays.** The name alone does not tell that a control is the same, and after a scroll its old place can have another one. So it
