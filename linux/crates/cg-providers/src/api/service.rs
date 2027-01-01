@@ -231,6 +231,7 @@ impl Service {
         let usage = usage.is_object().then(|| TokenUsage {
             input_tokens: input,
             cached_input_tokens: cached,
+            written_input_tokens: 0,
             output_tokens: output,
             estimated_cost_usd: usage["cost"].as_f64(),
         });

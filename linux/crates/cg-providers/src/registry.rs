@@ -5,6 +5,7 @@ use crate::cli::acp::{Acp, Profile};
 use crate::cli::claude::{self, Claude};
 use crate::cli::codex::{self, Codex};
 use crate::cli::{CliProvider, SUBSCRIPTIONS, Subscription};
+use crate::prompt::Controls;
 use crate::skydive::{self, Skydive};
 use cg_core::capabilities::{AuthMode, ProviderCapabilities, ProviderHealth};
 use cg_core::keys::{KeyError, KeyStore};
@@ -16,6 +17,10 @@ pub use crate::cli::acp::CUSTOM;
 
 /// Settings from outside the app, by the name of the environment variable.
 pub type Environment = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+/// The command-line tools are told only what changed in the list of controls since the message before, and name a
+/// control by an id. Set to 0, this has them told the whole list each time, and name places.
+const TREE_CHANGES: &str = "SKYPLANE_DESKTOP_TREE_CHANGES";
 
 pub struct Registry {
     keys: Arc<dyn KeyStore>,
@@ -117,10 +122,12 @@ impl Registry {
     /// `key` is only for a service.
     fn make(&self, id: &str, model: Option<&str>, key: Result<String, String>) -> Option<Arc<dyn ModelProvider>> {
         let model = model.map(str::trim).filter(|model| !model.is_empty());
-        let agent = |profile| Some(Arc::new(CliProvider::new(Acp::new(profile, model))) as Arc<dyn ModelProvider>);
+        let is_off = (self.environment)(TREE_CHANGES).is_some_and(|value| value.trim() == "0");
+        let tells = if is_off { Controls::Whole } else { Controls::Ids };
+        let agent = |profile| Some(Arc::new(CliProvider::telling(Acp::new(profile, model), tells)) as Arc<dyn ModelProvider>);
         match id {
-            codex::ID => Some(Arc::new(CliProvider::new(Codex::new(Subscription::find(id)?.program(), model)))),
-            claude::ID => Some(Arc::new(CliProvider::new(Claude::new(Subscription::find(id)?.program(), model)))),
+            codex::ID => Some(Arc::new(CliProvider::telling(Codex::new(Subscription::find(id)?.program(), model), tells))),
+            claude::ID => Some(Arc::new(CliProvider::telling(Claude::new(Subscription::find(id)?.program(), model), tells))),
             skydive::ID => {
                 let sign_in = skydive::sign_in_file((self.environment)("CODEX_HOME"));
                 Some(Arc::new(Skydive::new(model, sign_in, self.transport.clone())))

@@ -5,6 +5,8 @@
 | Swift | Rust module | Notes |
 |---|---|---|
 | `DecisionPrompt`: the prompt | `prompt`, `prompt/instructions.md` | `prompt/controls` has what differs between the systems |
+| None | `prompt/changes` | What changed in the list of controls since the message before, and which controls are certain to be the same. See [performance.md](performance.md#only-the-changed-controls) |
+| None | `prompt/known` | The controls that a conversation was told last, and the ids by which the model can name them. `decision` turns an id into the place on the newest list. `SKYPLANE_DESKTOP_TREE_CHANGES=0` turns both off |
 | None | `prompt/writing.md` | The built-in Humanizer: how to word a text for the user |
 | `DecisionPrompt`: decisions, `StreamingDecisionParser` | `decision`, `decision/stream` | |
 | `DecisionPrompt`: `CancellableProcess` | `cli/process` | A process group on Linux and macOS, and a job on Windows. There it also finds the program behind the `.cmd` file of npm, which takes no line breaks |

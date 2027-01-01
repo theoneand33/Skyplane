@@ -29,7 +29,7 @@ impl KeyStore for Keys {
     }
 }
 
-fn registry(stored: &[(&str, &str)], environment: &'static [(&str, &str)], transport: Arc<Reply>) -> Registry {
+pub fn registry(stored: &[(&str, &str)], environment: &'static [(&str, &str)], transport: Arc<Reply>) -> Registry {
     let stored = stored.iter().map(|(id, key)| ((*id).to_owned(), (*key).to_owned())).collect();
     let environment: cg_providers::registry::Environment =
         Box::new(|name| environment.iter().find(|(known, _)| *known == name).map(|(_, value)| (*value).to_owned()));

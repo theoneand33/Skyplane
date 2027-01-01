@@ -444,6 +444,8 @@ pub struct MemoryUpdate {
 pub struct TokenUsage {
     pub input_tokens: u64,
     pub cached_input_tokens: u64,
+    /// New ones that were put into the cache, where the service counts them apart from `input_tokens`.
+    pub written_input_tokens: u64,
     pub output_tokens: u64,
     pub estimated_cost_usd: Option<f64>,
 }
