@@ -155,21 +155,21 @@ fn a_known_list_of_controls_is_not_repeated() {
     assert!(whole.text.contains(&format!("(Accessibility summary):\n{list}")) && whole.places.is_empty());
 
     let bold = told(&list.replace("val=\"off\"", "val=\"on\""));
-    assert!(bold.contains("changes:\nnow: #3 toggle button \"Bold\" val=\"on\" @(40,10 20x20)\n\n"), "{bold}");
+    assert!(bold.contains("changes:\nnow: #2 toggle button \"Bold\" val=\"on\" @(40,10 20x20)\n\n"), "{bold}");
 
     // The number of every later control changes with a new one, and that does not matter.
     let added = told(&list.replace("[7] push button", "[7] menu \"Font\" @(5,5 9x9)\n[8] push button"));
     let expected = "changes:
-new: #15 push button \"Redo the last change\" @(130,10 20x20)
-new: #16 menu \"Font\" @(5,5 9x9)
-new: #17 push button \"Insert a picture\" @(160,10 20x20)
-gone: #8-#9
+new: #14 push button \"Redo the last change\" @(130,10 20x20)
+new: #15 menu \"Font\" @(5,5 9x9)
+new: #16 push button \"Insert a picture\" @(160,10 20x20)
+gone: #7-#8
 ";
     assert!(added.contains(expected), "the two next to it have another neighbor: {added}");
 
     let focused = told(&list.replace("document\" @", "document\" focused @"));
-    assert!(focused.contains("\nnow: #6 entry \"Name of the document\" focused @(70,10 20x20)\n"), "{focused}");
-    assert!(told(r#"[0] dialog "Open" @(1,2 3x4)"#).contains("finds its place:\n#15 dialog"), "another window");
+    assert!(focused.contains("\nnow: #5 entry \"Name of the document\" focused @(70,10 20x20)\n"), "{focused}");
+    assert!(told(r#"[0] dialog "Open" @(1,2 3x4)"#).contains("finds its place:\n#14 dialog"), "another window");
 }
 
 /// A tool bar and the rows `first` to `last` of a page, the first of them at `top`. Every row has the same button.
@@ -331,6 +331,32 @@ fn no_id_goes_to_another_button_whatever_happens_to_the_rows() {
         }
     }
     assert!(kept > 1_000, "only {kept} kept their ids");
+}
+
+#[test]
+fn what_is_not_a_control_gets_no_id_and_is_told_in_full() {
+    let areas = "[Scroll areas] @(300,300 500x400), @(40,300 60x400)";
+    let list = |areas: &str| format!("[Desktop] KDE\n[Open Apps] Kate\n{}{areas}", page(1, 20, 50.0, 20.0));
+    let first = next_message(&list(areas), Controls::Ids, &Known::default());
+    assert!(first.text.contains("finds its place:\n[Desktop] KDE\n[Open Apps] Kate\n#1 push button"), "{}", first.text);
+    assert!(first.text.contains(&format!("\n{areas}\n")) && first.places.len() == 42, "{}", first.text);
+    let moved = "[Scroll areas] @(300,320 500x400), @(40,320 60x400)";
+    let second = next_message(&list(moved), Controls::Ids, &first.known);
+    assert!(second.text.contains(&format!("changes:\nnow: {moved}\n")) && !second.text.contains("Open Apps"), "{}", second.text);
+    let third = next_message(&list(""), Controls::Ids, &second.known);
+    assert!(third.text.contains("changes:\ngone: [Scroll areas]\n"), "{}", third.text);
+}
+
+#[test]
+fn a_label_with_the_word_for_a_state_is_still_whole() {
+    let list = |label: &str| {
+        let button = format!("[9] push button \"Remove {label} item\" disabled @(50,10 20x20)\n");
+        page(1, 20, 50.0, 20.0).replace("[1] push button", &format!("{button}[1] push button"))
+    };
+    let first = next_message(&list("focused"), Controls::Ids, &Known::default());
+    let second = next_message(&list("disabled"), Controls::Ids, &first.known);
+    assert!(second.text.contains("push button \"Remove disabled item\" disabled @(50,10 20x20)"), "{}", second.text);
+    assert!(!second.places.contains_key(&2), "another button: {}", second.text);
 }
 
 #[test]

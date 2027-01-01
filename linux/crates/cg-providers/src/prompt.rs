@@ -123,7 +123,7 @@ pub fn for_next_step(context: &TurnContext, tells: Controls, known: &Known) -> M
 fn by_id(told: &Told) -> String {
     match told {
         Told::Whole(list) => format!(
-            "\nVisible UI elements (Accessibility summary). Each begins with its id, which it keeps when it moves. For an action on one of them write the id instead of x and y, as in [\"click\",\"#12\",reason], and for an annotation on one as its rect or point, as in \"rect\":\"#12\". Skyplane finds its place:\n{list}"
+            "\nVisible UI elements (Accessibility summary). Each control begins with its id, which it keeps when it moves. For an action on one of them write the id instead of x and y, as in [\"click\",\"#12\",reason], and for an annotation on one as its rect or point, as in \"rect\":\"#12\". Skyplane finds its place:\n{list}"
         ),
         Told::Changes(changes) if changes.is_empty() => {
             "\nVisible UI elements (Accessibility summary): exactly those of the message before, with the same ids.".into()

@@ -8,7 +8,7 @@ use cg_core::models::Rect2D;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Known {
     list: String,
-    /// The id of the control in each line.
+    /// The id of each control in it.
     ids: Vec<u32>,
     /// The next free id. None is used twice in a conversation, since the model still has the old messages.
     next: u32,
@@ -26,21 +26,21 @@ impl Known {
         Self { next: self.next, ..Self::default() }
     }
 
-    /// The next list. Each line gets the id that `kept` gives, or a new one.
+    /// The next list. Each control gets the id that `kept` gives, or a new one.
     fn then(&self, list: String, kept: impl Fn(usize) -> Option<u32>) -> Self {
         let mut next = self.next;
         let mut new = || {
             next += 1;
             next - 1
         };
-        let ids = (0..list.lines().count()).map(|line| kept(line).unwrap_or_else(&mut new)).collect();
+        let ids = (0..entries(&list).len()).map(|control| kept(control).unwrap_or_else(&mut new)).collect();
         Self { list, ids, next }
     }
 
     /// What the model is told of the list `now`, and what it knows then. A control that is certain to be on both lists keeps its id.
     pub(super) fn tell(&self, now: String) -> (Told, Self) {
         let matches = Matches::new(&self.list, &now);
-        let known = self.then(now.clone(), |line| matches.from[line].map(|was| self.ids[was]));
+        let known = self.then(now.clone(), |control| matches.from[control].map(|was| self.ids[was]));
         let changes = matches.tell(&self.ids, &known.ids);
         let told = if self.ids.is_empty() || changes.len() * 2 >= now.len() {
             Told::Whole(known.with_ids())
@@ -55,8 +55,12 @@ impl Known {
     }
 
     fn with_ids(&self) -> String {
-        let line = |(id, entry): (u32, Entry)| format!("{}#{id} {}", entry.indent(), entry.describe());
-        self.controls().map(line).collect::<Vec<_>>().join("\n")
+        let mut ids = self.ids.iter();
+        let line = |line| match Entry::new(line) {
+            Some(entry) => ids.next().map(|id| format!("{}#{id} {}", entry.indent(), entry.describe())).unwrap_or_default(),
+            None => line.to_owned(),
+        };
+        self.list.lines().map(line).collect::<Vec<_>>().join("\n")
     }
 
     /// Where each control is, in pixels of the picture.

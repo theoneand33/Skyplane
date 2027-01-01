@@ -27,7 +27,7 @@ impl Place {
     }
 }
 
-/// A line of a list.
+/// A control, which is a line of a list that begins with its number.
 #[derive(Clone, Copy)]
 pub(super) struct Entry<'a> {
     line: &'a str,
@@ -39,16 +39,15 @@ pub(super) struct Entry<'a> {
 }
 
 impl<'a> Entry<'a> {
-    fn new(line: &'a str) -> Self {
-        let bare = line.trim();
-        let bare = match bare.strip_prefix('[').and_then(|rest| rest.split_once("] ")) {
-            Some((number, rest)) if number.bytes().all(|digit| digit.is_ascii_digit()) => rest,
-            _ => bare,
-        };
+    /// `None` for a line about something else, such as the open applications or the parts that scroll.
+    pub fn new(line: &'a str) -> Option<Self> {
+        let (number, bare) = line.trim().strip_prefix('[')?.split_once("] ")?;
+        if !number.bytes().all(|digit| digit.is_ascii_digit()) {
+            return None;
+        }
         let placed = bare.rsplit_once(" @(").and_then(|(told, place)| Some((told, Place::parse(place)?)));
         let (told, place) = placed.map_or((bare, None), |(told, place)| (told, Some(place)));
-        let end = [" val=\"", " focused", " disabled"].iter().filter_map(|mark| told.find(mark)).min();
-        Self { line, name: &told[..end.unwrap_or(told.len())], told, place }
+        Some(Self { line, name: name(told), told, place })
     }
 
     pub fn describe(&self) -> String {
@@ -62,8 +61,21 @@ impl<'a> Entry<'a> {
     }
 }
 
+/// The role and the label of a control. A label has no quotation marks in it, but can have any word.
+fn name(told: &str) -> &str {
+    let role = [" \"", " val=\"", " focused", " disabled"].iter().filter_map(|end| told.find(end)).min().unwrap_or(told.len());
+    let label = told[role..].strip_prefix(" \"").and_then(|label| label.find('"')).map_or(0, |end| end + 3);
+    &told[..role + label]
+}
+
 pub(super) fn entries(list: &str) -> Vec<Entry<'_>> {
-    list.lines().map(Entry::new).collect()
+    list.lines().filter_map(Entry::new).collect()
+}
+
+/// The lines that are not about a control, and how each begins, such as `[Open Apps]`.
+fn remarks(list: &str) -> Vec<(&str, &str)> {
+    let begins = |line: &str| line.find(']').map_or(line.len(), |end| end + 1);
+    list.lines().filter(|line| Entry::new(line).is_none()).map(|line| (&line[..begins(line)], line)).collect()
 }
 
 /// The places of each name in the list.
@@ -86,6 +98,8 @@ enum Moved {
 
 /// Which control of an old list each one of a new list is.
 pub(super) struct Matches<'a> {
+    before: &'a str,
+    now: &'a str,
     old: Vec<Entry<'a>>,
     new: Vec<Entry<'a>>,
     /// For each new control, which old one it is, if that is certain.
@@ -113,7 +127,7 @@ impl<'a> Matches<'a> {
             }
         }
         let by = votes.into_iter().filter(|(_, count)| *count > 1).max_by_key(|(by, count)| (*count, *by)).map(|(by, _)| by);
-        Self { old, new, from, by }
+        Self { before, now, old, new, from, by }
     }
 
     fn moved(&self, was: usize, index: usize) -> Moved {
@@ -134,7 +148,11 @@ impl<'a> Matches<'a> {
     /// of the new ones. Of what moved together it is told only how many there are, since it need not know the places.
     pub fn tell(&self, before: &[u32], now: &[u32]) -> String {
         let mut moved = 0;
-        let mut lines = Vec::new();
+        let (remarks_before, remarks) = (remarks(self.before), remarks(self.now));
+        let is_new = |remark: &&(&str, &str)| !remarks_before.contains(remark);
+        let is_gone = |(begins, _): &&(&str, &str)| !remarks.iter().any(|(other, _)| other == begins);
+        let mut lines: Vec<String> = remarks.iter().filter(is_new).map(|(_, line)| format!("now: {line}")).collect();
+        lines.extend(remarks_before.iter().filter(is_gone).map(|(begins, _)| format!("gone: {begins}")));
         for (index, entry) in self.new.iter().enumerate() {
             let what = match self.from[index] {
                 None => "new",
