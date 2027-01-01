@@ -2,7 +2,6 @@
 //! it comes.
 
 use crate::support::*;
-use cg_core::clock::monotonic_ms;
 use cg_core::engine::TurnEnd;
 use cg_core::key_chord::Modifier;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, ModelDecision, ScreenFrame};
@@ -10,6 +9,7 @@ use cg_core::ports::{DecisionChunk, ProviderError};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use tokio::time::Instant;
 
 const LETTER: &str = "Dear Anna, thank you for the invitation. I will be there at noon.";
 
@@ -362,9 +362,10 @@ async fn a_screen_that_changed_after_aiming_is_not_clicked() {
 async fn the_look_at_a_result_waits_from_the_action_and_not_from_the_end_of_the_answer() {
     // The answer goes on for 2 s after the click, and the pause of 1 s is over by then. One after the other they would
     // take 3 s, and a click that waited for the answer would leave only the pause.
-    for (delay, at_least, at_most) in [(2_000, 1_500.0, 2_500.0), (0, 1_000.0, 5_000.0)] {
+    for (delay, at_least, at_most) in [(2_000, 1_500, 2_500), (0, 1_000, 5_000)] {
         let go = click(540.0, 112.0);
         // Both write down the time themselves, since a test that watches them notices it late on a busy computer.
+        // They keep the `Instant`, since the difference of two `monotonic_ms` can round a wait of 1 s to just below it.
         let (clicked, asked) = (Arc::new(OnceLock::new()), Arc::new(OnceLock::new()));
         let model = Model::answering({
             let (go, clicked, asked) = (go.clone(), clicked.clone(), asked.clone());
@@ -372,7 +373,7 @@ async fn the_look_at_a_result_waits_from_the_action_and_not_from_the_end_of_the_
                 if clicked.get().is_none() {
                     return Ok(check(vec![go.clone()]));
                 }
-                asked.get_or_init(monotonic_ms);
+                asked.get_or_init(Instant::now);
                 Ok(done(vec![]))
             }
         });
@@ -380,13 +381,13 @@ async fn the_look_at_a_result_waits_from_the_action_and_not_from_the_end_of_the_
         let world = world(model.writing(vec![whole(0, go)]).delay(ms(delay)))
             .showing(form(None))
             .on_action(move |_, _| {
-                click_time.get_or_init(monotonic_ms);
+                click_time.get_or_init(Instant::now);
             })
             .config(|c| c.settle = ms(1_000));
         let (_, result) = world.run("Do it").await;
         assert_eq!(result.end, TurnEnd::Succeeded);
-        let passed = asked.get().unwrap() - clicked.get().unwrap();
-        assert!((at_least..at_most).contains(&passed), "{passed}");
+        let passed = asked.get().unwrap().duration_since(*clicked.get().unwrap());
+        assert!((ms(at_least)..ms(at_most)).contains(&passed), "{passed:?}");
     }
 }
 
