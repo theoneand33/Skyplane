@@ -134,7 +134,7 @@ skyplane-desktop voice transcribe speech.wav
 skyplane-desktop voice listen
 ```
 
-`SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop` prints how long each stage of your requests took: names and times, nothing of what was said or shown. `SKYPLANE_DESKTOP_TREE_CHANGES=0` has command-line agents told every control of the window in each step, not only what changed.
+`SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop` prints how long each stage of your requests took: names and times, nothing of what was said or shown. `SKYPLANE_DESKTOP_TREE_CHANGES=0` has command-line agents told every control of the window in each step, not only what changed. `SKYPLANE_DESKTOP_SETS_TEXT=0` has every text typed, also where a field could take it directly.
 
 ## Test
 

@@ -8,7 +8,7 @@
 | `InputController`: events | `input`, `input/{libei,virtual_input,keymap}` | libei through the RemoteDesktop portal, or the virtual devices of wlroots |
 | `InstalledApplicationIndex`, `BrowserLauncher` | `apps`, `apps/{desktop_entry,system}` | `.desktop` files; web addresses go to the default browser, which is then brought to the front |
 | `ScreenCaptureService` | `capture`, `capture/{picture,pipewire}` | ScreenCast portal and PipeWire |
-| `AccessibilityService` | `accessibility`, `accessibility/outline` | AT-SPI2. Also gives the field with the keyboard a new text, for `engine/replace` |
+| `AccessibilityService` | `accessibility`, `accessibility/outline` | AT-SPI2. Also gives the field with the keyboard a new text, for `engine/replace`, and decides in which that is safe |
 | `NSWorkspace` and the window list | `windows`, and one module there for each kind of compositor | See the table in `windows.rs` |
 | `PermissionsManager` | `portal` | One consent for screen, pointer and keyboard, remembered until revoked where the portal can |
 | `GlobalHotkeyManager` | `hotkeys` | `hotkeys/claims` asks Hyprland for the keys through `vicinae_hotkey_manager_v1`, because its portal never gives any. Elsewhere the GlobalShortcuts portal, or `skyplane-desktop press` and `release` over D-Bus. `hotkeys/keys` makes clean presses and releases of what each desktop reports |

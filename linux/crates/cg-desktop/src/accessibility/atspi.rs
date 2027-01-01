@@ -10,6 +10,7 @@ use ::atspi::connection::set_session_accessibility;
 use ::atspi::events::object::StateChangedEvent;
 use ::atspi::object_ref::ObjectRefOwned;
 use ::atspi::proxy::accessible::{AccessibleProxy, ObjectRefExt};
+use ::atspi::proxy::application::ApplicationProxy;
 use ::atspi::proxy::collection::CollectionProxy;
 use ::atspi::proxy::component::ComponentProxy;
 use ::atspi::proxy::editable_text::EditableTextProxy;
@@ -301,9 +302,15 @@ impl AtSpi {
             return None;
         }
         let bus = self.connection.connection();
-        let (name, description, text, interfaces) =
-            tokio::join!(proxy.name(), proxy.description(), text(bus, object, WHOLE), proxy.get_interfaces());
-        let can_be_set = interfaces.is_ok_and(|interfaces| interfaces.contains(Interface::EditableText));
+        let (name, description, text, interfaces, toolkit) = tokio::join!(
+            proxy.name(),
+            proxy.description(),
+            text(bus, object, WHOLE),
+            proxy.get_interfaces(),
+            toolkit(bus, &proxy)
+        );
+        let can_be_set = interfaces.is_ok_and(|interfaces| interfaces.contains(Interface::EditableText))
+            && toolkit.is_some_and(|(name, version)| loses_nothing(&name, &version));
         let labels = [name.ok()?, description.ok()?];
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let is_private = is_credential(role.name(), &labels, text.as_deref().unwrap_or_default())
@@ -494,6 +501,30 @@ async fn text(connection: &Connection, object: &ObjectRefOwned, limit: i32) -> O
     text_proxy(connection, object).await?.get_text(0, limit).await.ok()
 }
 
+/// The name and the version of the toolkit that the application of `object` was made with.
+async fn toolkit(connection: &Connection, object: &AccessibleProxy<'_>) -> Option<(String, String)> {
+    let root = object.get_application().await.ok()?;
+    let application = ApplicationProxy::builder(connection).destination(root.name()?.clone()).ok()?;
+    let application = application.path(root.path().clone()).ok()?.cache_properties(CacheProperties::No).build().await.ok()?;
+    tokio::try_join!(application.toolkit_name(), application.version()).ok()
+}
+
+/// Whether the fields of this toolkit can get a text without the keyboard. Only those of GTK 3: in GTK 4 and Qt, Ctrl+Z then
+/// does not bring back what the user had typed, or the application does not hear of the change and keeps the old text. See
+/// `docs/performance.md`.
+fn loses_nothing(toolkit: &str, version: &str) -> bool {
+    // GTK 4 calls itself "GTK".
+    toolkit == "gtk" && version.starts_with("3.")
+}
+
+/// Whether all of the text, which has `count` letters, is of one kind that the user can change. Typing leaves alone what an
+/// application protects, and a new text would not.
+async fn is_uniform(connection: &Connection, object: &ObjectRefOwned, count: usize) -> Option<bool> {
+    let (attributes, start, end) = text_proxy(connection, object).await?.get_attribute_run(0, false).await.ok()?;
+    let is_protected = attributes.get("editable").is_some_and(|value| value == "false");
+    Some(!is_protected && start == 0 && usize::try_from(end).ok()? >= count)
+}
+
 /// Puts `new` in place of all that is in the field, with the cursor at its end, and returns what was in it. `None` if it held
 /// something else than `only_over`, or if the field does not have the new text then, such as one that takes only a few
 /// letters. That one gets its old text back, which nothing else may be able to do.
@@ -503,8 +534,11 @@ async fn replace_text(connection: &Connection, object: &ObjectRefOwned, new: &st
     let asked = async { tokio::join!(states, text(connection, object, -1)) };
     let (states, old) = timeout(SET_LIMIT, asked).await.ok()?;
     let (states, old) = (states?, old?);
-    if only_over.is_some_and(|expected| expected != old) {
-        return None;
+    match only_over {
+        Some(expected) if expected != old => return None,
+        // The text came from here. What the application has marked in it since, such as a misspelled word, may go.
+        Some(_) => {}
+        None => timeout(SET_LIMIT, is_uniform(connection, object, old.chars().count())).await.ok()??.then_some(())?,
     }
     // Typed, these are keys: in a single line Return sends it, and Tab goes to the next field.
     let is_plain = |c: char| !c.is_control() || c == '\n' && states.contains(State::MultiLine);
@@ -613,5 +647,19 @@ async fn follow_focus(
         };
         let is_password = timeout(FOCUS_LIMIT, role).await.ok().flatten() == Some(Role::PasswordText);
         *lock(&password) = is_password.then(|| change.item.clone());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loses_nothing;
+
+    #[test]
+    fn only_what_is_certainly_gtk_3_gets_a_text_without_the_keyboard() {
+        assert!(loses_nothing("gtk", "3.24.52"));
+        let others = [("GTK", "4.22.5"), ("gtk", "4.0.0"), ("Qt", "6.11.3"), ("Qt", "3.3"), ("gtk", ""), ("", "3.24.52")];
+        for (name, version) in others {
+            assert!(!loses_nothing(name, version), "{name} {version}");
+        }
     }
 }

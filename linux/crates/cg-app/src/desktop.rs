@@ -39,8 +39,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-/// Set to 1, a text that follows on "select all" of the same answer goes to the field itself where that takes it. Off by default,
-/// since some applications cannot undo that and others do not hear of it, see `docs/performance.md`.
+/// Set to 0, every text is typed, also one that replaces all of a field which could take it directly.
 const SETS_TEXT: &str = "SKYPLANE_DESKTOP_SETS_TEXT";
 /// How long letting go of the desktop may take.
 const CLOSE_LIMIT: Duration = Duration::from_secs(5);
@@ -87,7 +86,7 @@ async fn start(settings: Arc<SettingsFile>, updater: Arc<Updater>) -> Result<(Li
 
     // The setup puts the user's own in its place before anything is asked of it.
     let any_provider = registry.provider(SUBSCRIPTIONS[0].id, None).await.ok_or("There is no model provider.")?;
-    let sets_text = std::env::var_os(SETS_TEXT).is_some_and(|value| value == "1");
+    let sets_text = std::env::var_os(SETS_TEXT).is_none_or(|value| value != "0");
     let config = EngineConfig { sets_text, ..EngineConfig::default() };
     let engine = TurnEngine::new(any_provider, desktop.clone(), desktop.clone(), memory.clone(), config);
     let engine = Arc::new(engine);

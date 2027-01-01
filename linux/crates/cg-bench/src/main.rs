@@ -27,22 +27,22 @@ struct Cli {
     command: Task,
 }
 
-/// Experiments of the engine, each off without its option.
+/// Parts of the engine that can be left out.
 #[derive(clap::Args, Clone, Copy)]
 struct Tries {
-    /// With `EngineConfig::sets_text`.
+    /// Without `EngineConfig::sets_text`.
     #[arg(long)]
-    sets_text: bool,
+    types_all: bool,
 }
 
 impl Tries {
     fn config(self) -> EngineConfig {
-        EngineConfig { sets_text: self.sets_text, ..EngineConfig::default() }
+        EngineConfig { sets_text: !self.types_all, ..EngineConfig::default() }
     }
 
     /// The same for another process.
     fn options(self) -> impl Iterator<Item = &'static str> {
-        self.sets_text.then_some("--sets-text").into_iter()
+        self.types_all.then_some("--types-all").into_iter()
     }
 }
 

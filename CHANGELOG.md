@@ -7,6 +7,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 ### Changed
 
 - With Claude Code, Codex and other command-line agents, each further step of a task sends only what changed in the window instead of every control again. That takes fewer tokens of your plan. In lists where every row has the same button, Claude also starts to act about a fifth of a second sooner. To turn it off, start Skyplane with `SKYPLANE_DESKTOP_TREE_CHANGES=0`.
+- On Linux, when Skyplane replaces all of the text in a field of a GTK 3 application, the new text is there at once instead of being typed, about half a second sooner. It cannot end up in another field, and “undo that” brings the old text back. In all other applications it is typed as before. To have it typed everywhere, start Skyplane with `SKYPLANE_DESKTOP_SETS_TEXT=0`.
 
 ## [0.2.1](https://github.com/theoneand33/Skyplane/releases/tag/v0.2.1) · 2026-12-30
 
