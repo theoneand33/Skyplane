@@ -365,6 +365,8 @@ async fn a_web_address_brings_the_browser_to_the_front() {
     run(&executor, &open("https://kde.org")).await.unwrap();
     assert_eq!(desk.desktop.borrow().front().unwrap().id, "web");
 
+    assert_eq!(executor.browser().await.as_deref(), Some("Firefox"));
+
     let (_, executor) = on(browser());
     let outcome = run(&executor, &open("https://kde.org")).await.unwrap();
     assert_eq!(outcome.detail, "Opened URL https://kde.org, but Firefox did not come to the front");

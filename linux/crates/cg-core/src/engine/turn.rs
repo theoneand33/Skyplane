@@ -11,6 +11,7 @@ use super::context::{Asked, HISTORY_IN_CONTEXT};
 use super::early::{Early, Ran};
 use super::hand::{Cancelled, Hand};
 use super::proof;
+use super::record::Record;
 use super::repeats::Repeats;
 use super::scrolling::{LastScroll, is_short, measured, told};
 use super::{Fault, STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, Source, TurnEnd, TurnResult, undo};
@@ -33,6 +34,8 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 const UNVERIFIED_REPLY: &str = "Could not verify the task in this turn.";
+const NOT_IN_FRONT: &str = "This was opened already, but it is not seen in front yet, so look at whether it is there or still \
+                            loading before you open anything again";
 const NOT_UNDERSTOOD: &str = "An action of your answer could not be understood. Neither it nor anything after it was done. Files cannot be \
                               dropped by their path: use the application's file picker.";
 const NOTHING_MOVED_REPLY: &str = "Nothing moved. This may be the end of it.";
@@ -55,6 +58,7 @@ pub(super) struct Turn {
     /// Whether it is written down how far this turn gets.
     is_recorded: bool,
     outcomes: Vec<ActionOutcome>,
+    record: Record,
     /// The last thing the assistant said.
     reply: String,
     /// What the last decision was about, in a few words.
@@ -73,6 +77,8 @@ pub(super) struct Turn {
     result: Option<ScreenFrame>,
     /// The control this round's click was matched to by its label, without the model.
     target: Option<Control>,
+    /// The application that this round's step of a routine opens without the model.
+    opens: Option<String>,
     /// This round's decision is not the model's.
     is_direct: bool,
     /// The model said that it cannot do without.
@@ -155,6 +161,7 @@ impl Turn {
             left: None,
             is_recorded: false,
             outcomes: Vec::new(),
+            record: Record::default(),
             reply: String::new(),
             status: String::new(),
             rounds: 0,
@@ -166,6 +173,7 @@ impl Turn {
             ended_ms: 0.0,
             result: None,
             target: None,
+            opens: None,
             is_direct: false,
             needs_picture: false,
             acted_on: None,
@@ -178,6 +186,9 @@ impl Turn {
     pub(super) async fn run(mut self) -> TurnResult {
         trace::mark(Stage::TurnStarted);
         let end = self.rounds().await;
+        if let Some(result) = &self.result {
+            self.record.seen(result);
+        }
         trace::mark(Stage::TurnEnded);
         let is_refused = matches!(end, Err(Stop::Refused(_)));
         if is_refused {
@@ -240,6 +251,7 @@ impl Turn {
             reply,
             fault,
             outcomes: self.outcomes,
+            deeds: self.record.into_deeds(),
             steps: self.decisions,
             can_continue,
             can_retry: end == TurnEnd::Failed && !is_refused,
@@ -288,6 +300,7 @@ impl Turn {
         };
         self.show(AssistantState::Thinking { label })?;
         let frame = self.observe().await?;
+        self.record.seen(&frame);
         let early = Early::new(&self.hand);
         if let Some((decision, ran)) = self.put_back(&frame).await? {
             self.present(&decision, &frame, &early)?;
@@ -310,12 +323,18 @@ impl Turn {
                 if is_waiting(&decision) && !self.budget.can_wait(started_ms) {
                     return failed(STILL_WAITING_REPLY);
                 }
-                self.present(&decision, decision.seen.as_deref().unwrap_or(&frame), &early)?;
+                let presented = self.present(&decision, decision.seen.as_deref().unwrap_or(&frame), &early);
+                if presented.is_err() {
+                    early.stop();
+                }
                 let (ran, drawn) = early.finish().await;
+                self.keep(&ran);
+                presented?;
                 (decision, ran, drawn)
             }
             Err(Stop::Fault(fault)) => {
                 let (ran, drawn) = early.finish().await;
+                self.keep(&ran);
                 if ran.is_empty() {
                     return Err(Stop::Fault(fault));
                 }
@@ -325,7 +344,11 @@ impl Turn {
                 let actions = whole.map(|ran| ran.action.clone()).collect();
                 (ModelDecision { actions, is_cut: true, ..ModelDecision::default() }, ran, drawn)
             }
-            Err(stop) => return Err(stop),
+            Err(stop) => {
+                early.stop();
+                self.keep(&early.finish().await.0);
+                return Err(stop);
+            }
         };
         // A model that went on looking means the places of what it saw last, so everything is judged and checked on that.
         let frame = decision.seen.as_deref().cloned().unwrap_or(frame);
@@ -343,15 +366,31 @@ impl Turn {
         self.conclude(decision, acted, waiting_since).await
     }
 
+    /// Records what was done before the whole decision was known.
+    fn keep(&mut self, ran: &[Ran]) {
+        for Ran { action, on, performed, part, ended_ms } in ran {
+            if part.is_some() && performed.outcome.skipped_due_to_stale_frame {
+                self.record.begun_text(action, on, *ended_ms);
+            } else {
+                self.record.ended(action, on, &performed.outcome, *ended_ms);
+            }
+        }
+    }
+
     /// Looks at what the round's actions did, and tells how it ended.
     async fn conclude(&mut self, decision: &ModelDecision, acted: Acted, waiting_since: Option<f64>) -> Step<Round> {
         self.hand.live()?;
-        let goal = proof::Goal { steps: &acted.steps, shows: decision.shows.as_deref() };
+        let opens = self.opens.take();
+        let goal = proof::Goal { steps: &acted.steps, shows: decision.shows.as_deref(), front: opens.as_deref() };
         // An answer that broke off between two actions did so on a new look.
         if acted.used_desktop && self.result.is_none() {
             // Without an end that anybody has to see there is nothing to wait for.
             let is_last = acted.complete && decision.done && self.scrolled.is_none();
             let shared = self.hand.shared.clone();
+            if goal.front.is_some() {
+                // The next step looks at it, so it also gets the time to draw itself.
+                self.hand.sleep(shared.config.settle).await?;
+            }
             let mut watch = proof::Watch::new(goal, &shared.config);
             let limit = if is_last && decision.needs_verification { watch.limit() } else { shared.config.settle };
             let mut has_answered = |now: &ScreenFrame| !decision.needs_verification || watch.is_over(now);
@@ -375,6 +414,13 @@ impl Turn {
             })
         };
         let is_done = acted.complete && decision.done && !is_stuck && (!decision.needs_verification || is_shown());
+        if goal.front.is_some()
+            && acted.complete
+            && !is_done
+            && let Some(outcome) = self.outcomes.last_mut()
+        {
+            outcome.detail = format!("{}. {NOT_IN_FRONT}", outcome.detail);
+        }
         Ok(if is_done { Round::Done } else { round })
     }
 
@@ -395,6 +441,7 @@ impl Turn {
         let Some((opening, decision)) = self.begun.opening.take() else { return Ok(None) };
         self.show(AssistantState::Thinking { label: decision.status_label.clone() })?;
         let ran = self.hand.cancel.run_until_cancelled(opening.ran()).await.flatten();
+        self.keep(ran.as_slice());
         self.hand.live()?;
         Ok(ran.map(|ran| (decision, ran)))
     }
@@ -421,8 +468,14 @@ impl Turn {
     async fn decide(&mut self, frame: &ScreenFrame, early: &Early) -> Step<ModelDecision> {
         let desktop = &*self.hand.shared.desktop;
         let (last_scroll, last_step) = self.hand.shared.what_was_last();
-        let direct = match self.taught {
-            // Whoever taught it saw that the screen was right for it. Now the model has to.
+        let direct = match &self.taught {
+            // Whoever taught it saw that the screen was right for it. Now the model has to, unless any screen is.
+            Some(taught) if self.rounds == 0 => {
+                super::direct::taught_opening(&taught.instruction, desktop).await.map(|(decision, front)| {
+                    self.opens = Some(front);
+                    super::direct::Direct { decision, target: None }
+                })
+            }
             Some(_) => None,
             None => {
                 let routines = self.routines();

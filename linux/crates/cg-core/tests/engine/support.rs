@@ -281,6 +281,10 @@ impl DesktopExecutor for Desktop {
         (self.installed)(name)
     }
 
+    async fn browser(&self) -> Option<String> {
+        Some("Firefox".into())
+    }
+
     async fn can(&self, control: DesktopControl) -> bool {
         (self.can)(control)
     }

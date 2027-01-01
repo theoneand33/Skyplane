@@ -168,6 +168,20 @@ pub(super) async fn opening(instruction: &str, desktop: &dyn DesktopExecutor) ->
     Some(decision(status, action, !opening.goes_on))
 }
 
+/// The same for a step of a routine that only opens or switches to something, with the name of the application that has to
+/// be in front once that is done. It fits whatever is on the screen, while any other step is for the model to judge.
+pub(super) async fn taught_opening(instruction: &str, desktop: &dyn DesktopExecutor) -> Option<(ModelDecision, String)> {
+    let [DesktopRequest::Open(Opening { what, goes_on: false })] = <[DesktopRequest; 1]>::try_from(steps(instruction)?).ok()?
+    else {
+        return None;
+    };
+    let (status, action) = open(what, desktop).await?;
+    let name = action.app_name.clone()?;
+    let front = if name.contains("://") { desktop.browser().await? } else { name };
+    // Nothing may rest on it before it is seen there.
+    Some((ModelDecision { needs_verification: true, ..decision(status, action, true) }, front))
+}
+
 pub(super) fn decision(status_label: String, action: DesktopAction, done: bool) -> ModelDecision {
     ModelDecision { status_label, actions: vec![action], done, needs_verification: !done, ..ModelDecision::default() }
 }

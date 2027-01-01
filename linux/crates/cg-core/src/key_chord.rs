@@ -65,6 +65,14 @@ impl KeyChord {
     }
 }
 
+/// As [`KeyChord::parse`] reads it.
+impl std::fmt::Display for KeyChord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.modifiers.iter().try_for_each(|held| write!(f, "{}+", held.name()))?;
+        f.write_str(&self.key)
+    }
+}
+
 fn key_name(raw: &str) -> Option<String> {
     if raw == " " {
         return Some("space".into());

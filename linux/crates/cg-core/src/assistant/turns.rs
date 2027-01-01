@@ -8,7 +8,7 @@ use crate::models::{DesktopActionKind as Kind, TurnEvent};
 use crate::phrases::{adds_nothing, goes_on};
 use crate::trace::{self, Stage};
 use std::time::Duration;
-use tokio::sync::oneshot;
+use tokio::sync::oneshot::{self, error::TryRecvError};
 
 /// Time for the window the user came from to get the keyboard back.
 const FOCUS_RETURN: Duration = Duration::from_millis(120);
@@ -129,7 +129,9 @@ impl Actor {
         let (stop, stopped) = oneshot::channel();
         let (engine, messages) = (self.engine.clone(), self.messages.clone());
         let ((settled, done), work) = (self.take_turns(), instruction.clone());
+        let is_taught = self.is_teaching();
         tokio::spawn(async move {
+            // The next turn begins once this is gone.
             let _done = done;
             tokio::pin!(stopped);
             let begun = async {
@@ -152,21 +154,31 @@ impl Actor {
             if !work.origin.is_spoken() {
                 tokio::time::sleep(FOCUS_RETURN).await;
             }
+            // Stopped during these waits, it must not begin.
+            if !matches!(stopped.try_recv(), Err(TryRecvError::Empty)) {
+                let _ = messages.send(Message::Interrupted);
+                return;
+            }
             let mut events = engine.subscribe();
             let turn = engine.submit_begun(&work.text, begun);
             tokio::pin!(turn);
             let result = loop {
                 tokio::select! {
                     biased;
+                    // First, so that a stop always finds the turn begun and can end it.
+                    result = &mut turn => break result,
                     reason = &mut stopped => {
                         engine.interrupt(reason.unwrap_or("Stopped")).await;
                         let _ = messages.send(Message::Interrupted);
+                        if is_taught {
+                            // The lesson needs it before the turn that goes on with the step is over.
+                            let _ = messages.send(Message::LeftOff(id, turn.await.deeds));
+                        }
                         return;
                     }
                     Some(event) = events.recv() => {
                         let _ = messages.send(Message::Turn(id, event));
                     }
-                    result = &mut turn => break result,
                 }
             };
             while let Ok(event) = events.try_recv() {
@@ -182,7 +194,7 @@ impl Actor {
     pub(super) fn stop_turn(&mut self, reason: &'static str) -> bool {
         self.set_confirmation(None);
         let Some(turn) = self.turn.take() else { return false };
-        self.learn_later(&turn.instruction.text);
+        self.learn_later(turn.id, &turn.instruction.text);
         // It may have ended by itself.
         let _ = turn.stop.send(reason);
         self.signal(Signal::Clear);
@@ -274,9 +286,12 @@ impl Actor {
     }
 
     pub(super) fn turn_over(&mut self, id: u64, result: TurnResult) {
-        let Some(turn) = self.turn.take_if(|turn| turn.id == id) else { return };
+        let Some(turn) = self.turn.take_if(|turn| turn.id == id) else {
+            // It was over just before it was stopped.
+            return self.learn_done(id, &result.deeds);
+        };
         self.set_confirmation(None);
-        self.learn(&turn.instruction.text, &result);
+        self.learn(id, &turn.instruction.text, &result);
         self.look_for_unfinished();
         // After their own "no" the user knows.
         if result.can_retry {

@@ -2,11 +2,12 @@
 
 use crate::support::*;
 use cg_core::engine::TurnEnd;
-use cg_core::models::{DesktopAction, DesktopActionKind as Kind, ModelDecision, TurnContext};
+use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind, ModelDecision, ScreenFrame, TurnContext};
+use cg_core::ports::{DesktopError, Installed};
 use cg_core::routines::{Routine, Step};
 
 fn save(world: &World, name: &str, steps: &[&str]) {
-    let step = |text: &&str| Step { instruction: (*text).into(), actions: vec![format!("Click {text}")] };
+    let step = |text: &&str| Step { instruction: (*text).into(), actions: vec![format!("Click {text}")], ..Step::default() };
     Routine { name: name.into(), steps: steps.iter().map(step).collect() }.save(&world.memory).unwrap();
 }
 
@@ -192,4 +193,109 @@ async fn a_fault_in_a_step_is_still_known_as_one() {
     let result = world.engine.submit("Daily report").await;
     assert_eq!(result.reply, "“Daily report” stopped at step 2 of 2. Model error: no route");
     assert_eq!(result.fault.map(|fault| fault.source), Some(cg_core::engine::Source::Model));
+}
+
+// Steps that only open something
+
+fn apps(name: &str) -> Installed {
+    match name {
+        "Firefox" | "Notes" => Installed::One(name.into()),
+        _ => Installed::None,
+    }
+}
+
+/// Everything that is opened comes to the front at once, a page in Firefox.
+fn comes_up(action: &DesktopAction, screen: &mut ScreenFrame) {
+    let Some(name) = action.app_name.as_deref().filter(|_| action.kind.opens()) else { return };
+    let is_page = name.contains("://");
+    screen.frontmost_app = if is_page { "Firefox" } else { name }.into();
+    screen.window_title = format!("{name} is open");
+}
+
+#[tokio::test(start_paused = true)]
+async fn steps_that_only_open_something_need_no_model() {
+    let world = world(agent()).installed(apps).on_action(comes_up).start();
+    let steps = ["open Notes", "abre Firefox", "go to github.com", "ve a example.com", "cambia a Notes", "One"];
+    save(&world, "Daily report", &steps);
+    let result = world.engine.submit("Daily report").await;
+    assert_eq!(result.end, TurnEnd::Succeeded, "{}", result.reply);
+    assert_eq!(asked(&world), ["One"]);
+    assert_eq!(world.desktop.opened(), ["Notes", "Firefox", "https://github.com", "https://example.com", "Notes"]);
+    let contexts = world.model.contexts.lock().unwrap();
+    assert_eq!(contexts[0].frame.frontmost_app, "Notes", "the next step sees what was opened");
+    assert!(contexts[0].ms_since_last_action.is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_step_that_opens_what_is_in_front_already_needs_no_model() {
+    let world = world(agent()).installed(apps).showing(in_app("Notes", "org.notes")).start();
+    save(&world, "Daily report", &["switch to Notes"]);
+    assert_eq!(world.engine.submit("Daily report").await.end, TurnEnd::Succeeded);
+    assert_eq!((world.model.calls(), world.desktop.kinds()), (0, vec![Kind::FocusApp]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_step_that_does_more_than_open_something_goes_to_the_model() {
+    let steps = [
+        "open Firefox and search for cats",
+        "abre Firefox y busca gatos",
+        "open Notes and open Firefox",
+        "go to YouTube and search for cats",
+        "open Photoshop",
+        "press escape",
+    ];
+    for step in steps {
+        let world = world(agent()).installed(apps).on_action(comes_up).start();
+        save(&world, "Daily report", &[step]);
+        assert_eq!(world.engine.submit("Daily report").await.end, TurnEnd::Succeeded, "{step}");
+        assert_eq!((asked(&world), world.desktop.kinds()), (vec![step.to_owned()], vec![Kind::Click]), "{step}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_next_step_waits_until_what_was_opened_is_in_front() {
+    for (step, app) in [("open Notes", "Notes"), ("go to github.com", "Firefox")] {
+        let world = world(agent()).installed(apps).start();
+        save(&world, "Daily report", &[step, "One"]);
+        let turn = world.submit("Daily report");
+        until(|| !world.desktop.kinds().is_empty()).await;
+        // Something in the old window is not what was opened.
+        world.screen.change(|screen| screen.window_title = "Draft (changed)".into());
+        tokio::time::sleep(ms(1_000)).await;
+        assert_eq!(world.model.calls(), 0, "{step}");
+        world.screen.change(|screen| screen.frontmost_app = app.into());
+        assert_eq!(turn.await.unwrap().end, TurnEnd::Succeeded, "{step}");
+        assert_eq!(asked(&world), ["One"], "{step}");
+        assert_eq!(world.model.contexts.lock().unwrap()[0].frame.frontmost_app, app, "{step}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_model_takes_over_a_step_whose_opening_does_not_show() {
+    // The browser was in front before, so only a change in it shows the page.
+    for (step, front) in [("open Notes", "KWrite"), ("go to github.com", "KWrite"), ("go to github.com", "Firefox")] {
+        let world = world(Model::script(vec![done(vec![])])).installed(apps).showing(in_app(front, "front")).start();
+        save(&world, "Daily report", &[step]);
+        assert_eq!(world.engine.submit("Daily report").await.end, TurnEnd::Succeeded, "{step}");
+        assert_eq!((asked(&world), world.desktop.kinds()), (vec![step.to_owned()], vec![Kind::OpenApp]), "{step}");
+        let contexts = world.model.contexts.lock().unwrap();
+        let [told] = &contexts[0].previous_outcomes[..] else { panic!("{:?}", contexts[0].previous_outcomes) };
+        assert!(told.succeeded && told.detail.contains("opened already"), "{told:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_model_takes_over_a_step_whose_opening_fails() {
+    let world = world(agent())
+        .installed(apps)
+        .outcome(|action| match action.kind {
+            Kind::OpenApp => Err(DesktopError::Failed("Notes did not come to the front".into())),
+            _ => Ok(ActionOutcome::success(action, "ok")),
+        })
+        .start();
+    save(&world, "Daily report", &["open Notes"]);
+    assert_eq!(world.engine.submit("Daily report").await.end, TurnEnd::Succeeded);
+    assert_eq!(asked(&world), ["open Notes"]);
+    let contexts = world.model.contexts.lock().unwrap();
+    assert_eq!(contexts[0].previous_outcomes[0].detail, "Notes did not come to the front");
 }

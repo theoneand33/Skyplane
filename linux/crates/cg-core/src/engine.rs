@@ -23,6 +23,7 @@ mod observer;
 mod perform;
 mod progress;
 mod proof;
+mod record;
 mod repeats;
 mod replace;
 mod scrolling;
@@ -38,6 +39,7 @@ use crate::clock::monotonic_ms;
 use crate::memory::{MemoryError, MemoryStore, TaskRecord, TaskState};
 use crate::models::{ActionOutcome, AssistantState, PendingConfirmation, TurnEvent, new_id};
 use crate::ports::{DesktopExecutor, ModelProvider, ScreenCapture};
+use crate::routines::Deed;
 use observer::Observer;
 use progress::Progress;
 pub(crate) use progress::shorten;
@@ -185,6 +187,8 @@ pub struct TurnResult {
     /// Why it failed, if neither the instruction nor what was on the screen is the reason.
     pub fault: Option<Fault>,
     pub outcomes: Vec<ActionOutcome>,
+    /// What exactly was done, for a routine that is being taught.
+    pub deeds: Vec<Deed>,
     /// Decisions the model made.
     pub steps: usize,
     /// Whether it was cut off, and [`CONTINUE`] goes on with it.
@@ -390,6 +394,7 @@ impl TurnEngine {
                 reply: "Cancelled".into(),
                 fault: None,
                 outcomes: Vec::new(),
+                deeds: Vec::new(),
                 steps: 0,
                 can_continue: false,
                 can_retry: false,

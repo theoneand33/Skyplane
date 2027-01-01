@@ -7,7 +7,7 @@ use cg_core::assistant::{Cue, Order, SharingState, Signal};
 use cg_core::key_chord::Modifier;
 use cg_core::models::{AssistantState, DesktopAction, DesktopActionKind as Kind, ModelDecision, TurnContext};
 use cg_core::ports::SharingEvent;
-use cg_core::routines::{Routine, Step};
+use cg_core::routines::{Does, Routine, Step, Why};
 use std::time::Duration;
 
 fn labelled(reason: &str, action: DesktopAction) -> DesktopAction {
@@ -15,7 +15,7 @@ fn labelled(reason: &str, action: DesktopAction) -> DesktopAction {
 }
 
 fn step(instruction: &str) -> Step {
-    Step { instruction: instruction.into(), actions: Vec::new() }
+    Step { instruction: instruction.into(), ..Step::default() }
 }
 
 fn is_replay(context: &TurnContext) -> bool {
@@ -69,8 +69,9 @@ async fn a_task_taught_once_is_done_again_by_its_name() {
     user.says("Save the routine as Daily report.");
     assert_eq!(notice(&user, "Saved").await, "Saved “Daily report” with 2 steps. Say its name to run it.");
     let saved = Routine::all(&user.world.memory).unwrap();
-    let learned = |text: &str| Step { instruction: text.into(), actions: vec![format!("Click {text}")] };
-    assert_eq!(saved[0].steps, [learned("Export the budget"), learned("Send the export")], "what failed is no step");
+    let learned: Vec<_> = saved[0].steps.iter().map(|step| (step.instruction.as_str(), step.actions.join(", "))).collect();
+    let click = |text| (text, format!("Click {text}"));
+    assert_eq!(learned, [click("Export the budget"), click("Send the export")], "what failed is no step");
 
     let (calls, clicks) = (asked(&user).len(), user.world.desktop.count(Kind::Click));
     user.signals();
@@ -351,4 +352,105 @@ async fn a_model_that_fails_within_a_routine_is_told_with_the_settings_to_check(
         told,
         "“Daily report” stopped at step 1 of 2. Couldn't get an answer from Test: no route. Check Settings → Agent."
     );
+}
+
+/// What was recorded for the first step of the only routine.
+fn recorded(user: &User) -> Vec<Does> {
+    let routines = Routine::all(&user.world.memory).unwrap();
+    routines[0].steps[0].recorded.iter().map(|action| action.does.clone()).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn both_parts_of_a_step_keep_their_actions() {
+    for (first_reply, second) in [("Which report?", "The June one"), ("Reached the step limit.", "Continue")] {
+        let model = Model::answering(move |context| {
+            Ok(match (context.user_instruction.as_str(), context.previous_outcomes.is_empty()) {
+                ("Export the budget", true) => check(vec![open_app("Notes")]),
+                ("Export the budget", false) => say(first_reply, ModelDecision::default()),
+                // Only the first part of the instruction has these words.
+                (_, true) => check(vec![type_text("the budget")]),
+                _ => done(vec![type_text("something else")]),
+            })
+        });
+        let mut user = user(world(model));
+        user.order(Order::Submit("Teach a routine called Report".into()));
+        notice(&user, "Teach me one step").await;
+        user.order(Order::Submit("Export the budget".into()));
+        answered(&mut user, first_reply).await;
+        user.order(Order::Submit(second.into()));
+        notice(&user, "Learned step 1").await;
+        user.order(Order::Submit("Save the routine".into()));
+        notice(&user, "Saved").await;
+        let not_said = Does::NotRepeatable(Why::NotSaid);
+        assert_eq!(recorded(&user), [Does::Open("Notes".into()), Does::Text("the budget".into()), not_said], "{second}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_step_that_was_stopped_keeps_what_was_done_before() {
+    // While it waits, and while the model still writes the rest of its answer.
+    for is_writing in [false, true] {
+        let model = Model::answering(move |context| {
+            Ok(match (context.user_instruction.as_str(), context.previous_outcomes.is_empty()) {
+                ("continue", _) => done(vec![press("s", &[Modifier::MAIN_NAME])]),
+                (_, true) => check(vec![open_app("Notes")]),
+                _ => check(vec![wait(5_000)]),
+            })
+        });
+        let model = if is_writing { model.streaming().delay(ms(1_000)) } else { model };
+        let user = user(world(model));
+        user.order(Order::Submit("Teach a routine called Budget".into()));
+        notice(&user, "Teach me one step").await;
+        user.order(Order::Submit("Export the budget".into()));
+        until(|| user.world.desktop.count(if is_writing { Kind::OpenApp } else { Kind::Wait }) == 1).await;
+        user.order(Order::Stop);
+        user.view_until(|view| view.sharing == SharingState::Off).await;
+        user.order(Order::Submit("continue".into()));
+        notice(&user, "Learned step 1").await;
+        user.order(Order::Submit("Save the routine".into()));
+        notice(&user, "Saved").await;
+        let save = Does::Keys(format!("{}+s", Modifier::MAIN.name()));
+        assert_eq!(recorded(&user), [Does::Open("Notes".into()), save], "{is_writing}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_step_that_was_stopped_twice_keeps_all_of_its_parts() {
+    let model = Model::answering(|context| {
+        Ok(match (context.user_instruction.as_str(), context.previous_outcomes.is_empty()) {
+            ("Export the budget", true) => check(vec![open_app("Notes")]),
+            ("continue", true) => check(vec![open_app("Firefox")]),
+            ("go on", _) => done(vec![open_app("Mail")]),
+            _ => check(vec![wait(5_000)]),
+        })
+    });
+    let user = user(world(model));
+    user.order(Order::Submit("Teach a routine called Budget".into()));
+    notice(&user, "Teach me one step").await;
+    for (index, part) in ["Export the budget", "continue"].into_iter().enumerate() {
+        user.order(Order::Submit(part.into()));
+        until(|| user.world.desktop.count(Kind::Wait) == index + 1).await;
+    }
+    user.order(Order::Submit("go on".into()));
+    notice(&user, "Learned step 1").await;
+    user.order(Order::Submit("Save the routine".into()));
+    notice(&user, "Saved").await;
+    assert_eq!(recorded(&user), ["Notes", "Firefox", "Mail"].map(|name| Does::Open(name.into())));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_instruction_that_is_stopped_before_it_begins_is_not_carried_out() {
+    for ends in [Order::Stop, Order::Submit("Cancel the routine".into())] {
+        let user = user(world(report_model()));
+        user.order(Order::Submit("Teach a routine".into()));
+        notice(&user, "Teach me one step").await;
+        user.order(Order::Submit("One".into()));
+        notice(&user, "Learned step 1").await;
+        user.order(Order::Submit("Two".into()));
+        // The window that the user came from does not have the keyboard back yet.
+        tokio::time::sleep(ms(50)).await;
+        user.order(ends);
+        tokio::time::sleep(ms(1_000)).await;
+        assert_eq!((asked(&user), user.world.desktop.count(Kind::Click)), (vec!["One".to_owned()], 1));
+    }
 }

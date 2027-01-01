@@ -140,6 +140,11 @@ pub trait DesktopExecutor: Send + Sync {
         Installed::Unclear
     }
 
+    /// The name of the application that web addresses open in, as a frame of it calls it. `None` if that is not known.
+    async fn browser(&self) -> Option<String> {
+        None
+    }
+
     /// Whether it is certain what `control` would change now, and that this desktop can do it.
     async fn can(&self, _control: DesktopControl) -> bool {
         false

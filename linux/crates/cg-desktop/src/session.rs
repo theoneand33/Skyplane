@@ -171,6 +171,10 @@ impl DesktopExecutor for SharedDesktop {
         }
     }
 
+    async fn browser(&self) -> Option<String> {
+        self.open()?.executor.browser().await
+    }
+
     async fn can(&self, control: DesktopControl) -> bool {
         match self.open() {
             Some(open) => open.executor.can(control).await,
