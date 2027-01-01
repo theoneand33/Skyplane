@@ -14,8 +14,8 @@ mod subscription;
 pub use process::Program;
 pub use subscription::{SUBSCRIPTIONS, Subscription};
 
-use crate::decision::{self, Answer, DecisionStream};
-use crate::prompt;
+use crate::decision::{self, Answer, DecisionStream, Places};
+use crate::prompt::{self, Controls, Known};
 use async_trait::async_trait;
 use cg_core::capabilities::{ProviderCapabilities, ProviderHealth};
 use cg_core::models::{ModelDecision, TurnContext};
@@ -76,17 +76,26 @@ pub struct CliProvider<A: Agent>(Arc<Inner<A>>);
 
 struct Inner<A: Agent> {
     agent: A,
+    /// How a kept conversation is told the controls.
+    tells: Controls,
     warm: Mutex<Option<Warm<A::Session>>>,
 }
 
 struct Warm<S> {
     session: S,
     turns: u32,
+    /// The controls that the last answered question told about. A stopped question may not have arrived.
+    known: Known,
 }
 
 impl<A: Agent> CliProvider<A> {
     pub fn new(agent: A) -> Self {
-        Self(Arc::new(Inner { agent, warm: Mutex::new(None) }))
+        Self::telling(agent, Controls::Whole)
+    }
+
+    /// Every conversation gets the whole list of controls once, and then as `tells` says.
+    pub fn telling(agent: A, tells: Controls) -> Self {
+        Self(Arc::new(Inner { agent, tells, warm: Mutex::new(None) }))
     }
 }
 
@@ -107,8 +116,8 @@ impl<A: Agent> Inner<A> {
         let start = async {
             Ok(match kept {
                 Some(kept) if kept.turns < MAX_TURNS => kept,
-                Some(kept) => Warm { session: self.agent.renew(kept.session).await?, turns: 0 },
-                None => Warm { session: self.agent.start().await?, turns: 0 },
+                Some(kept) => Warm { session: self.agent.renew(kept.session).await?, turns: 0, known: Known::default() },
+                None => Warm { session: self.agent.start().await?, turns: 0, known: Known::default() },
             })
         };
         let ready =
@@ -119,16 +128,25 @@ impl<A: Agent> Inner<A> {
     async fn ask(
         &self,
         warm: &mut Option<Warm<A::Session>>,
-        question: &Question,
-        on_text: TextHandler<'_>,
+        context: &TurnContext,
+        stream: &mut DecisionStream,
+        on_chunk: ChunkHandler<'_>,
         cancel: &CancellationToken,
-    ) -> Result<Answer, ProviderError> {
+    ) -> Result<(Answer, Places), ProviderError> {
         let current = cancel.run_until_cancelled(self.ready(warm)).await.ok_or(ProviderError::Cancelled)??;
         // One that is stopped stays in the conversation too.
         current.turns += 1;
-        let ask = timeout(TURN_LIMIT, self.agent.ask(&mut current.session, question, on_text));
+        let message = prompt::for_next_step(context, self.tells, &current.known);
+        current.known = message.known.forgotten();
+        *stream = DecisionStream::placed(message.places.clone());
+        let on_text = &mut |text: &str| stream.feed(text).into_iter().for_each(on_chunk);
+        let question = Question { text: message.text, jpeg: context.picture() };
+        let ask = timeout(TURN_LIMIT, self.agent.ask(&mut current.session, &question, on_text));
         match cancel.run_until_cancelled(ask).await {
-            Some(Ok(Ok(answer))) => Ok(answer),
+            Some(Ok(Ok(answer))) => {
+                current.known = message.known;
+                Ok((answer, message.places))
+            }
             Some(Ok(Err(error))) => {
                 *warm = None;
                 Err(error)
@@ -164,33 +182,27 @@ impl<A: Agent> ModelProvider for CliProvider<A> {
         on_chunk: ChunkHandler<'_>,
         cancel: &CancellationToken,
     ) -> Result<ModelDecision, ProviderError> {
-        let question = Question { text: prompt::for_step(context), jpeg: context.picture() };
         // A cancelled turn lets go of the session within moments.
         let mut warm = cancel.run_until_cancelled(self.0.warm.lock()).await.ok_or(ProviderError::Cancelled)?;
         loop {
             let was_warm = warm.is_some();
             let mut stream = DecisionStream::default();
-            let mut heard = false;
-            let mut on_text = |text: &str| {
-                heard = true;
-                stream.feed(text).into_iter().for_each(on_chunk);
-            };
-            let answer = self.0.ask(&mut warm, &question, &mut on_text, cancel).await;
+            let answer = self.0.ask(&mut warm, context, &mut stream, on_chunk, cancel).await;
             if warm.as_ref().is_some_and(|kept| kept.turns >= MAX_TURNS) {
                 let inner = self.0.clone();
                 tokio::spawn(async move { inner.renew_if_long().await });
             }
             match answer {
-                Ok(answer) => {
+                Ok((answer, places)) => {
                     trace::mark(Stage::AnswerComplete);
                     let text = answer.text.clone();
-                    let decision = decision::parse(answer)?;
+                    let decision = decision::parse_placed(answer, &places)?;
                     self.0.agent.check(&text, &decision, context)?;
                     return Ok(decision);
                 }
                 // A process that waited since the last turn can have lost its connection or its
                 // sign-in. A new one cannot fail for that reason, so there is no second repeat.
-                Err(ProviderError::Other(_)) if was_warm && !heard => {}
+                Err(ProviderError::Other(_)) if was_warm && !stream.has_begun() => {}
                 Err(error) => return Err(error),
             }
         }

@@ -251,6 +251,7 @@ impl Progress {
                 self.usage = Some(TokenUsage {
                     input_tokens: count("inputTokens"),
                     cached_input_tokens: count("cachedInputTokens"),
+                    written_input_tokens: 0,
                     output_tokens: count("outputTokens"),
                     estimated_cost_usd: None,
                 });
