@@ -82,8 +82,8 @@ enum Task {
     /// Skydive allowance of the ChatGPT account that Codex is signed in to.
     #[cfg(target_os = "linux")]
     Skydive(skydive::Options),
-    /// Twelve clicks in one conversation with your Claude Code, with the whole list of controls each time, only
-    /// what changed in it, that and what moved together as one move, or that with ids instead of places. Every click counts as one question against your subscription.
+    /// Twelve clicks in one conversation with your Claude Code, with the whole list of controls each time, or
+    /// only what changed in it and ids instead of places. Every click counts as one question against your subscription.
     Tree(tree::Options),
     /// How long the whole list of controls is, and what changed in it, for two lists in files.
     Changes {

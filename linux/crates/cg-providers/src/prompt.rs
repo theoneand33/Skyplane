@@ -7,7 +7,6 @@ use crate::decision::Places;
 use cg_core::key_chord::Modifier;
 use cg_core::models::{ActionOutcome, MAX_SUMMARY_CHARS, TurnContext};
 use cg_core::system;
-use changes::{Changes, changes};
 use known::Told;
 use std::fmt::Write;
 use std::sync::LazyLock;
@@ -42,11 +41,8 @@ pub enum Controls {
     /// All of them again.
     #[default]
     Whole,
-    /// Only what changed, if that is much shorter.
-    Changes,
-    /// The same, and what moved together, such as a scrolled page, as one move.
-    Moves,
-    /// Only what changed, and every control has an id that the model gives instead of a place. What moved is told as a number.
+    /// Only what changed, if that is much shorter. Every control has an id that the model gives instead of a place, and
+    /// what moved together, such as a scrolled page, is told as a number.
     Ids,
 }
 
@@ -117,9 +113,8 @@ pub fn for_next_step(context: &TurnContext, tells: Controls, known: &Known) -> M
         let places = now.places();
         (now, places)
     } else {
-        let changes = (tells != Controls::Whole).then(|| changes(known.list(), &controls, tells == Controls::Moves)).flatten();
-        line(format_args!("{}", by_place(changes.as_ref(), &controls)));
-        (changes.map_or(controls, |changes| changes.known).into(), Places::default())
+        line(format_args!("\nVisible UI elements (Accessibility summary):\n{controls}"));
+        (known.forgotten(), Places::default())
     };
     text.push_str("\nReply with ONLY the JSON object. Think first only if it is unclear which control is meant.");
     Message { text, known: now, places }
@@ -128,7 +123,7 @@ pub fn for_next_step(context: &TurnContext, tells: Controls, known: &Known) -> M
 fn by_id(told: &Told) -> String {
     match told {
         Told::Whole(list) => format!(
-            "\nVisible UI elements (Accessibility summary). Each begins with its id, which it keeps when it moves. For an action on one of them write the id instead of x and y, as in [\"click\",\"#12\",reason], and Skyplane finds its place:\n{list}"
+            "\nVisible UI elements (Accessibility summary). Each begins with its id, which it keeps when it moves. For an action on one of them write the id instead of x and y, as in [\"click\",\"#12\",reason], and for an annotation on one as its rect or point, as in \"rect\":\"#12\". Skyplane finds its place:\n{list}"
         ),
         Told::Changes(changes) if changes.is_empty() => {
             "\nVisible UI elements (Accessibility summary): exactly those of the message before, with the same ids.".into()
@@ -136,18 +131,6 @@ fn by_id(told: &Told) -> String {
         Told::Changes(changes) => format!(
             "\nVisible UI elements (Accessibility summary): those of the message before, with the same ids, except for these changes:\n{changes}"
         ),
-    }
-}
-
-fn by_place(changes: Option<&Changes>, controls: &str) -> String {
-    match changes {
-        Some(Changes { text, .. }) if text.is_empty() => {
-            "\nVisible UI elements (Accessibility summary): exactly those of the message before, at the same places.".into()
-        }
-        Some(Changes { text, .. }) => format!(
-            "\nVisible UI elements (Accessibility summary): those of the message before, at the same places, except for these changes:\n{text}"
-        ),
-        None => format!("\nVisible UI elements (Accessibility summary):\n{controls}"),
     }
 }
 

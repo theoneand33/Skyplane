@@ -1,8 +1,8 @@
 //! What a conversation knows of a window's controls, and the ids by which it can name them.
 
-use super::changes::{Entry, Matches, entries};
+use super::changes::{Entry, Matches, Place, entries};
 use crate::decision::Places;
-use cg_core::models::Point2D;
+use cg_core::models::Rect2D;
 
 /// The controls that a conversation was told last.
 #[derive(Debug, Clone, PartialEq)]
@@ -20,18 +20,7 @@ impl Default for Known {
     }
 }
 
-impl From<String> for Known {
-    fn from(list: String) -> Self {
-        Self::default().then(list, |_| None)
-    }
-}
-
 impl Known {
-    /// The list as the model can work it out.
-    pub fn list(&self) -> &str {
-        &self.list
-    }
-
     /// The same conversation when it is unclear what it knows.
     pub fn forgotten(&self) -> Self {
         Self { next: self.next, ..Self::default() }
@@ -48,11 +37,11 @@ impl Known {
         Self { list, ids, next }
     }
 
-    /// What the model is told of the list `now`, and what it knows then. A control that is on both lists keeps its id.
+    /// What the model is told of the list `now`, and what it knows then. A control that is certain to be on both lists keeps its id.
     pub(super) fn tell(&self, now: String) -> (Told, Self) {
-        let matches = Matches::in_context(&self.list, &now);
+        let matches = Matches::new(&self.list, &now);
         let known = self.then(now.clone(), |line| matches.from[line].map(|was| self.ids[was]));
-        let changes = matches.tell_ids(&self.ids, &known.ids);
+        let changes = matches.tell(&self.ids, &known.ids);
         let told = if self.ids.is_empty() || changes.len() * 2 >= now.len() {
             Told::Whole(known.with_ids())
         } else {
@@ -70,9 +59,13 @@ impl Known {
         self.controls().map(line).collect::<Vec<_>>().join("\n")
     }
 
-    /// The middle of each control, in pixels of the picture.
+    /// Where each control is, in pixels of the picture.
     pub(super) fn places(&self) -> Places {
-        let place = |(id, entry): (u32, Entry)| Some((id, Point2D::new(entry.place?.x.into(), entry.place?.y.into())));
+        let place = |(id, entry): (u32, Entry)| {
+            let Place { x, y, width, height } = entry.place?;
+            let [x, y, width, height] = [x, y, width, height].map(f64::from);
+            Some((id, Rect2D::new(x - width / 2.0, y - height / 2.0, width, height)))
+        };
         self.controls().filter_map(place).collect()
     }
 }

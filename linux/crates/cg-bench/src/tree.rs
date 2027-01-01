@@ -43,8 +43,6 @@ enum Size {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Way {
     Whole,
-    Changes,
-    Moves,
     Ids,
 }
 
@@ -52,8 +50,6 @@ impl From<Way> for Controls {
     fn from(way: Way) -> Self {
         match way {
             Way::Whole => Self::Whole,
-            Way::Changes => Self::Changes,
-            Way::Moves => Self::Moves,
             Way::Ids => Self::Ids,
         }
     }
@@ -70,7 +66,7 @@ pub struct Options {
     /// the made-up windows.
     #[arg(long, value_delimiter = ',')]
     lists: Vec<PathBuf>,
-    #[arg(long, value_enum, value_delimiter = ',', default_value = "whole,changes,moves,ids")]
+    #[arg(long, value_enum, value_delimiter = ',', default_value = "whole,ids")]
     ways: Vec<Way>,
     /// Leaves out the picture, as the engine does if the list describes the window whole.
     #[arg(long)]
@@ -348,12 +344,13 @@ pub async fn run(options: Options) -> Result<(), Failure> {
 pub fn compare(before: &Path, after: &Path, shows: bool) -> Result<(), Failure> {
     let (before, after) = (std::fs::read_to_string(before)?, std::fs::read_to_string(after)?);
     let step = |ax_summary: String| TurnContext::new("", ScreenFrame { ax_summary, ..ScreenFrame::default() });
-    let (known, now) = (Known::from(before), step(after));
+    let known = prompt::for_next_step(&step(before), Controls::Ids, &Known::default()).known;
+    let now = step(after);
     let length = |tells: Controls, context: &TurnContext| prompt::for_next_step(context, tells, &known).text.chars().count();
     let rest = length(Controls::Whole, &step(String::new()));
-    let ways = [Controls::Whole, Controls::Changes, Controls::Moves, Controls::Ids];
-    let [whole, changes, moves, ids] = ways.map(|tells| length(tells, &now) - rest);
-    println!("{whole} characters whole, {changes} as changes, {moves} with moves, {ids} with ids");
+    let ways = [Controls::Whole, Controls::Ids];
+    let [whole, ids] = ways.map(|tells| length(tells, &now) - rest);
+    println!("{whole} characters whole, {ids} with ids");
     if shows {
         println!("{}", prompt::for_next_step(&now, Controls::Ids, &known).text);
     }

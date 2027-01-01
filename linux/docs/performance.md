@@ -21,7 +21,7 @@ CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- outline --pid PID --title TITLE
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- model     # asks your Claude Code
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 37 questions to it, right or wrong
-CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- tree      # 576 clicks by it, with all controls, only what changed, moves as well, or ids
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- tree      # 288 clicks by it, with the whole list of controls or only what changed
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- skydive   # 18 whole tasks for Skydive
 SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the stages of your own requests
 ```
@@ -680,160 +680,62 @@ after a scroll, since only the last one of an answer is measured and corrected.
 
 ## Only the changed controls
 
-An experiment, off unless `SKYPLANE_DESKTOP_TREE_CHANGES=1` is set. A kept conversation with a command-line tool gets the
-whole list of controls once, and after that only what is new, different or gone (`prompt/changes`). It gets the whole list
-again in a new conversation, after a stopped question, if it stays unclear which of several controls with one name is meant,
-and if the changes are not less than half as long. Services with an API key get every question alone, so nothing changes for them, nor for Skydive.
+A kept conversation with a command-line tool gets the whole list of controls once. After that it is told only what is new, different
+or gone, and how many controls moved together (`prompt/changes`). Each control has an id for the whole conversation (`prompt/known`).
+Claude answers `["click","#12",reason]`, and Skyplane puts in the place from the newest list, the one read for this question. The whole
+list comes again in a new conversation, after a stopped question, and if the changes are not less than half as long.
+`SKYPLANE_DESKTOP_TREE_CHANGES=0` turns it off. Services with an API key get every question alone, so nothing changes for them, nor for Skydive.
 
-`tree` asks the **real** Claude Code 2.1.358 (Sonnet) for twelve clicks in one conversation. The window is a **stand-in**
-whose picture has no labels, so a right click needs the list. 8 conversations of each kind, both ways in turns, six
-processes at once, load 2 to 7. Medians without the first question of each conversation, with the p90 in brackets, in
-milliseconds from the request.
-
-| Window | List | New input tokens per step | First token | First action | Clicks right |
-|---|---|---:|---:|---:|---:|
-| 24 to 31 controls, 1,450 characters | whole | 1885 | 1608 (2024) | 1754 (2182) | 96 of 96 |
-| | changes | 1182 | 1555 (1943) | 1707 (2080) | 96 of 96 |
-| About 220 controls, 10,500 characters | whole | 6750 | 1128 (1573) | 1374 (1821) | 96 of 96 |
-| | changes | 1188 | 1024 (1436) | 1216 (1686) | 96 of 96 |
-| The same, picture left out | whole | 5993 | 1052 (1313) | 1323 (1492) | 96 of 96 |
-| | changes | 441 | 1018 (1385) | 1212 (1644) | 96 of 96 |
-
-Saved until the first action, with the 95 % interval from drawing whole conversations again: 56 ms (-12 to 163) in the small
-window, 146 (38 to 244) in the large one, 102 (32 to 151) without the picture. Until the first token: 53 (-33 to 164), 112
-(32 to 206) and 46 (-5 to 128). So the small window shows no certain gain. The rows of different windows ran in
-processes of their own and are not to be compared with each other. The large window's twelfth question finds 34,328
-tokens in the cache instead of 84,238.
-
-An earlier try found no gain, when the list was still cut to 1,600 characters. It may have 16,000 now.
-
-**Real** windows do not always change so little. The lists of a small test window with 60 rows, read over AT-SPI under Xvfb
-before and after an action, 2,000 to 4,700 characters long:
-
-| | Told as changes | Whole list again |
-|---|---|---|
-| Chromium | 7 of 16 | 9 of 16 |
-| GTK 3 | 7 of 14 | 7 of 14 |
-| GTK 4 | 8 of 14 | 6 of 14 |
-
-A label, a tick, the focus, a typed text and a button that is switched off or renamed take 160 to 940 characters. Scrolling,
-a line that pushes the rest down, and in Chromium a dialog give every control another place or another list, so the whole list
-is sent. These are chosen actions, not how often users do them, and a dialog of GTK was not read, since it is a window of its own.
-
-`loop` cannot show the difference: its scripted model takes the same time for a message of any length. `cases` asks one question
-in each conversation, which always has the whole list. Not measured: Codex and ACP agents, and whole tasks in real applications.
-
-### What moved together, as one move
-
-Only `tree --ways moves` still does this; the setting now uses [ids](#ids-instead-of-places). A scrolled page or what a new line pushes down is told as one move: the part of the picture where the
-controls were, how far they went, and how many of them went out of view. Only what is new, different or gone besides is
-listed. **It sends fewer tokens but is slower than the whole list**, since Claude thinks before it adds the distance.
-The numbers above are of the setting without moves, which `tree --ways changes` still measures.
-
-**Real** windows as above, with 13 more actions in each: scrolling by one to four notches, a line above the scrolled list
-and a row in it. Places are in pixels of a picture 1024 wide, as Skyplane sends them. How many are told as less than the whole list:
-
-| | Changes, actions above | Moves, actions above | Changes, added actions | Moves, added actions |
-|---|---|---|---|---|
-| Chromium | 8 of 16 | 14 of 16 | 2 of 13 | 11 of 13 |
-| GTK 3 | 7 of 14 | 13 of 14 | 0 of 13 | 13 of 13 |
-| GTK 4 | 8 of 14 | 14 of 14 | 2 of 13 | 13 of 13 |
-| Together | 23 of 44 | 41 of 44 | 4 of 39 | 37 of 39 |
-
-The 23 were 22 before: rows that are replaced in Chromium are now just short enough. Still whole: a dialog in Chromium that
-hides the page, and its closing, other rows in GTK 3, and scrolling Chromium by three or four notches, which leaves too little.
-
-Answers of the **real** Claude Code (Sonnet), five or six processes at once, load 2 to 4, the three ways in turns. "Scrolled" is a
-**stand-in** page of 760 links, 190 of them in view, that moves before 10 of 11 clicks. The last rows replay the lists of the real windows,
-in conversations of up to twelve. Medians without the first question of each conversation, p90 in brackets, milliseconds.
+`tree` asks the **real** Claude Code 2.1.358 (Sonnet) for twelve clicks in one conversation. The windows are **stand-ins** whose
+pictures have no labels, so a right click needs the list. "Small" has 24 to 31 controls, "large" about 220. "Scrolled" is a page of
+760 links that moves before most clicks, 190 of them in view. "Rows" has 380 links that scroll, each next to a link called "Open", and
+those are clicked. Nine processes at once, load about 11, both ways in turns and each first equally often. Medians
+without the first question of each conversation, p90 in brackets, in milliseconds from the request.
 
 | Window | List | New input tokens, median (mean) | First token | First action | Clicks right |
 |---|---|---:|---:|---:|---:|
-| Small, 33 clicks each | whole | 1885 (1906) | 1600 (2010) | 1737 (2147) | 33 of 33 |
-| | changes | 1184 (1245) | 1495 (2091) | 1628 (2226) | 33 of 33 |
-| | moves | 1184 (1537) | 1528 (1899) | 1666 (2034) | 33 of 33 |
-| Large, 66 each | whole | 6741 (6925) | 1198 (1544) | 1403 (1758) | 66 of 66 |
-| | changes | 1191 (1703) | 1030 (1480) | 1199 (1634) | 66 of 66 |
-| | moves | 1198 (1207) | 1137 (1831) | 1287 (1941) | 66 of 66 |
-| Scrolled, 66 each | whole | 6865 (6910) | 1539 (1980) | 1704 (2120) | 66 of 66 |
-| | changes | 6865 (6394) | 1458 (1922) | 1610 (2090) | 66 of 66 |
-| | moves | 2389 (2623) | 1854 (2458) | 1981 (2567) | 66 of 66 |
-| Real lists, 180 each | whole | 2255 (3222) | 1565 (2118) | 1690 (2249) | 180 of 180 |
-| | changes | 2221 (2202) | 1607 (2239) | 1746 (2351) | 180 of 180 |
-| | moves | 1341 (1430) | 1780 (2444) | 1895 (2538) | 179 of 180 |
+| Small | whole | 1885 (1903) | 1644 (1985) | 1777 (2121) | 66 of 66 |
+| | changes | 1172 (1371) | 1649 (2160) | 1776 (2288) | 66 of 66 |
+| Large | whole | 6738 (6668) | 1200 (1415) | 1424 (1649) | 66 of 66 |
+| | changes | 1205 (1474) | 1118 (1455) | 1353 (1596) | 66 of 66 |
+| Scrolled | whole | 6865 (7404) | 1628 (1908) | 1792 (2047) | 66 of 66 |
+| | changes | 2411 (3173) | 1710 (1924) | 1808 (2046) | 66 of 66 |
+| Rows | whole | 6338 (6654) | 1609 (1928) | 1753 (2067) | 110 of 110 |
+| | changes | 2396 (2862) | 1331 (1791) | 1487 (1931) | 110 of 110 |
 
-Saved by moves until the first action, against the whole list, with the 95 % interval: 71 ms (-78 to 320) small, 123 (-5 to 308) large,
-**-277 (-487 to -173)** scrolled and **-202 (-356 to -78)** on the real lists. By changes alone: 109 (-65 to 368), 194 (87 to 398), 89 (5 to
-139) and -54 (-133 to 52). The scrolled page's 89 cannot come from the list, since nearly every question had the whole one.
+Saved, with the 95 % interval from drawing whole conversations again:
 
-In the scrolled window a click on a tool that stays where it is took 1581 ms with moves and 1704 with the whole list. One on a link took
-2115 and 1704, and Claude wrote 97 tokens instead of 43 for it: it thinks first. Telling it to add in its head without thinking first did
-not help: -315 ms (-415 to -193) scrolled, -114 (-273 to 56) on the real lists. The one wrong answer scrolled to a row instead of clicking
-it. Of the first questions, which always have the whole list, 5 of 99 were not answered with a click, because the picture shows no window.
+| Window | Until the first token | Until the first action |
+|---|---:|---:|
+| Small | -5 (-198 to 157) | 1 (-187 to 159) |
+| Large | 82 (-17 to 141) | 71 (-14 to 146) |
+| Scrolled | -82 (-183 to 299) | -16 (-149 to 280) |
+| Rows | **278 (185 to 394)** | **267 (178 to 342)** |
 
-### Ids instead of places
+**So only rows of buttons with the same name are quicker for certain. Everywhere the messages are shorter.** In 38 of 308 answers, only in the small and large
+windows, Claude gave a place although it had ids, and all were right. No id was unknown.
 
-What the setting does now. Each control has an id for the whole conversation, Claude answers `["click","#12",reason]`, and
-Skyplane puts in the place from the newest list, the one read for this question. What moved together is told only as a number of controls.
-**The time that moves cost is gone, and the tokens stay low.** Against the whole list the gain is certain only in the window with rows.
+**When an id stays.** The name alone does not tell that a control is the same, and after a scroll its old place can have another one. So it
+keeps its id only if the nearest controls before and after it with a name of their own are the same and as far away, and no other
+control with its name is between them. Every other one is told as new, and its old id makes no action: Skyplane asks again with a new
+screen. That costs tokens at the edge of whatever changed, and for buttons that nothing tells apart in every question. A test scrolls, fills,
+empties and renames 300 made-up lists, in which some rows have no label or the same one, and no id goes to another button.
 
-**Real** Claude Code 2.1.358 (Sonnet), nine processes at once, load 1 to 8, the four ways in turns and each first equally often.
-The windows are those above, with the real lists recorded anew. "Rows" is a new **stand-in**: 380 links that scroll, each next to
-a link called "Open", and those are clicked. Medians without the first question of each conversation, p90 in brackets, milliseconds.
+What is left:
 
-| Window | List | New input tokens, median (mean) | First token | First action | Clicks right |
-|---|---|---:|---:|---:|---:|
-| Small, 33 clicks each | whole | 1885 (1902) | 1447 (1894) | 1584 (2032) | 33 of 33 |
-| | changes | 1182 (1243) | 1380 (1961) | 1518 (2098) | 33 of 33 |
-| | moves | 1182 (1182) | 1456 (2040) | 1592 (2174) | 33 of 33 |
-| | ids | 1166 (1529) | 1422 (2018) | 1556 (2155) | 33 of 33 |
-| Large, 66 each | whole | 6741 (6926) | 977 (1496) | 1211 (1705) | 66 of 66 |
-| | changes | 1193 (1702) | 1024 (1513) | 1243 (1746) | 66 of 66 |
-| | moves | 1198 (1205) | 1089 (1900) | 1270 (2008) | 66 of 66 |
-| | ids | 1176 (1446) | 1028 (1562) | 1248 (1734) | 66 of 66 |
-| Scrolled, 66 each | whole | 6865 (6913) | 1339 (1830) | 1514 (2001) | 66 of 66 |
-| | changes | 6865 (6396) | 1263 (1879) | 1425 (2029) | 66 of 66 |
-| | moves | 2388 (2865) | 1629 (2316) | 1760 (2464) | 66 of 66 |
-| | ids | 2370 (2371) | 1345 (1910) | 1474 (1975) | 66 of 66 |
-| Rows, 66 each | whole | 6336 (6604) | 1474 (1897) | 1609 (2032) | 66 of 66 |
-| | changes | 6345 (5904) | 1398 (1861) | 1539 (1971) | 66 of 66 |
-| | moves | 2308 (2498) | 1733 (2698) | 1841 (2805) | 66 of 66 |
-| | ids | 2284 (2285) | 1207 (1721) | 1343 (1862) | 66 of 66 |
-| Real lists, 180 each | whole | 2241 (3083) | 1667 (2192) | 1800 (2328) | 180 of 180 |
-| | changes | 2221 (2342) | 1719 (2208) | 1842 (2325) | 180 of 180 |
-| | moves | 1350 (1567) | 1829 (2514) | 1934 (2626) | 178 of 180 |
-| | ids | 1291 (2001) | 1590 (2176) | 1723 (2339) | 180 of 180 |
-
-Saved by ids until the first action, with the 95 % interval from drawing whole conversations again:
-
-| Window | Against whole | Against changes | Against moves |
-|---|---:|---:|---:|
-| Small | 28 (-185 to 138) | -38 (-208 to 72) | 36 (-142 to 172) |
-| Large | -37 (-98 to 52) | -5 (-54 to 113) | 22 (-51 to 102) |
-| Scrolled | 40 (-107 to 121) | -49 (-176 to 8) | **286 (159 to 375)** |
-| Rows | **266 (173 to 399)** | **196 (96 to 336)** | **498 (397 to 676)** |
-| Real lists | 77 (-21 to 179) | **119 (10 to 210)** | **211 (124 to 340)** |
-
-Until the first token, against whole: 25 (-187 to 133), -51 (-138 to 91), -6 (-143 to 95), 267 (150 to 403) and 77 (-36 to 175).
-Against moves: 34 (-142 to 185), 61 (-33 to 197), 284 (166 to 387), 526 (371 to 677) and 239 (132 to 346).
-
-A click on a link that scrolled takes 1481 ms with ids, 1520 with the whole list and 1865 with moves, and Claude writes 55, 43 and 97
-tokens for it. The large window's gain by changes above (194 and 146 ms) did not come again. Of the 83 real actions 80 are told as less than the whole list, 78 with moves. No id was unknown. In 27 of 411 answers
-Claude gave a place although it had ids, only in the small and large windows, and all were right. The two wrong answers with moves scrolled
-to a row instead of clicking it.
-
-**Where the lookup can go wrong.** Matching same-named controls by their place, as moves do, gave ids to the button of another row: with
-the row numbers taken off the "Open 12" buttons of the real lists, 34 of 314 ids that stayed meant another row in Chromium and 4 of 458 in GTK 3, some of them without a
-word to the model. The clicks above would not have shown it, since every real target has a name of its own. So one of several
-namesakes keeps its id only if the nearest controls with a name of their own, before and after it, are the same and as far
-away. Then 0 of 2,191 were wrong. What this leaves:
-
-- A button at the edge of what scrolls, or next to a renamed row, gets a new id though it is the same. That costs tokens, not a wrong click.
-- Namesakes without such neighbours, or between the same ones while their contents change, cannot be told apart. If only their order tells them apart, an id can go to another one.
-- A name that is there once before and once after counts as the same control. If it moved otherwise than the rest, the model is told its new place.
-- An id that nobody has makes no action, and Skyplane asks again with a new screen.
+- One control that takes the place of another with the same name, between the same neighbors, counts as the same. The list does not tell them apart.
 - The place is that of the list read for the question. If the window moves while Claude answers, only the usual check before a click helps, as with places.
-- For what moved, the model no longer knows the place in numbers. For a ring around it or a drag between two places it has to go by the picture. Not measured.
+
+**Earlier tries**, in other runs of the same benchmark:
+
+- Telling changes with places and no ids saved nothing for a scrolled page, since every place is different.
+- Telling a scroll as one distance was as short, but Claude thinks before it adds the distance: 277 ms (173 to 487) slower than the whole list on the
+  scrolled page and 202 (78 to 356) on lists of real windows.
+- An earlier rule for ids, which let a name that is there once keep its id whatever is around it, saved 77 ms (-21 to 179) on lists read over AT-SPI from
+  small GTK 3, GTK 4 and Chromium windows, with 180 of 180 clicks right. Of 83 real actions 80 were told as less than the whole list. This was
+  not measured again with the rule above, which tells more controls as new.
+
+Not measured: whole tasks in real applications, Codex and ACP agents, and drawing around or dragging a control that moved.
 
 ## Scripts
 

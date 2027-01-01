@@ -453,12 +453,18 @@ async fn a_conversation_gets_the_whole_list_of_controls_unless_it_has_it() {
 }
 
 #[tokio::test]
-async fn every_question_has_the_whole_list_of_controls_by_default() {
-    let mock = Mock::new(json!({}));
-    let claude = mock.claude();
-    ask(&claude).await.unwrap();
-    ask(&claude).await.unwrap();
-    let messages: Vec<_> = mock.log().into_iter().filter(|entry| entry["type"] == "user").collect();
-    assert_eq!(messages.len(), 2);
-    assert!(messages.iter().all(|entry| !entry.to_string().contains("those of the message before")));
+async fn what_changed_is_told_by_default_and_the_whole_list_if_that_is_turned_off() {
+    async fn repeats(environment: &'static [(&str, &str)]) -> Vec<bool> {
+        let mock = Mock::new(json!({}));
+        let command = format!("{} acp", mock.program().0.display());
+        let registry = crate::registry::registry(&[], environment, crate::api::reply(200, "")).with_custom_agent("", &command);
+        let agent = registry.provider(acp::CUSTOM, None).await.unwrap();
+        ask(&*agent).await.unwrap();
+        ask(&*agent).await.unwrap();
+        let prompts = mock.requests("session/prompt");
+        prompts.iter().map(|prompt| !prompt.to_string().contains("those of the message before")).collect()
+    }
+    assert_eq!(repeats(&[]).await, [true, false]);
+    assert_eq!(repeats(&[("SKYPLANE_DESKTOP_TREE_CHANGES", "1")]).await, [true, false]);
+    assert_eq!(repeats(&[("SKYPLANE_DESKTOP_TREE_CHANGES", "0")]).await, [true, true]);
 }

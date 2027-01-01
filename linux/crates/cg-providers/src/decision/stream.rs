@@ -82,7 +82,7 @@ impl DecisionStream {
             chunks.push(DecisionChunk::Text { text, index: self.actions.used });
         }
         while let Some(item) = self.annotations.next(&self.text) {
-            chunks.extend(item.as_object().and_then(annotation).map(DecisionChunk::Annotation));
+            chunks.extend(item.as_object().and_then(|item| annotation(item, &self.places)).map(DecisionChunk::Annotation));
         }
         if let Some(at) = self.status_label.as_mut().and_then(|key| key.value_start(&self.text))
             && let Read::Complete(label, _) = read::<String>(&self.text[at..])
@@ -201,7 +201,7 @@ fn aim(item: &str, places: &Places) -> Option<DesktopAction> {
     };
     let x = value("\"x\"")?;
     let (x, y): (f64, f64) = match place_of(&serde_json::from_str(x).ok()?, places) {
-        Some(place) => place.map(|place| (place.x, place.y))?,
+        Some(place) => place.map(|place| (place.center().x, place.center().y))?,
         None => (x.parse().ok()?, value("\"y\"")?.parse().ok()?),
     };
     (x.is_finite() && y.is_finite()).then(|| DesktopAction { x: Some(x), y: Some(y), ..DesktopAction::new(kind) })

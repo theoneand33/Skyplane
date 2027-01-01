@@ -1,5 +1,5 @@
 use crate::support::{Chunks, decision_json};
-use cg_core::models::{AnnotationKind, DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D};
+use cg_core::models::{AnnotationKind, DesktopAction, DesktopActionKind as Kind, ModelDecision, Point2D, Rect2D};
 use cg_core::ports::{DecisionChunk, ProviderError};
 use cg_providers::decision::{self, Answer, DecisionStream, Places};
 use serde_json::json;
@@ -328,7 +328,7 @@ fn a_short_action_with_anything_missing_or_out_of_place_is_none() {
 
 #[test]
 fn a_control_can_be_given_by_id() {
-    let places = Places::from([(12, Point2D::new(40.0, 50.0)), (3, Point2D::new(7.0, 8.0))]);
+    let places = Places::from([(12, Rect2D::new(30.0, 45.0, 20.0, 10.0)), (3, Rect2D::new(5.0, 6.0, 4.0, 4.0))]);
     let actions = |actions: &str| {
         let text = format!(r#"{{"actions":[{actions}],"done":true}}"#);
         let mut stream = DecisionStream::placed(places.clone());
@@ -361,11 +361,35 @@ fn a_control_can_be_given_by_id() {
 
 #[test]
 fn the_pointer_moves_as_soon_as_the_id_is_written() {
-    let mut stream = DecisionStream::placed(Places::from([(12, Point2D::new(40.0, 50.0))]));
+    let mut stream = DecisionStream::placed(Places::from([(12, Rect2D::new(30.0, 45.0, 20.0, 10.0))]));
     assert!(stream.feed(r##"{"actions":[["click","#1"##).is_empty());
     let chunks = stream.feed(r##"2","##);
     assert!(
         matches!(&chunks[..], [DecisionChunk::Aim(action)] if (action.x, action.y) == (Some(40.0), Some(50.0))),
         "{chunks:?}"
     );
+}
+
+#[test]
+fn an_annotation_can_be_given_by_id() {
+    let places = Places::from([(12, Rect2D::new(30.0, 45.0, 20.0, 10.0)), (3, Rect2D::new(5.0, 6.0, 4.0, 4.0))]);
+    let annotations = |written: &str| {
+        let text = format!(r#"{{"actions":[],"annotations":[{written}],"done":true}}"#);
+        let streamed = DecisionStream::placed(places.clone()).feed(&text).into_iter();
+        let streamed: Vec<_> = streamed
+            .filter_map(|chunk| if let DecisionChunk::Annotation(annotation) = chunk { Some(annotation) } else { None })
+            .collect();
+        let decision = decision::parse_placed(Answer { text, usage: None }, &places).unwrap();
+        let ends = |annotations: &[cg_core::models::ScreenAnnotation]| {
+            annotations.iter().map(|one| (one.rect, one.point, one.to_point)).collect::<Vec<_>>()
+        };
+        assert_eq!(ends(&streamed), ends(&decision.annotations), "{written}");
+        ends(&decision.annotations)
+    };
+    let save = Some(Rect2D::new(30.0, 45.0, 20.0, 10.0));
+    assert_eq!(annotations(r##"{"kind":"targetRing","rect":"#12"}"##), [(save, None, None)]);
+    assert_eq!(annotations(r##"{"kind":"targetRing","id":"#12"}"##), [(save, None, None)]);
+    let arrow = [(None, Some(Point2D::new(7.0, 8.0)), Some(Point2D::new(40.0, 50.0)))];
+    assert_eq!(annotations(r##"{"kind":"arrow","point":"#3","toPoint":"#12"}"##), arrow);
+    assert_eq!(annotations(r##"{"kind":"targetRing","rect":"#99"}"##), [], "nobody knows what #99 is");
 }
