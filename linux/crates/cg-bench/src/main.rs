@@ -5,6 +5,7 @@ mod live;
 #[cfg(target_os = "linux")]
 mod skydive;
 mod stages;
+mod tree;
 
 use cg_bench::report::{Measured, percentile, table};
 use cg_bench::run::{SCENARIOS, Scenario};
@@ -59,6 +60,9 @@ enum Task {
         runs: usize,
         #[arg(long)]
         show: bool,
+        /// Tells places in pixels of a picture for the model, which is 1024 wide.
+        #[arg(long)]
+        small: bool,
     },
     /// Gives made-up requests to the Claude Code you are signed in to, and scores what its first answer to
     /// each does to a made-up desktop. Every case counts as one question against your subscription.
@@ -78,6 +82,16 @@ enum Task {
     /// Skydive allowance of the ChatGPT account that Codex is signed in to.
     #[cfg(target_os = "linux")]
     Skydive(skydive::Options),
+    /// Twelve clicks in one conversation with your Claude Code, with the whole list of controls each time, or
+    /// only what changed in it and ids instead of places. Every click counts as one question against your subscription.
+    Tree(tree::Options),
+    /// How long the whole list of controls is, and what changed in it, for two lists in files.
+    Changes {
+        before: std::path::PathBuf,
+        after: std::path::PathBuf,
+        #[arg(long)]
+        show: bool,
+    },
     /// Asks the Claude Code you are signed in to. Every question counts against your subscription.
     Model {
         #[arg(long, default_value_t = 3)]
@@ -98,14 +112,16 @@ fn main() -> ExitCode {
         Task::Run { scenario } => runtime().and_then(|runtime| runtime.block_on(one(&scenario))),
         Task::Stages { runs } => runtime().and_then(|runtime| runtime.block_on(stages::run(runs))),
         #[cfg(target_os = "linux")]
-        Task::Outline { pid, title, runs, show } => {
-            runtime().and_then(|runtime| runtime.block_on(stages::outline(pid, title, runs, show)))
+        Task::Outline { pid, title, runs, show, small } => {
+            runtime().and_then(|runtime| runtime.block_on(stages::outline(pid, title, runs, show, small)))
         }
         Task::Cases { runs, only, model, list } => {
             runtime().and_then(|runtime| runtime.block_on(cases::run(runs, only.as_deref(), model.as_deref(), list)))
         }
         #[cfg(target_os = "linux")]
         Task::Skydive(options) => runtime().and_then(|runtime| runtime.block_on(skydive::run(options))),
+        Task::Tree(options) => runtime().and_then(|runtime| runtime.block_on(tree::run(options))),
+        Task::Changes { before, after, show } => tree::compare(&before, &after, show),
         Task::Model { questions, model, show } => {
             runtime().and_then(|runtime| runtime.block_on(live::run(questions, model.as_deref(), show)))
         }
