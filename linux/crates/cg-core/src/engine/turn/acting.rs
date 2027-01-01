@@ -269,7 +269,8 @@ impl Turn {
             return Ok(None);
         }
         let both = self.hand.replace(select, next, frame).await?;
-        if both.is_some() {
+        if let Some(both) = &both {
+            self.keep(both);
             // The beginning of an earlier text is gone.
             (self.typed, self.target) = (None, None);
         }

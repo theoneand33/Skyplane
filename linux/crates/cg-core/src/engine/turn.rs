@@ -366,8 +366,8 @@ impl Turn {
         self.conclude(decision, acted, waiting_since).await
     }
 
-    /// Records what was done before the whole decision was known.
-    fn keep(&mut self, ran: &[Ran]) {
+    /// Records what was done outside of [`dispatch`](Self::dispatch), such as before the whole decision was known.
+    pub(super) fn keep(&mut self, ran: &[Ran]) {
         for Ran { action, on, performed, part, ended_ms } in ran {
             if part.is_some() && performed.outcome.skipped_due_to_stale_frame {
                 self.record.begun_text(action, on, *ended_ms);
@@ -459,6 +459,7 @@ impl Turn {
             return Ok(None);
         }
         let Some(ran) = self.hand.put_back(old, &replaced, frame).await? else { return Ok(None) };
+        self.keep(std::slice::from_ref(&ran));
         self.is_direct = true;
         // The field has told that it holds just the old text, so there is nothing left to prove.
         let actions = vec![ran.action.clone()];

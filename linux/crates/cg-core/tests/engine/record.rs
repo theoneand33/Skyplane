@@ -184,6 +184,24 @@ async fn what_ran_while_the_model_was_writing_is_told_once() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_text_that_went_to_the_field_itself_is_told_like_a_typed_one() {
+    let select = press("a", &[Modifier::MAIN_NAME]);
+    let written = vec![
+        (ms(0), DecisionChunk::Action { action: select.clone(), index: 0 }),
+        (ms(0), DecisionChunk::Action { action: type_text("Lisbon"), index: 1 }),
+    ];
+    let mut all = Vec::new();
+    for (can_be_set, parts) in [(false, vec![]), (true, vec![]), (true, written)] {
+        let model = Model::script(vec![check(vec![select.clone(), type_text("Lisbon")]), done(vec![])]).writing(parts);
+        let field = field("City", 100.0, 100.0).map(|field| Field { text: Some("Porto".into()), can_be_set, ..field });
+        let (world, result) = world(model).showing(form(field)).run("write Lisbon").await;
+        assert_eq!(world.desktop.offered.lock().unwrap().len(), usize::from(can_be_set));
+        all.push(does(&result, "write Lisbon"));
+    }
+    assert!(all[0].len() == 2 && all[1] == all[0] && all[2] == all[0], "{all:?}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_text_that_was_typed_in_two_parts_is_one_action() {
     let text = "a long text that is written piece by piece, so that most of it is there before its end is known";
     for is_finished in [true, false] {
