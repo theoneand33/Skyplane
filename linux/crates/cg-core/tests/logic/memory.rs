@@ -1,4 +1,4 @@
-use cg_core::memory::{LogKind, MemoryError, MemoryScope, MemoryStore, TaskState};
+use cg_core::memory::{Compared, LogKind, MemoryError, MemoryScope, MemoryStore, TaskState, Verdict};
 
 #[test]
 fn everything_survives_a_restart() {
@@ -118,4 +118,35 @@ fn the_history_keeps_the_latest_entries_without_secrets_until_it_is_cleared() {
     assert_eq!(store.render_context(1, "Pressed 509").unwrap(), "", "the model is not told");
     store.clear_action_log().unwrap();
     assert!(store.action_log().unwrap().is_empty());
+}
+
+#[test]
+fn runs_of_a_routine_are_kept_until_the_routine_or_the_history_is_deleted() {
+    let store = MemoryStore::in_memory().unwrap();
+    let compared = |replay: &str, verdict| Compared { step: 1, action: 1, replay: replay.into(), verdict };
+    let verdicts = [
+        Verdict::Same,
+        Verdict::Different { model: "press tab".into() },
+        Verdict::More { model: "press tab".into() },
+        Verdict::NotFound,
+        Verdict::Left { rule: "another app was in front".into() },
+    ];
+    for name in ["Morning", "Evening"] {
+        store.upsert_note(MemoryScope::Routine, name, "[]").unwrap();
+        for verdict in verdicts.clone() {
+            store.log_dry_run(name, &[compared("press escape", verdict)]).unwrap();
+        }
+    }
+    let runs = store.dry_runs().unwrap();
+    let kept: Vec<_> = runs.iter().filter(|run| run.routine == "Morning").map(|run| run.compared[0].verdict.clone()).collect();
+    assert_eq!((runs.len(), kept), (10, verdicts.to_vec()));
+
+    let morning = store.notes(Some(MemoryScope::Routine)).unwrap().into_iter().find(|note| note.key == "Morning").unwrap();
+    store.forget_note(&morning.id).unwrap();
+    let runs = store.dry_runs().unwrap();
+    assert!(runs.len() == 5 && runs.iter().all(|run| run.routine == "Evening"));
+    store.log_dry_run("Evening", &[compared("open sk-abcdefghijklmnopqrstuvwx", Verdict::Same)]).unwrap();
+    assert!(!format!("{:?}", store.dry_runs().unwrap()).contains("sk-"));
+    store.clear_action_log().unwrap();
+    assert!(store.dry_runs().unwrap().is_empty());
 }

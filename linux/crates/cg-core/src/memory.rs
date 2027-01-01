@@ -6,9 +6,11 @@
 //! forgotten.
 
 mod action_log;
+mod dry_runs;
 mod unfinished;
 
 pub use action_log::{LogEntry, LogKind};
+pub use dry_runs::{Compared, DryRun, Verdict};
 pub use unfinished::Unfinished;
 
 use crate::clock::unix_seconds;
@@ -165,6 +167,7 @@ impl MemoryStore {
         connection.execute_batch(SCHEMA)?;
         connection.execute_batch(unfinished::SCHEMA)?;
         connection.execute_batch(action_log::SCHEMA)?;
+        connection.execute_batch(dry_runs::SCHEMA)?;
         Ok(Self(Mutex::new(connection)))
     }
 
@@ -261,6 +264,10 @@ impl MemoryStore {
     pub fn forget_note(&self, id: &str) -> Result<()> {
         let mut db = self.db();
         let write = db.transaction()?;
+        write.execute(
+            "DELETE FROM dry_runs WHERE routine IN (SELECT key_path FROM note_files WHERE id = ?1 AND scope_kind = 'routine')",
+            [id],
+        )?;
         write.execute("DELETE FROM note_files WHERE id = ?1", [id])?;
         write.execute("DELETE FROM note_search WHERE record_id = ?1", [id])?;
         Ok(write.commit()?)

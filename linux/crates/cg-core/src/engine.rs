@@ -13,6 +13,7 @@
 mod ahead;
 mod context;
 mod direct;
+mod dry_run;
 mod early;
 mod fence;
 mod follow;

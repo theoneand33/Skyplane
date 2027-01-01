@@ -462,6 +462,7 @@ impl Turn {
         };
         self.hand.live()?;
         self.is_direct = direct.is_some();
+        self.record.has_direct |= self.is_direct;
         // Anything else in between, and "more" or "keep going" no longer mean the scroll before it.
         let only = direct.as_ref().and_then(|direct| match &direct.decision.actions[..] {
             [only] => Some(only),

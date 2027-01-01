@@ -4,6 +4,10 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ## Unreleased
 
+### Added
+
+- `skyplane-desktop dry-run` shows how well your saved routines would work without the model. Each time a routine runs, the model works as before, and Skyplane notes what it would have done by itself from the recorded actions. Steps that only open an app or website are left out, because they run without the model already. The command prints the totals for each routine and every action where the two differ. Routines saved with 0.2.1 or earlier have to be taught again first.
+
 ### Changed
 
 - Routines run faster: a step that only opens or switches to an app or website no longer waits for the model. The next step starts once the app or website is in front. If it doesn't show up in time, the model takes over.

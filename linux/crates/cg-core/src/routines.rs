@@ -2,10 +2,11 @@
 //!
 //! A routine keeps what the user asked for in each step and what Skyplane then did, in words and as [`Recorded`]
 //! actions. It keeps no places on the screen and none of the user's permissions: every step is decided on the screen of
-//! that moment. Nothing uses the recorded actions yet.
+//! that moment. The recorded actions are only compared with what the model does then, in `engine/dry_run`.
 
 mod recorded;
 
+pub(crate) use recorded::is_unsaid_content;
 pub use recorded::{Change, Deed, Does, Recorded, Shown, Why};
 
 use crate::memory::{MemoryError, MemoryScope, MemoryStore, Note};

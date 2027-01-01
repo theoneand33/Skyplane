@@ -203,6 +203,7 @@ Teach a task of several steps once, then have it done by its name. All of this w
 - Risky actions ask for confirmation each time. If the model chose the routine as a part of something else, sending a message asks too.
 - Stop, Escape, the mouse or a new instruction end a routine at once.
 - **Settings → Memory** lists the routines, and there you can delete them. For each step a routine also holds which app was in front, which button or switch was clicked, by its label, which keys were pressed and what was opened. It holds no titles of windows and nothing that is written in a field. A text that was typed, and the name of a link or list item, is kept only if you said it in that step.
+- `skyplane-desktop dry-run` compares what Skyplane would have done from these recorded actions with what the model did, for each time a routine ran. It is only a comparison and changes nothing in how the routine runs. Steps that only open something run without the model already, so they are left out.
 
 ### Paused apps
 
@@ -219,6 +220,7 @@ Teach a task of several steps once, then have it done by its name. All of this w
 
 - It keeps the latest 500 entries, in the same file on your computer as the memory. The model is not shown them.
 - What Skyplane types on a screen that looks private, such as a sign-in or a payment, is listed without the text, and what it clicks there without the name. So is anything that looks like an API key. What you say is listed as it was heard, so do not dictate passwords.
+- The same file holds the comparisons that `skyplane-desktop dry-run` shows, for the latest 1000 runs of routines. They name buttons and other controls, and hold no window titles and no text from a field or that was typed. They go when you clear the history, and those of one routine when you delete it.
 - **Clear** deletes the list. The conversation that the model goes on with is kept apart from it, and stays.
 
 ### Personal vocabulary

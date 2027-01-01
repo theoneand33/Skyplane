@@ -114,7 +114,7 @@ impl Deed {
         };
         let without = |why| Recorded { does: Does::NotRepeatable(why), ..self.recorded.clone() };
         let is_unsaid_content = match &self.recorded.does {
-            Does::Control { role, label, .. } => CONTENT.contains(&role.as_str()) && !names(instruction, label),
+            Does::Control { role, label, .. } => is_unsaid_content(role, label, instruction),
             _ => false,
         };
         if is_unsaid_content || !self.words.as_ref().is_none_or(is_said) {
@@ -130,6 +130,11 @@ impl Deed {
 
 /// Roles whose label is often content, such as the subject of an email.
 const CONTENT: &[&str] = &["link", "list item"];
+
+/// Whether `label` is probably content that `instruction` does not name.
+pub(crate) fn is_unsaid_content(role: &str, label: &str, instruction: &str) -> bool {
+    CONTENT.contains(&role) && !names(instruction, label)
+}
 
 /// Whether `instruction` has all of `label` in it. Nobody says its capitals and punctuation.
 fn names(instruction: &str, label: &str) -> bool {
