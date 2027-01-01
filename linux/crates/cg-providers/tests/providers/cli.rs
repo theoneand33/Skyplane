@@ -432,24 +432,34 @@ async fn signing_in_is_left_to_the_command() {
     assert_eq!(shown(agent("/nowhere/agent").sign_in().await), "Install the /nowhere/agent command to connect Agent.");
 }
 
+/// For each question that the fake Claude Code got, whether it had the whole list of controls.
+fn whole_lists(mock: &Mock) -> Vec<bool> {
+    let messages = mock.log().into_iter().filter(|entry| entry["type"] == "user");
+    messages.map(|entry| !entry.to_string().contains("those of the message before")).collect()
+}
+
 #[tokio::test]
-async fn a_conversation_gets_the_whole_list_of_controls_unless_it_has_it() {
-    let mock = Mock::new(json!({"hangs_at": 3}));
+async fn a_conversation_gets_the_whole_list_of_controls_once() {
+    let mock = Mock::new(json!({}));
     let claude = CliProvider::telling(Claude::new(mock.program(), None), Controls::Ids);
-    let whole = || {
-        let messages = mock.log().into_iter().filter(|entry| entry["type"] == "user");
-        messages.map(|entry| !entry.to_string().contains("those of the message before")).collect::<Vec<_>>()
-    };
-    ask(&claude).await.unwrap();
-    ask(&claude).await.unwrap();
-    assert_eq!(whole(), [true, false]);
-    ask_and_cancel(&claude, &mock, |_| whole().len() == 3).await;
-    ask(&claude).await.unwrap();
-    assert_eq!(whole()[3..], [true], "the stopped question may not have arrived");
-    for _ in 4..15 {
+    for _ in 0..15 {
         ask(&claude).await.unwrap();
     }
-    assert_eq!((whole().len(), whole()[14], mock.starts().len()), (15, true, 2), "a new conversation");
+    let whole: Vec<_> = (0..15).map(|question| question == 0 || question == 14).collect();
+    assert_eq!((whole_lists(&mock), mock.starts().len()), (whole, 2), "the last one is in a new conversation");
+}
+
+#[tokio::test]
+async fn the_whole_list_of_controls_comes_again_after_a_stopped_question() {
+    let mock = Mock::new(json!({"hangs_at": 3}));
+    let claude = CliProvider::telling(Claude::new(mock.program(), None), Controls::Ids);
+    ask(&claude).await.unwrap();
+    ask(&claude).await.unwrap();
+    // A process that is slow to stop is replaced, and the new one must not hang too.
+    mock.change(json!({}));
+    ask_and_cancel(&claude, &mock, |mock| whole_lists(mock).len() == 3).await;
+    ask(&claude).await.unwrap();
+    assert_eq!(whole_lists(&mock), [true, false, false, true], "the stopped question may not have arrived");
 }
 
 #[tokio::test]
