@@ -430,7 +430,7 @@ impl Inspector for AtSpi {
 
     async fn replace_text(&self, field: &str, text: &str, only_over: Option<&str>) -> Option<String> {
         let object = lock(&self.focused).clone().filter(|object| id(object).as_deref() == Some(field))?;
-        timeout(SET_LIMIT, replace_text(self.connection.connection(), &object, text, only_over)).await.ok().flatten()
+        replace_text(self.connection.connection(), &object, text, only_over).await
     }
 }
 
@@ -494,13 +494,14 @@ async fn text(connection: &Connection, object: &ObjectRefOwned, limit: i32) -> O
     text_proxy(connection, object).await?.get_text(0, limit).await.ok()
 }
 
-/// Puts `new` in place of all that is in the field, with the cursor at its end, and returns what was in it. `None` if the
-/// field does not have it then, or if it held something else than `only_over`. It goes on asking, since an application may
-/// need a moment.
+/// Puts `new` in place of all that is in the field, with the cursor at its end, and returns what was in it. `None` if it held
+/// something else than `only_over`, or if the field does not have the new text then, such as one that takes only a few
+/// letters. That one gets its old text back, which nothing else may be able to do.
 async fn replace_text(connection: &Connection, object: &ObjectRefOwned, new: &str, only_over: Option<&str>) -> Option<String> {
     let states = async { object.as_accessible_proxy(connection).await.ok()?.get_state().await.ok() };
     // All of it, since it may have to be put back.
-    let (states, old) = tokio::join!(states, text(connection, object, -1));
+    let asked = async { tokio::join!(states, text(connection, object, -1)) };
+    let (states, old) = timeout(SET_LIMIT, asked).await.ok()?;
     let (states, old) = (states?, old?);
     if only_over.is_some_and(|expected| expected != old) {
         return None;
@@ -514,17 +515,32 @@ async fn replace_text(connection: &Connection, object: &ObjectRefOwned, new: &st
     }
     let field =
         EditableTextProxy::builder(connection).destination(object.name()?.clone()).ok()?.path(object.path().clone()).ok()?;
-    let is_taken = field.cache_properties(CacheProperties::No).build().await.ok()?.set_text_contents(new).await.ok()?;
-    if !is_taken {
+    let field = field.cache_properties(CacheProperties::No).build().await.ok()?;
+    let is_there = async {
+        if !field.set_text_contents(new).await.is_ok_and(|is_taken| is_taken) {
+            return false;
+        }
+        // It goes on asking, since an application may need a moment. All of it: asked for one letter too many, Qt adds a line
+        // end to a text of several lines.
+        loop {
+            match text(connection, object, -1).await {
+                Some(now) if now == new => return true,
+                Some(_) => sleep(SET_POLL).await,
+                None => return false,
+            }
+        }
+    };
+    if !timeout(SET_LIMIT, is_there).await.unwrap_or(false) {
+        // Also if the application is only slow: it takes one after the other.
+        let _ = timeout(SET_LIMIT, field.set_text_contents(&old)).await;
         return None;
     }
-    // All of it. Asked for one letter too many, Qt adds a line end to a text of several lines.
-    while text(connection, object, -1).await? != new {
-        sleep(SET_POLL).await;
-    }
     // GTK leaves it at the beginning. The text is right wherever it is.
-    let end = i32::try_from(new.chars().count()).ok()?;
-    let _ = text_proxy(connection, object).await?.set_caret_offset(end).await;
+    let to_end = async {
+        let end = i32::try_from(new.chars().count()).ok()?;
+        text_proxy(connection, object).await?.set_caret_offset(end).await.ok()
+    };
+    let _ = timeout(SET_LIMIT, to_end).await;
     Some(old)
 }
 

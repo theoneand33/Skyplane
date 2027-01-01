@@ -699,7 +699,7 @@ Hits on a target of 60 px that moves and bounces off the edges, 20 s each:
 **Off by default**, because it can lose a text of the user, see "Why it is off" below: `EngineConfig::sets_text`, in the app
 `SKYPLANE_DESKTOP_SETS_TEXT=1`, in the benchmark `loop --sets-text`. If one answer selects all of a field and then types, "select all"
 waits until the text is written whole. The field then gets it over AT-SPI (`EditableText.SetTextContents`), is asked for its text until it
-is the new one, and neither Ctrl+A nor a letter is pressed (`engine/replace`). Both are typed as without the setting if the field has no
+is the new one, and neither Ctrl+A nor a letter is pressed (`engine/replace`). A field that does not have just the new text then gets its old one back before anything is typed. Both are typed as without the setting if the field has no
 `EditableText`, does not take the text or does not hold just that within 250 ms, if the text needs the user's yes, or if it has a tab, or
 a line break for a single line. The field is the one that had the keyboard at the last look. It does not matter where the keyboard goes
 after that. macOS and Windows always type.

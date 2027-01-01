@@ -34,7 +34,14 @@ impl Hand {
             return Ok(None);
         }
         let detail = format!("Replaced all of the field with {} chars", text.chars().count());
-        let Some((old, typed)) = self.give(typing, &text, None, on, detail).await? else { return Ok(None) };
+        let _in_use = self.shared.desktop_in_use.lock().await;
+        // Before it happens, so that the step is known also if it is stopped meanwhile.
+        self.announce(typing, on, typing.kind.as_str())?;
+        let Some((old, typed)) = self.give(typing, &text, None, on, detail).await else {
+            self.shared.state().steps.drop(typing);
+            self.live()?;
+            return Ok(None);
+        };
         self.shared.state().steps.replaced(&typing.id, old);
         let detail = "Not pressed, since the text replaced all of the field without it";
         let selected = Ran { action: select.clone(), performed: ActionOutcome::success(select, detail).into(), ..typed.clone() };
@@ -46,10 +53,13 @@ impl Hand {
     pub async fn put_back(&self, old: String, replaced: &DesktopAction, on: &ScreenFrame) -> Result<Option<Ran>, Cancelled> {
         let reason = "Put the old text back".into();
         let typing = DesktopAction { text: Some(old.clone()), reason, ..DesktopAction::new(Kind::TypeText) };
-        Ok(self
-            .give(&typing, &old, Some(&as_typed(replaced)), on, "Put back what was in the field before".into())
-            .await?
-            .map(|(_, ran)| ran))
+        let detail = "Put back what was in the field before".into();
+        let _in_use = self.shared.desktop_in_use.lock().await;
+        self.live()?;
+        let Some((_, ran)) = self.give(&typing, &old, Some(&as_typed(replaced)), on, detail).await else { return Ok(None) };
+        // Only now: after one that did not happen, the step is as it was and can still be undone.
+        self.announce(&typing, on, typing.kind.as_str())?;
+        Ok(Some(ran))
     }
 
     /// Does `typing` by giving its `text` to the field itself. Returns what was in it, too, or `None` if it is not done.
@@ -60,21 +70,15 @@ impl Hand {
         only_over: Option<&str>,
         on: &ScreenFrame,
         detail: String,
-    ) -> Result<Option<(String, Ran)>, Cancelled> {
+    ) -> Option<(String, Ran)> {
         let shared = &self.shared;
-        let _in_use = shared.desktop_in_use.lock().await;
-        self.announce(typing, on, typing.kind.as_str())?;
         let started = monotonic_ms();
         // Not cut off by a stop: it is over in a moment, and nobody would know what is in the field.
-        let Some(old) = shared.desktop.replace_text(text, only_over, on).await else {
-            shared.state().steps.drop(typing);
-            self.live()?;
-            return Ok(None);
-        };
+        let old = shared.desktop.replace_text(text, only_over, on).await?;
         shared.log(typing, on, None);
         let ended_ms = monotonic_ms();
         let performed = ActionOutcome::success(typing, detail).took(ended_ms - started).into();
-        Ok(Some((old, Ran { action: typing.clone(), on: on.clone(), performed, part: None, ended_ms })))
+        Some((old, Ran { action: typing.clone(), on: on.clone(), performed, part: None, ended_ms }))
     }
 }
 

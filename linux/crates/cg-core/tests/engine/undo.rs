@@ -7,6 +7,7 @@ use cg_core::key_chord::Modifier;
 use cg_core::models::{DesktopAction, DesktopActionKind as Kind, Field, ModelDecision, ScreenFrame};
 use cg_core::ports::DecisionChunk;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 type Change = fn(&mut ScreenFrame);
 
@@ -103,11 +104,15 @@ async fn the_old_text_is_left_to_the_model_where_it_may_not_belong() {
         assert_eq!((world.desktop.offered.lock().unwrap().len(), world.desktop.kinds().len()), (1, 0), "{name}");
         assert!(note(&world).contains("all of the field was: \"Porto\""), "{name}: {}", note(&world));
     }
-    let world = replaced("Porto", vec![done(vec![])]).await;
-    world.desktop.takes_texts.store(false, std::sync::atomic::Ordering::Relaxed);
-    undo(&world).await;
+    let world = replaced("Porto", vec![say("I cannot.", ModelDecision::default())]).await;
+    world.desktop.takes_texts.store(false, Ordering::Relaxed);
+    assert_eq!(undo(&world).await.end, TurnEnd::Failed);
     assert_eq!(world.desktop.kinds(), [], "the undo of the application could take back something older");
-    assert!(note(&world).contains("Undoing it has begun"), "{}", note(&world));
+    assert!(!note(&world).contains("Undoing it has begun"), "nothing happened: {}", note(&world));
+    world.desktop.takes_texts.store(true, Ordering::Relaxed);
+    let asked = world.model.calls();
+    assert_eq!(undo(&world).await.end, TurnEnd::Succeeded);
+    assert_eq!((world.desktop.offered.lock().unwrap().last().unwrap().as_str(), world.model.calls()), ("Porto", asked));
 }
 
 #[tokio::test(start_paused = true)]
