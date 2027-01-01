@@ -21,6 +21,7 @@ CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- outline --pid PID --title TITLE
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- model     # asks your Claude Code
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- cases     # 37 questions to it, right or wrong
+CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- tree      # 288 clicks by it, with the whole list of controls or only what changed
 CARGO_INCREMENTAL=0 cargo run --release -p cg-bench --bin skyplane-desktop-bench -- skydive   # 18 whole tasks for Skydive
 SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the stages of your own requests
 ```
@@ -29,7 +30,7 @@ SKYPLANE_DESKTOP_TRACE=1 skyplane-desktop                                 # the 
   developing. Its numbers do not belong in this file.
 - `stages` and the `dictation` scenario need `SKYPLANE_DESKTOP_MODELS_DIR`, a folder with
   `moonshine-streaming-small`.
-- `model` and `cases` count against your Claude subscription. `cases` asks once for each case, and
+- `model`, `cases` and `tree` count against your Claude subscription. `cases` asks once for each case, and
   `--only NAME` picks some of them.
 - `skydive` (Linux only) counts against the Skydive allowance of the ChatGPT account that Codex is signed in to: about two
   minutes for all tasks. It stops when the limit is reached. `--only bold,send` picks tasks, `--context FILE` tries another
@@ -676,6 +677,68 @@ for each answer and plans again what was put off.
 
 Encoding a picture of 1024 by 576 for the video took mostly about 20 ms (**real**), so that was left as it is. **Dropped:** a scroll
 after a scroll, since only the last one of an answer is measured and corrected.
+
+## Only the changed controls
+
+A kept conversation with a command-line tool gets the whole list of controls once. After that it is told only what is new, different
+or gone, and how many controls moved together (`prompt/changes`). Each control has an id for the whole conversation (`prompt/known`).
+Claude answers `["click","#12",reason]`, and Skyplane puts in the place from the newest list, the one read for this question. The whole
+list comes again in a new conversation, after a stopped question, and if the changes are not less than half as long.
+`SKYPLANE_DESKTOP_TREE_CHANGES=0` turns it off. Services with an API key get every question alone, so nothing changes for them, nor for Skydive.
+
+`tree` asks the **real** Claude Code 2.1.358 (Sonnet) for twelve clicks in one conversation. The windows are **stand-ins** whose
+pictures have no labels, so a right click needs the list. "Small" has 24 to 31 controls, "large" about 220. "Scrolled" is a page of
+760 links that moves before most clicks, 190 of them in view. "Rows" has 380 links that scroll, each next to a link called "Open", and
+those are clicked. Nine processes at once, load about 11, both ways in turns and each first equally often. Medians
+without the first question of each conversation, p90 in brackets, in milliseconds from the request.
+
+| Window | List | New input tokens, median (mean) | First token | First action | Clicks right |
+|---|---|---:|---:|---:|---:|
+| Small | whole | 1885 (1903) | 1644 (1985) | 1777 (2121) | 66 of 66 |
+| | changes | 1172 (1371) | 1649 (2160) | 1776 (2288) | 66 of 66 |
+| Large | whole | 6738 (6668) | 1200 (1415) | 1424 (1649) | 66 of 66 |
+| | changes | 1205 (1474) | 1118 (1455) | 1353 (1596) | 66 of 66 |
+| Scrolled | whole | 6865 (7404) | 1628 (1908) | 1792 (2047) | 66 of 66 |
+| | changes | 2411 (3173) | 1710 (1924) | 1808 (2046) | 66 of 66 |
+| Rows | whole | 6338 (6654) | 1609 (1928) | 1753 (2067) | 110 of 110 |
+| | changes | 2396 (2862) | 1331 (1791) | 1487 (1931) | 110 of 110 |
+
+Saved, with the 95 % interval from drawing whole conversations again:
+
+| Window | Until the first token | Until the first action |
+|---|---:|---:|
+| Small | -5 (-198 to 157) | 1 (-187 to 159) |
+| Large | 82 (-17 to 141) | 71 (-14 to 146) |
+| Scrolled | -82 (-183 to 299) | -16 (-149 to 280) |
+| Rows | **278 (185 to 394)** | **267 (178 to 342)** |
+
+After that, the lines that are not about a control lost their ids. Rows once more, with five processes at once: 1594 ms until the first
+action with the whole list and 1411 with the changes, so 184 saved (139 to 254), and 110 of 110 clicks right each way.
+
+**So only rows of buttons with the same name are quicker for certain, by about 180 to 270 ms. Everywhere the messages are shorter.** In 38 of 308 answers, only in the small and large
+windows, Claude gave a place although it had ids, and all were right. No id was unknown.
+
+**When an id stays.** The name alone does not tell that a control is the same, and after a scroll its old place can have another one. So it
+keeps its id only if the nearest controls before and after it with a name of their own are the same and as far away, and no other
+control with its name is between them. Every other one is told as new, and its old id makes no action: Skyplane asks again with a new
+screen. That costs tokens at the edge of whatever changed, and for buttons that nothing tells apart in every question. A test scrolls, fills,
+empties and renames 300 made-up lists, in which some rows have no label or the same one, and no id goes to another button.
+
+What is left:
+
+- One control that takes the place of another with the same name, between the same neighbors, counts as the same. The list does not tell them apart.
+- The place is that of the list read for the question. If the window moves while Claude answers, only the usual check before a click helps, as with places.
+
+**Earlier tries**, in other runs of the same benchmark:
+
+- Telling changes with places and no ids saved nothing for a scrolled page, since every place is different.
+- Telling a scroll as one distance was as short, but Claude thinks before it adds the distance: 277 ms (173 to 487) slower than the whole list on the
+  scrolled page and 202 (78 to 356) on lists of real windows.
+- An earlier rule for ids, which let a name that is there once keep its id whatever is around it, saved 77 ms (-21 to 179) on lists read over AT-SPI from
+  small GTK 3, GTK 4 and Chromium windows, with 180 of 180 clicks right. Of 83 real actions 80 were told as less than the whole list. This was
+  not measured again with the rule above, which tells more controls as new.
+
+Not measured: whole tasks in real applications, Codex and ACP agents, and drawing around or dragging a control that moved.
 
 ## Scripts
 

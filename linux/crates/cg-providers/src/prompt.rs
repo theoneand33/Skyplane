@@ -1,10 +1,17 @@
 //! What the model is told: standing instructions, and one message per step.
 
+mod changes;
+mod known;
+
+use crate::decision::Places;
 use cg_core::key_chord::Modifier;
 use cg_core::models::{ActionOutcome, MAX_SUMMARY_CHARS, TurnContext};
 use cg_core::system;
+use known::Told;
 use std::fmt::Write;
 use std::sync::LazyLock;
+
+pub use known::Known;
 
 /// The answer format and the rules for using the desktop of this system.
 pub static INSTRUCTIONS: LazyLock<String> = LazyLock::new(|| {
@@ -28,8 +35,32 @@ const MAX_OUTCOMES: usize = 8;
 /// Until then an application may not have shown what an action did.
 const EFFECT_MS: f64 = 2_000.0;
 
+/// How a conversation that still has the message before is told the list of controls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Controls {
+    /// All of them again.
+    #[default]
+    Whole,
+    /// Only what changed, if that is much shorter. Every control has an id that the model gives instead of a place, and
+    /// what moved together, such as a scrolled page, is told as a number.
+    Ids,
+}
+
+pub struct Message {
+    pub text: String,
+    /// The controls that the model knows after this message, for the next one.
+    pub known: Known,
+    /// Where the controls are that the model can give by id.
+    pub places: Places,
+}
+
 /// The message for one step of a turn.
 pub fn for_step(context: &TurnContext) -> String {
+    for_next_step(context, Controls::Whole, &Known::default()).text
+}
+
+/// The same for a conversation that still has the message before, which left it with the controls `known`.
+pub fn for_next_step(context: &TurnContext, tells: Controls, known: &Known) -> Message {
     let frame = &context.frame;
     let mut text = format!("User instruction: {}\n", context.user_instruction);
     let mut line = |args: std::fmt::Arguments| {
@@ -73,12 +104,34 @@ pub fn for_step(context: &TurnContext) -> String {
             outcomes(context)
         ));
     }
-    if !frame.ax_summary.is_empty() {
-        let summary: String = frame.ax_summary.chars().take(MAX_SUMMARY_CHARS).collect();
-        line(format_args!("\nVisible UI elements (Accessibility summary):\n{summary}"));
-    }
+    let controls: String = frame.ax_summary.chars().take(MAX_SUMMARY_CHARS).collect();
+    let (now, places) = if controls.is_empty() {
+        (known.forgotten(), Places::default())
+    } else if tells == Controls::Ids {
+        let (told, now) = known.tell(controls);
+        line(format_args!("{}", by_id(&told)));
+        let places = now.places();
+        (now, places)
+    } else {
+        line(format_args!("\nVisible UI elements (Accessibility summary):\n{controls}"));
+        (known.forgotten(), Places::default())
+    };
     text.push_str("\nReply with ONLY the JSON object. Think first only if it is unclear which control is meant.");
-    text
+    Message { text, known: now, places }
+}
+
+fn by_id(told: &Told) -> String {
+    match told {
+        Told::Whole(list) => format!(
+            "\nVisible UI elements (Accessibility summary). Each control begins with its id, which it keeps when it moves. For an action on one of them write the id instead of x and y, as in [\"click\",\"#12\",reason], and for an annotation on one as its rect or point, as in \"rect\":\"#12\". Skyplane finds its place:\n{list}"
+        ),
+        Told::Changes(changes) if changes.is_empty() => {
+            "\nVisible UI elements (Accessibility summary): exactly those of the message before, with the same ids.".into()
+        }
+        Told::Changes(changes) => format!(
+            "\nVisible UI elements (Accessibility summary): those of the message before, with the same ids, except for these changes:\n{changes}"
+        ),
+    }
 }
 
 /// The last things that were said, one in each line.
