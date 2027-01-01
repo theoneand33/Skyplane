@@ -11,6 +11,7 @@ use super::context::{Asked, HISTORY_IN_CONTEXT};
 use super::early::{Early, Ran};
 use super::hand::{Cancelled, Hand};
 use super::proof;
+use super::record::Record;
 use super::repeats::Repeats;
 use super::scrolling::{LastScroll, is_short, measured, told};
 use super::{Fault, STEP_LIMIT_REPLY, STILL_WAITING_REPLY, Shared, Source, TurnEnd, TurnResult, undo};
@@ -57,6 +58,7 @@ pub(super) struct Turn {
     /// Whether it is written down how far this turn gets.
     is_recorded: bool,
     outcomes: Vec<ActionOutcome>,
+    record: Record,
     /// The last thing the assistant said.
     reply: String,
     /// What the last decision was about, in a few words.
@@ -159,6 +161,7 @@ impl Turn {
             left: None,
             is_recorded: false,
             outcomes: Vec::new(),
+            record: Record::default(),
             reply: String::new(),
             status: String::new(),
             rounds: 0,
@@ -183,6 +186,9 @@ impl Turn {
     pub(super) async fn run(mut self) -> TurnResult {
         trace::mark(Stage::TurnStarted);
         let end = self.rounds().await;
+        if let Some(result) = &self.result {
+            self.record.seen(result);
+        }
         trace::mark(Stage::TurnEnded);
         let is_refused = matches!(end, Err(Stop::Refused(_)));
         if is_refused {
@@ -245,6 +251,7 @@ impl Turn {
             reply,
             fault,
             outcomes: self.outcomes,
+            deeds: self.record.into_deeds(),
             steps: self.decisions,
             can_continue,
             can_retry: end == TurnEnd::Failed && !is_refused,
@@ -293,6 +300,7 @@ impl Turn {
         };
         self.show(AssistantState::Thinking { label })?;
         let frame = self.observe().await?;
+        self.record.seen(&frame);
         let early = Early::new(&self.hand);
         if let Some((decision, ran)) = self.opened().await? {
             self.present(&decision, &frame, &early)?;
@@ -310,12 +318,18 @@ impl Turn {
                 if is_waiting(&decision) && !self.budget.can_wait(started_ms) {
                     return failed(STILL_WAITING_REPLY);
                 }
-                self.present(&decision, decision.seen.as_deref().unwrap_or(&frame), &early)?;
+                let presented = self.present(&decision, decision.seen.as_deref().unwrap_or(&frame), &early);
+                if presented.is_err() {
+                    early.stop();
+                }
                 let (ran, drawn) = early.finish().await;
+                self.keep(&ran);
+                presented?;
                 (decision, ran, drawn)
             }
             Err(Stop::Fault(fault)) => {
                 let (ran, drawn) = early.finish().await;
+                self.keep(&ran);
                 if ran.is_empty() {
                     return Err(Stop::Fault(fault));
                 }
@@ -325,7 +339,11 @@ impl Turn {
                 let actions = whole.map(|ran| ran.action.clone()).collect();
                 (ModelDecision { actions, is_cut: true, ..ModelDecision::default() }, ran, drawn)
             }
-            Err(stop) => return Err(stop),
+            Err(stop) => {
+                early.stop();
+                self.keep(&early.finish().await.0);
+                return Err(stop);
+            }
         };
         // A model that went on looking means the places of what it saw last, so everything is judged and checked on that.
         let frame = decision.seen.as_deref().cloned().unwrap_or(frame);
@@ -341,6 +359,17 @@ impl Turn {
         let waiting_since = waiting.then_some(started_ms);
         let acted = self.act(decision, &frame, ran.into(), drawn, waiting_since).await?;
         self.conclude(decision, acted, waiting_since).await
+    }
+
+    /// Records what was done before the whole decision was known.
+    fn keep(&mut self, ran: &[Ran]) {
+        for Ran { action, on, performed, part, ended_ms } in ran {
+            if part.is_some() && performed.outcome.skipped_due_to_stale_frame {
+                self.record.begun_text(action, on, *ended_ms);
+            } else {
+                self.record.ended(action, on, &performed.outcome, *ended_ms);
+            }
+        }
     }
 
     /// Looks at what the round's actions did, and tells how it ended.
@@ -407,6 +436,7 @@ impl Turn {
         let Some((opening, decision)) = self.begun.opening.take() else { return Ok(None) };
         self.show(AssistantState::Thinking { label: decision.status_label.clone() })?;
         let ran = self.hand.cancel.run_until_cancelled(opening.ran()).await.flatten();
+        self.keep(ran.as_slice());
         self.hand.live()?;
         Ok(ran.map(|ran| (decision, ran)))
     }

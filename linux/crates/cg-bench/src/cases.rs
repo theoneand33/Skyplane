@@ -425,7 +425,7 @@ async fn judge(case: &Case, model: Option<&str>) -> Result<Score, Failure> {
     tokio::time::sleep(Duration::from_millis(400)).await;
     let memory = Arc::new(MemoryStore::in_memory()?);
     if let Some((name, steps)) = case.routine {
-        let step = |step: &&str| Step { instruction: (*step).into(), actions: vec![(*step).into()] };
+        let step = |step: &&str| Step { instruction: (*step).into(), actions: vec![(*step).into()], ..Step::default() };
         Routine { name: name.into(), steps: steps.iter().map(step).collect() }.save(&memory)?;
     }
     let engine = Arc::new(TurnEngine::new(provider.clone(), desktop.clone(), desktop, memory, EngineConfig::default()));

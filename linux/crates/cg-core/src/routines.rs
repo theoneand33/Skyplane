@@ -1,7 +1,12 @@
 //! Tasks of several steps that the user teaches once and has done again by saying their name.
 //!
-//! A routine keeps what the user asked for in each step and what Skyplane then did, in words. It keeps no
-//! places on the screen and none of the user's permissions: every step is decided on the screen of that moment.
+//! A routine keeps what the user asked for in each step and what Skyplane then did, in words and as [`Recorded`]
+//! actions. It keeps no places on the screen and none of the user's permissions: every step is decided on the screen of
+//! that moment. Nothing uses the recorded actions yet.
+
+mod recorded;
+
+pub use recorded::{Change, Deed, Does, Recorded, Shown, Why};
 
 use crate::memory::{MemoryError, MemoryScope, MemoryStore, Note};
 use crate::models::{ActionOutcome, DesktopActionKind as Kind};
@@ -17,30 +22,36 @@ pub struct Routine {
     pub steps: Vec<Step>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Step {
     /// What the user asked for, in their own words.
     pub instruction: String,
     /// What was done for it, as the labels of the actions.
     pub actions: Vec<String>,
+    /// The same exactly, in order. Older routines have none.
+    #[serde(default, deserialize_with = "recorded::if_known", skip_serializing_if = "Vec::is_empty")]
+    pub recorded: Vec<Recorded>,
 }
 
 impl Step {
-    pub fn new(instruction: &str, outcomes: &[ActionOutcome]) -> Self {
-        let counts = |outcome: &&ActionOutcome| outcome.succeeded && outcome.kind != Kind::Wait && !outcome.reason.is_empty();
-        Self {
-            instruction: instruction.to_owned(),
-            actions: outcomes.iter().filter(counts).map(|outcome| outcome.reason.clone()).collect(),
-        }
+    pub fn new(instruction: &str, outcomes: &[ActionOutcome], deeds: &[Deed]) -> Self {
+        Self { instruction: instruction.to_owned(), ..Self::default() }.and(None, outcomes, deeds)
     }
 
     /// This step with what finished it, and with what the user had to add for that.
-    pub fn and(mut self, added: Option<&str>, rest: Self) -> Self {
+    pub fn and(mut self, added: Option<&str>, outcomes: &[ActionOutcome], deeds: &[Deed]) -> Self {
         if let Some(added) = added {
             self.instruction = format!("{} ({added})", self.instruction);
         }
-        self.actions.extend(rest.actions);
+        let counts = |outcome: &&ActionOutcome| outcome.succeeded && outcome.kind != Kind::Wait && !outcome.reason.is_empty();
+        self.actions.extend(outcomes.iter().filter(counts).map(|outcome| outcome.reason.clone()));
+        self.record(deeds);
         self
+    }
+
+    /// Adds what was done for it.
+    pub fn record(&mut self, deeds: &[Deed]) {
+        self.recorded.extend(deeds.iter().map(|deed| deed.told(&self.instruction)));
     }
 }
 

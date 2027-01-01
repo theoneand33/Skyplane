@@ -7,7 +7,7 @@ use cg_core::ports::{DesktopError, Installed};
 use cg_core::routines::{Routine, Step};
 
 fn save(world: &World, name: &str, steps: &[&str]) {
-    let step = |text: &&str| Step { instruction: (*text).into(), actions: vec![format!("Click {text}")] };
+    let step = |text: &&str| Step { instruction: (*text).into(), actions: vec![format!("Click {text}")], ..Step::default() };
     Routine { name: name.into(), steps: steps.iter().map(step).collect() }.save(&world.memory).unwrap();
 }
 

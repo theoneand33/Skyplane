@@ -39,3 +39,4 @@ Without a Swift file: `phrases` knows every phrase that means something to Skypl
 - An expired frame ends the turn for a streamed action too.
 - Another model needs consent of its own to see the screen, unless the user chose to share always. Listening goes on.
 - Interrupting while nothing runs leaves the task as it is.
+- While a routine is taught, `engine/record` keeps what exactly a turn did. `routines/recorded` is the form in which that is saved, and decides what of it may be.

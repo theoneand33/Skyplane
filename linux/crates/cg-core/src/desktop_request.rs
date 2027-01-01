@@ -123,6 +123,21 @@ pub fn opens_first(so_far: &str) -> Option<Openable> {
     opening::first_step(&without_request(&plain(so_far)?))
 }
 
+/// The addresses that Skyplane itself opens for `instruction`, or for its first step.
+pub(crate) fn websites_in(instruction: &str) -> Vec<String> {
+    let site = |what: Openable| match what {
+        Openable::Named(said) => website(&said),
+        Openable::Website(site) => Some(site),
+        Openable::App(_) => None,
+    };
+    let sites = steps(instruction).into_iter().flatten().filter_map(|request| match request {
+        DesktopRequest::Open(opening) => site(opening.what),
+        DesktopRequest::SearchWebsite(results) => Some(results),
+        _ => None,
+    });
+    sites.chain(opens_first(instruction).and_then(site)).map(|site| site.url).collect()
+}
+
 /// Whether the user can hardly have finished, going by the last word or what the speech recognition put
 /// after it.
 pub fn is_unfinished(text: &str) -> bool {

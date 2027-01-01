@@ -117,6 +117,11 @@ impl Early {
         sender
     }
 
+    /// Stops what still runs. [`Self::finish`] then tells what was done until here.
+    pub fn stop(&self) {
+        self.hand.cancel.cancel();
+    }
+
     /// What ran, once the last of it has ended, and everything drawn.
     pub async fn finish(self) -> (Vec<Ran>, Vec<ScreenAnnotation>) {
         let Slot { annotations, worker } = std::mem::take(&mut *self.lock());
@@ -131,7 +136,7 @@ impl Early {
 
 impl Drop for Early {
     fn drop(&mut self) {
-        self.hand.cancel.cancel();
+        self.stop();
     }
 }
 

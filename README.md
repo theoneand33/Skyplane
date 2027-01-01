@@ -202,7 +202,7 @@ Teach a task of several steps once, then have it done by its name. All of this w
 - Skyplane keeps what you asked for and what it did, in words, and no places on the screen. A step that only opens or switches to an app or website runs without the model, and the next step waits until it is in front. If it doesn't show up in time, the model takes over. For every other step the model looks at the screen as it is then. If a step does not fit or does not work, the routine stops there and says why.
 - Risky actions ask for confirmation each time. If the model chose the routine as a part of something else, sending a message asks too.
 - Stop, Escape, the mouse or a new instruction end a routine at once.
-- **Settings → Memory** lists the routines, and there you can delete them.
+- **Settings → Memory** lists the routines, and there you can delete them. For each step a routine also holds which app was in front, which button or switch was clicked, by its label, which keys were pressed and what was opened. It holds no titles of windows and nothing that is written in a field. A text that was typed, and the name of a link or list item, is kept only if you said it in that step.
 
 ### Paused apps
 

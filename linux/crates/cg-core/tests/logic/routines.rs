@@ -1,10 +1,12 @@
+use cg_core::desktop_control::{DesktopControl, MediaControl};
 use cg_core::memory::{MemoryError, MemoryScope, MemoryStore};
 use cg_core::models::{ActionOutcome, DesktopAction, DesktopActionKind as Kind};
 use cg_core::phrases::{Request, about_routine as parse};
-use cg_core::routines::{Routine, Step, called, is_free};
+use cg_core::routines::{Change, Does, Recorded, Routine, Shown, Step, Why, called, is_free};
+use serde::Deserialize;
 
 fn routine(name: &str, steps: &[&str]) -> Routine {
-    Routine { name: name.into(), steps: steps.iter().map(|step| Step::new(step, &[])).collect() }
+    Routine { name: name.into(), steps: steps.iter().map(|step| Step::new(step, &[], &[])).collect() }
 }
 
 #[test]
@@ -78,7 +80,7 @@ fn a_step_keeps_what_worked_in_words() {
         ActionOutcome::failure(&action(Kind::Click, "Click PDF"), "Not there"),
         ActionOutcome::success(&action(Kind::Wait, "Wait for it"), "Waited"),
     ];
-    assert_eq!(Step::new("Export it", &outcomes).actions, ["Click Export"]);
+    assert_eq!(Step::new("Export it", &outcomes, &[]).actions, ["Click Export"]);
 }
 
 #[test]
@@ -104,4 +106,46 @@ fn a_routine_with_a_secret_is_not_saved() {
     let store = MemoryStore::in_memory().unwrap();
     let secret = routine("Sign in", &["Type sk-1234567890abcdefghijklmnop"]);
     assert!(matches!(secret.save(&store), Err(MemoryError::SecretRejected(_))));
+}
+
+#[test]
+fn routines_can_be_read_by_older_and_newer_versions() {
+    let store = MemoryStore::in_memory().unwrap();
+    let before = r#"[{"instruction":"Open Notes","actions":["Opening Notes"]}]"#;
+    store.upsert_note(MemoryScope::Routine, "Before", before).unwrap();
+    let old = Step { instruction: "Open Notes".into(), actions: vec!["Opening Notes".into()], recorded: Vec::new() };
+    assert_eq!(Routine::all(&store).unwrap()[0].steps, [old]);
+
+    let later = r#"[{"instruction":"Open Notes","actions":["Opening Notes"],"recorded":[{"kind":"teleport"}]}]"#;
+    store.upsert_note(MemoryScope::Routine, "Later", later).unwrap();
+    assert_eq!(Routine::all(&store).unwrap()[0].steps[0].instruction, "Open Notes");
+
+    let control = Does::Control { role: "check box".into(), label: "Wrap".into(), is_on: Some(true), held: vec!["shift".into()] };
+    let recorded: Vec<_> = [
+        (Kind::Click, control),
+        (Kind::PressKey, Does::Keys("ctrl++".into())),
+        (Kind::Control, Does::Desktop(DesktopControl::Media(MediaControl::VolumeUp))),
+        (Kind::Drag, Does::NotRepeatable(Why::NoFixedWay)),
+    ]
+    .into_iter()
+    .map(|(kind, does)| {
+        let shown = Some(Shown { app: "org.kde.kate".into(), change: Some(Change::Opened) });
+        Recorded { kind, app: "org.kde.kate".into(), does, shown }
+    })
+    .collect();
+    let step = Step { instruction: "Wrap the lines".into(), actions: vec!["Click Wrap".into()], recorded };
+    let newer = Routine { name: "Newer".into(), steps: vec![step] };
+    newer.save(&store).unwrap();
+    assert!(Routine::all(&store).unwrap().contains(&newer));
+
+    /// A step as version 0.2.1 has it.
+    #[derive(Deserialize)]
+    struct OldStep {
+        instruction: String,
+        actions: Vec<String>,
+    }
+    let notes = store.notes(Some(MemoryScope::Routine)).unwrap();
+    let note = notes.iter().find(|note| note.key == "Newer").unwrap();
+    let old: Vec<OldStep> = serde_json::from_str(&note.content).unwrap();
+    assert_eq!((old[0].instruction.as_str(), &old[0].actions[..]), ("Wrap the lines", &["Click Wrap".to_owned()][..]));
 }

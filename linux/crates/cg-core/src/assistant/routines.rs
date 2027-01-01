@@ -6,19 +6,30 @@ use crate::engine::{TurnEnd, TurnResult};
 use crate::memory::MemoryError;
 use crate::models::ActionOutcome;
 use crate::phrases::{Request, about_routine, adds_nothing, goes_on};
-use crate::routines::{self, Routine, Step};
+use crate::routines::{self, Deed, Routine, Step};
 
 /// The routine that the user is teaching. It outlasts the turns, the microphone and the sharing.
 #[derive(Default)]
 pub(super) struct Lesson {
     name: Option<String>,
     steps: Vec<Step>,
-    /// The last instruction, if it did not get finished, and what Skyplane said to that. It says nothing if the user
-    /// stopped it.
-    unfinished: Option<(Step, Option<String>)>,
+    /// The last instruction, if it did not get finished.
+    unfinished: Option<Unfinished>,
+}
+
+struct Unfinished {
+    /// The turns that did parts of it. One that was stopped tells only later what it did.
+    turns: Vec<u64>,
+    step: Step,
+    /// What Skyplane said to it. It says nothing if the user stopped it.
+    said: Option<String>,
 }
 
 impl Actor {
+    pub(super) fn is_teaching(&self) -> bool {
+        self.lesson.is_some()
+    }
+
     /// Does what `text` asks about a lesson. False if it is something else.
     pub(super) fn is_about_teaching(&mut self, text: &str) -> bool {
         let Some(request) = about_routine(text) else { return false };
@@ -56,7 +67,7 @@ impl Actor {
             return "No step has worked yet. Do the steps first, then save the routine.".into();
         }
         // Speaking stops a step, also to ask for this. The user has to know that it would be missing.
-        if let Some((step, said @ None)) = &mut lesson.unfinished {
+        if let Some(Unfinished { step, said: said @ None, .. }) = &mut lesson.unfinished {
             *said = Some(String::new());
             return format!("“{}” was stopped. Say “continue” to finish it, or save again without it.", step.instruction);
         }
@@ -82,11 +93,11 @@ impl Actor {
     }
 
     /// Keeps an instruction that worked as a step of the routine that is being taught.
-    pub(super) fn learn(&mut self, instruction: &str, result: &TurnResult) {
+    pub(super) fn learn(&mut self, turn: u64, instruction: &str, result: &TurnResult) {
         let Some(lesson) = &mut self.lesson else { return };
-        let step = lesson.whole(instruction, &result.outcomes);
+        let (step, turns) = lesson.whole(turn, instruction, &result.outcomes, &result.deeds);
         if result.end != TurnEnd::Succeeded {
-            lesson.unfinished = Some((step, Some(result.reply.clone())));
+            lesson.unfinished = Some(Unfinished { turns, step, said: Some(result.reply.clone()) });
             return;
         }
         lesson.steps.push(step);
@@ -95,22 +106,34 @@ impl Actor {
     }
 
     /// Keeps an instruction that was stopped, in case the user goes on with it.
-    pub(super) fn learn_later(&mut self, instruction: &str) {
+    pub(super) fn learn_later(&mut self, turn: u64, instruction: &str) {
         if let Some(lesson) = &mut self.lesson {
-            lesson.unfinished = Some((lesson.whole(instruction, &[]), None));
+            let (step, turns) = lesson.whole(turn, instruction, &[], &[]);
+            lesson.unfinished = Some(Unfinished { turns, step, said: None });
+        }
+    }
+
+    /// Keeps what a turn did that was stopped, now that it has let go of the desktop.
+    pub(super) fn learn_done(&mut self, turn: u64, deeds: &[Deed]) {
+        let unfinished = self.lesson.as_mut().and_then(|lesson| lesson.unfinished.as_mut());
+        if let Some(unfinished) = unfinished.filter(|unfinished| unfinished.turns.contains(&turn)) {
+            unfinished.step.record(deeds);
         }
     }
 }
 
 impl Lesson {
-    /// The step that `instruction` is, or that it goes on with.
-    fn whole(&mut self, instruction: &str, outcomes: &[ActionOutcome]) -> Step {
-        let step = Step::new(instruction, outcomes);
+    /// The step that `instruction` is, or that it goes on with, and all turns that were for it.
+    fn whole(&mut self, turn: u64, instruction: &str, outcomes: &[ActionOutcome], deeds: &[Deed]) -> (Step, Vec<u64>) {
+        let go_on =
+            |Unfinished { step, turns, .. }: Unfinished, added| (step.and(added, outcomes, deeds), [turns, vec![turn]].concat());
         // "Continue" or the answer to a question means nothing without the instruction before it.
         match self.unfinished.take() {
-            Some((before, _)) if goes_on(instruction) => before.and((!adds_nothing(instruction)).then_some(instruction), step),
-            Some((before, Some(said))) if said.trim_end().ends_with('?') => before.and(Some(instruction), step),
-            _ => step,
+            Some(before) if goes_on(instruction) => go_on(before, (!adds_nothing(instruction)).then_some(instruction)),
+            Some(before) if before.said.as_ref().is_some_and(|said| said.trim_end().ends_with('?')) => {
+                go_on(before, Some(instruction))
+            }
+            _ => (Step::new(instruction, outcomes, deeds), vec![turn]),
         }
     }
 }

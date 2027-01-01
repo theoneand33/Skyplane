@@ -21,6 +21,7 @@ use crate::engine::{TurnEngine, TurnResult, WatchEvent};
 use crate::memory::{LogKind, MemoryStore};
 use crate::models::{AssistantState, DisplayDescriptor, PendingConfirmation, Point2D, ScreenAnnotation, TurnEvent};
 use crate::ports::{ModelProvider, Sharing, SharingError, SharingEvent, Voice, VoiceError, VoiceEvent};
+use crate::routines::Deed;
 use hearing::Hearing;
 use std::future::pending;
 use std::sync::Arc;
@@ -366,6 +367,8 @@ enum Message {
     Turn(u64, TurnEvent),
     /// A turn was ended from here, and has written down how far it got.
     Interrupted,
+    /// What a turn did that was ended from here, while a routine is being taught.
+    LeftOff(u64, Vec<Deed>),
     TurnOver(u64, TurnResult),
 }
 
@@ -535,6 +538,7 @@ impl Actor {
             Message::Sharing(attempt, event) => self.sharing_event(attempt, event),
             Message::Turn(turn, event) => self.turn_event(turn, event),
             Message::Interrupted => self.look_for_unfinished(),
+            Message::LeftOff(turn, deeds) => self.learn_done(turn, &deeds),
             Message::TurnOver(turn, result) => self.turn_over(turn, result),
         }
     }

@@ -168,7 +168,12 @@ impl Turn {
                     if !performed.outcome.skipped_due_to_stale_frame {
                         self.typed = self.typed.take().and_then(|before| before.after(&action, &frame, &typed));
                     }
-                    (performed, monotonic_ms())
+                    let ended_ms = monotonic_ms();
+                    if performed.outcome.succeeded && !typed.is_empty() {
+                        self.record.completed_text();
+                    }
+                    self.record.ended(&action, &frame, &performed.outcome, ended_ms);
+                    (performed, ended_ms)
                 }
             };
             self.ended_ms = ended_ms;
@@ -248,16 +253,28 @@ impl Turn {
         drawn: &mut Vec<ScreenAnnotation>,
     ) -> Step<Option<bool>> {
         let outcome = match action.kind {
-            Kind::RunRoutine => self.run_routine(action, frame, status).await?,
+            Kind::RunRoutine => match self.run_routine(action, frame, status).await {
+                Ok(outcome) => outcome,
+                Err(stop) => {
+                    self.record.cut_off(action, frame, monotonic_ms());
+                    return Err(stop);
+                }
+            },
             Kind::Watch => self.watch(action, frame, status)?,
             _ => {
                 let drawing = self.draw(action, drawn, frame)?;
                 let is_drawn = drawing.is_some();
                 self.outcomes.extend(drawing);
+                if is_drawn {
+                    self.record.done(action, frame, monotonic_ms());
+                }
                 return Ok(is_drawn.then_some(true));
             }
         };
         let is_done = outcome.succeeded;
+        if is_done {
+            self.record.done(action, frame, monotonic_ms());
+        }
         self.record_outcome(outcome)?;
         Ok(Some(is_done))
     }
