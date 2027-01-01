@@ -6,6 +6,7 @@ See the [release policy](docs/RELEASING.md) for the criteria for publishing a st
 
 ### Changed
 
+- Routines run faster: a step that only opens or switches to an app or website no longer waits for the model. The next step starts once the app or website is in front. If it doesn't show up in time, the model takes over.
 - With Claude Code, Codex and other command-line agents, each further step of a task sends only what changed in the window instead of every control again. That takes fewer tokens of your plan. In lists where every row has the same button, Claude also starts to act about a fifth of a second sooner. To turn it off, start Skyplane with `SKYPLANE_DESKTOP_TREE_CHANGES=0`.
 
 ## [0.2.1](https://github.com/theoneand33/Skyplane/releases/tag/v0.2.1) · 2026-12-30
